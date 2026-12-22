@@ -10,6 +10,7 @@ use linor_core::time::now_ms;
 use linor_net::endpoint::{build_lan_endpoint, lan_addr};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -52,6 +53,8 @@ pub enum DevCmd {
         #[arg(long, default_value = "{}")]
         args: String,
     },
+    /// Find two seeds whose computers show the same short code.
+    CodeTwins,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -72,6 +75,19 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             op,
             args,
         } => call(&org, addr, &agent, alpn, &op, &args),
+        DevCmd::CodeTwins => code_twins(),
+    }
+}
+
+/// Birthday search over 32-bit codes: about a hundred thousand keys are enough.
+fn code_twins() -> Result<()> {
+    let mut seen: HashMap<String, KeyPair> = HashMap::new();
+    loop {
+        let key = KeyPair::generate()?;
+        if let Some(twin) = seen.insert(key.public().pc_code(), key.clone()) {
+            println!("{}\n{}", twin.seed_hex(), key.seed_hex());
+            return Ok(());
+        }
     }
 }
 

@@ -55,6 +55,7 @@ fn main() -> Result<()> {
         Cmd::GenTs => gen_ts::run(&root),
         Cmd::Dev(cmd) => dev::run(cmd),
         Cmd::PackageStudent => package::student(&root),
+        Cmd::PackageTeacher => package::teacher(&root),
         Cmd::SetVersion { version } => version::set(&root, &version),
         _ => bail!("not implemented yet"),
     }

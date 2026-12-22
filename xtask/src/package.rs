@@ -1,8 +1,9 @@
-//! `cargo xtask package-student`: builds the installer with its payload.
+//! `cargo xtask package-student` and `package-teacher`.
 
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, SETUP_EXE, STUDENT_UI_EXE};
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -95,6 +96,38 @@ pub fn student(root: &Path) -> Result<()> {
              WebView2Loader.dll, which is not in the package. Use the MSVC target for release."
         );
     }
+    Ok(())
+}
+
+pub fn teacher(root: &Path) -> Result<()> {
+    require_windows_target()?;
+    run(root, "pnpm", &["install"], &[])?;
+    run(root, "pnpm", &["--filter", "linor-teacher", "build"], &[])?;
+    let bundles = release_dir(root).join("bundle").join("nsis");
+    // Installers of earlier versions must not be taken for the new one.
+    if bundles.exists() {
+        std::fs::remove_dir_all(&bundles)?;
+    }
+    let mut args = vec!["--filter", "linor-teacher", "exec", "tauri", "build"];
+    let triple = std::env::var("CARGO_BUILD_TARGET").unwrap_or_default();
+    if !triple.is_empty() {
+        args.extend(["--target", &triple]);
+    }
+    run(root, "pnpm", &args, &[])?;
+
+    let dist = root.join("dist").join("teacher");
+    std::fs::create_dir_all(&dist)?;
+    let mut copied = 0;
+    for entry in std::fs::read_dir(&bundles).with_context(|| bundles.display().to_string())? {
+        let path = entry?.path();
+        if path.extension() == Some(OsStr::new("exe")) {
+            let target = dist.join(path.file_name().context("file name")?);
+            std::fs::copy(&path, &target)?;
+            println!("{}", target.display());
+            copied += 1;
+        }
+    }
+    ensure!(copied > 0, "no installer in {}", bundles.display());
     Ok(())
 }
 
