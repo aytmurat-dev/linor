@@ -5,7 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-linor-core = { version = "0.0.0", path = "../linor-core" }
+linor-core = { path = "../linor-core" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = "1.0.230"
 serde_json = "1.0.157"

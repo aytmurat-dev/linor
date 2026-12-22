@@ -2,7 +2,9 @@
 
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
-use linor_core::consts::{AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, SETUP_EXE, STUDENT_UI_EXE};
+use linor_core::consts::{
+    AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, SETUP_EXE, STUDENT_UI_EXE, TEACHER_EXE,
+};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,15 @@ pub fn require_windows_target() -> Result<()> {
     Ok(())
 }
 
+fn warn_gnu(program: &str) {
+    if std::env::var("CARGO_BUILD_TARGET").is_ok_and(|t| t.ends_with("-gnu")) {
+        eprintln!(
+            "warning: test build. With the GNU toolchain {program} needs WebView2Loader.dll, \
+             which is not in the package. Use the MSVC target for release."
+        );
+    }
+}
+
 pub fn student(root: &Path) -> Result<()> {
     require_windows_target()?;
     run(
@@ -90,12 +101,7 @@ pub fn student(root: &Path) -> Result<()> {
     let target = dist.join(SETUP_EXE);
     std::fs::copy(release.join(SETUP_EXE), &target).context(SETUP_EXE)?;
     println!("{}", target.display());
-    if std::env::var("CARGO_BUILD_TARGET").is_ok_and(|t| t.ends_with("-gnu")) {
-        eprintln!(
-            "warning: test build. With the GNU toolchain {STUDENT_UI_EXE} needs \
-             WebView2Loader.dll, which is not in the package. Use the MSVC target for release."
-        );
-    }
+    warn_gnu(STUDENT_UI_EXE);
     Ok(())
 }
 
@@ -128,6 +134,7 @@ pub fn teacher(root: &Path) -> Result<()> {
         }
     }
     ensure!(copied > 0, "no installer in {}", bundles.display());
+    warn_gnu(TEACHER_EXE);
     Ok(())
 }
 
