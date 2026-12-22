@@ -1,0 +1,25 @@
+//! The only place that talks to the backend.
+import type { UiConfig } from "@linor/proto";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+export interface Message {
+  /** Grows with every message, so an equal text still restarts the timer. */
+  seq: number;
+  text: string;
+  duration_s: number;
+}
+
+export interface UiInfo {
+  version: string;
+  config: UiConfig | null;
+  message: Message | null;
+}
+
+/** Name of the window this page runs in: `about`, `msg` or `pending`. */
+export const windowLabel = (): string => getCurrentWindow().label;
+export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
+export const closeWindow = (): Promise<void> => invoke("close_window");
+/** Called after every change of the configuration or the message. */
+export const onChanged = (handler: () => void): Promise<UnlistenFn> => listen("changed", handler);

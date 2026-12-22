@@ -4,3 +4,4 @@ dist/
 *.lnrkey
 release_sk*
 .env
+**/src-tauri/gen/
