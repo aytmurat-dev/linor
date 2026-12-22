@@ -8,6 +8,7 @@ members = [
   "apps/student/helper",
   "apps/student/setup",
   "apps/student/ui/src-tauri",
+  "apps/teacher/src-tauri",
 ]
 exclude = ["spikes"]
 

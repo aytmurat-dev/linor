@@ -1,0 +1,119 @@
+#![forbid(unsafe_code)]
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+//! Teacher application.
+
+mod admin;
+mod agents;
+mod app;
+mod commands;
+mod db;
+mod discovery;
+mod engine;
+mod error;
+mod events;
+mod keys;
+mod lesson;
+#[cfg(test)]
+mod lesson_tests;
+mod link;
+mod org;
+mod rooms;
+mod scan;
+#[cfg(test)]
+mod testing;
+
+use anyhow::Context;
+use app::App;
+use linor_core::consts::{LOGS_DIR, TEACHER_DIR};
+use linor_net::endpoint::build_lan_endpoint;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{Manager, WindowEvent};
+
+/// `%LOCALAPPDATA%\Linor\Teacher`
+fn data_dir(app: &tauri::App) -> anyhow::Result<PathBuf> {
+    let parts = TEACHER_DIR.split('\\');
+    Ok(app
+        .path()
+        .local_data_dir()?
+        .join(parts.collect::<PathBuf>()))
+}
+
+fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
+    let dir = data_dir(tauri_app)?;
+    std::fs::create_dir_all(&dir)?;
+    // Writes the last lines when it is dropped, so it lives as long as the application.
+    let log = linor_core::logging::init(&dir.join(LOGS_DIR), "teacher.log", false)?;
+    tauri_app.manage(log);
+    let app = Arc::new(App::open(&dir)?);
+    let discovery = tauri::async_runtime::block_on(async {
+        let endpoint = build_lan_endpoint(&app.teacher.seed(), 0).await?;
+        app.engine
+            .endpoint
+            .set(endpoint)
+            .map_err(|_| anyhow::anyhow!("endpoint is set twice"))?;
+        anyhow::Ok(discovery::Discovery::start(app.clone()).await?)
+    })
+    .context("network")?;
+    tauri_app.manage(app.clone());
+    tauri_app.manage(discovery);
+    let handle = tauri_app.handle().clone();
+    tauri::async_runtime::spawn(events::run(handle, app.clone()));
+    tauri::async_runtime::spawn(link::manage_loop(app));
+    Ok(())
+}
+
+fn main() -> anyhow::Result<()> {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|handle, _, _| {
+            if let Some(window) = handle.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::app_status,
+            commands::org_create,
+            commands::org_restore,
+            commands::backup_export,
+            commands::admin_unlock,
+            commands::admin_lock,
+            commands::room_list,
+            commands::room_create,
+            commands::room_rename,
+            commands::room_delete,
+            commands::room_export,
+            commands::settings_get,
+            commands::settings_set,
+            commands::room_select,
+            commands::room_state,
+            commands::lesson_start,
+            commands::lesson_end,
+            commands::lock_set,
+            commands::msg_send,
+            commands::power_send,
+            commands::app_quit,
+            commands::agent_list,
+            commands::agent_approve,
+            commands::agent_approve_all,
+            commands::agent_reject,
+            commands::agent_restore,
+            commands::agent_rename,
+            commands::agent_remove,
+            commands::scan_ranges_get,
+            commands::scan_ranges_set,
+            commands::scan_now,
+        ])
+        .setup(|app| Ok(setup(app)?))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<Arc<App>>().engine.lesson_active() {
+                    api.prevent_close();
+                    events::ask_close(window.app_handle());
+                }
+            }
+        })
+        .run(tauri::generate_context!())?;
+    Ok(())
+}

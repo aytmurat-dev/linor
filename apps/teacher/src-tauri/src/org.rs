@@ -1,0 +1,333 @@
+//! Organization: creation, backup, restoration (1.8.4–1.8.8).
+
+use crate::app::App;
+use crate::db::{AgentRow, NewOrg, ACTIVE, M_ORG_NAME, M_ORG_PK};
+use crate::error::{AppError, Result};
+use crate::keys::OrgKeyFile;
+use linor_core::consts::ORG_KEY_FILE;
+use linor_core::crypto::{KeyPair, Pk};
+use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
+use linor_core::state::{atomic_write, read_json_opt};
+use linor_core::time::now_ms;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use uuid::Uuid;
+
+const PERMIT_BEFORE_MS: i64 = 86_400_000;
+const PERMIT_AFTER_MS: i64 = 315_360_000_000;
+const MIN_PASSWORD: usize = 8;
+const MAX_ORG_NAME: usize = 80;
+const MAX_MY_NAME: usize = 60;
+const MAX_ROOM_NAME: usize = 40;
+
+/// Trims and checks a name entered by the person.
+fn name(text: &str, max: usize) -> Result<String> {
+    let text = text.trim();
+    let len = text.chars().count();
+    if len == 0 || len > max || text.chars().any(char::is_control) {
+        return Err(AppError::new("bad_name").with("max", max));
+    }
+    Ok(text.to_owned())
+}
+
+pub fn my_name(text: &str) -> Result<String> {
+    name(text, MAX_MY_NAME)
+}
+
+pub fn room_name(text: &str) -> Result<String> {
+    name(text, MAX_ROOM_NAME)
+}
+
+/// `linor-org-backup.lnrkey`
+#[derive(Debug, Serialize, Deserialize)]
+struct Backup {
+    v: u32,
+    org_name: String,
+    org_key: OrgKeyFile,
+    #[serde(default)]
+    rooms: Vec<SignedDoc>,
+    #[serde(default)]
+    agents: Vec<BackupAgent>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct BackupAgent {
+    agent_pk: Pk,
+    room_id: Uuid,
+    pc_name: String,
+    membership_doc: Option<SignedDoc>,
+}
+
+fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc, SignedDoc)> {
+    let now = now_ms();
+    let permit = PermitDoc {
+        serial: Uuid::new_v4(),
+        holder_pk: holder,
+        holder_name: holder_name.to_owned(),
+        roles: vec![Role::Teacher, Role::Admin],
+        rooms: vec!["*".into()],
+        not_before_ms: now - PERMIT_BEFORE_MS,
+        not_after_ms: now + PERMIT_AFTER_MS,
+    };
+    let doc = sign_doc(DocKind::Permit, &permit, org, None)?;
+    Ok((permit, doc))
+}
+
+fn check_new(app: &App) -> Result<()> {
+    if app.db.meta(M_ORG_PK)?.is_some() {
+        return Err(AppError::new("already_configured"));
+    }
+    Ok(())
+}
+
+/// The name is part of the permit, so a new one is signed.
+pub fn rename_me(app: &App, teacher: &str) -> Result<()> {
+    let teacher = my_name(teacher)?;
+    let (permit, doc) = my_permit(app.teacher.public(), &teacher, &app.admin.key()?)?;
+    app.db.replace_my_permit(&permit, &doc)
+}
+
+pub fn read_key_file(app: &App) -> Result<OrgKeyFile> {
+    read_json_opt(&app.dir.join(ORG_KEY_FILE))?.ok_or_else(|| AppError::new("bad_key_file"))
+}
+
+/// The key file is written first: a database without its key would be useless, while a
+/// key file without a database is replaced by the next attempt.
+fn write_key_file(app: &App, file: &OrgKeyFile) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(file)?;
+    Ok(atomic_write(&app.dir.join(ORG_KEY_FILE), &bytes)?)
+}
+
+pub fn create(app: &App, org_name: &str, teacher: &str, password: &str) -> Result<()> {
+    check_new(app)?;
+    let org_name = name(org_name, MAX_ORG_NAME)?;
+    let teacher = my_name(teacher)?;
+    if password.chars().count() < MIN_PASSWORD {
+        return Err(AppError::new("weak_password").with("min", MIN_PASSWORD));
+    }
+    let org = KeyPair::generate()?;
+    let (permit, doc) = my_permit(app.teacher.public(), &teacher, &org)?;
+    write_key_file(app, &OrgKeyFile::encrypt(&org, password)?)?;
+    app.db.create_org(&NewOrg {
+        org_pk: &org.public(),
+        org_name: &org_name,
+        my_name: &teacher,
+        permit: (&permit, &doc),
+        rooms: vec![],
+        agents: vec![],
+    })?;
+    app.db.mark_changed()?;
+    app.admin.unlock(org);
+    Ok(())
+}
+
+pub fn export_backup(app: &App, path: &Path) -> Result<()> {
+    let org_name = app.db.meta(M_ORG_NAME)?;
+    let backup = Backup {
+        v: 1,
+        org_name: org_name.ok_or_else(|| AppError::new("not_configured"))?,
+        org_key: read_key_file(app)?,
+        rooms: app.db.rooms()?.into_iter().map(|r| r.doc).collect(),
+        agents: app
+            .db
+            .agents()?
+            .into_iter()
+            .filter(|a| a.state == ACTIVE)
+            .map(|a| BackupAgent {
+                agent_pk: a.agent_pk,
+                room_id: a.room_id,
+                pc_name: a.pc_name,
+                membership_doc: a.membership_doc,
+            })
+            .collect(),
+    };
+    let bytes = serde_json::to_vec_pretty(&backup)?;
+    atomic_write(path, &bytes).map_err(AppError::file)?;
+    app.db.mark_backup()
+}
+
+pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<()> {
+    check_new(app)?;
+    let teacher = my_name(teacher)?;
+    let bytes = std::fs::read(path).map_err(AppError::file)?;
+    let bad = || AppError::new("bad_backup");
+    let backup: Backup = serde_json::from_slice(&bytes).map_err(|_| bad())?;
+    if backup.v != 1 {
+        return Err(bad());
+    }
+    let org = app.admin.open(&backup.org_key, password)?;
+    let org_pk = org.public();
+
+    // Only documents of this organization are accepted.
+    let mut rooms: Vec<(RoomDoc, SignedDoc)> = Vec::new();
+    for doc in backup.rooms {
+        let room = doc.verified_room().map_err(|_| bad())?;
+        if room.org_pk != org_pk || rooms.iter().any(|(r, _)| r.room_id == room.room_id) {
+            return Err(bad());
+        }
+        rooms.push((room, doc));
+    }
+    let mut agents: Vec<AgentRow> = Vec::new();
+    for a in backup.agents {
+        let known_room = rooms.iter().any(|(r, _)| r.room_id == a.room_id);
+        let doc_ok = a.membership_doc.as_ref().is_none_or(|doc| {
+            doc.kind == DocKind::Membership
+                && doc.verify_sig()
+                && doc
+                    .payload::<MembershipDoc>()
+                    .is_ok_and(|m| m.agent_pk == a.agent_pk)
+        });
+        if !known_room || !doc_ok || agents.iter().any(|b| b.agent_pk == a.agent_pk) {
+            return Err(bad());
+        }
+        agents.push(AgentRow {
+            agent_pk: a.agent_pk,
+            room_id: a.room_id,
+            pc_name: a.pc_name,
+            state: ACTIVE.into(),
+            membership_doc: a.membership_doc,
+            last_ip: None,
+            first_seen_ms: None,
+            agent_ver: None,
+        });
+    }
+
+    let (permit, doc) = my_permit(app.teacher.public(), &teacher, &org)?;
+    write_key_file(app, &backup.org_key)?;
+    app.db.create_org(&NewOrg {
+        org_pk: &org_pk,
+        org_name: &backup.org_name,
+        my_name: &teacher,
+        permit: (&permit, &doc),
+        rooms,
+        agents,
+    })?;
+    // The file just read is a complete backup.
+    app.db.mark_backup()?;
+    app.admin.unlock(org);
+    Ok(())
+}
+
+pub fn unlock(app: &App, password: &str) -> Result<()> {
+    let key = app.admin.open(&read_key_file(app)?, password)?;
+    app.admin.unlock(key);
+    app.db.audit("admin_unlock", None, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rooms;
+    use crate::testing::TempDir;
+    use linor_core::permit::verify_permit;
+
+    fn app(dir: &TempDir) -> App {
+        App::open(dir.path()).unwrap()
+    }
+
+    #[test]
+    fn created_permit_is_valid() {
+        let dir = TempDir::new();
+        let app = app(&dir);
+        assert_eq!(
+            create(&app, "O", "T", "short").unwrap_err().code,
+            "weak_password"
+        );
+        assert_eq!(
+            create(&app, " ", "T", "password1").unwrap_err().code,
+            "bad_name"
+        );
+        create(&app, " Maktab ", "Ustoz", "password1").unwrap();
+        let again = create(&app, "O", "T", "password1").unwrap_err();
+        assert_eq!(again.code, "already_configured");
+        assert_eq!(app.db.meta(M_ORG_NAME).unwrap().as_deref(), Some("Maktab"));
+        let org_pk = Pk::new(app.db.meta(M_ORG_PK).unwrap().unwrap()).unwrap();
+        let permit = app.db.my_permit().unwrap().unwrap();
+        let me = app.teacher.public();
+        let doc = verify_permit(&permit, &org_pk, &me, Uuid::new_v4(), now_ms(), &[]).unwrap();
+        assert_eq!(doc.holder_name, "Ustoz");
+        assert_eq!(doc.roles, [Role::Teacher, Role::Admin]);
+    }
+
+    #[test]
+    fn unlocking_is_audited() {
+        let dir = TempDir::new();
+        let app = app(&dir);
+        create(&app, "O", "T", "password1").unwrap();
+        app.admin.lock();
+        assert_eq!(rooms::create(&app, "R").unwrap_err().code, "admin_locked");
+        assert_eq!(
+            unlock(&app, "password2").unwrap_err().code,
+            "wrong_password"
+        );
+        unlock(&app, "password1").unwrap();
+        rooms::create(&app, "R").unwrap();
+        assert_eq!(app.db.audit_actions(), ["admin_unlock"]);
+        rename_me(&app, "Yangi").unwrap();
+        let permit = app.db.my_permit().unwrap().unwrap();
+        assert_eq!(permit.payload::<PermitDoc>().unwrap().holder_name, "Yangi");
+    }
+
+    #[test]
+    fn backup_and_restore() {
+        let (dir, dir2) = (TempDir::new(), TempDir::new());
+        let first = app(&dir);
+        create(&first, "Maktab", "Ustoz", "password1").unwrap();
+        let room_id = rooms::create(&first, "9-xona").unwrap();
+        let pc = KeyPair::generate().unwrap().public();
+        let gone = KeyPair::generate().unwrap().public();
+        first
+            .db
+            .insert_agent(&pc, room_id, "PC-1", "pending")
+            .unwrap();
+        first
+            .db
+            .insert_agent(&gone, room_id, "PC-2", "removed")
+            .unwrap();
+        let payload = MembershipDoc {
+            room_id,
+            agent_pk: pc.clone(),
+            pc_name: "PC-1".into(),
+            approved_ms: 0,
+        };
+        let org = first.admin.key().unwrap();
+        let doc = sign_doc(DocKind::Membership, &payload, &org, None).unwrap();
+        first.db.approve_agent(&pc, "PC-1", &doc).unwrap();
+        assert!(first.db.backup_stale().unwrap());
+        let file = dir.path().join("b.lnrkey");
+        export_backup(&first, &file).unwrap();
+        assert!(!first.db.backup_stale().unwrap());
+
+        let second = app(&dir2);
+        let wrong = restore(&second, &file, "password2", "Yangi").unwrap_err();
+        assert_eq!(wrong.code, "wrong_password");
+        restore(&second, &file, "password1", "Yangi").unwrap();
+        assert_eq!(
+            second.db.meta(M_ORG_PK).unwrap(),
+            first.db.meta(M_ORG_PK).unwrap()
+        );
+        assert_eq!(second.db.rooms().unwrap(), first.db.rooms().unwrap());
+        let agents = second.db.agents().unwrap();
+        assert_eq!(agents.len(), 1);
+        assert_eq!(
+            (&agents[0].agent_pk, &agents[0].membership_doc),
+            (&pc, &Some(doc))
+        );
+        // Works like the original: the key opens with the same password.
+        second.admin.lock();
+        unlock(&second, "password1").unwrap();
+
+        // A room of another organization is refused.
+        let mut json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let foreign = KeyPair::generate().unwrap();
+        let mut room = first.db.rooms().unwrap()[0].doc.verified_room().unwrap();
+        room.org_pk = foreign.public();
+        let doc = sign_doc(DocKind::Room, &room, &foreign, None).unwrap();
+        json["rooms"][0] = serde_json::to_value(doc).unwrap();
+        std::fs::write(&file, json.to_string()).unwrap();
+        let dir3 = TempDir::new();
+        let refused = restore(&app(&dir3), &file, "password1", "X").unwrap_err();
+        assert_eq!(refused.code, "bad_backup");
+    }
+}

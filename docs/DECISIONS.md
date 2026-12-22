@@ -39,6 +39,16 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.7.5 | — | `previous.txt` faqat versiya o'zgarganda yoziladi; papkalar egasi `icacls /setowner` bilan Administrators qilinadi | bir xil versiyani qayta o'rnatish oldingi versiyani yo'qotmasin; takroriy o'rnatish 8 kod bermasin |
 | 1.7.9 | — | noto'g'ri argumentlar 10 kod qaytaradi | `clap`ning 2 kodi "huquq yo'q" bilan to'qnashadi |
 | 1.7.10 | — | MSVC uchun `+crt-static` (`.cargo/config.toml`) | o'quvchi kompyuterida Visual C++ runtime bo'lmasligi mumkin |
+| F.9, 1.9.14 | `agents` jadvali | qo'shimcha `first_seen_ms` ustuni | 1.9.14 "birinchi ko'ringan vaqt"ni ko'rsatishni talab qiladi |
+| 1.8.10 | sozlamalarda ism | ism o'zgarsa, o'z ruxsatnomasi qayta imzolanadi (Boshqaruv paroli so'raladi) | agent egasining ismini ruxsatnomadan oladi |
+| 1.8.7 | — | usta tugagach Boshqaruv qulflanadi | keyin o'tirgan odam parolni bilishi kerak |
+| 1.8.15 | `cargo tauri build` | `pnpm --filter linor-teacher exec tauri build` | o'sha CLI, versiyasi `pnpm-lock.yaml`da qotirilgan |
+| 1.9.2 | topish javobi holatni belgilaydi | tasdiqlangan (`active`) qatorni imzosiz javob faqat xonasi o'zgarganda `pending` qiladi; `removed` qator `pending` bilan qaytadi | soxta datagramma tasdiqni bekor qilmasin; qayta o'rnatilgan kompyuter ko'rinsin |
+| 1.9.7 | band kompyuter o'tkazib yuboriladi | begona dars tugasa, kompyuter davom etayotgan darsga qo'shiladi | xona to'liq boshqarilsin |
+| 1.9.10 | `targets` `"all"` | faqat shu dars egallagan kompyuterlar | oflayn va band kompyuter xato hisoblanmaydi |
+| 1.9.11 | `power` kechikishi ko'rsatilmagan | 30 soniya | o'quvchi ogohlantirishni ko'rib, ishini saqlab ulgursin |
+| 1.9.14 | `<prefiks>-01`, `-02` … | xonada band nomlar tashlab ketiladi | ikki kompyuter bir xil nom olmasin |
+| 1.9.18 | soxta agent | haqiqiy agent yadrosi (`linor-agent` kutubxonasi) loopback'da | protokolning ikki tomoni birga tekshiriladi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

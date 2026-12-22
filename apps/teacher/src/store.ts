@@ -1,0 +1,110 @@
+import { errorText, setLang, t } from "@linor/ui-kit";
+import { create } from "zustand";
+import * as api from "./api";
+
+export interface Notice {
+  id: number;
+  text: string;
+  kind: "info" | "error";
+}
+
+interface Store {
+  status: api.Status | null;
+  settings: api.Settings;
+  rooms: api.Room[];
+  adminUnlocked: boolean;
+  snapshot: api.RoomSnapshot | null;
+  selectedRoom: string | null;
+  page: "room" | "admin";
+  /** Set while the password is asked. */
+  unlocking: { done: () => void; cancelled: () => void } | null;
+  closeAsked: boolean;
+  notice: Notice | null;
+
+  refresh: () => Promise<void>;
+  selectRoom: (roomId: string) => Promise<void>;
+  openAdmin: () => void;
+  notify: (text: string, kind?: Notice["kind"]) => void;
+  /**
+   * Runs a command and shows its error. When the administration section is closed, asks for
+   * the password and tries once more. Returns true on success.
+   */
+  run: (action: () => Promise<void>) => Promise<boolean>;
+}
+
+export const useStore = create<Store>()((set, get) => ({
+  status: null,
+  settings: { lang: "uz-Latn", my_name: "" },
+  rooms: [],
+  adminUnlocked: false,
+  snapshot: null,
+  selectedRoom: null,
+  page: "room",
+  unlocking: null,
+  closeAsked: false,
+  notice: null,
+
+  refresh: async () => {
+    const [status, rooms, settings] = await Promise.all([
+      api.appStatus(),
+      api.roomList(),
+      api.settingsGet(),
+    ]);
+    setLang(settings.lang);
+    set({ status, rooms, settings, adminUnlocked: status.admin_unlocked });
+    const { selectedRoom, selectRoom } = get();
+    if (!rooms.some((r) => r.room_id === selectedRoom)) {
+      const first = rooms[0];
+      if (first) await selectRoom(first.room_id);
+      else set({ selectedRoom: null, snapshot: null });
+    }
+  },
+
+  selectRoom: async (roomId) => {
+    await api.roomSelect(roomId);
+    set({ selectedRoom: roomId, page: "room", snapshot: await api.roomState() });
+  },
+
+  openAdmin: () => {
+    const show = () => set({ page: "admin" });
+    if (get().adminUnlocked) show();
+    else set({ unlocking: { done: show, cancelled: () => undefined } });
+  },
+
+  notify: (text, kind = "info") =>
+    set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, kind } })),
+
+  run: async (action) => {
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      const { code, params } = api.toAppError(e);
+      if (code === "admin_locked") {
+        set({ adminUnlocked: false });
+        return new Promise((resolve) => {
+          set({
+            unlocking: {
+              done: () => void get().run(action).then(resolve),
+              cancelled: () => resolve(false),
+            },
+          });
+        });
+      }
+      const text =
+        code === "busy" && typeof params.owner_name === "string"
+          ? t("room.busy", { owner: params.owner_name })
+          : errorText(code, params);
+      get().notify(text, "error");
+      return false;
+    }
+  },
+}));
+
+/** Tells which computers refused an action. */
+export function reportResults(results: api.ActionResult[], name: (pk: string) => string): void {
+  const failed = results.filter((r) => r.error !== null);
+  if (failed.length === 0) return;
+  const list = failed.map((r) => `${name(r.agent_pk)} (${errorText(r.error ?? "")})`).join(", ");
+  useStore.getState().notify(t("action.failed", { count: failed.length, list }), "error");
+}

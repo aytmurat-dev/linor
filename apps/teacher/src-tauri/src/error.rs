@@ -1,0 +1,83 @@
+//! Errors shown to the person: a code for `error.<code>` and its parameters (1.8.13).
+
+use linor_net::rpc::RpcError;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppError {
+    pub code: String,
+    pub params: Map<String, Value>,
+}
+
+pub type Result<T> = std::result::Result<T, AppError>;
+
+impl AppError {
+    pub fn new(code: &str) -> Self {
+        Self {
+            code: code.to_owned(),
+            params: Map::new(),
+        }
+    }
+
+    pub fn with(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.params.insert(name.to_owned(), value.into());
+        self
+    }
+
+    /// Unexpected failure: details go to the log only.
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        tracing::error!("internal: {e}");
+        Self::new("internal")
+    }
+
+    /// A file chosen by the person cannot be read or written.
+    pub fn file(e: impl std::fmt::Display) -> Self {
+        tracing::warn!("file: {e}");
+        Self::new("file")
+    }
+}
+
+impl std::fmt::Display for AppError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.code)
+    }
+}
+
+impl std::error::Error for AppError {}
+
+macro_rules! internal_from {
+    ($($t:ty),*) => {$(
+        impl From<$t> for AppError {
+            fn from(e: $t) -> Self {
+                Self::internal(e)
+            }
+        }
+    )*};
+}
+internal_from!(
+    rusqlite::Error,
+    linor_core::error::Error,
+    serde_json::Error,
+    tauri::Error,
+    anyhow::Error
+);
+
+impl From<RpcError> for AppError {
+    fn from(e: RpcError) -> Self {
+        match e {
+            RpcError::Remote { code, msg, extra } => {
+                tracing::info!(code = code.as_str(), "agent: {msg}");
+                Self {
+                    code: code.as_str().to_owned(),
+                    params: extra,
+                }
+            }
+            RpcError::Timeout => Self::new("timeout"),
+            RpcError::Transport(e) => {
+                tracing::info!("transport: {e}");
+                Self::new("offline")
+            }
+        }
+    }
+}

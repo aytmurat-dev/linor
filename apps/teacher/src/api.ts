@@ -1,0 +1,151 @@
+// The only place that talks to the backend.
+import type { LockSetArgs, PowerAction } from "@linor/proto";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { open, save } from "@tauri-apps/plugin-dialog";
+
+export interface AppError {
+  code: string;
+  params: Record<string, unknown>;
+}
+
+export interface Status {
+  configured: boolean;
+  org_name: string | null;
+  version: string;
+  admin_unlocked: boolean;
+  backup_stale: boolean;
+}
+
+export interface Room {
+  room_id: string;
+  name: string;
+  active: number;
+}
+
+export interface Settings {
+  lang: string;
+  my_name: string;
+}
+
+export interface LessonInfo {
+  lesson_id: string;
+  mine: boolean;
+  owner_name: string | null;
+  started_ms: number | null;
+}
+
+export interface PcInfo {
+  agent_pk: string;
+  pc_name: string;
+  state: string;
+  online: boolean;
+  connected: boolean;
+  user: string | null;
+  locked: boolean;
+  agent_ver: string | null;
+  busy_owner: string | null;
+  clock_bad: boolean;
+  error: string | null;
+}
+
+export interface RoomSnapshot {
+  room_id: string;
+  lesson: LessonInfo | null;
+  pcs: PcInfo[];
+}
+
+export interface AgentInfo {
+  agent_pk: string;
+  room_id: string;
+  pc_name: string;
+  state: "pending" | "active" | "ignored";
+  last_ip: string | null;
+  first_seen_ms: number | null;
+  agent_ver: string | null;
+  online: boolean;
+  code: string;
+  code_duplicate: boolean;
+}
+
+export type Targets = "all" | string[];
+
+export interface ActionResult {
+  agent_pk: string;
+  error: string | null;
+}
+
+/** Commands reject with `AppError`; anything else is a failure of the bridge itself. */
+export function toAppError(e: unknown): AppError {
+  if (typeof e === "object" && e !== null && "code" in e && typeof e.code === "string") {
+    return { code: e.code, params: "params" in e ? (e.params as AppError["params"]) : {} };
+  }
+  console.error(e);
+  return { code: "internal", params: {} };
+}
+
+export const appStatus = () => invoke<Status>("app_status");
+export const orgCreate = (orgName: string, myName: string, password: string) =>
+  invoke<void>("org_create", { orgName, myName, password });
+export const orgRestore = (path: string, password: string, myName: string) =>
+  invoke<void>("org_restore", { path, password, myName });
+export const backupExport = (path: string) => invoke<void>("backup_export", { path });
+export const adminUnlock = (password: string) => invoke<void>("admin_unlock", { password });
+export const adminLock = () => invoke<void>("admin_lock");
+export const roomList = () => invoke<Room[]>("room_list");
+export const roomCreate = (name: string) => invoke<string>("room_create", { name });
+export const roomRename = (roomId: string, name: string) =>
+  invoke<void>("room_rename", { roomId, name });
+export const roomDelete = (roomId: string) => invoke<void>("room_delete", { roomId });
+export const roomExport = (roomId: string, path: string) =>
+  invoke<void>("room_export", { roomId, path });
+export const settingsGet = () => invoke<Settings>("settings_get");
+export const settingsSet = ({ lang, my_name }: Settings) =>
+  invoke<void>("settings_set", { lang, myName: my_name });
+
+export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
+export const roomState = () => invoke<RoomSnapshot | null>("room_state");
+export const lessonStart = (roomId: string) => invoke<void>("lesson_start", { roomId });
+export const lessonEnd = () => invoke<void>("lesson_end");
+export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
+  invoke<ActionResult[]>("lock_set", { targets, on, text });
+export const msgSend = (targets: Targets, text: string, durationS: number) =>
+  invoke<ActionResult[]>("msg_send", { targets, text, durationS });
+export const powerSend = (targets: Targets, action: PowerAction, delayS: number) =>
+  invoke<ActionResult[]>("power_send", { targets, action, delayS });
+export const appQuit = () => invoke<void>("app_quit");
+
+export const agentList = () => invoke<AgentInfo[]>("agent_list");
+export const agentApprove = (agentPk: string, pcName: string, codeTail: string | null) =>
+  invoke<void>("agent_approve", { agentPk, pcName, codeTail });
+export const agentApproveAll = (roomId: string, agentPks: string[], prefix: string) =>
+  invoke<ActionResult[]>("agent_approve_all", { roomId, agentPks, prefix });
+export const agentReject = (agentPk: string) => invoke<void>("agent_reject", { agentPk });
+export const agentRestore = (agentPk: string) => invoke<void>("agent_restore", { agentPk });
+export const agentRename = (agentPk: string, pcName: string) =>
+  invoke<void>("agent_rename", { agentPk, pcName });
+export const agentRemove = (agentPk: string) => invoke<void>("agent_remove", { agentPk });
+export const scanRangesGet = (roomId: string) => invoke<string[]>("scan_ranges_get", { roomId });
+export const scanRangesSet = (roomId: string, ranges: string[]) =>
+  invoke<void>("scan_ranges_set", { roomId, ranges });
+export const scanNow = (roomId: string) => invoke<void>("scan_now", { roomId });
+
+export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
+  listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
+export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
+export const onCloseAsked = (f: () => void) => listen("close_asked", f);
+
+const BACKUP = { name: "linor-org-backup.lnrkey", ext: "lnrkey" };
+
+export const chooseBackupTarget = () =>
+  save({ defaultPath: BACKUP.name, filters: [{ name: BACKUP.ext, extensions: [BACKUP.ext] }] });
+export const chooseBackupSource = () =>
+  open({ filters: [{ name: BACKUP.ext, extensions: [BACKUP.ext] }] });
+
+/** File name for a room package; characters that Windows forbids are replaced. */
+export function packageName(room: string): string {
+  return `${room.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "")}.lnrroom`;
+}
+
+export const chooseRoomTarget = (room: string) =>
+  save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });

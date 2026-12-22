@@ -1,0 +1,101 @@
+//! Rooms (1.8.6, 1.8.7, 1.8.11).
+
+use crate::app::App;
+use crate::db::{M_ORG_NAME, M_ORG_PK};
+use crate::error::{AppError, Result};
+use crate::org::room_name;
+use linor_core::crypto::Pk;
+use linor_core::doc::{sign_doc, DocKind, RoomDoc};
+use linor_core::state::atomic_write;
+use linor_core::time::now_ms;
+use serde::Serialize;
+use std::path::Path;
+use uuid::Uuid;
+
+#[derive(Debug, Serialize)]
+pub struct RoomInfo {
+    room_id: Uuid,
+    name: String,
+    active: i64,
+}
+
+pub fn list(app: &App) -> Result<Vec<RoomInfo>> {
+    let rows = app.db.rooms()?;
+    Ok(rows
+        .into_iter()
+        .map(|r| RoomInfo {
+            room_id: r.room_id,
+            name: r.name,
+            active: r.active,
+        })
+        .collect())
+}
+
+pub fn create(app: &App, name: &str) -> Result<Uuid> {
+    let org = app.admin.key()?;
+    let not_configured = || AppError::new("not_configured");
+    let room = RoomDoc {
+        org_pk: Pk::new(app.db.meta(M_ORG_PK)?.ok_or_else(not_configured)?)?,
+        org_name: app.db.meta(M_ORG_NAME)?.ok_or_else(not_configured)?,
+        room_id: Uuid::new_v4(),
+        room_name: room_name(name)?,
+        relay_url: None,
+        created_ms: now_ms(),
+    };
+    let doc = sign_doc(DocKind::Room, &room, &org, None)?;
+    app.db.insert_room(&room, &doc)?;
+    app.db.mark_changed()?;
+    Ok(room.room_id)
+}
+
+pub fn rename(app: &App, room_id: Uuid, name: &str) -> Result<()> {
+    let org = app.admin.key()?;
+    let mut room = app.db.room(room_id)?.doc.verified_room()?;
+    room.room_name = room_name(name)?;
+    let doc = sign_doc(DocKind::Room, &room, &org, None)?;
+    app.db.update_room(&room, &doc)?;
+    app.db.mark_changed()
+}
+
+pub fn delete(app: &App, room_id: Uuid) -> Result<()> {
+    app.admin.key()?;
+    app.db.delete_room(room_id)?;
+    app.db.mark_changed()
+}
+
+/// Writes the `.lnrroom` file for the installer.
+pub fn export(app: &App, room_id: Uuid, path: &Path) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(&app.db.room(room_id)?.doc)?;
+    atomic_write(path, &bytes).map_err(AppError::file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::org;
+    use crate::testing::TempDir;
+    use linor_core::crypto::KeyPair;
+    use linor_core::doc::SignedDoc;
+
+    #[test]
+    fn life_of_a_room() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "password1").unwrap();
+        let id = create(&app, "A").unwrap();
+        assert_eq!(create(&app, &"x".repeat(41)).unwrap_err().code, "bad_name");
+        rename(&app, id, "B").unwrap();
+        let file = dir.path().join("b.lnrroom");
+        export(&app, id, &file).unwrap();
+        let doc: SignedDoc = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let room = doc.verified_room().unwrap();
+        assert_eq!((room.room_id, room.room_name.as_str()), (id, "B"));
+
+        let pc = KeyPair::generate().unwrap().public();
+        app.db.insert_agent(&pc, id, "PC", "active").unwrap();
+        assert_eq!(delete(&app, id).unwrap_err().code, "room_in_use");
+        app.db.set_agent_state(&pc, "removed").unwrap();
+        delete(&app, id).unwrap();
+        assert!(list(&app).unwrap().is_empty() && app.db.agents().unwrap().is_empty());
+    }
+}

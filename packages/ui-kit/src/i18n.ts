@@ -38,7 +38,7 @@ export function t(key: TextKey, params?: Record<string, string | number>): strin
 }
 
 /** Text for an error code (F.6.7): `error.<code>`, or the general text for unknown codes. */
-export function errorText(code: string): string {
+export function errorText(code: string, params?: Record<string, unknown>): string {
   const key = `error.${code}`;
-  return i18next.exists(key) ? i18next.t(key) : i18next.t("error.internal");
+  return i18next.t(i18next.exists(key) ? key : "error.internal", params ?? {});
 }

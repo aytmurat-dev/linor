@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { LessonInfo } from "../api";
+import { useStore } from "../store";
+import { pc } from "../testing";
+import { elapsed, RoomPage } from "./RoomPage";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const { invoke } = await import("@tauri-apps/api/core");
+
+const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started_ms: Date.now() };
+
+function show(lesson: LessonInfo | null) {
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: { room_id: "r1", lesson, pcs: [pc(), pc({ agent_pk: "a2", pc_name: "PC-02", online: false, connected: false })] },
+  });
+  render(<RoomPage roomId="r1" />);
+}
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
+
+test("tools need a lesson", () => {
+  show(null);
+  expect(screen.getByText("1/2 onlayn")).toBeInTheDocument();
+  expect(button("Hammasini qulflash")).toBeDisabled();
+  expect(button("Darsni boshlash")).toBeEnabled();
+});
+
+test("a busy room cannot be taken", () => {
+  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null });
+  expect(screen.getByText(/Karimov/)).toBeInTheDocument();
+  expect(button("Darsni boshlash")).toBeDisabled();
+});
+
+test("locking all, then a selection", async () => {
+  show(mine);
+  fireEvent.click(button("Hammasini qulflash"));
+  fireEvent.click(button("Qulflash"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("lock_set", {
+      targets: "all",
+      on: true,
+      text: "Diqqat, o'qituvchini tinglang.",
+    }),
+  );
+  fireEvent.click(button(/PC-01/));
+  fireEvent.click(button(/PC-02/), { ctrlKey: true });
+  expect(screen.getByText("2 ta tanlandi")).toBeInTheDocument();
+  fireEvent.click(button("Ochish"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1", "a2"], on: false, text: "" }),
+  );
+});
+
+test("power asks first", async () => {
+  show(mine);
+  fireEvent.contextMenu(button(/PC-01/));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Qayta yuklash" }));
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(button("Qayta yuklash"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("power_send", { targets: ["a1"], action: "restart", delayS: 30 }),
+  );
+});
+
+test("elapsed time", () => {
+  expect(elapsed(0, 65_000)).toBe("01:05");
+  expect(elapsed(0, 3_725_000)).toBe("1:02:05");
+  expect(elapsed(1000, 0)).toBe("00:00");
+});

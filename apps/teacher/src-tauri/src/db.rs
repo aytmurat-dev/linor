@@ -1,0 +1,500 @@
+//! Teacher database (F.9).
+
+use crate::error::{AppError, Result};
+use linor_core::crypto::Pk;
+use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
+use linor_core::time::now_ms;
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use uuid::Uuid;
+
+/// One block per schema version, applied in order.
+const MIGRATIONS: &[&str] = &["
+CREATE TABLE rooms (
+  room_id TEXT PRIMARY KEY, name TEXT NOT NULL, doc TEXT NOT NULL,
+  sort INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL
+);
+CREATE TABLE agents (
+  agent_pk TEXT PRIMARY KEY, room_id TEXT NOT NULL, pc_name TEXT NOT NULL,
+  state TEXT NOT NULL,
+  membership_doc TEXT, last_ip TEXT, first_seen_ms INTEGER, last_seen_ms INTEGER, agent_ver TEXT,
+  seat_x INTEGER, seat_y INTEGER,
+  base_serial INTEGER NOT NULL DEFAULT 0, last_log_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE permits (
+  serial TEXT PRIMARY KEY, holder_pk TEXT NOT NULL, holder_name TEXT NOT NULL,
+  roles TEXT NOT NULL, rooms TEXT NOT NULL,
+  not_before_ms INTEGER NOT NULL, not_after_ms INTEGER NOT NULL,
+  doc TEXT NOT NULL, mine INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE lessons (
+  lesson_id TEXT PRIMARY KEY, room_id TEXT NOT NULL,
+  started_ms INTEGER NOT NULL, ended_ms INTEGER
+);
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL,
+  action TEXT NOT NULL, target TEXT, detail TEXT
+);
+"];
+
+pub const M_ORG_PK: &str = "org_pk";
+pub const M_ORG_NAME: &str = "org_name";
+pub const M_MY_NAME: &str = "my_name";
+pub const M_LANG: &str = "lang";
+pub const M_BACKUP_MS: &str = "backup_ms";
+pub const M_CHANGED_MS: &str = "changed_ms";
+const M_SCHEMA: &str = "schema_version";
+
+pub const PENDING: &str = "pending";
+pub const ACTIVE: &str = "active";
+pub const REMOVED: &str = "removed";
+pub const IGNORED: &str = "ignored";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomRow {
+    pub room_id: Uuid,
+    pub name: String,
+    pub doc: SignedDoc,
+    /// Computers in the `active` state.
+    pub active: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRow {
+    pub agent_pk: Pk,
+    pub room_id: Uuid,
+    pub pc_name: String,
+    pub state: String,
+    pub membership_doc: Option<SignedDoc>,
+    pub last_ip: Option<Ipv4Addr>,
+    pub first_seen_ms: Option<i64>,
+    pub agent_ver: Option<String>,
+}
+
+pub struct Db(Mutex<Connection>);
+
+/// Values stored as text are written by this program; damage is reported as an SQL error.
+fn text<T, E>(
+    row: &Row,
+    index: usize,
+    parse: impl Fn(&str) -> std::result::Result<T, E>,
+) -> rusqlite::Result<T>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let value: String = row.get(index)?;
+    parse(&value).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+const AGENT_COLUMNS: &str =
+    "agent_pk, room_id, pc_name, state, membership_doc, last_ip, first_seen_ms, agent_ver";
+
+fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
+    let doc: Option<String> = row.get(4)?;
+    let ip: Option<String> = row.get(5)?;
+    Ok(AgentRow {
+        agent_pk: text(row, 0, |s| Pk::new(s))?,
+        room_id: text(row, 1, Uuid::parse_str)?,
+        pc_name: row.get(2)?,
+        state: row.get(3)?,
+        membership_doc: doc.and_then(|d| serde_json::from_str(&d).ok()),
+        last_ip: ip.and_then(|ip| ip.parse().ok()),
+        first_seen_ms: row.get(6)?,
+        agent_ver: row.get(7)?,
+    })
+}
+
+fn insert_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
+    c.execute(
+        "INSERT INTO rooms (room_id, name, doc, created_ms) VALUES (?1, ?2, ?3, ?4)",
+        params![
+            room.room_id.to_string(),
+            room.room_name,
+            serde_json::to_string(doc)?,
+            room.created_ms
+        ],
+    )?;
+    Ok(())
+}
+
+fn insert_my_permit(tx: &Connection, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
+    tx.execute("UPDATE permits SET mine = 0", [])?;
+    tx.execute(
+        "INSERT INTO permits (serial, holder_pk, holder_name, roles, rooms, not_before_ms,
+         not_after_ms, doc, mine) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
+        params![
+            permit.serial.to_string(),
+            permit.holder_pk.as_str(),
+            permit.holder_name,
+            serde_json::to_string(&permit.roles)?,
+            serde_json::to_string(&permit.rooms)?,
+            permit.not_before_ms,
+            permit.not_after_ms,
+            serde_json::to_string(doc)?,
+        ],
+    )?;
+    Ok(())
+}
+
+fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
+    c.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )?;
+    Ok(())
+}
+
+/// Everything that `org_create` and `org_restore` write, in one transaction.
+pub struct NewOrg<'a> {
+    pub org_pk: &'a Pk,
+    pub org_name: &'a str,
+    pub my_name: &'a str,
+    pub permit: (&'a PermitDoc, &'a SignedDoc),
+    pub rooms: Vec<(RoomDoc, SignedDoc)>,
+    pub agents: Vec<AgentRow>,
+}
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
+             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )?;
+        let db = Self(Mutex::new(conn));
+        db.migrate()?;
+        Ok(db)
+    }
+
+    fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn migrate(&self) -> Result<()> {
+        let done: usize = match self.meta(M_SCHEMA)? {
+            Some(v) => v.parse().map_err(AppError::internal)?,
+            None => 0,
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for block in MIGRATIONS.iter().skip(done) {
+            tx.execute_batch(block)?;
+        }
+        if done < MIGRATIONS.len() {
+            set_meta(&tx, M_SCHEMA, &MIGRATIONS.len().to_string())?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    // ---- meta and audit ----
+
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
+        set_meta(&self.conn(), key, value)
+    }
+
+    fn meta_ms(&self, key: &str) -> Result<i64> {
+        Ok(self.meta(key)?.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    /// Rooms or computers changed: the last backup is out of date.
+    pub fn mark_changed(&self) -> Result<()> {
+        // Strictly after the backup, even within the same millisecond.
+        let now = now_ms().max(self.meta_ms(M_BACKUP_MS)? + 1);
+        self.set_meta(M_CHANGED_MS, &now.to_string())
+    }
+
+    pub fn mark_backup(&self) -> Result<()> {
+        let now = now_ms().max(self.meta_ms(M_CHANGED_MS)?);
+        self.set_meta(M_BACKUP_MS, &now.to_string())
+    }
+
+    pub fn backup_stale(&self) -> Result<bool> {
+        Ok(self.meta_ms(M_CHANGED_MS)? > self.meta_ms(M_BACKUP_MS)?)
+    }
+
+    pub fn audit(&self, action: &str, target: Option<&str>, detail: Option<&str>) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO audit (ts_ms, action, target, detail) VALUES (?1, ?2, ?3, ?4)",
+            params![now_ms(), action, target, detail],
+        )?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn audit_actions(&self) -> Vec<String> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT action FROM audit ORDER BY id")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(rusqlite::Result::unwrap).collect()
+    }
+
+    // ---- organization ----
+
+    pub fn create_org(&self, org: &NewOrg) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let (permit, doc) = org.permit;
+        insert_my_permit(&tx, permit, doc)?;
+        for (room, doc) in &org.rooms {
+            insert_room(&tx, room, doc)?;
+        }
+        for a in &org.agents {
+            let doc = a.membership_doc.as_ref().map(serde_json::to_string);
+            tx.execute(
+                "INSERT INTO agents (agent_pk, room_id, pc_name, state, membership_doc)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    a.agent_pk.as_str(),
+                    a.room_id.to_string(),
+                    a.pc_name,
+                    a.state,
+                    doc.transpose()?
+                ],
+            )?;
+        }
+        set_meta(&tx, M_ORG_NAME, org.org_name)?;
+        set_meta(&tx, M_MY_NAME, org.my_name)?;
+        set_meta(&tx, M_ORG_PK, org.org_pk.as_str())?;
+        Ok(tx.commit()?)
+    }
+
+    /// Replaces the permit of this application after its holder changed the name.
+    pub fn replace_my_permit(&self, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        insert_my_permit(&tx, permit, doc)?;
+        set_meta(&tx, M_MY_NAME, &permit.holder_name)?;
+        Ok(tx.commit()?)
+    }
+
+    /// The permit of this application.
+    pub fn my_permit(&self) -> Result<Option<SignedDoc>> {
+        let doc: Option<String> = self
+            .conn()
+            .query_row("SELECT doc FROM permits WHERE mine = 1", [], |r| r.get(0))
+            .optional()?;
+        Ok(doc.map(|d| serde_json::from_str(&d)).transpose()?)
+    }
+
+    // ---- rooms ----
+
+    pub fn rooms(&self) -> Result<Vec<RoomRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT room_id, name, doc,
+             (SELECT COUNT(*) FROM agents a WHERE a.room_id = r.room_id AND a.state = 'active')
+             FROM rooms r ORDER BY sort, created_ms, room_id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(RoomRow {
+                room_id: text(row, 0, Uuid::parse_str)?,
+                name: row.get(1)?,
+                doc: text(row, 2, |s| serde_json::from_str(s))?,
+                active: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn room(&self, room_id: Uuid) -> Result<RoomRow> {
+        self.rooms()?
+            .into_iter()
+            .find(|r| r.room_id == room_id)
+            .ok_or_else(|| AppError::new("not_found"))
+    }
+
+    pub fn insert_room(&self, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
+        insert_room(&self.conn(), room, doc)
+    }
+
+    pub fn update_room(&self, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
+        self.conn().execute(
+            "UPDATE rooms SET name = ?2, doc = ?3 WHERE room_id = ?1",
+            params![
+                room.room_id.to_string(),
+                room.room_name,
+                serde_json::to_string(doc)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a room without active computers, together with its other rows.
+    pub fn delete_room(&self, room_id: Uuid) -> Result<()> {
+        let id = room_id.to_string();
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let active: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM agents WHERE room_id = ?1 AND state = 'active'",
+            [&id],
+            |r| r.get(0),
+        )?;
+        if active > 0 {
+            return Err(AppError::new("room_in_use").with("count", active));
+        }
+        tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
+        tx.execute("DELETE FROM meta WHERE key = ?1", [scan_key(room_id)])?;
+        if tx.execute("DELETE FROM rooms WHERE room_id = ?1", [&id])? == 0 {
+            return Err(AppError::new("not_found"));
+        }
+        Ok(tx.commit()?)
+    }
+
+    // ---- agents ----
+
+    pub fn agents(&self) -> Result<Vec<AgentRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!("SELECT {AGENT_COLUMNS} FROM agents"))?;
+        let rows = stmt.query_map([], agent_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn agent(&self, pk: &Pk) -> Result<AgentRow> {
+        self.find_agent(pk)?
+            .ok_or_else(|| AppError::new("not_found"))
+    }
+
+    pub fn find_agent(&self, pk: &Pk) -> Result<Option<AgentRow>> {
+        Ok(self
+            .conn()
+            .query_row(
+                &format!("SELECT {AGENT_COLUMNS} FROM agents WHERE agent_pk = ?1"),
+                [pk.as_str()],
+                agent_row,
+            )
+            .optional()?)
+    }
+
+    pub fn insert_agent(&self, pk: &Pk, room_id: Uuid, name: &str, state: &str) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO agents (agent_pk, room_id, pc_name, state, first_seen_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![pk.as_str(), room_id.to_string(), name, state, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn agent_seen(&self, pk: &Pk, ip: Ipv4Addr, ver: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET last_ip = ?2, last_seen_ms = ?3, agent_ver = ?4 WHERE agent_pk = ?1",
+            params![pk.as_str(), ip.to_string(), now_ms(), ver],
+        )?;
+        Ok(())
+    }
+
+    /// Room, state and name together.
+    pub fn move_agent(&self, pk: &Pk, room_id: Uuid, state: &str, name: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4 WHERE agent_pk = ?1",
+            params![pk.as_str(), room_id.to_string(), state, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn approve_agent(&self, pk: &Pk, name: &str, doc: &SignedDoc) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET state = 'active', pc_name = ?2, membership_doc = ?3
+             WHERE agent_pk = ?1",
+            params![pk.as_str(), name, serde_json::to_string(doc)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_agent_state(&self, pk: &Pk, state: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET state = ?2 WHERE agent_pk = ?1",
+            [pk.as_str(), state],
+        )?;
+        Ok(())
+    }
+
+    pub fn rename_agent(&self, pk: &Pk, name: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET pc_name = ?2 WHERE agent_pk = ?1",
+            [pk.as_str(), name],
+        )?;
+        Ok(())
+    }
+
+    // ---- lessons ----
+
+    pub fn lesson_started(&self, lesson_id: Uuid, room_id: Uuid, at_ms: i64) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO lessons (lesson_id, room_id, started_ms) VALUES (?1, ?2, ?3)",
+            params![lesson_id.to_string(), room_id.to_string(), at_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn lesson_ended(&self, lesson_id: Uuid, at_ms: i64) -> Result<()> {
+        self.conn().execute(
+            "UPDATE lessons SET ended_ms = ?2 WHERE lesson_id = ?1",
+            params![lesson_id.to_string(), at_ms],
+        )?;
+        Ok(())
+    }
+
+    // ---- manual address ranges ----
+
+    pub fn scan_ranges(&self, room_id: Uuid) -> Result<Vec<String>> {
+        let text = self.meta(&scan_key(room_id))?;
+        Ok(text
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_scan_ranges(&self, room_id: Uuid, ranges: &[String]) -> Result<()> {
+        self.set_meta(&scan_key(room_id), &serde_json::to_string(ranges)?)
+    }
+}
+
+fn scan_key(room_id: Uuid) -> String {
+    format!("scan_ranges_{room_id}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TempDir;
+
+    #[test]
+    fn migration_of_an_empty_database_and_reopening() {
+        let dir = TempDir::new();
+        let path = dir.path().join("t.sqlite");
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("1"));
+        db.set_meta("a", "1").unwrap();
+        db.set_meta("a", "2").unwrap();
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
+        assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
+    }
+
+    #[test]
+    fn backup_goes_stale_after_a_change() {
+        let dir = TempDir::new();
+        let db = Db::open(&dir.path().join("t.sqlite")).unwrap();
+        assert!(!db.backup_stale().unwrap());
+        for _ in 0..3 {
+            db.mark_changed().unwrap();
+            assert!(db.backup_stale().unwrap());
+            db.mark_backup().unwrap();
+            assert!(!db.backup_stale().unwrap());
+        }
+    }
+}
