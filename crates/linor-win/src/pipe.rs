@@ -174,10 +174,29 @@ mod tests {
         format!(r"\\.\pipe\linor-test-{tag}-{}", std::process::id())
     }
 
+    /// The student's rights are enough to talk, but not to pose as the agent (B.3).
     #[tokio::test]
-    async fn interactive_client_reads_and_writes() {
+    async fn interactive_user_can_only_be_a_client() {
+        let name = name("iu");
+        let sd = SecurityDescriptor::from_sddl(SDDL_UI).unwrap();
+        let mut server = instance(&name, &sd, true).unwrap();
+        let mut client = PipeClient::connect(&name).unwrap();
+        server.connect().await.unwrap();
+        client.write_all(b"ping").await.unwrap();
+        let mut buf = [0u8; 4];
+        server.read_exact(&mut buf).await.unwrap();
+        server.write_all(b"pong").await.unwrap();
+        client.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"pong");
+        assert!(instance(&name, &sd, false).is_err());
+    }
+
+    #[tokio::test]
+    async fn clients_are_accepted_one_after_another() {
         let name = name("rw");
-        let mut server = PipeServer::create(&name, SDDL_UI).unwrap();
+        // The agent is SYSTEM; the account of the test needs its right to open instances.
+        let sddl = format!("{SDDL_UI}(A;;GA;;;OW)");
+        let mut server = PipeServer::create(&name, &sddl).unwrap();
         for _ in 0..2 {
             let mut client = PipeClient::connect(&name).unwrap();
             let mut conn = server.accept().await.unwrap();

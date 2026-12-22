@@ -49,9 +49,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.9.11 | `power` kechikishi ko'rsatilmagan | 30 soniya | o'quvchi ogohlantirishni ko'rib, ishini saqlab ulgursin |
 | 1.9.14 | `<prefiks>-01`, `-02` … | xonada band nomlar tashlab ketiladi | ikki kompyuter bir xil nom olmasin |
 | 1.9.18 | soxta agent | haqiqiy agent yadrosi (`linor-agent` kutubxonasi) loopback'da | protokolning ikki tomoni birga tekshiriladi |
+| 1.10.1 | — | `.github/workflows/windows.yml` | paketlar va testlar haqiqiy Windows'da, MSVC bilan yuradi (loyiha egasi roziligi bilan) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
-- Pipe nomini birinchi nusxa bayrog'i bilan band qilish (`taken_name_is_an_error` testi Wine'da o'tmaydi, u `--skip` qilinadi).
+- Pipe nomini birinchi nusxa bayrog'i bilan band qilish va pipe ACL'i (`taken_name_is_an_error`, `interactive_user_can_only_be_a_client` testlari Wine'da `--skip` qilinadi; haqiqiy Windows'da GitHub Actions tekshiradi).
 - 0-sessiya va SYSTEM akkaunti: helper serverni tekshirganda ulanishni rad etadi, bu to'g'ri xulq. Qulf oqimi tekshiruvsiz vaqtinchalik helper bilan sinaldi.
 - `SwitchDesktop`, Keyboard Filter, firewall, ACL.
