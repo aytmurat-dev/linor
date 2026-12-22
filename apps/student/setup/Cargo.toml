@@ -1,0 +1,19 @@
+[package]
+name = "linor-student-setup"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+linor-core = { path = "../../../crates/linor-core" }
+semver = "1"
+serde_json = "1.0.157"
+zip = { version = "8", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+linor-win = { path = "../../../crates/linor-win" }
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+uuid = { version = "1.29.3", features = ["v4"] }

@@ -2,9 +2,8 @@
 
 use crate::app::lock;
 use crate::supervisor::{decide, Action, Role, RoleState};
-use anyhow::Result;
-use linor_core::consts::{BIN_DIR, HELPER_EXE, STUDENT_UI_EXE};
-use linor_win::process::{kill_pid, list_processes, process_exe_path, ChildProcess};
+use linor_core::consts::{HELPER_EXE, STUDENT_UI_EXE};
+use linor_win::process::{process_exe_path, ChildProcess};
 use linor_win::session::{active_session, spawn_as_system_in_session, spawn_as_user};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -117,30 +116,6 @@ impl Children {
         slots.helper.stop();
         slots.ui.stop();
     }
-}
-
-/// Stops the helper and UI processes left by a previous agent. Only programs from
-/// `bin\` of the data directory are touched.
-pub fn stop_leftovers(data_dir: &Path) -> Result<()> {
-    let bin = data_dir.join(BIN_DIR).to_string_lossy().to_lowercase() + "\\";
-    for (pid, name) in list_processes()? {
-        let known = [HELPER_EXE, STUDENT_UI_EXE]
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(&name));
-        if !known {
-            continue;
-        }
-        let Ok(path) = process_exe_path(pid) else {
-            continue;
-        };
-        if path.to_string_lossy().to_lowercase().starts_with(&bin) {
-            tracing::info!(pid, name, "stopping a process of the previous agent");
-            if let Err(e) = kill_pid(pid) {
-                tracing::error!(pid, "cannot stop: {e}");
-            }
-        }
-    }
-    Ok(())
 }
 
 pub async fn supervise(children: Arc<Children>) {

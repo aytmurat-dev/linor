@@ -68,6 +68,11 @@ fn set_acl(root: &Path) -> Result<()> {
     )
 }
 
+/// Makes the Administrators group the owner, whatever account created the directory.
+pub fn set_admin_owner(path: &Path) -> Result<()> {
+    icacls(path, &["/setowner", &format!("*{SID_ADMINS}")])
+}
+
 fn icacls(path: &Path, args: &[&str]) -> Result<()> {
     let path = path.display().to_string();
     let mut all = vec![path.as_str()];

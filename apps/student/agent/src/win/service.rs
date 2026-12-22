@@ -3,17 +3,19 @@
 use crate::app::{App, Config, VERSION};
 use crate::run::Agent;
 use crate::state;
-use crate::win::children::{stop_leftovers, supervise, Children};
+use crate::win::children::{supervise, Children};
 use crate::win::ensure::ensure_loop;
 use crate::win::links::{Check, Pipes};
 use crate::win::WindowsPlatform;
 use anyhow::{Context, Result};
-use linor_core::consts::{AGENT_DB_FILE, DB_DIR, LOGS_DIR, STOP_EVENT};
+use linor_core::consts::{
+    AGENT_DB_FILE, BIN_DIR, DB_DIR, HELPER_EXE, LOGS_DIR, STOP_EVENT, STUDENT_UI_EXE,
+};
 use linor_core::time::now_ms;
 use linor_store::Db;
 use linor_win::event::NamedEvent;
 use linor_win::paths::{data_dir, ensure_data_dirs};
-use linor_win::process::process_exe_path;
+use linor_win::process::{process_exe_path, stop_programs_in};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,8 +55,11 @@ fn start() -> Result<()> {
 async fn serve(app: Arc<App>) -> Result<()> {
     let own = process_exe_path(std::process::id())?;
     let dir = own.parent().context("directory of the agent")?;
-    if let Err(e) = stop_leftovers(&app.cfg.data_dir) {
-        tracing::error!("old processes: {e:#}");
+    if let Err(e) = stop_programs_in(
+        &app.cfg.data_dir.join(BIN_DIR),
+        &[HELPER_EXE, STUDENT_UI_EXE],
+    ) {
+        tracing::error!("old processes: {e}");
     }
     let pipes = Pipes::create().context("pipes")?;
     let children = Arc::new(Children::new(dir, &pipes.helper_name, &pipes.ui_name));

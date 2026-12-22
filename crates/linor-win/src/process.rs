@@ -2,7 +2,7 @@
 
 use crate::error::{Ctx, Result};
 use crate::util::{from_wide, OwnedHandle};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Security::{
@@ -153,10 +153,33 @@ pub fn list_processes() -> Result<Vec<(u32, String)>> {
     Ok(out)
 }
 
-pub fn kill_pid(pid: u32) -> Result<()> {
+fn kill_pid(pid: u32) -> Result<()> {
     let process = open_process(pid, PROCESS_TERMINATE)?;
     // SAFETY: the handle was opened with terminate rights.
     unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
+}
+
+/// Terminates the programs called `names` whose files are inside `dir`. Returns their count.
+pub fn stop_programs_in(dir: &Path, names: &[&str]) -> Result<usize> {
+    let prefix = dir.to_string_lossy().to_lowercase() + "\\";
+    let mut stopped = 0;
+    for (pid, name) in list_processes()? {
+        if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        // A process that ended meanwhile has no path.
+        let Ok(path) = process_exe_path(pid) else {
+            continue;
+        };
+        if path.to_string_lossy().to_lowercase().starts_with(&prefix) {
+            tracing::info!(pid, name, "stopping an old process");
+            match kill_pid(pid) {
+                Ok(()) => stopped += 1,
+                Err(e) => tracing::error!(pid, "cannot stop: {e}"),
+            }
+        }
+    }
+    Ok(stopped)
 }
 
 /// DLLs are loaded only from System32 from now on.
