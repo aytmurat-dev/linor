@@ -1,4 +1,12 @@
 {
   "name": "linor",
-  "private": true
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
 }

@@ -1,9 +1,11 @@
 #![forbid(unsafe_code)]
 //! Build and packaging tasks (`cargo xtask <command>`).
 
+mod gen_ts;
+
+use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "xtask")]
@@ -33,8 +35,18 @@ enum Cmd {
     Translit,
 }
 
-fn main() -> ExitCode {
-    let _ = Cli::parse();
-    eprintln!("not implemented yet");
-    ExitCode::from(1)
+/// Repository root: the parent of this crate.
+fn repo_root() -> Result<PathBuf> {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .map(Path::to_path_buf)
+        .context("repository root")
+}
+
+fn main() -> Result<()> {
+    let root = repo_root()?;
+    match Cli::parse().cmd {
+        Cmd::GenTs => gen_ts::run(&root),
+        _ => bail!("not implemented yet"),
+    }
 }

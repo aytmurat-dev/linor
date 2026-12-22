@@ -24,3 +24,6 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 
 | Point | Hujjatdagi | Ishlatilgan | Sabab |
 | --- | --- | --- | --- |
+| 1.1.4 | `rand::rngs::OsRng` | `rand::rngs::SysRng` | rand 0.10 da nomi o'zgargan, xulqi bir xil |
+| 1.1.8 | `lock`: `on`, `title`, `text` | qo'shimcha `pc_name` maydoni | 1.5.8 qulf ekranida `pc_name`ni talab qiladi (A.3.4) |
+| 1.1.11 | eng yangi `typescript` (7.x) | `typescript` 6.0.x | `typescript-eslint` TypeScript 7 ni qo'llamaydi |
