@@ -1,9 +1,16 @@
-import { LANGS, t, TextField, type TextKey } from "@linor/ui-kit";
+import { LANGS, t, TextField, type Lang, type TextKey } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ConfirmModal } from "./ConfirmModal";
 import { SelectField } from "./SelectField";
+
+const LANG_NAMES: Record<Lang, TextKey> = {
+  "uz-Latn": "lang.uz_latn",
+  "uz-Cyrl": "lang.uz_cyrl",
+  kaa: "lang.kaa",
+  ru: "lang.ru",
+};
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const { settings, run, refresh } = useStore();
@@ -30,7 +37,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         label={t("settings.lang")}
         value={lang}
         onChange={setLang}
-        options={LANGS.map((l) => ({ value: l, text: t(`lang.${l}` satisfies TextKey) }))}
+        options={LANGS.map((l) => ({ value: l, text: t(LANG_NAMES[l]) }))}
       />
       <TextField
         className="mt-3"
