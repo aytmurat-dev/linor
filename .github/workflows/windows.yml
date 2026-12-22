@@ -1,0 +1,53 @@
+# Checks and release packages on real Windows with the MSVC toolchain.
+name: windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/optimistic-mendel-2xref2"]
+    paths-ignore: ["docs/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          npm install --global pnpm@10.28.0
+          pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Checks (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/check.ps1
+      - name: Packages
+        if: ${{ !cancelled() }}
+        run: |
+          cargo xtask package-student
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo xtask package-teacher
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: packages
+          path: |
+            dist/student/*.exe
+            dist/teacher/*.exe
+          retention-days: 14
