@@ -1,6 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "xtask"]
+members = [
+  "crates/*",
+  "xtask",
+  "apps/student/launcher",
+  "apps/student/agent",
+]
 exclude = ["spikes"]
 
 [workspace.package]

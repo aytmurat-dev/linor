@@ -1,0 +1,55 @@
+#![forbid(unsafe_code)]
+//! Windows service that keeps the agent running.
+
+#[cfg_attr(not(windows), allow(dead_code))]
+mod backoff;
+#[cfg(windows)]
+mod service;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+#[derive(Parser)]
+#[command(name = "linor-launcher")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Run as the service (started by the service manager).
+    Service,
+    /// Register the service.
+    InstallService,
+    /// Stop and delete the service.
+    RemoveService,
+    /// Print the version.
+    Version,
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().cmd {
+        Cmd::Version => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        cmd => run(&cmd),
+    }
+}
+
+#[cfg(windows)]
+fn run(cmd: &Cmd) -> Result<()> {
+    match cmd {
+        Cmd::Service => service::run()?,
+        Cmd::InstallService => linor_win::service::install(&std::env::current_exe()?)?,
+        Cmd::RemoveService => linor_win::service::remove(std::time::Duration::from_secs(20))?,
+        Cmd::Version => {}
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn run(_cmd: &Cmd) -> Result<()> {
+    anyhow::bail!("this program runs only on Windows")
+}

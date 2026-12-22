@@ -1577,6 +1577,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "linor-agent"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "linor-core",
+ "linor-net",
+ "linor-store",
+ "linor-win",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "linor-core"
 version = "0.0.0"
 dependencies = [
@@ -1595,6 +1612,17 @@ dependencies = [
  "tracing-subscriber",
  "ts-rs",
  "uuid",
+]
+
+[[package]]
+name = "linor-launcher"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "linor-core",
+ "linor-win",
+ "tracing",
 ]
 
 [[package]]
@@ -1629,6 +1657,16 @@ dependencies = [
 [[package]]
 name = "linor-win"
 version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "linor-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows",
+ "windows-service",
+]
 
 [[package]]
 name = "litemap"
@@ -3705,6 +3743,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a02baed928b12dbc90e3a37d1504af179d275e13427510f6bcded0607c9251a7"
 dependencies = [
  "windows-link 0.101.0",
+]
+
+[[package]]
+name = "windows-service"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "857224b3b211c6f3616921f081ee54721ee3ad2ace2fac6a6337e032f7b4dcf2"
+dependencies = [
+ "bitflags",
+ "widestring",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

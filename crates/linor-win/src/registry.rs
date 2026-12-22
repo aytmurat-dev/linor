@@ -1,0 +1,204 @@
+//! `HKEY_LOCAL_MACHINE` values, always in the 64-bit view.
+
+use crate::error::{Ctx, Result};
+use crate::util::{from_wide, wide};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
+    RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD,
+    REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE,
+    RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+};
+
+struct Key(HKEY);
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        // SAFETY: this value owns the key handle and it is closed only here.
+        unsafe {
+            let _ = RegCloseKey(self.0);
+        }
+    }
+}
+
+fn missing(e: WIN32_ERROR) -> bool {
+    e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND
+}
+
+fn create(path: &str) -> Result<Key> {
+    let path = wide(path);
+    let mut key = HKEY::default();
+    // SAFETY: `path` is zero-terminated and `key` receives the new handle.
+    unsafe {
+        RegCreateKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(path.as_ptr()),
+            None,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            None,
+            &mut key,
+            None,
+        )
+    }
+    .ok()
+    .ctx("RegCreateKeyExW")?;
+    Ok(Key(key))
+}
+
+fn set(path: &str, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
+    let key = create(path)?;
+    let name = wide(name);
+    // SAFETY: the key is open and `name` is zero-terminated.
+    unsafe { RegSetValueExW(key.0, PCWSTR(name.as_ptr()), None, kind, Some(data)) }
+        .ok()
+        .ctx("RegSetValueExW")
+}
+
+fn get(path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u8>>> {
+    let (path, name) = (wide(path), wide(name));
+    let mut size = 0u32;
+    let mut data: Vec<u8> = Vec::new();
+    // First call asks for the size, the second one reads. A value that grows in between
+    // is reported as an error and simply retried by the caller's next cycle.
+    for round in 0..2 {
+        let buf = (round == 1).then(|| data.as_mut_ptr().cast());
+        // SAFETY: strings are zero-terminated; `data` holds `size` bytes in the second round.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                PCWSTR(path.as_ptr()),
+                PCWSTR(name.as_ptr()),
+                flags | RRF_SUBKEY_WOW6464KEY,
+                None,
+                buf,
+                Some(&mut size),
+            )
+        };
+        if missing(status) {
+            return Ok(None);
+        }
+        status.ok().ctx("RegGetValueW")?;
+        data.resize(size as usize, 0);
+    }
+    Ok(Some(data))
+}
+
+fn to_u16(bytes: &[u8]) -> Vec<u16> {
+    bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect()
+}
+
+fn to_bytes(text: &[u16]) -> Vec<u8> {
+    text.iter().flat_map(|c| c.to_le_bytes()).collect()
+}
+
+pub fn get_string(path: &str, name: &str) -> Result<Option<String>> {
+    Ok(get(path, name, RRF_RT_REG_SZ)?.map(|b| from_wide(&to_u16(&b))))
+}
+
+pub fn set_string(path: &str, name: &str, value: &str) -> Result<()> {
+    set(path, name, REG_SZ, &to_bytes(&wide(value)))
+}
+
+pub fn get_dword(path: &str, name: &str) -> Result<Option<u32>> {
+    Ok(get(path, name, RRF_RT_REG_DWORD)?
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes))
+}
+
+pub fn set_dword(path: &str, name: &str, value: u32) -> Result<()> {
+    set(path, name, REG_DWORD, &value.to_le_bytes())
+}
+
+/// Missing value reads as an empty list.
+pub fn get_multi_string(path: &str, name: &str) -> Result<Vec<String>> {
+    let bytes = get(path, name, RRF_RT_REG_MULTI_SZ)?.unwrap_or_default();
+    Ok(to_u16(&bytes)
+        .split(|c| *c == 0)
+        .filter(|s| !s.is_empty())
+        .map(String::from_utf16_lossy)
+        .collect())
+}
+
+pub fn set_multi_string(path: &str, name: &str, values: &[String]) -> Result<()> {
+    let mut data: Vec<u16> = values
+        .iter()
+        .filter(|v| !v.is_empty())
+        .flat_map(wide)
+        .collect();
+    data.push(0);
+    set(path, name, REG_MULTI_SZ, &to_bytes(&data))
+}
+
+/// Deletes one value; a missing value is not an error.
+pub fn delete_value(path: &str, name: &str) -> Result<()> {
+    let (path, name) = (wide(path), wide(name));
+    let mut key = HKEY::default();
+    // SAFETY: `path` is zero-terminated and `key` receives the handle.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(path.as_ptr()),
+            None,
+            KEY_SET_VALUE | KEY_WOW64_64KEY,
+            &mut key,
+        )
+    };
+    if missing(status) {
+        return Ok(());
+    }
+    status.ok().ctx("RegOpenKeyExW")?;
+    let key = Key(key);
+    // SAFETY: the key is open and `name` is zero-terminated.
+    let status = unsafe { RegDeleteValueW(key.0, PCWSTR(name.as_ptr())) };
+    if missing(status) {
+        return Ok(());
+    }
+    status.ok().ctx("RegDeleteValueW")
+}
+
+/// Deletes a key with everything below it; a missing key is not an error.
+/// Linor programs are 64-bit, so the default view is the 64-bit one.
+pub fn delete_tree(path: &str) -> Result<()> {
+    let path = wide(path);
+    // SAFETY: `path` is zero-terminated.
+    let status = unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, PCWSTR(path.as_ptr())) };
+    if missing(status) {
+        return Ok(());
+    }
+    status.ok().ctx("RegDeleteTreeW")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_round_trip() {
+        let key = format!("SOFTWARE\\LinorTest{}", std::process::id());
+        if set_string(&key, "s", "salom ў").is_err() {
+            eprintln!("skipped: no administrator rights");
+            return;
+        }
+        assert_eq!(get_string(&key, "s").unwrap().as_deref(), Some("salom ў"));
+        assert_eq!(get_string(&key, "none").unwrap(), None);
+        set_dword(&key, "d", 7).unwrap();
+        assert_eq!(get_dword(&key, "d").unwrap(), Some(7));
+        let list = vec!["10.0.0.0/8".to_owned(), "fe80::/10".to_owned()];
+        set_multi_string(&key, "m", &list).unwrap();
+        assert_eq!(get_multi_string(&key, "m").unwrap(), list);
+        set_multi_string(&key, "m", &[]).unwrap();
+        assert!(get_multi_string(&key, "m").unwrap().is_empty());
+        delete_value(&key, "d").unwrap();
+        delete_value(&key, "d").unwrap();
+        assert_eq!(get_dword(&key, "d").unwrap(), None);
+        delete_tree(&key).unwrap();
+        delete_tree(&key).unwrap();
+        assert_eq!(get_string(&key, "s").unwrap(), None);
+    }
+}
