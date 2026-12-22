@@ -186,15 +186,22 @@ fn run_lock(shared: &Shared) -> Result<()> {
 
     // SAFETY: this thread has no windows yet, so its desktop may change.
     unsafe { SetThreadDesktop(locked.0) }.ctx("SetThreadDesktop")?;
-    let result = lock_loop(shared, &locked);
-    // SAFETY: both desktops are open and the window is already destroyed.
+    let result = lock_loop(shared, &locked, &user);
+    if result.is_err() {
+        leave(&user);
+    }
+    // SAFETY: the window is already destroyed, so the thread may change its desktop.
     unsafe {
-        if let Err(e) = SwitchDesktop(user.0) {
-            tracing::error!("cannot return to the user desktop: {e}");
-        }
         let _ = SetThreadDesktop(own);
     }
     result
+}
+
+fn leave(user: &Desktop) {
+    // SAFETY: the desktop is open.
+    if let Err(e) = unsafe { SwitchDesktop(user.0) } {
+        tracing::error!("cannot return to the user desktop: {e}");
+    }
 }
 
 fn metrics() -> [i32; 4] {
@@ -278,7 +285,7 @@ thread_local! {
     static TEXT: RefCell<LockText> = RefCell::new(LockText::default());
 }
 
-fn lock_loop(shared: &Shared, desktop: &Desktop) -> Result<()> {
+fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
     let update_text = || {
         let new = shared.text.lock().unwrap_or_else(PoisonError::into_inner);
         TEXT.with_borrow_mut(|old| {
@@ -316,6 +323,8 @@ fn lock_loop(shared: &Shared, desktop: &Desktop) -> Result<()> {
             }
         }
     }
+    // The user sees the desktop at once, before the window is destroyed.
+    leave(user);
     Ok(())
 }
 

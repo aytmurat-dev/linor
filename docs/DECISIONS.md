@@ -28,3 +28,16 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.1.8 | `lock`: `on`, `title`, `text` | qo'shimcha `pc_name` maydoni | 1.5.8 qulf ekranida `pc_name`ni talab qiladi (A.3.4) |
 | 1.1.11 | eng yangi `typescript` (7.x) | `typescript` 6.0.x | `typescript-eslint` TypeScript 7 ni qo'llamaydi |
 | 1.2.2 | iroh 1.x | `=1.7.0`, `default-features = false`, `tls-ring` | Stage 0.2 o'tkazilmagan; `clear_ip_transports`, `bind_addr`, `RelayMode::Disabled` loopback testlarida tekshirildi |
+| 1.3.2, B.7 | eng yangi `windows` | `windows` 0.62.2 | iroh ishlatadigan versiya bilan bir xil, ikki nusxa yig'ilmaydi |
+| 1.3.6 | hodisa yaratiladi | hodisa allaqachon bo'lsa, avval eski agentga to'xtash signali beriladi | yiqilgan launcher'dan qolgan agent portlarni band qilib turmasin |
+| 1.4.4 | egalik xatosi | `lesson.renew` dars yo'qligida `not_found` qaytaradi, boshqa buyruqlar `not_owner` | 1.9.7 o'qituvchi dasturi qayta egallashi uchun shu farqqa tayanadi |
+| 1.5.4 | — | agent to'xtaganda helper va UI ham yopiladi | aks holda `bin\<versiya>` fayllari band bo'lib qoladi |
+| 1.5.9 | `Id`lar `kf-ids.json`dan | Microsoft hujjatidagi nomlar | Stage 0.4 o'tkazilmagan; tizim bilmagan `Id` logga yoziladi |
+| 1.5.12 | `logoff` | `delay_s`ni agentning o'zi kutadi | Windows'da kechiktirilgan logoff yo'q |
+| 1.5.14 | helper fayl ochmaydi | helper'da log yo'q | point talabi |
+
+## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
+
+- Pipe nomini birinchi nusxa bayrog'i bilan band qilish (`taken_name_is_an_error` testi Wine'da o'tmaydi, u `--skip` qilinadi).
+- 0-sessiya va SYSTEM akkaunti: helper serverni tekshirganda ulanishni rad etadi, bu to'g'ri xulq. Qulf oqimi tekshiruvsiz vaqtinchalik helper bilan sinaldi.
+- `SwitchDesktop`, Keyboard Filter, firewall, ACL.
