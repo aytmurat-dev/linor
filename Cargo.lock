@@ -3824,7 +3824,11 @@ dependencies = [
  "anyhow",
  "clap",
  "linor-core",
+ "linor-net",
+ "serde_json",
+ "tokio",
  "ts-rs",
+ "uuid",
 ]
 
 [[package]]

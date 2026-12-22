@@ -1,0 +1,178 @@
+//! `cargo xtask dev`: development-only commands that act as an organization and a teacher.
+
+use anyhow::{ensure, Context, Result};
+use clap::{Subcommand, ValueEnum};
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
+use linor_core::crypto::{KeyPair, Pk};
+use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
+use linor_core::proto::{valid_pc_name, HelloArgs, HelloData};
+use linor_core::time::now_ms;
+use linor_net::endpoint::{build_lan_endpoint, lan_addr};
+use linor_net::rpc::{RpcClient, RpcError};
+use serde_json::Value;
+use std::fs;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+const ORG_KEY: &str = "org.key";
+const TEACHER_KEY: &str = "teacher.key";
+const PERMIT: &str = "permit.json";
+const ROOM: &str = "room.lnrroom";
+
+#[derive(Subcommand)]
+pub enum DevCmd {
+    /// Create an organization key, a teacher key, a permit and a room document.
+    OrgNew {
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Print a membership document for an agent.
+    Membership {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        name: String,
+    },
+    /// Send `hello` and one command to an agent.
+    Call {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        addr: SocketAddr,
+        #[arg(long)]
+        agent: String,
+        #[arg(long, value_enum, default_value = "session")]
+        alpn: Alpn,
+        #[arg(long)]
+        op: String,
+        /// JSON text, or `@file` to read it from a file.
+        #[arg(long, default_value = "{}")]
+        args: String,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Alpn {
+    Session,
+    Admin,
+}
+
+pub fn run(cmd: DevCmd) -> Result<()> {
+    match cmd {
+        DevCmd::OrgNew { out } => org_new(&out),
+        DevCmd::Membership { org, agent, name } => membership(&org, &agent, &name),
+        DevCmd::Call {
+            org,
+            addr,
+            agent,
+            alpn,
+            op,
+            args,
+        } => call(&org, addr, &agent, alpn, &op, &args),
+    }
+}
+
+fn org_new(out: &Path) -> Result<()> {
+    ensure!(
+        !out.join(ORG_KEY).exists(),
+        "{} already holds an organization",
+        out.display()
+    );
+    fs::create_dir_all(out)?;
+    let org = KeyPair::generate()?;
+    let teacher = KeyPair::generate()?;
+    let now = now_ms();
+    let permit = PermitDoc {
+        serial: Uuid::new_v4(),
+        holder_pk: teacher.public(),
+        holder_name: "Dev Teacher".into(),
+        roles: vec![Role::Teacher, Role::Admin],
+        rooms: vec!["*".into()],
+        not_before_ms: now - 86_400_000,
+        not_after_ms: now + 315_360_000_000,
+    };
+    let room = RoomDoc {
+        org_pk: org.public(),
+        org_name: "Dev Org".into(),
+        room_id: Uuid::new_v4(),
+        room_name: "Dev Room".into(),
+        relay_url: None,
+        created_ms: now,
+    };
+    fs::write(out.join(ORG_KEY), org.seed_hex())?;
+    fs::write(out.join(TEACHER_KEY), teacher.seed_hex())?;
+    let permit = sign_doc(DocKind::Permit, &permit, &org, None)?;
+    fs::write(out.join(PERMIT), serde_json::to_vec_pretty(&permit)?)?;
+    let room = sign_doc(DocKind::Room, &room, &org, None)?;
+    fs::write(out.join(ROOM), serde_json::to_vec_pretty(&room)?)?;
+    println!(
+        "created {ORG_KEY}, {TEACHER_KEY}, {PERMIT}, {ROOM} in {}",
+        out.display()
+    );
+    Ok(())
+}
+
+fn read_key(path: PathBuf) -> Result<KeyPair> {
+    let text = fs::read_to_string(&path).with_context(|| path.display().to_string())?;
+    Ok(KeyPair::from_seed_hex(&text)?)
+}
+
+fn read_doc(path: PathBuf) -> Result<SignedDoc> {
+    let bytes = fs::read(&path).with_context(|| path.display().to_string())?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn membership(org: &Path, agent: &str, name: &str) -> Result<()> {
+    ensure!(valid_pc_name(name), "invalid computer name: {name}");
+    let key = read_key(org.join(ORG_KEY))?;
+    let room = read_doc(org.join(ROOM))?.verified_room()?;
+    let payload = MembershipDoc {
+        room_id: room.room_id,
+        agent_pk: Pk::new(agent)?,
+        pc_name: name.to_owned(),
+        approved_ms: now_ms(),
+    };
+    let doc = sign_doc(DocKind::Membership, &payload, &key, None)?;
+    println!("{}", serde_json::to_string(&doc)?);
+    Ok(())
+}
+
+fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &str) -> Result<()> {
+    let teacher = read_key(org.join(TEACHER_KEY))?;
+    let permit = read_doc(org.join(PERMIT))?;
+    let args: Value = match args.strip_prefix('@') {
+        Some(file) => serde_json::from_slice(&fs::read(file).context(file.to_owned())?)?,
+        None => serde_json::from_str(args).context("--args is not JSON")?,
+    };
+    let target = lan_addr(&Pk::new(agent)?, addr)?;
+    let alpn = match alpn {
+        Alpn::Session => ALPN_SESSION,
+        Alpn::Admin => ALPN_ADMIN,
+    };
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let endpoint = build_lan_endpoint(&teacher.seed(), 0).await?;
+        let rpc = RpcClient::connect(&endpoint, target, alpn).await?;
+        let hello = HelloArgs {
+            permit,
+            app_ver: env!("CARGO_PKG_VERSION").into(),
+            lang: linor_core::consts::DEFAULT_LANG.into(),
+        };
+        let hello: HelloData = rpc.call("hello", &hello).await?;
+        println!("hello: {}", serde_json::to_string_pretty(&hello)?);
+        if op != "hello" {
+            match rpc.call::<Value>(op, &args).await {
+                Ok(data) => println!("{op}: {}", serde_json::to_string_pretty(&data)?),
+                Err(RpcError::Remote { code, msg, extra }) => {
+                    println!("{op}: error {} ({msg}) {extra:?}", code.as_str());
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        rpc.close();
+        endpoint.close().await;
+        Ok(())
+    })
+}

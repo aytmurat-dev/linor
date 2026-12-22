@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Build and packaging tasks (`cargo xtask <command>`).
 
+mod dev;
 mod gen_ts;
 
 use anyhow::{bail, Context, Result};
@@ -33,6 +34,9 @@ enum Cmd {
     SetVersion { version: String },
     /// Generate uz-Cyrl.json from uz-Latn.json.
     Translit,
+    /// Development-only commands.
+    #[command(subcommand)]
+    Dev(dev::DevCmd),
 }
 
 /// Repository root: the parent of this crate.
@@ -47,6 +51,7 @@ fn main() -> Result<()> {
     let root = repo_root()?;
     match Cli::parse().cmd {
         Cmd::GenTs => gen_ts::run(&root),
+        Cmd::Dev(cmd) => dev::run(cmd),
         _ => bail!("not implemented yet"),
     }
 }
