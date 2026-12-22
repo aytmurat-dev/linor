@@ -1,0 +1,103 @@
+//! Network interfaces of this computer.
+
+use crate::error::{Result, WinError};
+use std::net::Ipv4Addr;
+use windows::Win32::Foundation::{
+    ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, ERROR_SUCCESS, WIN32_ERROR,
+};
+use windows::Win32::NetworkManagement::IpHelper::{
+    GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
+    IP_ADAPTER_ADDRESSES_LH,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ipv4Interface {
+    pub addr: Ipv4Addr,
+    /// Directed broadcast address of its network.
+    pub broadcast: Ipv4Addr,
+}
+
+fn broadcast(addr: Ipv4Addr, prefix: u8) -> Ipv4Addr {
+    let host_bits = u32::MAX.checked_shr(prefix.into()).unwrap_or(0);
+    Ipv4Addr::from(u32::from(addr) | host_bits)
+}
+
+/// Addresses of every interface that is up, without loopback.
+pub fn ipv4_interfaces() -> Result<Vec<Ipv4Interface>> {
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    // The list can grow between two calls, so a few attempts are made.
+    for _ in 0..4 {
+        // `u64` elements give the alignment that the structures need.
+        let mut buf = vec![0u64; size.div_ceil(8) as usize];
+        let head = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        // SAFETY: `buf` holds at least `size` bytes.
+        let code =
+            unsafe { GetAdaptersAddresses(AF_INET.0.into(), flags, None, Some(head), &mut size) };
+        match WIN32_ERROR(code) {
+            // SAFETY: the call succeeded, so `buf` holds a valid list that lives long enough.
+            ERROR_SUCCESS => return Ok(unsafe { collect(head) }),
+            ERROR_NO_DATA => return Ok(Vec::new()),
+            ERROR_BUFFER_OVERFLOW => {}
+            e => return Err(WinError::Other(format!("GetAdaptersAddresses: {}", e.0))),
+        }
+    }
+    Err(WinError::Other(
+        "GetAdaptersAddresses: list keeps growing".into(),
+    ))
+}
+
+/// # Safety
+/// `adapter` must be null or the head of a list filled by `GetAdaptersAddresses`.
+unsafe fn collect(mut adapter: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Ipv4Interface> {
+    let mut out = Vec::new();
+    // SAFETY: the system links the entries with valid pointers and ends both lists with
+    // null; the family is checked before the address is read as SOCKADDR_IN.
+    unsafe {
+        while let Some(a) = adapter.as_ref() {
+            let mut unicast = a.FirstUnicastAddress;
+            while let Some(u) = unicast.as_ref() {
+                let sockaddr = u.Address.lpSockaddr;
+                if a.OperStatus == IfOperStatusUp
+                    && !sockaddr.is_null()
+                    && (*sockaddr).sa_family == AF_INET
+                {
+                    let raw = (*sockaddr.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr;
+                    let addr = Ipv4Addr::from(raw.to_ne_bytes());
+                    if !addr.is_loopback() {
+                        out.push(Ipv4Interface {
+                            addr,
+                            broadcast: broadcast(addr, u.OnLinkPrefixLength),
+                        });
+                    }
+                }
+                unicast = u.Next;
+            }
+            adapter = a.Next;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broadcast_address() {
+        let ip = |s: &str| s.parse::<Ipv4Addr>().unwrap();
+        assert_eq!(broadcast(ip("192.168.1.20"), 24), ip("192.168.1.255"));
+        assert_eq!(broadcast(ip("10.1.5.20"), 22), ip("10.1.7.255"));
+        assert_eq!(broadcast(ip("10.0.0.1"), 32), ip("10.0.0.1"));
+        assert_eq!(broadcast(ip("10.0.0.1"), 0), ip("255.255.255.255"));
+    }
+
+    #[test]
+    fn interfaces_are_listed() {
+        for i in ipv4_interfaces().unwrap() {
+            assert!(!i.addr.is_loopback());
+        }
+    }
+}
