@@ -1,0 +1,63 @@
+//! State files: atomic writes and optional JSON reads.
+
+use crate::error::Result;
+use serde::de::DeserializeOwned;
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().map(OsString::from).unwrap_or_default();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// Writes `<name>.tmp` in the same directory, then renames it over `path`.
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = with_suffix(path, ".tmp");
+    let mut file = File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Returns `None` when the file does not exist.
+pub fn read_json_opt<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Moves a damaged file aside as `<name>.bad`.
+pub fn mark_bad(path: &Path) -> Result<()> {
+    fs::rename(path, with_suffix(path, ".bad"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[test]
+    fn atomic_write_replaces_and_leaves_no_tmp() {
+        let dir = std::env::temp_dir().join(format!("linor-core-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.json");
+        assert_eq!(read_json_opt::<u32>(&file).unwrap(), None);
+        atomic_write(&file, b"1").unwrap();
+        atomic_write(&file, b"2").unwrap();
+        assert_eq!(read_json_opt::<u32>(&file).unwrap(), Some(2));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        atomic_write(&file, b"{").unwrap();
+        assert!(read_json_opt::<u32>(&file).is_err());
+        mark_bad(&file).unwrap();
+        assert!(dir.join("a.json.bad").exists() && !file.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

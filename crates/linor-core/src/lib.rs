@@ -1,1 +1,12 @@
 #![forbid(unsafe_code)]
+//! Shared types of Linor: constants, signed documents, permits, protocol messages.
+
+pub mod consts;
+pub mod crypto;
+pub mod doc;
+pub mod error;
+pub mod i18n;
+pub mod permit;
+pub mod proto;
+pub mod state;
+pub mod time;

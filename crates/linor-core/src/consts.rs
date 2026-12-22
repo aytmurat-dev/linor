@@ -1,0 +1,158 @@
+//! Fixed names, paths, ports and limits (section B of the plan).
+
+include!(concat!(env!("OUT_DIR"), "/build_time.rs"));
+
+// B.2 names
+pub const PRODUCT: &str = "Linor";
+pub const TEACHER_NAME: &str = "Linor Teacher";
+pub const TEACHER_EXE: &str = "linor-teacher.exe";
+pub const TEACHER_IDENTIFIER: &str = "uz.linor.teacher";
+pub const STUDENT_NAME: &str = "Linor Student";
+pub const SERVICE_NAME: &str = "LinorAgent";
+pub const SERVICE_DISPLAY_NAME: &str = "Linor Student Agent";
+pub const LAUNCHER_EXE: &str = "linor-launcher.exe";
+pub const AGENT_EXE: &str = "linor-agent.exe";
+pub const HELPER_EXE: &str = "linor-helper.exe";
+pub const STUDENT_UI_EXE: &str = "linor-student-ui.exe";
+pub const STUDENT_IDENTIFIER: &str = "uz.linor.student";
+pub const NMH_EXE: &str = "linor-nmh.exe";
+pub const NMH_HOST: &str = "uz.linor.guard";
+pub const SETUP_EXE: &str = "linor-student-setup.exe";
+pub const EXTENSION_NAME: &str = "Linor Guard";
+pub const RELAY_NAME: &str = "Linor Relay";
+pub const TASK_WATCHDOG: &str = "LinorWatchdog";
+pub const TASK_MAINTENANCE: &str = "LinorMaintenance";
+pub const LOCK_DESKTOP: &str = "LinorLock";
+pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
+
+// B.3 paths
+pub const INSTALL_DIR: &str = r"C:\Program Files\Linor\Student";
+pub const DATA_DIR: &str = r"C:\ProgramData\Linor\Student";
+pub const DATA_PARENT_DIR: &str = r"C:\ProgramData\Linor";
+/// Development override for [`DATA_DIR`].
+pub const DATA_DIR_ENV: &str = "LINOR_DATA_DIR";
+pub const BIN_DIR: &str = "bin";
+pub const STATE_DIR: &str = "state";
+pub const TEMPLATES_DIR: &str = "templates";
+pub const LISTS_DIR: &str = "lists";
+pub const DB_DIR: &str = "db";
+pub const LOGS_DIR: &str = "logs";
+pub const UPDATES_DIR: &str = "updates";
+pub const TMP_DIR: &str = "tmp";
+pub const CURRENT_FILE: &str = "current.txt";
+pub const PREVIOUS_FILE: &str = "previous.txt";
+pub const IDENTITY_FILE: &str = "identity.key";
+pub const ROOM_FILE: &str = "room.json";
+pub const MEMBERSHIP_FILE: &str = "membership.json";
+pub const AGENT_DB_FILE: &str = "linor.sqlite";
+pub const NMH_PIPE_FILE: &str = "nmh-pipe.txt";
+/// Teacher data directory below `%APPDATA%`.
+pub const TEACHER_DIR: &str = r"Linor\Teacher";
+pub const TEACHER_DB_FILE: &str = "teacher.sqlite";
+pub const TEACHER_KEY_FILE: &str = "teacher_key.bin";
+pub const ORG_KEY_FILE: &str = "org_key.json";
+
+// B.3 registry
+pub const REG_KEY: &str = r"SOFTWARE\Linor\Student";
+pub const REG_INSTALL_DIR: &str = "InstallDir";
+pub const REG_DATA_DIR: &str = "DataDir";
+pub const REG_LAUNCHER_VERSION: &str = "LauncherVersion";
+pub const REG_LAN_RANGES: &str = "LanRanges";
+
+// B.3 ACL
+pub const SID_SYSTEM: &str = "S-1-5-18";
+pub const SID_ADMINS: &str = "S-1-5-32-544";
+pub const SID_USERS: &str = "S-1-5-32-545";
+
+// B.3 pipes: a random suffix is added to every prefix at agent start.
+pub const PIPE_HELPER: &str = r"\\.\pipe\linor-helper";
+pub const PIPE_UI: &str = r"\\.\pipe\linor-ui";
+pub const PIPE_NMH: &str = r"\\.\pipe\linor-nmh";
+pub const SDDL_HELPER: &str = "D:P(A;;GA;;;SY)";
+pub const SDDL_UI: &str = "D:P(A;;GA;;;SY)(A;;0x12018b;;;IU)";
+pub const SDDL_NMH: &str = SDDL_UI;
+/// `FILE_GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES`.
+pub const PIPE_CLIENT_ACCESS: u32 = 0x0012_018b;
+
+// B.4 ports and network names
+pub const PORT_LAN: u16 = 47801;
+pub const PORT_NET: u16 = 47800;
+pub const PORT_DISCOVERY: u16 = 47802;
+pub const ALPN_SESSION: &[u8] = b"linor/session/1";
+pub const ALPN_ADMIN: &[u8] = b"linor/admin/1";
+pub const ALPN_PEER: &[u8] = b"linor/peer/1";
+pub const FW_LAN: &str = "Linor LAN";
+pub const FW_DISCOVERY: &str = "Linor Discovery";
+pub const FW_NET: &str = "Linor Net";
+pub const FW_BLOCK_DOT: &str = "Linor Block DoT";
+pub const FW_BLOCK_DNS: &str = "Linor Block DNS";
+/// First and last source port of upstream DNS queries (Phase 5).
+pub const DNS_SOURCE_PORTS: (u16, u16) = (53000, 53015);
+/// Remote networks allowed by the LAN firewall rules (1.5.13).
+pub const LAN_RANGES: &[&str] = &[
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "100.64.0.0/10",
+    "fc00::/7",
+    "fe80::/10",
+];
+
+// B.5 time and size limits
+pub const DISCOVERY_INTERVAL_MS: u64 = 5_000;
+pub const AGENT_OFFLINE_AFTER_MS: i64 = 15_000;
+pub const STATUS_POLL_MS: u64 = 5_000;
+pub const RPC_TIMEOUT_MS: u64 = 10_000;
+pub const LESSON_TTL_MS: u64 = 120_000;
+pub const LESSON_RENEW_MS: u64 = 30_000;
+pub const LESSON_LAYER_MAX_MS: i64 = 28_800_000;
+pub const PERMIT_SKEW_MS: i64 = 86_400_000;
+pub const THUMB_DEFAULT_INTERVAL_MS: u64 = 1_000;
+pub const FULL_FRAME_EVERY_MS: u64 = 10_000;
+pub const LOG_SYNC_INTERVAL_MS: u64 = 60_000;
+pub const ENSURE_STATE_INTERVAL_MS: u64 = 600_000;
+pub const MAX_JSON_FRAME: usize = 1_048_576;
+pub const MAX_BIN_FRAME: usize = 8_388_608;
+pub const TILE_SIZE: u32 = 128;
+/// Sweep period for manually entered address ranges (E.2).
+pub const SCAN_SWEEP_MS: u64 = 60_000;
+pub const SCAN_SWEEP_IDLE_MS: u64 = 300_000;
+/// Most addresses one room may list.
+pub const SCAN_MAX_ADDRS: usize = 1024;
+
+// D.6, E.1, E.2 limits
+pub const HELLO_TIMEOUT_MS: u64 = 3_000;
+pub const HELLO_FAIL_LIMIT: usize = 10;
+pub const HELLO_FAIL_WINDOW_MS: u64 = 60_000;
+pub const HELLO_BLOCK_MS: u64 = 300_000;
+pub const REVOKED_CHECK_MS: u64 = 60_000;
+pub const MAX_CONNECTIONS: usize = 16;
+pub const IDLE_TIMEOUT_MS: u64 = 10_000;
+pub const KEEP_ALIVE_MS: u64 = 3_000;
+pub const MAX_DATAGRAM: usize = 1200;
+pub const DISCOVERY_REPLIES_PER_SEC: usize = 5;
+
+// D.8 serial rules
+pub const SERIAL_MAX: u64 = 9_007_199_254_740_991;
+pub const SERIAL_JUMP_MAX: u64 = 1_000;
+pub const SERIAL_FIRST_MAX: u64 = 1_000_000;
+
+// B.6 cryptography
+pub const PASSWORD_M_KIB: u32 = 65_536;
+pub const PASSWORD_T: u32 = 3;
+pub const PASSWORD_P: u32 = 1;
+pub const PIN_M_KIB: u32 = 19_456;
+pub const PIN_T: u32 = 2;
+pub const PIN_P: u32 = 1;
+pub const SALT_LEN: usize = 16;
+pub const NONCE_LEN: usize = 24;
+pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
+pub const AAD_ORG_KEY: &[u8] = b"linor-org-key-v1";
+pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
+/// Public key of update packages; generated in Stage 3.1, empty until then.
+pub const RELEASE_PK: &str = "";
+
+// B.8 languages
+pub const LANGS: &[&str] = &["uz-Latn", "uz-Cyrl", "kaa", "ru"];
+pub const DEFAULT_LANG: &str = "uz-Latn";

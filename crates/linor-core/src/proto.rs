@@ -1,0 +1,444 @@
+//! Messages of the RPC protocol (E.3–E.5), discovery (E.2) and local pipes (E.7).
+
+use crate::crypto::Pk;
+use crate::doc::SignedDoc;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub id: Uuid,
+    pub op: String,
+    #[serde(default)]
+    pub args: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub id: Uuid,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<ErrBody>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ErrBody {
+    pub code: ErrCode,
+    pub msg: String,
+    /// Extra fields such as `owner_name`, `until_ms` or `stored_serial`.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrCode {
+    Unauthorized,
+    Forbidden,
+    LanOnly,
+    NotOwner,
+    Busy,
+    BadRequest,
+    NotFound,
+    Conflict,
+    NotPaired,
+    TooLarge,
+    Unsupported,
+    #[serde(other)]
+    Internal,
+}
+
+impl ErrCode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
+            Self::LanOnly => "lan_only",
+            Self::NotOwner => "not_owner",
+            Self::Busy => "busy",
+            Self::BadRequest => "bad_request",
+            Self::NotFound => "not_found",
+            Self::Conflict => "conflict",
+            Self::NotPaired => "not_paired",
+            Self::TooLarge => "too_large",
+            Self::Unsupported => "unsupported",
+            Self::Internal => "internal",
+        }
+    }
+}
+
+/// Agent state (D.5). The order matters: a later state accepts more commands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentState {
+    Unpaired,
+    Pending,
+    Active,
+}
+
+impl AgentState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unpaired => "unpaired",
+            Self::Pending => "pending",
+            Self::Active => "active",
+        }
+    }
+}
+
+// ---- Phase 1 commands ----
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct HelloArgs {
+    pub permit: SignedDoc,
+    #[serde(default)]
+    pub app_ver: String,
+    #[serde(default)]
+    pub lang: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LessonState {
+    #[ts(type = "string")]
+    pub lesson_id: Uuid,
+    pub owner_pk: Pk,
+    pub owner_name: String,
+    #[ts(type = "number")]
+    pub until_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct HelloData {
+    pub agent_pk: Pk,
+    pub pc_name: String,
+    pub agent_ver: String,
+    pub state: AgentState,
+    #[ts(type = "string | null")]
+    pub room_id: Option<Uuid>,
+    #[ts(type = "number")]
+    pub time_ms: i64,
+    pub lesson: Option<LessonState>,
+    #[serde(default)]
+    pub caps: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct GuardStatus {
+    #[ts(type = "number")]
+    pub base_serial: u64,
+    pub lesson_active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct FreezeStatus {
+    pub current: String,
+    pub next: String,
+    pub thaw_boots_left: u32,
+}
+
+impl Default for FreezeStatus {
+    fn default() -> Self {
+        Self {
+            current: "unavailable".into(),
+            next: "unavailable".into(),
+            thaw_boots_left: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StudentRef {
+    #[ts(type = "string")]
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ActiveApp {
+    pub exe: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct StatusData {
+    pub pc_name: String,
+    pub agent_ver: String,
+    #[ts(type = "number")]
+    pub uptime_ms: i64,
+    pub user: Option<String>,
+    pub locked: bool,
+    pub lesson: Option<LessonState>,
+    #[serde(default)]
+    pub guard: GuardStatus,
+    #[serde(default)]
+    pub freeze: FreezeStatus,
+    #[serde(default)]
+    pub student: Option<StudentRef>,
+    #[serde(default)]
+    pub active: Option<ActiveApp>,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub revocations_serial: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LessonClaimArgs {
+    #[ts(type = "string")]
+    pub lesson_id: Uuid,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LessonIdArgs {
+    #[ts(type = "string")]
+    pub lesson_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LessonRenewData {
+    #[ts(type = "number")]
+    pub until_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LockSetArgs {
+    pub on: bool,
+    #[serde(default)]
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct MsgShowArgs {
+    pub text: String,
+    #[serde(default)]
+    pub duration_s: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerAction {
+    Shutdown,
+    Restart,
+    Logoff,
+}
+
+impl PowerAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Shutdown => "shutdown",
+            Self::Restart => "restart",
+            Self::Logoff => "logoff",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PowerArgs {
+    pub action: PowerAction,
+    #[serde(default)]
+    pub delay_s: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct MembershipPutArgs {
+    pub doc: SignedDoc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AgentRenameArgs {
+    pub pc_name: String,
+}
+
+/// Argument limits of E.5. They return the reason used in a `bad_request` reply.
+pub type ArgCheck = Result<(), &'static str>;
+
+pub const LOCK_TEXT_MAX: usize = 200;
+pub const MSG_TEXT_MAX: usize = 500;
+pub const DURATION_MAX_S: u32 = 600;
+pub const PC_NAME_MAX: usize = 32;
+
+impl LockSetArgs {
+    pub fn check(&self) -> ArgCheck {
+        if self.text.chars().count() > LOCK_TEXT_MAX {
+            return Err("text is too long");
+        }
+        Ok(())
+    }
+}
+
+impl MsgShowArgs {
+    pub fn check(&self) -> ArgCheck {
+        if !(1..=MSG_TEXT_MAX).contains(&self.text.chars().count()) {
+            return Err("text must be 1-500 characters");
+        }
+        if self.duration_s > DURATION_MAX_S {
+            return Err("duration_s must be 0-600");
+        }
+        Ok(())
+    }
+}
+
+impl PowerArgs {
+    pub fn check(&self) -> ArgCheck {
+        if self.delay_s > DURATION_MAX_S {
+            return Err("delay_s must be 0-600");
+        }
+        Ok(())
+    }
+}
+
+/// 1–32 characters: Latin letters, digits and dashes.
+pub fn valid_pc_name(name: &str) -> bool {
+    (1..=PC_NAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+// ---- Discovery (E.2) ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum Discovery {
+    #[serde(rename = "linor-probe")]
+    Probe(Probe),
+    #[serde(rename = "linor-here")]
+    Here(Here),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Probe {
+    pub v: u32,
+    pub nonce: String,
+    pub org: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Here {
+    pub v: u32,
+    pub nonce: String,
+    pub agent_pk: Pk,
+    pub lan_port: u16,
+    pub state: AgentState,
+    #[serde(default)]
+    pub room_id: Option<Uuid>,
+    pub pc_name: String,
+    pub ver: String,
+}
+
+// ---- Local pipes (E.7) ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum HelperMsg {
+    #[serde(rename = "ready")]
+    Ready { session_id: u32, user: String },
+    #[serde(rename = "lock")]
+    Lock {
+        on: bool,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        text: String,
+        /// Shown in small letters at the bottom of the lock screen (1.5.8).
+        #[serde(default)]
+        pc_name: String,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayState {
+    Normal,
+    Lesson,
+    Viewing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct UiConfig {
+    pub lang: String,
+    pub pc_name: String,
+    pub pc_code: String,
+    pub pc_code_long: String,
+    pub state: AgentState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t")]
+pub enum UiMsg {
+    #[serde(rename = "ready")]
+    Ready { session_id: u32 },
+    #[serde(rename = "config")]
+    Config(UiConfig),
+    #[serde(rename = "tray")]
+    Tray { state: TrayState },
+    #[serde(rename = "msg")]
+    Msg { text: String, duration_s: u32 },
+    #[serde(other)]
+    Unknown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn busy_error_shape() {
+        let raw = json!({"id": Uuid::nil(), "ok": false,
+            "err": {"code": "busy", "msg": "x", "owner_name": "A", "until_ms": 5}});
+        let r: Response = serde_json::from_value(raw.clone()).unwrap();
+        let err = r.err.clone().unwrap();
+        assert_eq!(err.code, ErrCode::Busy);
+        assert_eq!(err.extra["owner_name"], "A");
+        assert_eq!(serde_json::to_value(r).unwrap(), raw);
+    }
+
+    #[test]
+    fn unknown_error_code_reads_as_internal() {
+        let e: ErrBody = serde_json::from_value(json!({"code": "new", "msg": ""})).unwrap();
+        assert_eq!(e.code, ErrCode::Internal);
+    }
+
+    #[test]
+    fn discovery_and_pipe_tags() {
+        let p = Discovery::Probe(Probe {
+            v: 1,
+            nonce: "00".into(),
+            org: "11".into(),
+        });
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v, json!({"t":"linor-probe","v":1,"nonce":"00","org":"11"}));
+        let m: UiMsg = serde_json::from_value(json!({"t":"poll.show","x":1})).unwrap();
+        assert_eq!(m, UiMsg::Unknown);
+        let v = serde_json::to_value(UiMsg::Tray {
+            state: TrayState::Lesson,
+        });
+        assert_eq!(v.unwrap(), json!({"t":"tray","state":"lesson"}));
+    }
+
+    #[test]
+    fn argument_limits() {
+        assert!(valid_pc_name("PC-01"));
+        for bad in ["", "PC 1", "PC_1", "Компьютер", &"a".repeat(33)] {
+            assert!(!valid_pc_name(bad), "{bad}");
+        }
+        let msg = |n: usize, d| MsgShowArgs {
+            text: "ў".repeat(n),
+            duration_s: d,
+        };
+        assert!(msg(500, 600).check().is_ok());
+        assert!(msg(501, 0).check().is_err());
+        assert!(msg(0, 0).check().is_err());
+        assert!(msg(1, 601).check().is_err());
+    }
+}
