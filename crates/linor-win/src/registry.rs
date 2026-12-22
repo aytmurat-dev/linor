@@ -88,7 +88,9 @@ fn get(path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u8
 
 fn to_u16(bytes: &[u8]) -> Vec<u16> {
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect()
 }

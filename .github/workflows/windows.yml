@@ -27,24 +27,28 @@ jobs:
         run: |
           npm install --global pnpm@10.28.0
           pnpm install --frozen-lockfile
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
-          path: |
+          path: &cached |
             ~/.cargo/registry
             target
-          key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          key: &key windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Checks (Windows PowerShell 5.1)
         shell: powershell
         run: ./scripts/check.ps1
-      - name: Packages
+      # Also after a failure: the next attempt is then much shorter.
+      - uses: actions/cache/save@v4
         if: ${{ !cancelled() }}
+        with:
+          path: *cached
+          key: *key
+      - name: Packages
         run: |
           cargo xtask package-student
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo xtask package-teacher
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
         with:
           name: packages
           path: |
