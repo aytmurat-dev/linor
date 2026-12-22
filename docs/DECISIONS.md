@@ -35,6 +35,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.5.9 | `Id`lar `kf-ids.json`dan | Microsoft hujjatidagi nomlar | Stage 0.4 o'tkazilmagan; tizim bilmagan `Id` logga yoziladi |
 | 1.5.12 | `logoff` | `delay_s`ni agentning o'zi kutadi | Windows'da kechiktirilgan logoff yo'q |
 | 1.5.14 | helper fayl ochmaydi | helper'da log yo'q | point talabi |
+| 1.7.4, 1.7.5 | xona ziddiyati o'rnatish qadamida tekshiriladi | hech narsa o'zgarmasdan oldin ham tekshiriladi | xato fayl ishlab turgan agentni to'xtatib qo'ymasin |
+| 1.7.5 | — | `previous.txt` faqat versiya o'zgarganda yoziladi; papkalar egasi `icacls /setowner` bilan Administrators qilinadi | bir xil versiyani qayta o'rnatish oldingi versiyani yo'qotmasin; takroriy o'rnatish 8 kod bermasin |
+| 1.7.9 | — | noto'g'ri argumentlar 10 kod qaytaradi | `clap`ning 2 kodi "huquq yo'q" bilan to'qnashadi |
+| 1.7.10 | — | MSVC uchun `+crt-static` (`.cargo/config.toml`) | o'quvchi kompyuterida Visual C++ runtime bo'lmasligi mumkin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

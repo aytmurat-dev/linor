@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --package xtask --"
+
+# Student computers have no Visual C++ runtime, so it is linked into the programs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

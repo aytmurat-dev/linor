@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+zip = { version = "8", default-features = false, features = ["deflate"] }
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 linor-core = { version = "0.0.0", path = "../crates/linor-core" }

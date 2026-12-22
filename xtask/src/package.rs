@@ -1,0 +1,113 @@
+//! `cargo xtask package-student`: builds the installer with its payload.
+
+use crate::version;
+use anyhow::{bail, ensure, Context, Result};
+use linor_core::consts::{AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, SETUP_EXE, STUDENT_UI_EXE};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+const PROGRAMS: [&str; 4] = [LAUNCHER_EXE, AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE];
+
+/// Runs a command of the repository root and requires success.
+pub fn run(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> Result<()> {
+    println!("==> {program} {}", args.join(" "));
+    // pnpm is a script on Windows, so it needs the command interpreter.
+    let mut command = if cfg!(windows) && program == "pnpm" {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", program]);
+        cmd
+    } else {
+        Command::new(program)
+    };
+    let status = command
+        .args(args)
+        .envs(env.iter().copied())
+        .current_dir(root)
+        .status()
+        .with_context(|| program.to_owned())?;
+    ensure!(status.success(), "{program} failed: {status}");
+    Ok(())
+}
+
+/// Directory of the release programs, also when `CARGO_BUILD_TARGET` selects a target.
+pub fn release_dir(root: &Path) -> PathBuf {
+    let target = root.join("target");
+    match std::env::var_os("CARGO_BUILD_TARGET").filter(|t| !t.is_empty()) {
+        Some(triple) => target.join(triple).join("release"),
+        None => target.join("release"),
+    }
+}
+
+/// The packages contain Windows programs.
+pub fn require_windows_target() -> Result<()> {
+    let triple = std::env::var("CARGO_BUILD_TARGET").unwrap_or_default();
+    if !cfg!(windows) && !triple.contains("windows") {
+        bail!("run this on Windows or set CARGO_BUILD_TARGET to a Windows target");
+    }
+    Ok(())
+}
+
+pub fn student(root: &Path) -> Result<()> {
+    require_windows_target()?;
+    run(
+        root,
+        "pnpm",
+        &["--filter", "linor-student-ui", "build"],
+        &[],
+    )?;
+    let packages = [
+        "-p",
+        "linor-launcher",
+        "-p",
+        "linor-agent",
+        "-p",
+        "linor-helper",
+    ];
+    let mut args = vec!["build", "--release"];
+    args.extend(packages);
+    run(root, "cargo", &args, &[])?;
+    let ui = [
+        "build",
+        "--release",
+        "-p",
+        "linor-student-ui",
+        "--features",
+        "custom-protocol",
+    ];
+    run(root, "cargo", &ui, &[])?;
+
+    let release = release_dir(root);
+    let dist = root.join("dist").join("student");
+    std::fs::create_dir_all(&dist)?;
+    let payload = dist.join("payload.zip");
+    write_payload(&payload, &release, &version::current(root)?)?;
+    let setup = ["build", "--release", "-p", "linor-student-setup"];
+    run(root, "cargo", &setup, &[("LINOR_PAYLOAD", &payload)])?;
+    let target = dist.join(SETUP_EXE);
+    std::fs::copy(release.join(SETUP_EXE), &target).context(SETUP_EXE)?;
+    println!("{}", target.display());
+    if std::env::var("CARGO_BUILD_TARGET").is_ok_and(|t| t.ends_with("-gnu")) {
+        eprintln!(
+            "warning: test build. With the GNU toolchain {STUDENT_UI_EXE} needs \
+             WebView2Loader.dll, which is not in the package. Use the MSVC target for release."
+        );
+    }
+    Ok(())
+}
+
+fn write_payload(path: &Path, release: &Path, version: &str) -> Result<()> {
+    let mut zip = ZipWriter::new(std::fs::File::create(path)?);
+    let options = SimpleFileOptions::default();
+    for name in PROGRAMS {
+        let bytes = std::fs::read(release.join(name)).with_context(|| name.to_owned())?;
+        zip.start_file(name, options)?;
+        zip.write_all(&bytes)?;
+    }
+    zip.start_file("version.txt", options)?;
+    zip.write_all(version.as_bytes())?;
+    zip.finish()?;
+    Ok(())
+}

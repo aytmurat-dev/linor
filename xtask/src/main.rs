@@ -3,6 +3,8 @@
 
 mod dev;
 mod gen_ts;
+mod package;
+mod version;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
@@ -52,6 +54,8 @@ fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::GenTs => gen_ts::run(&root),
         Cmd::Dev(cmd) => dev::run(cmd),
+        Cmd::PackageStudent => package::student(&root),
+        Cmd::SetVersion { version } => version::set(&root, &version),
         _ => bail!("not implemented yet"),
     }
 }
