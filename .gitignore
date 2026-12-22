@@ -1,0 +1,6 @@
+target/
+node_modules/
+dist/
+*.lnrkey
+release_sk*
+.env

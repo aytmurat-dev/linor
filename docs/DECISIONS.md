@@ -1,0 +1,26 @@
+# DECISIONS
+
+## Toolchain
+
+Phase 1 kodi bulutdagi Linux konteynerida yozildi, Windows kompyuterida emas.
+
+| Vosita | Versiya | Izoh |
+| --- | --- | --- |
+| OS | Ubuntu 24.04 x64 | Windows mashinasi yo'q |
+| Rust | 1.97.0 stable | target `x86_64-pc-windows-msvc` o'rnatilgan, lekin linker/SDK yo'q |
+| Windows yig'ish | `x86_64-pc-windows-gnu`, mingw-w64 | C.3 dagi Visual Studio Build Tools o'rniga, faqat shu konteynerda |
+| Windows testlari | Wine 9.0 | haqiqiy Windows 11 o'rnini bosmaydi |
+| Node.js | 22.24.0 | |
+| pnpm | 10.28.0 | |
+| PowerShell | 7.7.1 | `check.ps1` 5.1 da ham ishlaydigan sintaksisda yozilgan |
+
+## Phase 0 holati
+
+Stage 0.1 ning 1–10-pointlari bajarildi. Stage 0.2–0.9 (haqiqiy Windows va VM talab qiladigan sinovlar)
+**bajarilmagan**; loyiha egasi to'g'ridan-to'g'ri Phase 1 ni bajarishni topshirgan. Phase 1 kodi
+Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. Ro'yxat: `docs/BLOCKERS.md`.
+
+## Point bo'yicha qarorlar
+
+| Point | Hujjatdagi | Ishlatilgan | Sabab |
+| --- | --- | --- | --- |
