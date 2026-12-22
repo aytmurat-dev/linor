@@ -1,0 +1,122 @@
+//! Command table (E.5) and the checks made before a handler runs (1.4.4).
+
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
+use linor_core::doc::Role;
+use linor_core::proto::{AgentState, ErrCode};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Lan,
+    Net,
+}
+
+pub struct Op {
+    pub alpn: &'static [u8],
+    pub op: &'static str,
+    /// `None`: any role.
+    pub role: Option<Role>,
+    /// The caller must own the running lesson.
+    pub owner: bool,
+    /// Allowed over the internet endpoint.
+    pub net: bool,
+    pub min_state: AgentState,
+}
+
+const fn session(op: &'static str, owner: bool, min_state: AgentState) -> Op {
+    Op {
+        alpn: ALPN_SESSION,
+        op,
+        role: Some(Role::Teacher),
+        owner,
+        net: true,
+        min_state,
+    }
+}
+
+const fn admin(op: &'static str, min_state: AgentState) -> Op {
+    Op {
+        alpn: ALPN_ADMIN,
+        op,
+        role: Some(Role::Admin),
+        owner: false,
+        net: false,
+        min_state,
+    }
+}
+
+pub static OPS: &[Op] = &[
+    Op {
+        role: None,
+        ..session("hello", false, AgentState::Pending)
+    },
+    session("status.get", false, AgentState::Pending),
+    session("lesson.claim", false, AgentState::Active),
+    session("lesson.renew", true, AgentState::Active),
+    session("lesson.release", true, AgentState::Active),
+    session("lock.set", true, AgentState::Active),
+    session("msg.show", true, AgentState::Active),
+    session("power", true, AgentState::Active),
+    admin("hello", AgentState::Pending),
+    admin("membership.put", AgentState::Pending),
+    admin("agent.rename", AgentState::Active),
+];
+
+/// Caller data needed for the checks.
+pub struct Caller<'a> {
+    pub alpn: &'a [u8],
+    pub roles: &'a [Role],
+    pub via: Via,
+}
+
+pub type OpError = (ErrCode, &'static str);
+
+/// Checks 1–4 of 1.4.4. Ownership and arguments are checked by the dispatcher.
+pub fn authorize(caller: &Caller, op: &str, state: AgentState) -> Result<&'static Op, OpError> {
+    let entry = OPS
+        .iter()
+        .find(|o| o.alpn == caller.alpn && o.op == op)
+        .ok_or((ErrCode::Unsupported, "unknown command"))?;
+    if state < entry.min_state {
+        return Err((ErrCode::NotPaired, "the computer is not approved yet"));
+    }
+    if entry.role.is_some_and(|r| !caller.roles.contains(&r)) {
+        return Err((ErrCode::Forbidden, "role is not sufficient"));
+    }
+    if !entry.net && caller.via == Via::Net {
+        return Err((ErrCode::LanOnly, "allowed only on the local network"));
+    }
+    Ok(entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(alpn: &[u8], roles: &[Role], via: Via, op: &str, state: AgentState) -> ErrCode {
+        match authorize(&Caller { alpn, roles, via }, op, state) {
+            Ok(_) => panic!("{op} must be rejected"),
+            Err((code, _)) => code,
+        }
+    }
+
+    #[test]
+    fn checks_in_order() {
+        use AgentState::{Active, Pending};
+        let teacher = [Role::Teacher];
+        let bad = check(ALPN_SESSION, &teacher, Via::Lan, "membership.put", Active);
+        assert_eq!(bad, ErrCode::Unsupported);
+        // Not paired is reported before the missing role.
+        let bad = check(ALPN_SESSION, &[], Via::Lan, "lock.set", Pending);
+        assert_eq!(bad, ErrCode::NotPaired);
+        let bad = check(ALPN_SESSION, &[Role::Admin], Via::Lan, "lock.set", Active);
+        assert_eq!(bad, ErrCode::Forbidden);
+        let bad = check(ALPN_ADMIN, &[Role::Admin], Via::Net, "agent.rename", Active);
+        assert_eq!(bad, ErrCode::LanOnly);
+        let caller = Caller {
+            alpn: ALPN_SESSION,
+            roles: &teacher,
+            via: Via::Net,
+        };
+        assert!(authorize(&caller, "lock.set", Active).unwrap().owner);
+    }
+}

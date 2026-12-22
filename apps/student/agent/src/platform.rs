@@ -1,0 +1,14 @@
+//! What the agent asks from the operating system.
+
+use anyhow::Result;
+use linor_core::proto::PowerAction;
+
+/// Calls may block; the agent runs them outside the async workers.
+pub trait Platform: Send + Sync + 'static {
+    /// Windows user of the active session.
+    fn active_user(&self) -> Option<String>;
+    /// Starts the action after `delay_s` seconds.
+    fn power(&self, action: PowerAction, delay_s: u32) -> Result<()>;
+    /// Turns the Keyboard Filter keys that matter only during a lock on or off.
+    fn set_focus_keys(&self, on: bool) -> Result<()>;
+}

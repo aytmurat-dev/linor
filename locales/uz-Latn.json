@@ -1,3 +1,8 @@
 {
-  "app.name": "Linor"
+  "app.name": "Linor",
+  "lock.title": "Ekran qulflangan",
+  "power.logoff": "tizimdan chiqadi",
+  "power.notice": "Kompyuter {{seconds}} soniyadan keyin {{action}}. Ishingizni saqlab qo'ying.",
+  "power.restart": "qayta yuklanadi",
+  "power.shutdown": "o'chiriladi"
 }

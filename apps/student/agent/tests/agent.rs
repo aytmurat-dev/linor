@@ -1,0 +1,354 @@
+mod common;
+
+use common::{claim, code, membership, ok, TestAgent};
+use linor_core::consts::{
+    ALPN_ADMIN, ALPN_SESSION, HELLO_FAIL_LIMIT, MAX_CONNECTIONS, MEMBERSHIP_FILE,
+};
+use linor_core::crypto::{org_hash, KeyPair};
+use linor_core::doc::Role::{Admin, Teacher};
+use linor_core::proto::{AgentState, ErrCode, HelperMsg, PowerAction, TrayState, UiMsg};
+use linor_core::time::now_ms;
+use linor_net::discovery::DiscoveryClient;
+use linor_net::rpc::RpcError;
+use serde_json::{json, Value};
+use std::time::Duration;
+use uuid::Uuid;
+
+const LONG: u64 = 120_000;
+
+fn unauthorized(e: &RpcError, reason: &str) {
+    match e {
+        RpcError::Remote { code, msg, .. } => {
+            assert_eq!((*code, msg.as_str()), (ErrCode::Unauthorized, reason));
+        }
+        e => panic!("{e}"),
+    }
+}
+
+#[tokio::test]
+async fn command_without_hello_is_rejected() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("A", &[Teacher]).await;
+    let rpc = a.connect(&t, ALPN_SESSION).await.unwrap();
+    assert_eq!(
+        code(&rpc, "status.get", json!({})).await,
+        ErrCode::Unauthorized
+    );
+    tokio::time::timeout(Duration::from_secs(5), rpc.connection().closed())
+        .await
+        .expect("the connection must be closed");
+}
+
+#[tokio::test]
+async fn silent_connection_is_closed_after_three_seconds() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("A", &[Teacher]).await;
+    let rpc = a.connect(&t, ALPN_SESSION).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), rpc.connection().closed())
+        .await
+        .expect("the connection must be closed");
+}
+
+#[tokio::test]
+async fn invalid_permits() {
+    let a = TestAgent::start(true, LONG).await;
+    let other_org = KeyPair::generate().unwrap();
+    let far = now_ms() + 86_400_000;
+    let t = a.teacher_with("A", &[Teacher], &other_org, far).await;
+    unauthorized(
+        &a.hello(&t, ALPN_SESSION).await.unwrap_err(),
+        "wrong_signer",
+    );
+    let old = now_ms() - 3 * 86_400_000;
+    let t = a.teacher_with("A", &[Teacher], &a.org, old).await;
+    unauthorized(&a.hello(&t, ALPN_SESSION).await.unwrap_err(), "expired");
+    // A valid permit used by somebody else.
+    let mut thief = a.teacher("B", &[Teacher]).await;
+    thief.permit = a.teacher("A", &[Teacher]).await.permit;
+    unauthorized(
+        &a.hello(&thief, ALPN_SESSION).await.unwrap_err(),
+        "holder_mismatch",
+    );
+}
+
+#[tokio::test]
+async fn admin_alpn_needs_the_admin_role() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("A", &[Teacher]).await;
+    let e = a.hello(&t, ALPN_ADMIN).await.unwrap_err();
+    assert_eq!(e.remote_code(), Some(ErrCode::Forbidden));
+    // Administration commands do not exist on the session protocol.
+    let rpc = a.session(&t).await;
+    let args = json!({"doc": membership(&a.org, a.room.room_id, &a.app.agent_pk(), "X")});
+    assert_eq!(
+        code(&rpc, "membership.put", args).await,
+        ErrCode::Unsupported
+    );
+}
+
+#[tokio::test]
+async fn pending_agent_is_approved_without_restart() {
+    let a = TestAgent::start(false, LONG).await;
+    let t = a.teacher("A", &[Teacher, Admin]).await;
+    let (rpc, hello) = a.hello(&t, ALPN_SESSION).await.unwrap();
+    assert_eq!(hello.state, AgentState::Pending);
+    assert_eq!(hello.caps, ["lock"]);
+    assert_eq!(
+        code(&rpc, "lock.set", json!({"on": true})).await,
+        ErrCode::NotPaired
+    );
+    ok(&rpc, "status.get", json!({})).await;
+
+    let mut ui = a.app.ui.attach();
+    let admin = a.admin(&t).await;
+    let pk = a.app.agent_pk();
+    let foreign = membership(&KeyPair::generate().unwrap(), a.room.room_id, &pk, "PC-7");
+    let bad = code(&admin, "membership.put", json!({ "doc": foreign })).await;
+    assert_eq!(bad, ErrCode::Forbidden);
+    let wrong_pc = membership(&a.org, a.room.room_id, &a.org.public(), "PC-7");
+    let bad = code(&admin, "membership.put", json!({ "doc": wrong_pc })).await;
+    assert_eq!(bad, ErrCode::BadRequest);
+    let wrong_room = membership(&a.org, Uuid::new_v4(), &pk, "PC-7");
+    let bad = code(&admin, "membership.put", json!({ "doc": wrong_room })).await;
+    assert_eq!(bad, ErrCode::BadRequest);
+
+    let doc = membership(&a.org, a.room.room_id, &pk, "PC-7");
+    ok(&admin, "membership.put", json!({ "doc": doc })).await;
+    assert!(linor_agent::state::state_file(&a.dir, MEMBERSHIP_FILE).exists());
+    let (_rpc, hello) = a.hello(&t, ALPN_SESSION).await.unwrap();
+    assert_eq!(
+        (hello.state, hello.pc_name.as_str()),
+        (AgentState::Active, "PC-7")
+    );
+    // The UI learns the new state, which closes its "pending" window.
+    match ui.recv().await.unwrap() {
+        UiMsg::Config(c) => {
+            assert_eq!((c.state, c.pc_name.as_str()), (AgentState::Active, "PC-7"));
+            assert!(c.pc_code_long.starts_with(&c.pc_code));
+        }
+        m => panic!("{m:?}"),
+    }
+
+    let bad = code(&admin, "agent.rename", json!({"pc_name": "bad name"})).await;
+    assert_eq!(bad, ErrCode::BadRequest);
+    ok(&admin, "agent.rename", json!({"pc_name": "PC-8"})).await;
+    assert_eq!(
+        a.app.db.meta_get("pc_name").unwrap().as_deref(),
+        Some("PC-8")
+    );
+}
+
+#[tokio::test]
+async fn claim_busy_force_renew_release() {
+    let a = TestAgent::start(true, LONG).await;
+    let ta = a.teacher("Ali", &[Teacher]).await;
+    let tb = a.teacher("Vali", &[Teacher]).await;
+    let boss = a.teacher("Boss", &[Teacher, Admin]).await;
+    let (ra, rb, rboss) = (
+        a.session(&ta).await,
+        a.session(&tb).await,
+        a.session(&boss).await,
+    );
+    let (l1, l2, l3) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+
+    assert_eq!(
+        code(&ra, "lock.set", json!({"on": true})).await,
+        ErrCode::NotOwner
+    );
+    let renew = json!({ "lesson_id": l1 });
+    assert_eq!(
+        code(&ra, "lesson.renew", renew.clone()).await,
+        ErrCode::NotFound
+    );
+
+    let lesson = ok(&ra, "lesson.claim", claim(l1, false)).await;
+    assert_eq!(lesson["owner_name"], "Ali");
+    match rb.call::<Value>("lesson.claim", &claim(l2, true)).await {
+        Err(RpcError::Remote { code, extra, .. }) => {
+            assert_eq!(code, ErrCode::Busy);
+            assert_eq!(extra["owner_name"], "Ali");
+            assert!(extra["until_ms"].as_i64().unwrap() > now_ms());
+        }
+        r => panic!("{r:?}"),
+    }
+    assert_eq!(
+        code(&rb, "lesson.renew", renew.clone()).await,
+        ErrCode::NotOwner
+    );
+    assert_eq!(
+        code(&rb, "lesson.release", renew.clone()).await,
+        ErrCode::NotOwner
+    );
+    assert!(ok(&ra, "lesson.renew", renew.clone()).await["until_ms"].is_i64());
+
+    // The same owner replaces the lesson id.
+    ok(&ra, "lesson.claim", claim(l2, false)).await;
+    assert_eq!(code(&ra, "lesson.renew", renew).await, ErrCode::NotFound);
+
+    let bad = code(&rboss, "lesson.claim", claim(l3, false)).await;
+    assert_eq!(bad, ErrCode::Busy);
+    let lesson = ok(&rboss, "lesson.claim", claim(l3, true)).await;
+    assert_eq!(lesson["owner_name"], "Boss");
+    ok(&rboss, "lesson.release", json!({ "lesson_id": l3 })).await;
+    assert!(ok(&ra, "status.get", json!({})).await["lesson"].is_null());
+
+    let events = a.events();
+    let ends: Vec<&Value> = events
+        .iter()
+        .filter(|(k, _)| k == "lesson_end")
+        .map(|(_, d)| &d["reason"])
+        .collect();
+    assert_eq!(ends, ["takeover", "release"]);
+    assert_eq!(
+        events.iter().filter(|(k, _)| k == "lesson_start").count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
+    let a = TestAgent::start(true, 300).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    let mut ui = a.app.ui.attach();
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    assert_eq!(
+        ui.recv().await,
+        Some(UiMsg::Tray {
+            state: TrayState::Lesson
+        })
+    );
+    // The helper is not connected yet: the lock waits for it.
+    ok(&rpc, "lock.set", json!({"on": true, "text": "Sinov"})).await;
+    let mut helper = a.app.helper.attach();
+    a.app.helper_ready();
+    match helper.recv().await.unwrap() {
+        HelperMsg::Lock {
+            on,
+            text,
+            title,
+            pc_name,
+        } => {
+            assert!(on && !title.is_empty() && !pc_name.is_empty());
+            assert_eq!(text, "Sinov");
+        }
+        m => panic!("{m:?}"),
+    }
+    // The lesson is not renewed: it expires and the screen opens by itself.
+    let msg = tokio::time::timeout(Duration::from_secs(3), helper.recv()).await;
+    assert!(matches!(msg, Ok(Some(HelperMsg::Lock { on: false, .. }))));
+    assert_eq!(
+        ui.recv().await,
+        Some(UiMsg::Tray {
+            state: TrayState::Normal
+        })
+    );
+    let status = ok(&rpc, "status.get", json!({})).await;
+    assert_eq!(
+        (&status["locked"], &status["user"]),
+        (&json!(false), &json!("Student"))
+    );
+    let kinds: Vec<String> = a.events().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(kinds, ["lesson_start", "lock", "unlock", "lesson_end"]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let keys = a.platform.keys.lock().unwrap().clone();
+    assert_eq!((keys.first(), keys.last()), (Some(&false), Some(&false)));
+    assert!(keys.contains(&true));
+}
+
+#[tokio::test]
+async fn message_and_power() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let msg = json!({"text": "Salom", "duration_s": 5});
+    assert_eq!(code(&rpc, "msg.show", msg.clone()).await, ErrCode::NotFound);
+    let mut ui = a.app.ui.attach();
+    ok(&rpc, "msg.show", msg).await;
+    let want = UiMsg::Msg {
+        text: "Salom".into(),
+        duration_s: 5,
+    };
+    assert_eq!(ui.recv().await, Some(want));
+    for bad in [
+        json!({"text": ""}),
+        json!({"text": "x", "duration_s": 601}),
+        json!({}),
+    ] {
+        assert_eq!(code(&rpc, "msg.show", bad).await, ErrCode::BadRequest);
+    }
+    let long = "a".repeat(201);
+    let bad = code(&rpc, "lock.set", json!({"on": true, "text": long})).await;
+    assert_eq!(bad, ErrCode::BadRequest);
+
+    ok(&rpc, "power", json!({"action": "restart", "delay_s": 30})).await;
+    assert!(matches!(ui.recv().await, Some(UiMsg::Msg { text, .. }) if text.contains("30")));
+    ok(&rpc, "power", json!({"action": "logoff"})).await;
+    let powers = a.platform.powers.lock().unwrap().clone();
+    assert_eq!(
+        powers,
+        [(PowerAction::Restart, 30), (PowerAction::Logoff, 0)]
+    );
+    assert_eq!(
+        code(&rpc, "power", json!({"action": "x"})).await,
+        ErrCode::BadRequest
+    );
+    assert_eq!(code(&rpc, "nope", json!({})).await, ErrCode::Unsupported);
+}
+
+#[tokio::test]
+async fn ten_bad_hellos_block_the_peer() {
+    let a = TestAgent::start(true, LONG).await;
+    let good = a.teacher("A", &[Teacher]).await;
+    let mut bad = a.teacher("B", &[Teacher]).await;
+    let valid = std::mem::replace(&mut bad.permit, good.permit.clone());
+    for _ in 0..HELLO_FAIL_LIMIT {
+        unauthorized(
+            &a.hello(&bad, ALPN_SESSION).await.unwrap_err(),
+            "holder_mismatch",
+        );
+    }
+    // Even a valid permit does not help while the peer is blocked.
+    bad.permit = valid;
+    let e = a.hello(&bad, ALPN_SESSION).await.unwrap_err();
+    assert_eq!(e.remote_code(), None, "{e}");
+    a.session(&good).await;
+}
+
+#[tokio::test]
+async fn seventeenth_connection_is_busy() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("A", &[Teacher]).await;
+    let mut open = Vec::new();
+    for _ in 0..MAX_CONNECTIONS {
+        open.push(a.session(&t).await);
+    }
+    let e = a.hello(&t, ALPN_SESSION).await.unwrap_err();
+    assert_eq!(e.remote_code(), Some(ErrCode::Busy));
+    open.pop().unwrap().close();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.session(&t).await;
+}
+
+#[tokio::test]
+async fn discovery_reports_the_agent() {
+    let a = TestAgent::start(false, LONG).await;
+    let (client, mut rx) = DiscoveryClient::bind("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    client
+        .probe(&org_hash(&a.room.org_pk), &[a.discovery])
+        .await
+        .unwrap();
+    let (here, _) = tokio::time::timeout(Duration::from_secs(2), rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(here.agent_pk, a.app.agent_pk());
+    assert_eq!(here.lan_port, a.addr.port());
+    assert_eq!(
+        (here.state, here.room_id),
+        (AgentState::Pending, Some(a.room.room_id))
+    );
+}

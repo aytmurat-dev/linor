@@ -1,0 +1,285 @@
+//! Shared state of the agent.
+
+use crate::lesson::{deadline, EndReason, Lesson};
+use crate::platform::Platform;
+use crate::state::{agent_state, Loaded};
+use linor_core::consts::{DEFAULT_LANG, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN};
+use linor_core::crypto::{KeyPair, Pk};
+use linor_core::doc::{MembershipDoc, RoomDoc};
+use linor_core::i18n::t;
+use linor_core::proto::{AgentState, HelperMsg, LessonState, TrayState, UiConfig, UiMsg};
+use linor_core::time::{Clock, SystemClock};
+use linor_net::discovery::HereInfo;
+use linor_store::Db;
+use serde_json::json;
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, watch};
+use uuid::Uuid;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+const META_PC_NAME: &str = "pc_name";
+
+/// Addresses and times that tests change.
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub lan_addr: SocketAddrV4,
+    pub discovery_addr: SocketAddrV4,
+    pub lesson_ttl: Duration,
+}
+
+impl Config {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            lan_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_LAN),
+            discovery_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_DISCOVERY),
+            lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
+        }
+    }
+}
+
+/// Values changed by commands. Every change happens under one lock, so a lesson can never
+/// end between the ownership check and the action.
+#[derive(Default)]
+pub struct Inner {
+    pub membership: Option<MembershipDoc>,
+    pub pc_name: String,
+    pub lesson: Option<Lesson>,
+    pub locked: bool,
+    pub lock_text: String,
+}
+
+/// Connection to a local process: the newest accepted client wins.
+pub struct Link<T>(Mutex<Option<mpsc::UnboundedSender<T>>>);
+
+impl<T> Default for Link<T> {
+    fn default() -> Self {
+        Self(Mutex::new(None))
+    }
+}
+
+impl<T> Link<T> {
+    pub fn attach(&self) -> mpsc::UnboundedReceiver<T> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        *lock(&self.0) = Some(tx);
+        rx
+    }
+
+    /// Returns false when no client is connected.
+    pub fn send(&self, msg: T) -> bool {
+        lock(&self.0)
+            .as_ref()
+            .is_some_and(|tx| tx.send(msg).is_ok())
+    }
+}
+
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct App {
+    pub cfg: Config,
+    pub identity: KeyPair,
+    pub room: Option<RoomDoc>,
+    pub db: Db,
+    pub platform: Arc<dyn Platform>,
+    pub helper: Link<HelperMsg>,
+    pub ui: Link<UiMsg>,
+    /// Wanted state of the lock-time keyboard filter keys.
+    pub focus_keys: watch::Sender<bool>,
+    pub shutdown: watch::Sender<bool>,
+    pub started: Instant,
+    pub clock: Arc<dyn Clock>,
+    /// Serials of revoked permits (D.8); filled from Phase 2.
+    pub revoked: Mutex<Vec<Uuid>>,
+    inner: Mutex<Inner>,
+}
+
+impl App {
+    pub fn new(cfg: Config, loaded: Loaded, db: Db, platform: Arc<dyn Platform>) -> Arc<Self> {
+        let stored = db.meta_get(META_PC_NAME).unwrap_or_else(|e| {
+            tracing::error!("pc_name: {e}");
+            None
+        });
+        let pc_name = stored
+            .or_else(|| std::env::var("COMPUTERNAME").ok())
+            .unwrap_or_else(|| "PC".into());
+        Arc::new(Self {
+            cfg,
+            identity: loaded.identity,
+            room: loaded.room,
+            db,
+            platform,
+            helper: Link::default(),
+            ui: Link::default(),
+            focus_keys: watch::Sender::new(false),
+            shutdown: watch::Sender::new(false),
+            started: Instant::now(),
+            clock: Arc::new(SystemClock),
+            revoked: Mutex::new(Vec::new()),
+            inner: Mutex::new(Inner {
+                membership: loaded.membership,
+                pc_name,
+                ..Inner::default()
+            }),
+        })
+    }
+
+    pub fn inner(&self) -> MutexGuard<'_, Inner> {
+        lock(&self.inner)
+    }
+
+    pub fn agent_pk(&self) -> Pk {
+        self.identity.public()
+    }
+
+    pub fn state_of(&self, inner: &Inner) -> AgentState {
+        agent_state(self.room.is_some(), inner.membership.is_some())
+    }
+
+    pub fn state(&self) -> AgentState {
+        self.state_of(&self.inner())
+    }
+
+    pub fn lang(&self) -> &'static str {
+        DEFAULT_LANG
+    }
+
+    pub fn here(&self, lan_port: u16) -> HereInfo {
+        let inner = self.inner();
+        HereInfo {
+            agent_pk: self.agent_pk(),
+            lan_port,
+            state: self.state_of(&inner),
+            room_id: self.room.as_ref().map(|r| r.room_id),
+            pc_name: inner.pc_name.clone(),
+            ver: VERSION.into(),
+            org_pk: self.room.as_ref().map(|r| r.org_pk.clone()),
+        }
+    }
+
+    pub fn set_pc_name(&self, name: &str) -> linor_store::Result<()> {
+        self.db.meta_set(META_PC_NAME, name)?;
+        self.inner().pc_name = name.to_owned();
+        self.resend_ui_state();
+        Ok(())
+    }
+
+    // ---- lesson ----
+
+    /// The running lesson; an expired one is ended first.
+    pub fn current_lesson<'a>(&self, inner: &'a mut Inner) -> Option<&'a mut Lesson> {
+        if inner
+            .lesson
+            .as_ref()
+            .is_some_and(|l| l.expired(Instant::now()))
+        {
+            self.end_lesson(inner, EndReason::Expired);
+        }
+        inner.lesson.as_mut()
+    }
+
+    pub fn lesson_state(&self, inner: &mut Inner) -> Option<LessonState> {
+        let now_ms = self.clock.now_ms();
+        self.current_lesson(inner)
+            .map(|l| l.to_state(Instant::now(), now_ms))
+    }
+
+    pub fn start_lesson(&self, inner: &mut Inner, lesson_id: Uuid, owner_pk: &Pk, name: &str) {
+        inner.lesson = Some(Lesson {
+            lesson_id,
+            owner_pk: owner_pk.clone(),
+            owner_name: name.to_owned(),
+            until: self.new_deadline(),
+        });
+        let detail = json!({"lesson_id": lesson_id, "owner_pk": owner_pk, "owner_name": name});
+        self.db.log_event("lesson_start", None, Some(&detail));
+        self.send_tray(inner);
+    }
+
+    pub fn new_deadline(&self) -> Instant {
+        deadline(Instant::now(), self.cfg.lesson_ttl)
+    }
+
+    /// The only place where a lesson ends. Later phases add their steps here.
+    pub fn end_lesson(&self, inner: &mut Inner, reason: EndReason) {
+        let Some(lesson) = inner.lesson.take() else {
+            return;
+        };
+        self.set_lock(inner, false, "", &lesson.owner_name);
+        self.send_tray(inner);
+        let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
+        self.db.log_event("lesson_end", None, Some(&detail));
+    }
+
+    /// Called once a second.
+    pub fn tick(&self) {
+        self.current_lesson(&mut self.inner());
+    }
+
+    // ---- lock ----
+
+    pub fn set_lock(&self, inner: &mut Inner, on: bool, text: &str, by: &str) {
+        let changed = inner.locked != on;
+        if !changed && !on {
+            return;
+        }
+        inner.locked = on;
+        inner.lock_text = text.to_owned();
+        self.send_lock(inner);
+        self.focus_keys.send_replace(on);
+        if changed {
+            let kind = if on { "lock" } else { "unlock" };
+            self.db.log_event(kind, None, Some(&json!({"by": by})));
+        }
+    }
+
+    fn send_lock(&self, inner: &Inner) {
+        let sent = self.helper.send(HelperMsg::Lock {
+            on: inner.locked,
+            title: t(self.lang(), "lock.title", &[]),
+            text: inner.lock_text.clone(),
+            pc_name: inner.pc_name.clone(),
+        });
+        if !sent && inner.locked {
+            tracing::warn!("helper is not connected, the lock waits for it");
+        }
+    }
+
+    /// A new helper connected: it starts unlocked, so only a lock has to be repeated.
+    pub fn helper_ready(&self) {
+        let inner = self.inner();
+        if inner.locked {
+            self.send_lock(&inner);
+        }
+    }
+
+    // ---- student UI ----
+
+    fn send_tray(&self, inner: &Inner) {
+        let state = if inner.lesson.is_some() {
+            TrayState::Lesson
+        } else {
+            TrayState::Normal
+        };
+        self.ui.send(UiMsg::Tray { state });
+    }
+
+    /// Sends the complete current state to the UI. Later phases add their messages here.
+    pub fn resend_ui_state(&self) {
+        let inner = self.inner();
+        let pk = self.agent_pk();
+        self.ui.send(UiMsg::Config(UiConfig {
+            lang: self.lang().into(),
+            pc_name: inner.pc_name.clone(),
+            pc_code: pk.pc_code(),
+            pc_code_long: pk.pc_code_long(),
+            state: self.state_of(&inner),
+        }));
+        self.send_tray(&inner);
+    }
+}

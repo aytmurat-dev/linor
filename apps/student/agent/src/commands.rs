@@ -1,0 +1,320 @@
+//! Command handlers of Phase 1 (E.5).
+
+use crate::app::{App, Inner, VERSION};
+use crate::conn::ConnCtx;
+use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
+use crate::ops::{authorize, Caller, OpError};
+use crate::state::{check_membership, state_file};
+use linor_core::consts::MEMBERSHIP_FILE;
+use linor_core::doc::{DocKind, MembershipDoc, Role};
+use linor_core::i18n::t;
+use linor_core::permit::check_admin_signed;
+use linor_core::proto::{
+    valid_pc_name, AgentRenameArgs, ErrCode, FreezeStatus, GuardStatus, HelloData, LessonClaimArgs,
+    LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerAction,
+    PowerArgs, StatusData, UiMsg,
+};
+use linor_core::state::atomic_write;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// Features of this version, reported by `hello`.
+const CAPS: &[&str] = &["lock"];
+
+#[derive(Debug)]
+pub struct CmdError {
+    pub code: ErrCode,
+    pub msg: String,
+    pub extra: Map<String, Value>,
+}
+
+impl CmdError {
+    pub fn new(code: ErrCode, msg: impl Into<String>) -> Self {
+        Self {
+            code,
+            msg: msg.into(),
+            extra: Map::new(),
+        }
+    }
+
+    fn internal(e: impl std::fmt::Display) -> Self {
+        tracing::error!("command failed: {e}");
+        Self::new(ErrCode::Internal, "internal error")
+    }
+}
+
+impl From<OpError> for CmdError {
+    fn from((code, msg): OpError) -> Self {
+        Self::new(code, msg)
+    }
+}
+
+type Reply = Result<Value, CmdError>;
+
+fn parse<T: DeserializeOwned>(args: Value) -> Result<T, CmdError> {
+    serde_json::from_value(args).map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))
+}
+
+fn check(result: Result<(), &'static str>) -> Result<(), CmdError> {
+    result.map_err(|msg| CmdError::new(ErrCode::BadRequest, msg))
+}
+
+fn data(value: &impl Serialize) -> Reply {
+    serde_json::to_value(value).map_err(CmdError::internal)
+}
+
+fn empty() -> Reply {
+    Ok(json!({}))
+}
+
+async fn blocking<T, E, F>(f: F) -> Result<T, CmdError>
+where
+    T: Send + 'static,
+    E: std::fmt::Display + Send + 'static,
+    F: FnOnce() -> Result<T, E> + Send + 'static,
+{
+    match tokio::task::spawn_blocking(f).await {
+        Ok(result) => result.map_err(CmdError::internal),
+        Err(e) => Err(CmdError::internal(e)),
+    }
+}
+
+/// Runs every check of 1.4.4 and then the handler.
+pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> Reply {
+    let caller = Caller {
+        alpn: ctx.alpn,
+        roles: &ctx.roles,
+        via: ctx.via,
+    };
+    let entry = authorize(&caller, op, app.state())?;
+    if entry.owner {
+        // Handlers that act on the lesson check again under the lock they act with.
+        owned_lesson(app, &mut app.inner(), ctx, op)?;
+    }
+    match op {
+        "hello" => data(&hello_data(app)),
+        "status.get" => status_get(app).await,
+        "lesson.claim" => lesson_claim(app, ctx, args),
+        "lesson.renew" => lesson_renew(app, ctx, args),
+        "lesson.release" => lesson_release(app, ctx, args),
+        "lock.set" => lock_set(app, ctx, args),
+        "msg.show" => msg_show(app, args),
+        "power" => power(app, ctx, args).await,
+        "membership.put" => membership_put(app, args).await,
+        "agent.rename" => agent_rename(app, args).await,
+        _ => Err(CmdError::new(ErrCode::Unsupported, "unknown command")),
+    }
+}
+
+pub fn hello_data(app: &App) -> HelloData {
+    let mut inner = app.inner();
+    HelloData {
+        agent_pk: app.agent_pk(),
+        pc_name: inner.pc_name.clone(),
+        agent_ver: VERSION.into(),
+        state: app.state_of(&inner),
+        room_id: app.room.as_ref().map(|r| r.room_id),
+        time_ms: app.clock.now_ms(),
+        lesson: app.lesson_state(&mut inner),
+        caps: CAPS.iter().map(|c| (*c).to_owned()).collect(),
+    }
+}
+
+async fn status_get(app: &Arc<App>) -> Reply {
+    let platform = app.platform.clone();
+    let user = blocking(move || Ok::<_, String>(platform.active_user())).await?;
+    let mut inner = app.inner();
+    let uptime = app.started.elapsed().as_millis();
+    data(&StatusData {
+        pc_name: inner.pc_name.clone(),
+        agent_ver: VERSION.into(),
+        uptime_ms: i64::try_from(uptime).unwrap_or(i64::MAX),
+        user,
+        lesson: app.lesson_state(&mut inner),
+        locked: inner.locked,
+        guard: GuardStatus::default(),
+        freeze: FreezeStatus::default(),
+        student: None,
+        active: None,
+        revocations_serial: 0,
+    })
+}
+
+// ---- lesson ----
+
+/// The running lesson if the caller owns it.
+fn owned_lesson<'a>(
+    app: &App,
+    inner: &'a mut Inner,
+    ctx: &ConnCtx,
+    op: &str,
+) -> Result<&'a mut Lesson, CmdError> {
+    match app.current_lesson(inner) {
+        Some(lesson) if lesson.owner_pk == ctx.peer_pk => Ok(lesson),
+        Some(_) => Err(CmdError::new(ErrCode::NotOwner, "another teacher owns it")),
+        // The teacher application claims again when a renewal reports a lost lesson (1.9.7).
+        None if op == "lesson.renew" => Err(CmdError::new(ErrCode::NotFound, "no lesson")),
+        None => Err(CmdError::new(ErrCode::NotOwner, "no lesson")),
+    }
+}
+
+fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
+    let args: LessonClaimArgs = parse(args)?;
+    let admin = ctx.roles.contains(&Role::Admin);
+    let mut inner = app.inner();
+    let current = app.current_lesson(&mut inner).cloned();
+    match decide_claim(current.as_ref(), &ctx.peer_pk, args.force, admin) {
+        Claim::New => app.start_lesson(&mut inner, args.lesson_id, &ctx.peer_pk, &ctx.holder_name),
+        Claim::Replace => {
+            let until = app.new_deadline();
+            if let Some(lesson) = inner.lesson.as_mut() {
+                lesson.lesson_id = args.lesson_id;
+                lesson.until = until;
+            }
+        }
+        Claim::Takeover => {
+            app.end_lesson(&mut inner, EndReason::Takeover);
+            app.start_lesson(&mut inner, args.lesson_id, &ctx.peer_pk, &ctx.holder_name);
+        }
+        Claim::Busy => {
+            let mut err = CmdError::new(ErrCode::Busy, "another teacher owns the lesson");
+            if let Some(l) = app.lesson_state(&mut inner) {
+                err.extra.insert("owner_name".into(), l.owner_name.into());
+                err.extra.insert("until_ms".into(), l.until_ms.into());
+            }
+            return Err(err);
+        }
+    }
+    data(&app.lesson_state(&mut inner))
+}
+
+fn lesson_renew(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
+    let mut inner = app.inner();
+    let until = app.new_deadline();
+    let lesson = owned_lesson(app, &mut inner, ctx, "lesson.renew")?;
+    let args: LessonIdArgs = parse(args)?;
+    if lesson.lesson_id != args.lesson_id {
+        return Err(CmdError::new(ErrCode::NotFound, "no such lesson"));
+    }
+    lesson.until = until;
+    let until_ms = lesson.to_state(Instant::now(), app.clock.now_ms()).until_ms;
+    data(&LessonRenewData { until_ms })
+}
+
+fn lesson_release(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
+    let mut inner = app.inner();
+    let lesson = owned_lesson(app, &mut inner, ctx, "lesson.release")?;
+    let args: LessonIdArgs = parse(args)?;
+    if lesson.lesson_id != args.lesson_id {
+        return Err(CmdError::new(ErrCode::NotFound, "no such lesson"));
+    }
+    app.end_lesson(&mut inner, EndReason::Release);
+    empty()
+}
+
+// ---- actions ----
+
+fn lock_set(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
+    let args: LockSetArgs = parse(args)?;
+    check(args.check())?;
+    let mut inner = app.inner();
+    // Checked together with the action: an ended lesson must not leave a locked screen.
+    owned_lesson(app, &mut inner, ctx, "lock.set")?;
+    app.set_lock(&mut inner, args.on, &args.text, &ctx.holder_name);
+    empty()
+}
+
+fn msg_show(app: &App, args: Value) -> Reply {
+    let args: MsgShowArgs = parse(args)?;
+    check(args.check())?;
+    let sent = app.ui.send(UiMsg::Msg {
+        text: args.text,
+        duration_s: args.duration_s,
+    });
+    if !sent {
+        return Err(CmdError::new(
+            ErrCode::NotFound,
+            "student UI is not running",
+        ));
+    }
+    empty()
+}
+
+async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
+    let args: PowerArgs = parse(args)?;
+    check(args.check())?;
+    let detail = json!({"action": args.action.as_str(), "by": ctx.holder_name});
+    app.db.log_event("power", None, Some(&detail));
+    if args.delay_s > 0 {
+        let seconds = args.delay_s.to_string();
+        let key = format!("power.{}", args.action.as_str());
+        let action = t(app.lang(), &key, &[]);
+        app.ui.send(UiMsg::Msg {
+            text: t(
+                app.lang(),
+                "power.notice",
+                &[("action", &action), ("seconds", &seconds)],
+            ),
+            duration_s: args.delay_s,
+        });
+    }
+    let platform = app.platform.clone();
+    if args.action == PowerAction::Logoff && args.delay_s > 0 {
+        // Windows has no delayed logoff, so the agent waits itself.
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(args.delay_s.into())).await;
+            let _ = blocking(move || platform.power(PowerAction::Logoff, 0)).await;
+        });
+        return empty();
+    }
+    blocking(move || platform.power(args.action, args.delay_s)).await?;
+    empty()
+}
+
+// ---- administration ----
+
+async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
+    let args: MembershipPutArgs = parse(args)?;
+    let room = app
+        .room
+        .as_ref()
+        .ok_or_else(|| CmdError::new(ErrCode::NotPaired, "no room"))?;
+    let doc = args.doc;
+    if doc.kind != DocKind::Membership {
+        return Err(CmdError::new(ErrCode::BadRequest, "not a membership"));
+    }
+    let revoked = crate::app::lock(&app.revoked).clone();
+    check_admin_signed(&doc, &room.org_pk, app.clock.now_ms(), &revoked)
+        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
+    let bad = |e: String| CmdError::new(ErrCode::BadRequest, e);
+    let payload: MembershipDoc = doc.payload().map_err(|e| bad(e.to_string()))?;
+    check_membership(&payload, room, &app.agent_pk()).map_err(|e| bad(e.to_string()))?;
+    if !valid_pc_name(&payload.pc_name) {
+        return Err(bad("invalid computer name".into()));
+    }
+    let app = app.clone();
+    blocking(move || -> anyhow::Result<()> {
+        let path = state_file(&app.cfg.data_dir, MEMBERSHIP_FILE);
+        atomic_write(&path, &serde_json::to_vec(&doc)?)?;
+        let name = payload.pc_name.clone();
+        app.inner().membership = Some(payload);
+        app.set_pc_name(&name)?;
+        tracing::info!("membership accepted, computer name {name}");
+        Ok(())
+    })
+    .await?;
+    empty()
+}
+
+async fn agent_rename(app: &Arc<App>, args: Value) -> Reply {
+    let args: AgentRenameArgs = parse(args)?;
+    if !valid_pc_name(&args.pc_name) {
+        return Err(CmdError::new(ErrCode::BadRequest, "invalid computer name"));
+    }
+    let app = app.clone();
+    blocking(move || app.set_pc_name(&args.pc_name)).await?;
+    empty()
+}

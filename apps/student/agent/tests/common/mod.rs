@@ -1,0 +1,220 @@
+//! An agent core running inside the test, on loopback and in a temporary directory.
+#![allow(dead_code)]
+
+use linor_agent::app::{App, Config};
+use linor_agent::platform::Platform;
+use linor_agent::run::Agent;
+use linor_agent::state::{load, state_file};
+use linor_core::consts::{
+    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR,
+};
+use linor_core::crypto::{KeyPair, Pk};
+use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
+use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
+use linor_core::time::now_ms;
+use linor_net::endpoint::{bind_endpoint, lan_addr};
+use linor_net::iroh::Endpoint;
+use linor_net::rpc::{RpcClient, RpcError};
+use linor_store::Db;
+use serde_json::{json, Value};
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+const LOOPBACK: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+const DAY: i64 = 86_400_000;
+
+#[derive(Default)]
+pub struct FakePlatform {
+    pub powers: Mutex<Vec<(PowerAction, u32)>>,
+    pub keys: Mutex<Vec<bool>>,
+}
+
+impl Platform for FakePlatform {
+    fn active_user(&self) -> Option<String> {
+        Some("Student".into())
+    }
+    fn power(&self, action: PowerAction, delay_s: u32) -> anyhow::Result<()> {
+        self.powers.lock().unwrap().push((action, delay_s));
+        Ok(())
+    }
+    fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
+        self.keys.lock().unwrap().push(on);
+        Ok(())
+    }
+}
+
+pub struct Teacher {
+    pub key: KeyPair,
+    pub endpoint: Endpoint,
+    pub permit: SignedDoc,
+}
+
+pub struct TestAgent {
+    pub dir: PathBuf,
+    pub org: KeyPair,
+    pub room: RoomDoc,
+    pub app: Arc<App>,
+    pub platform: Arc<FakePlatform>,
+    pub addr: std::net::SocketAddr,
+    pub discovery: std::net::SocketAddr,
+    pub task: JoinHandle<()>,
+}
+
+impl TestAgent {
+    /// `member`: start in the `active` state instead of `pending`.
+    pub async fn start(member: bool, lesson_ttl_ms: u64) -> Self {
+        let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
+        let org = KeyPair::generate().unwrap();
+        let room = RoomDoc {
+            org_pk: org.public(),
+            org_name: "Org".into(),
+            room_id: Uuid::new_v4(),
+            room_name: "Room".into(),
+            relay_url: None,
+            created_ms: now_ms(),
+        };
+        let write = |name: &str, doc: &SignedDoc| {
+            std::fs::write(state_file(&dir, name), serde_json::to_vec(doc).unwrap()).unwrap();
+        };
+        write(
+            ROOM_FILE,
+            &sign_doc(DocKind::Room, &room, &org, None).unwrap(),
+        );
+        if member {
+            let pk = load(&dir, now_ms()).unwrap().identity.public();
+            write(
+                MEMBERSHIP_FILE,
+                &membership(&org, room.room_id, &pk, "PC-01"),
+            );
+        }
+        let loaded = load(&dir, now_ms()).unwrap();
+        let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
+        let platform = Arc::new(FakePlatform::default());
+        let cfg = Config {
+            data_dir: dir.clone(),
+            lan_addr: LOOPBACK,
+            discovery_addr: LOOPBACK,
+            lesson_ttl: Duration::from_millis(lesson_ttl_ms),
+        };
+        let app = App::new(cfg, loaded, db, platform.clone());
+        let agent = Agent::start(app.clone()).await.unwrap();
+        Self {
+            addr: agent.lan_addr().unwrap(),
+            discovery: agent.discovery_addr(),
+            task: tokio::spawn(agent.wait()),
+            dir,
+            org,
+            room,
+            app,
+            platform,
+        }
+    }
+
+    pub async fn teacher(&self, name: &str, roles: &[Role]) -> Teacher {
+        self.teacher_with(name, roles, &self.org, now_ms() + 30 * DAY)
+            .await
+    }
+
+    pub async fn teacher_with(
+        &self,
+        name: &str,
+        roles: &[Role],
+        org: &KeyPair,
+        not_after_ms: i64,
+    ) -> Teacher {
+        let key = KeyPair::generate().unwrap();
+        let permit = PermitDoc {
+            serial: Uuid::new_v4(),
+            holder_pk: key.public(),
+            holder_name: name.into(),
+            roles: roles.to_vec(),
+            rooms: vec!["*".into()],
+            not_before_ms: not_after_ms - 60 * DAY,
+            not_after_ms,
+        };
+        Teacher {
+            endpoint: bind_endpoint(&key.seed(), LOOPBACK).await.unwrap(),
+            permit: sign_doc(DocKind::Permit, &permit, org, None).unwrap(),
+            key,
+        }
+    }
+
+    pub async fn connect(&self, t: &Teacher, alpn: &[u8]) -> Result<RpcClient, RpcError> {
+        let addr = lan_addr(&self.app.agent_pk(), self.addr).unwrap();
+        RpcClient::connect(&t.endpoint, addr, alpn).await
+    }
+
+    pub async fn hello(
+        &self,
+        t: &Teacher,
+        alpn: &[u8],
+    ) -> Result<(RpcClient, HelloData), RpcError> {
+        let rpc = self.connect(t, alpn).await?;
+        let args = HelloArgs {
+            permit: t.permit.clone(),
+            app_ver: "0".into(),
+            lang: "uz-Latn".into(),
+        };
+        let data = rpc.call("hello", &args).await?;
+        Ok((rpc, data))
+    }
+
+    pub async fn session(&self, t: &Teacher) -> RpcClient {
+        self.hello(t, ALPN_SESSION).await.unwrap().0
+    }
+
+    pub async fn admin(&self, t: &Teacher) -> RpcClient {
+        self.hello(t, ALPN_ADMIN).await.unwrap().0
+    }
+
+    pub fn events(&self) -> Vec<(String, Value)> {
+        self.app.db.flush().unwrap();
+        let rows = self.app.db.events_after(0, 1000).unwrap();
+        rows.into_iter()
+            .map(|r| {
+                let detail = r.detail.map(|d| serde_json::from_str(&d).unwrap());
+                (r.kind, detail.unwrap_or(Value::Null))
+            })
+            .collect()
+    }
+}
+
+impl Drop for TestAgent {
+    fn drop(&mut self) {
+        self.app.shutdown.send_replace(true);
+        self.task.abort();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub fn membership(org: &KeyPair, room_id: Uuid, agent_pk: &Pk, name: &str) -> SignedDoc {
+    let payload = MembershipDoc {
+        room_id,
+        agent_pk: agent_pk.clone(),
+        pc_name: name.into(),
+        approved_ms: now_ms(),
+    };
+    sign_doc(DocKind::Membership, &payload, org, None).unwrap()
+}
+
+pub async fn code(rpc: &RpcClient, op: &str, args: Value) -> ErrCode {
+    match rpc.call::<Value>(op, &args).await {
+        Ok(v) => panic!("{op} must fail, got {v}"),
+        Err(e) => e.remote_code().unwrap_or_else(|| panic!("{op}: {e}")),
+    }
+}
+
+pub async fn ok(rpc: &RpcClient, op: &str, args: Value) -> Value {
+    rpc.call(op, &args)
+        .await
+        .unwrap_or_else(|e| panic!("{op}: {e}"))
+}
+
+pub fn claim(id: Uuid, force: bool) -> Value {
+    json!({"lesson_id": id, "owner_name": "ignored", "force": force})
+}
