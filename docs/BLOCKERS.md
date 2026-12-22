@@ -10,12 +10,10 @@
 - **Kerak:** Stage 0.2–0.4 va 0.8 ni `LINOR-S1`da o'tkazish yoki Phase 1 "Tekshiruv" ro'yxatlarini
   to'g'ridan-to'g'ri mahsulot bilan bajarish.
 
-## B-2. Chiqariladigan paketlar MSVC bilan yig'ilmagan (Stage 1.7, 1.8, 1.10)
+## B-2. (yopilgan) Chiqariladigan paketlar MSVC bilan yig'ilmagan
 
-- **Kutilgan:** `package-student` va `package-teacher` Windows'da, C.3 dagi vositalar bilan bajariladi.
-- **Amalda:** paketlar shu konteynerda GNU vositalari bilan yig'ildi. Ular faqat yig'ish yo'lini tekshiradi:
-  `linor-student-ui.exe` va `linor-teacher.exe`ga `WebView2Loader.dll` kerak, u paketga kirmaydi.
-- **Kerak:** Windows mashinasida `cargo xtask package-student` va `cargo xtask package-teacher`.
+- `.github/workflows/windows.yml` ikkala paketni Windows'da, MSVC bilan yig'adi va `check.ps1`ni yurgizadi.
+- Paketlar run sahifasidagi `packages` artefaktida, 14 kun saqlanadi. Ular o'rnatib sinalmagan (B-3).
 
 ## B-3. Stage 1.10 ning 2–5-pointlari va 1.3–1.9 "Tekshiruv" ro'yxatlari bajarilmagan
 
