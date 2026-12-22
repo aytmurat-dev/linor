@@ -1,0 +1,12 @@
+[package]
+name = "linor-helper"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+linor-core = { path = "../../../crates/linor-core" }
+linor-net = { path = "../../../crates/linor-net" }
+linor-win = { path = "../../../crates/linor-win" }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "time"] }

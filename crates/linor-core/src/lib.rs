@@ -7,6 +7,7 @@ pub mod doc;
 pub mod error;
 pub mod i18n;
 pub mod logging;
+pub mod net;
 pub mod permit;
 pub mod proto;
 pub mod state;

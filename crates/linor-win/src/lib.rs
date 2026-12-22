@@ -3,8 +3,15 @@
 
 pub mod error;
 pub mod event;
+pub mod firewall;
+pub mod fs;
+pub mod kf;
+pub mod lock;
 pub mod paths;
+pub mod pipe;
 pub mod proc;
+pub mod process;
 pub mod registry;
 pub mod service;
+pub mod session;
 mod util;

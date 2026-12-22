@@ -1,0 +1,187 @@
+//! Information about other processes, and handles of started ones.
+
+use crate::error::{Ctx, Result};
+use crate::util::{from_wide, OwnedHandle};
+use std::path::PathBuf;
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Security::{
+    GetTokenInformation, IsWellKnownSid, TokenElevation, TokenUser, WinLocalSystemSid,
+    TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::LibraryLoader::{
+    SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, TerminateProcess,
+    WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+};
+
+/// A process started by this program. The open handle keeps the PID from being reused.
+#[derive(Debug)]
+pub struct ChildProcess {
+    pub(crate) handle: OwnedHandle,
+    pub(crate) pid: u32,
+}
+
+impl ChildProcess {
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+
+    pub fn is_running(&self) -> bool {
+        // SAFETY: the handle is owned by `self`.
+        unsafe { WaitForSingleObject(self.handle.0, 0) != WAIT_OBJECT_0 }
+    }
+
+    pub fn kill(&self) -> Result<()> {
+        if !self.is_running() {
+            return Ok(());
+        }
+        // SAFETY: the handle is owned by `self`.
+        unsafe { TerminateProcess(self.handle.0, 1) }.ctx("TerminateProcess")
+    }
+}
+
+fn open_process(
+    pid: u32,
+    access: windows::Win32::System::Threading::PROCESS_ACCESS_RIGHTS,
+) -> Result<OwnedHandle> {
+    // SAFETY: plain call; the returned handle is owned by the wrapper.
+    let handle = unsafe { OpenProcess(access, false, pid) }.ctx("OpenProcess")?;
+    Ok(OwnedHandle(handle))
+}
+
+pub fn process_exe_path(pid: u32) -> Result<PathBuf> {
+    let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let mut buf = vec![0u16; 32_768];
+    let mut len = 32_768u32;
+    // SAFETY: `buf` has room for `len` characters.
+    unsafe {
+        QueryFullProcessImageNameW(
+            process.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+    }
+    .ctx("QueryFullProcessImageNameW")?;
+    Ok(PathBuf::from(String::from_utf16_lossy(
+        &buf[..len as usize],
+    )))
+}
+
+fn open_token(process: HANDLE) -> Result<OwnedHandle> {
+    let mut token = HANDLE::default();
+    // SAFETY: `token` receives the new handle, owned by the wrapper afterwards.
+    unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) }.ctx("OpenProcessToken")?;
+    Ok(OwnedHandle(token))
+}
+
+/// The process runs as LocalSystem.
+pub fn process_is_system(pid: u32) -> Result<bool> {
+    let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let token = open_token(process.0)?;
+    // `u64` elements give the alignment that TOKEN_USER needs.
+    let mut buf = [0u64; 32];
+    let mut len = 0u32;
+    // SAFETY: the buffer is larger than TOKEN_USER with the longest SID (68 bytes); the SID
+    // pointer inside it stays valid while `buf` lives.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            256,
+            &mut len,
+        )
+        .ctx("GetTokenInformation")?;
+        let user = &*buf.as_ptr().cast::<TOKEN_USER>();
+        Ok(IsWellKnownSid(user.User.Sid, WinLocalSystemSid).as_bool())
+    }
+}
+
+/// This process has administrator rights.
+pub fn is_elevated() -> Result<bool> {
+    // SAFETY: the pseudo handle needs no closing.
+    let token = open_token(unsafe { GetCurrentProcess() })?;
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut len = 0u32;
+    // SAFETY: the buffer is exactly one TOKEN_ELEVATION.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            u32::try_from(size_of::<TOKEN_ELEVATION>()).unwrap_or(4),
+            &mut len,
+        )
+    }
+    .ctx("GetTokenInformation")?;
+    Ok(elevation.TokenIsElevated != 0)
+}
+
+pub fn session_of(pid: u32) -> Result<u32> {
+    let mut session = 0;
+    // SAFETY: `session` receives the result.
+    unsafe { ProcessIdToSessionId(pid, &mut session) }.ctx("ProcessIdToSessionId")?;
+    Ok(session)
+}
+
+/// `(pid, file name)` of every running process.
+pub fn list_processes() -> Result<Vec<(u32, String)>> {
+    // SAFETY: plain call; the snapshot handle is owned by the wrapper.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
+        .ctx("CreateToolhelp32Snapshot")?;
+    let snapshot = OwnedHandle(snapshot);
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0),
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    // SAFETY: `entry.dwSize` is set and the snapshot is open.
+    let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) }.is_ok();
+    while more {
+        out.push((entry.th32ProcessID, from_wide(&entry.szExeFile)));
+        // SAFETY: as above.
+        more = unsafe { Process32NextW(snapshot.0, &mut entry) }.is_ok();
+    }
+    Ok(out)
+}
+
+pub fn kill_pid(pid: u32) -> Result<()> {
+    let process = open_process(pid, PROCESS_TERMINATE)?;
+    // SAFETY: the handle was opened with terminate rights.
+    unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
+}
+
+/// DLLs are loaded only from System32 from now on.
+pub fn restrict_dll_search() -> Result<()> {
+    // SAFETY: plain call that changes a process-wide setting.
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }
+        .ctx("SetDefaultDllDirectories")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn own_process() {
+        let pid = std::process::id();
+        let exe = std::env::current_exe().unwrap();
+        let path = process_exe_path(pid).unwrap();
+        assert_eq!(path.file_name(), exe.file_name());
+        let name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        let listed = list_processes().unwrap();
+        assert!(listed.iter().any(|(p, n)| *p == pid && *n == name));
+        process_is_system(pid).unwrap();
+        is_elevated().unwrap();
+        session_of(pid).unwrap();
+        assert!(process_exe_path(0xFFFF_FFF0).is_err());
+    }
+}

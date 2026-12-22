@@ -5,6 +5,7 @@ members = [
   "xtask",
   "apps/student/launcher",
   "apps/student/agent",
+    "apps/student/helper",
 ]
 exclude = ["spikes"]
 

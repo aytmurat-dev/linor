@@ -156,3 +156,25 @@ pub const RELEASE_PK: &str = "";
 // B.8 languages
 pub const LANGS: &[&str] = &["uz-Latn", "uz-Cyrl", "kaa", "ru"];
 pub const DEFAULT_LANG: &str = "uz-Latn";
+
+// 1.5.9 Keyboard Filter: names of the predefined combinations
+/// Blocked at all times.
+pub const KF_STATIC: &[&str] = &["Ctrl+Alt+Del", "Win+L"];
+/// Blocked only while the screen is locked.
+pub const KF_FOCUS: &[&str] = &[
+    "Alt+Tab",
+    "Alt+F4",
+    "Ctrl+Esc",
+    "Win+Tab",
+    "Win+D",
+    "Win+R",
+    "Win+E",
+    "Win+M",
+    "Windows",
+    "Shift+Ctrl+Esc",
+    "Alt+Space",
+];
+
+// 1.5.13 policy value that removes "Lock" from Windows
+pub const REG_POLICY_SYSTEM: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
+pub const REG_DISABLE_LOCK: &str = "DisableLockWorkstation";

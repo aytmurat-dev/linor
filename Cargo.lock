@@ -1615,6 +1615,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "linor-helper"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "linor-core",
+ "linor-net",
+ "linor-win",
+ "tokio",
+]
+
+[[package]]
 name = "linor-launcher"
 version = "0.0.0"
 dependencies = [
@@ -1663,6 +1674,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "windows",
  "windows-service",
