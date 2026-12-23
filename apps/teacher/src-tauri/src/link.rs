@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::engine::{active_rows, Attempt, Lesson, Link, Seen};
 use crate::error::{AppError, Result};
 use crate::internet::relay_of;
-use crate::lesson::{apply_desired, claim, release, Claimed};
+use crate::lesson::{apply_desired, assign_seat, claim, release, Claimed};
 use crate::way::{Action, Event, Path};
 use crate::{demo, journal, layer, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
@@ -531,6 +531,7 @@ impl LinkTask {
         let claimed = self.with(|link| link.claimed).flatten();
         if let Some((_, at)) = claimed.filter(|(claimed, _)| *claimed == id) {
             layer::keep(&self.app, &self.pk, rpc, id).await?;
+            assign_seat(&self.app, &self.pk, rpc, id).await?;
             if at.elapsed() < self.app.engine.timing.renew {
                 return Ok(());
             }

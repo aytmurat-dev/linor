@@ -9,7 +9,7 @@ import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { RoomLayout } from "../components/RoomLayout";
-import { SeatingModal, StartModal } from "../components/SeatingModal";
+import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModal";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -25,7 +25,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -133,10 +133,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
           ? { text: t("room.unlock"), disabled: !mine, onClick: () => void unlockMenu(pc) }
           : { text: t("room.lock"), disabled: !mine, onClick: () => show({ kind: "lock" }) },
         { text: t("room.message"), disabled: !mine, onClick: () => show({ kind: "message" }) },
+        { text: t("student.assign"), disabled: !mine, onClick: () => void askStudent(pc) },
+        {
+          text: t("student.logout"),
+          disabled: !mine || pc.student === null,
+          onClick: () => void act(() => api.studentLogout([pc.agent_pk])),
+        },
         ...powerItems(),
       ],
     });
   };
+  const askStudent = (pc: api.PcInfo) =>
+    run(async () => show({ kind: "assign", pc, seating: await api.seatsGet(roomId) }));
   // The menu was built before the selection changed, so it takes the targets again.
   const unlockMenu = (pc: api.PcInfo) => {
     const list = selected.includes(pc.agent_pk) ? selected : [pc.agent_pk];
@@ -322,6 +330,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <StartModal
           seating={dialog.seating}
           onStart={(cls) => void startLesson(cls)}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "assign" && (
+        <AssignModal
+          pc={dialog.pc}
+          seating={dialog.seating}
+          cls={lesson?.class ?? null}
+          onAssign={(id) => void act(() => api.studentAssign(dialog.pc.agent_pk, id))}
           onClose={() => setDialog(undefined)}
         />
       )}

@@ -1087,8 +1087,9 @@ impl Db {
         let conn = self.conn();
         // `instr` takes the text as it is, without the wildcards of LIKE.
         let mut stmt = conn.prepare(&format!(
-            "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail
+            "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail, s.name
              FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
+             LEFT JOIN students s ON s.student_id = e.student_id
              WHERE a.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
              AND (?3 IS NULL OR e.ts_ms >= ?3) AND (?4 IS NULL OR e.ts_ms < ?4)
              AND (?5 = '' OR instr(e.host, ?5) > 0) {kinds}
@@ -1112,6 +1113,7 @@ impl Db {
                     kind: row.get(3)?,
                     host: row.get(4)?,
                     detail: row.get(5)?,
+                    student: row.get(6)?,
                 })
             },
         )?;

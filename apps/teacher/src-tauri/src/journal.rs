@@ -72,6 +72,8 @@ pub struct JournalRow {
     pub host: Option<String>,
     /// JSON text.
     pub detail: Option<String>,
+    /// Name of the student who worked then.
+    pub student: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

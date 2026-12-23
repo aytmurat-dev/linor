@@ -14,6 +14,7 @@ const row = (over: Partial<JournalRow> = {}): JournalRow => ({
   kind: "dns_block",
   host: "a.uz",
   detail: '{"rule":"base"}',
+  student: null,
   ...over,
 });
 const none = { room_id: "r1", agent_pk: null, from_ms: null, to_ms: null, group: null, host: "", offset: 0 };

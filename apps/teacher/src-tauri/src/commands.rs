@@ -208,6 +208,20 @@ pub fn seats_set(app: AppState, room_id: Uuid, seats: Seats) -> Result<()> {
     crate::seats::set(&app, room_id, &seats)
 }
 
+#[tauri::command]
+pub async fn student_assign(
+    app: AppState<'_>,
+    agent_pk: Pk,
+    student_id: Uuid,
+) -> Result<Vec<ActionResult>> {
+    lesson::student_assign(&app, &agent_pk, student_id).await
+}
+
+#[tauri::command]
+pub async fn student_logout(app: AppState<'_>, targets: Targets) -> Result<Vec<ActionResult>> {
+    lesson::student_logout(&app, &targets).await
+}
+
 // ---- students ----
 
 #[tauri::command]

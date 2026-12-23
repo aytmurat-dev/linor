@@ -61,6 +61,40 @@ test("a lesson begins with a class, or without the question when there are no st
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+test("a student is assigned and logged out from the menu of a card", async () => {
+  const seating: Seating = {
+    students: [
+      { student_id: "s1", name: "Ali", class: "5-A" },
+      { student_id: "s2", name: "Vali", class: "5-B" },
+    ],
+    seats: {},
+    last_class: null,
+  };
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === "seats_get" ? seating : command === "guard_now" ? { active: null, hosts: [] } : []),
+  );
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: snapshot({
+      lesson: { ...mine, class: "5-B" },
+      pcs: [pc({ student: { id: "s1", name: "Ali" } })],
+    }),
+  });
+  render(<RoomPage roomId="r1" />);
+  fireEvent.contextMenu(button(/Ali/));
+  fireEvent.click(screen.getByRole("menuitem", { name: "O'quvchini chiqarish" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("student_logout", { targets: ["a1"] }));
+  fireEvent.contextMenu(button(/Ali/));
+  fireEvent.click(screen.getByRole("menuitem", { name: "O'quvchini belgilash" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-B");
+  fireEvent.change(within(dialog).getByLabelText("Ism"), { target: { value: "s2" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "O'quvchini belgilash" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("student_assign", { agentPk: "a1", studentId: "s2" }),
+  );
+});
+
 test("locking all, then a selection", async () => {
   show(mine);
   fireEvent.click(button("Hammasini qulflash"));

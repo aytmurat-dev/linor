@@ -11,6 +11,7 @@ import type {
   LockSetArgs,
   MayAllow,
   PowerAction,
+  StudentRef,
   TemplateInfo,
   UpdateManifest,
 } from "@linor/proto";
@@ -85,6 +86,8 @@ export interface PcInfo {
   disk_low: boolean;
   /** No news of the screen for some time. */
   picture_old: boolean;
+  /** The student who works there. */
+  student: StudentRef | null;
   /** Place in the layout of the room, pixels. */
   seat: [number, number] | null;
 }
@@ -192,6 +195,7 @@ export interface JournalRow {
   kind: string;
   host: string | null;
   detail: string | null;
+  student: string | null;
 }
 
 export interface JournalPage {
@@ -396,6 +400,9 @@ export interface Seating {
   last_class: string | null;
 }
 
+export const studentAssign = (agentPk: string, studentId: string) =>
+  invoke<ActionResult[]>("student_assign", { agentPk, studentId });
+export const studentLogout = (targets: Targets) => invoke<ActionResult[]>("student_logout", { targets });
 export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
 export const seatsSet = (roomId: string, seats: Seats) => invoke<void>("seats_set", { roomId, seats });
 

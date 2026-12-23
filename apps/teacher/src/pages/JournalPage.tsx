@@ -158,6 +158,7 @@ export function JournalPage() {
               <tr>
                 <th className="w-40 py-1 pr-3 font-normal">{t("journal.time")}</th>
                 <th className="w-28 py-1 pr-3 font-normal">{t("journal.pc")}</th>
+                <th className="w-36 py-1 pr-3 font-normal">{t("journal.student")}</th>
                 <th className="w-44 py-1 pr-3 font-normal">{t("journal.event")}</th>
                 <th className="py-1 pr-3 font-normal">{t("policy.rule")}</th>
                 <th className="py-1 font-normal">{t("journal.detail")}</th>
@@ -168,6 +169,7 @@ export function JournalPage() {
                 <tr key={row.id} className="border-t border-line align-top select-text">
                   <td className="py-1.5 pr-3 tabular-nums">{dateTime(row.ts_ms)}</td>
                   <td className="truncate py-1.5 pr-3">{row.pc_name}</td>
+                  <td className="truncate py-1.5 pr-3">{row.student}</td>
                   <td className="py-1.5 pr-3">{eventText(row.kind)}</td>
                   <td className="py-1.5 pr-3 break-all">{row.host}</td>
                   <td className="py-1.5 break-words">{detailText(row)}</td>

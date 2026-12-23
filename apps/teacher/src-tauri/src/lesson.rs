@@ -5,16 +5,18 @@ use crate::db::last_class_key;
 use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
+use crate::policy::published;
 use linor_core::crypto::Pk;
+use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
     ErrCode, LessonClaimArgs, LessonIdArgs, LessonState, LockSetArgs, MsgShowArgs, PowerAction,
-    PowerArgs,
+    PowerArgs, StudentAssignArgs,
 };
 use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::collections::VecDeque;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -154,6 +156,7 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
             return Err(AppError::new("not_found"));
         }
     }
+    let seats = seats_of(app, room_id, class.as_deref())?;
     let last = class.as_deref().unwrap_or("");
     app.db.set_meta(&last_class_key(room_id), last)?;
     let lesson_id = Uuid::new_v4();
@@ -196,6 +199,7 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
         desired: DesiredState {
             thumbs: true,
             class,
+            seats,
             ..DesiredState::default()
         },
         requests: VecDeque::new(),
@@ -248,6 +252,66 @@ pub async fn end(app: &App) -> Result<()> {
     }
     drop(state);
     app.db.lesson_ended(lesson_id, now_ms())
+}
+
+// ---- the student at a computer (7.3) ----
+
+/// Who is assigned by itself: the seats of the class, when the room works with seats.
+fn seats_of(app: &App, room_id: Uuid, class: Option<&str>) -> Result<BTreeMap<Pk, Uuid>> {
+    let mode = published(app, room_id)?.map(|p| p.settings.login.mode);
+    match class {
+        Some(class) if mode == Some(LoginMode::Seat) => {
+            Ok(app.db.seats()?.remove(class).unwrap_or_default())
+        }
+        _ => Ok(BTreeMap::new()),
+    }
+}
+
+/// Tells one computer of the lesson its student, once.
+pub async fn assign_seat(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
+    let seat = |take: bool| {
+        let mut state = app.engine.state();
+        let lesson = state.lesson.as_mut().filter(|l| l.lesson_id == lesson_id)?;
+        let seats = &mut lesson.desired.seats;
+        if take {
+            seats.remove(pk)
+        } else {
+            seats.get(pk).copied()
+        }
+    };
+    let Some(student_id) = seat(false) else {
+        return Ok(());
+    };
+    let args = StudentAssignArgs { student_id };
+    match rpc.call::<Value>("student.assign", &args).await {
+        Ok(_) => {}
+        // For example, the roster there does not have the student yet.
+        Err(RpcError::Remote { code, .. }) => {
+            tracing::info!(agent = %pk, code = code.as_str(), "student.assign");
+        }
+        Err(e) => return Err(e.into()),
+    }
+    seat(true);
+    Ok(())
+}
+
+pub async fn student_assign(app: &App, pk: &Pk, student_id: Uuid) -> Result<Vec<ActionResult>> {
+    if let Some(lesson) = &mut app.engine.state().lesson {
+        // The choice of the teacher is newer than the seat.
+        lesson.desired.seats.remove(pk);
+    }
+    let targets = Targets::Some(vec![pk.clone()]);
+    send(
+        app,
+        &targets,
+        "student.assign",
+        &StudentAssignArgs { student_id },
+    )
+    .await
+}
+
+pub async fn student_logout(app: &App, targets: &Targets) -> Result<Vec<ActionResult>> {
+    send(app, targets, "student.logout", &json!({})).await
 }
 
 /// `"all"` or a list of computers.

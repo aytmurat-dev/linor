@@ -22,7 +22,7 @@ use linor_core::policy::decide::CategoryLists;
 use linor_core::policy::{normalize_rule, valid_exe, Engine as Rules, Layer, Rule};
 use linor_core::proto::{
     ActiveApp, BlockedEvent, FreezeGetData, FreezeState, LessonState, LockSetArgs, OverlayEvent,
-    StatusData,
+    StatusData, StudentRef,
 };
 use linor_core::time::now_ms;
 use linor_net::iroh::Endpoint;
@@ -30,7 +30,7 @@ use linor_net::rpc::RpcClient;
 use serde::Serialize;
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -102,6 +102,8 @@ pub struct DesiredState {
     pub demo: Option<WantedDemo>,
     /// The class of the lesson, when the teacher named one (7.2.4).
     pub class: Option<String>,
+    /// Students that the computers have not been told yet (7.3.4).
+    pub seats: BTreeMap<Pk, Uuid>,
 }
 
 impl DesiredState {
@@ -174,6 +176,7 @@ pub struct Link {
     pub user: Option<String>,
     pub locked: bool,
     pub active: Option<ActiveApp>,
+    pub student: Option<StudentRef>,
     /// Serial of the base policy; unknown before the first status.
     pub base_serial: Option<u64>,
     pub layer: LinkLayer,
@@ -211,6 +214,7 @@ impl Link {
         self.user = None;
         self.locked = false;
         self.active = None;
+        self.student = None;
         self.base_serial = None;
         self.layer = LinkLayer::default();
         self.demo = false;
@@ -220,6 +224,7 @@ impl Link {
         self.user = status.user;
         self.locked = status.locked;
         self.active = status.active;
+        self.student = status.student;
         // The status does not tell about the maintenance.
         let in_maintenance = |at: Instant| at.elapsed() < MAINTENANCE_RETRY;
         if status.lesson.is_some() || !self.maintenance.is_some_and(in_maintenance) {
@@ -508,6 +513,8 @@ pub struct PcInfo {
     pub disk_low: bool,
     /// No news of the screen for some time (4.2.8).
     pub picture_old: bool,
+    /// The student who works there.
+    pub student: Option<StudentRef>,
     /// Place in the layout of the room.
     pub seat: Option<(i64, i64)>,
 }
@@ -708,6 +715,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 },
                 disk_low: connected && link.disk_low,
                 picture_old: app.screens.is_old(&row.agent_pk),
+                student: link.student.clone(),
                 seat: row.seat,
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,

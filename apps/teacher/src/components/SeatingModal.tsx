@@ -47,6 +47,56 @@ export function StartModal({ seating, onStart, onClose }: {
   );
 }
 
+/** The teacher tells who sits at one computer (7.3.5). */
+export function AssignModal({ pc, seating, cls: first, onAssign, onClose }: {
+  pc: api.PcInfo;
+  seating: api.Seating;
+  /** The class of the lesson. */
+  cls: string | null;
+  onAssign: (studentId: string) => void;
+  onClose: () => void;
+}) {
+  const classes = classesOf(seating);
+  const [cls, setCls] = useState(classes.find((name) => name === first) ?? classes[0] ?? "");
+  const [id, setId] = useState("");
+  return (
+    <ConfirmModal
+      title={`${t("student.assign")}: ${pc.pc_name}`}
+      action={t("student.assign")}
+      disabled={id === ""}
+      onConfirm={() => onAssign(id)}
+      onClose={onClose}
+    >
+      {classes.length === 0 ? (
+        <p className="text-muted">{t("seats.no_students")}</p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <SelectField
+            label={t("students.class")}
+            value={cls}
+            onChange={(next) => {
+              setCls(next);
+              setId("");
+            }}
+            options={classes.map((name) => ({ value: name, text: name }))}
+          />
+          <SelectField
+            label={t("students.name")}
+            value={id}
+            onChange={setId}
+            options={[
+              { value: "", text: t("login.choose") },
+              ...seating.students
+                .filter((s) => s.class === cls)
+                .map((s) => ({ value: s.student_id, text: s.name })),
+            ]}
+          />
+        </div>
+      )}
+    </ConfirmModal>
+  );
+}
+
 /** Who of the class sits where (7.2.2). */
 export function SeatingModal({ roomId, pcs, onClose }: {
   roomId: string;

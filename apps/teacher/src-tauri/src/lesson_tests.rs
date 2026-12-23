@@ -3,9 +3,10 @@
 use crate::app::App;
 use crate::engine::{snapshot, PcInfo, RoomSnapshot, Seen, Timing};
 use crate::internet::{self, Relays};
+use crate::journal::LogFilter;
 use crate::lesson::{AllWord, Targets};
 use crate::testing::TempDir;
-use crate::{agents, lesson, link, org, rooms, seats, share, students};
+use crate::{agents, lesson, link, org, policy, rooms, roster, seats, share, students};
 use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
@@ -17,7 +18,8 @@ use linor_core::consts::{
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::freeze::{UwfCmd, UwfStatus};
-use linor_core::proto::{HelloArgs, HelloData, PowerAction};
+use linor_core::policy::base::{LoginMode, PolicySettings};
+use linor_core::proto::{HelloArgs, HelloData, PowerAction, UiMsg};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
@@ -323,6 +325,91 @@ async fn owner(pc: &Pc, room: &Room) -> Option<String> {
     let (_endpoint, rpc) = room.colleague(pc).await;
     let status: Value = rpc.call("status.get", &json!({})).await.unwrap();
     status["lesson"]["owner_name"].as_str().map(str::to_owned)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn students_come_to_their_seats() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let ali = students::add(app, "Ali", "5-A").unwrap();
+    let vali = students::add(app, "Vali", "5-A").unwrap();
+    let pc1 = room.add("PC-01").await;
+    let pc2 = room.add("PC-02").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    let places = BTreeMap::from([(pc1.pk.clone(), ali)]);
+    let seats = BTreeMap::from([("5-A".to_owned(), places)]);
+    seats::set(app, room.room_id, &seats).unwrap();
+    let mut settings = PolicySettings::default();
+    settings.login.mode = LoginMode::Seat;
+    policy::set_draft(app, room.room_id, &settings).unwrap();
+    policy::publish(app, room.room_id).await.unwrap();
+    roster::publish(app).unwrap();
+    roster::sync(app).await.unwrap();
+    for pc in [&pc1, &pc2] {
+        pc.app.session_changed(Some(1));
+    }
+
+    let class = Some("5-A".to_owned());
+    lesson::start(app, room.room_id, class).await.unwrap();
+    let mut ui = pc1.app.ui.attach();
+    let asked = async {
+        while !matches!(ui.recv().await, Some(UiMsg::LoginAssign { student_id, .. }) if student_id == ali)
+        {
+        }
+    };
+    let ready = async {
+        // The question may have come before the student UI.
+        loop {
+            pc1.app.ui_ready(1);
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::select! {
+        () = asked => {}
+        () = ready => {}
+        () = tokio::time::sleep(Duration::from_secs(5)) => panic!("nobody was asked"),
+    }
+    pc1.app.login_confirm(true);
+    let name = |s: &RoomSnapshot, i: usize| s.pcs[i].student.as_ref().map(|s| s.name.clone());
+    room.wait("Ali", |s| name(s, 0).as_deref() == Some("Ali"))
+        .await;
+    assert_eq!(name(&room.snapshot(), 1), None);
+
+    // By hand, on the computer without a seat.
+    let done = lesson::student_assign(app, &pc2.pk, vali).await.unwrap();
+    assert_eq!(done[0].error, None);
+    pc2.app.login_confirm(true);
+    room.wait("Vali", |s| name(s, 1).as_deref() == Some("Vali"))
+        .await;
+    let done = lesson::student_logout(app, &Targets::Some(vec![pc1.pk.clone()])).await;
+    assert_eq!(done.unwrap()[0].error, None);
+    // The seat was told once and does not bring the student back.
+    room.wait("gone", |s| name(s, 0).is_none()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(name(&room.snapshot(), 0), None);
+
+    let filter = LogFilter {
+        room_id: room.room_id,
+        agent_pk: Some(pc2.pk.clone()),
+        from_ms: None,
+        to_ms: None,
+        group: None,
+        host: String::new(),
+        offset: 0,
+    };
+    let known = || {
+        let rows = app.db.events(&filter, 100).unwrap();
+        rows.iter()
+            .any(|r| r.kind == "login" && r.student.as_deref() == Some("Vali"))
+    };
+    for _ in 0..100 {
+        if known() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(known(), "the journal has no name");
+    lesson::end(app).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

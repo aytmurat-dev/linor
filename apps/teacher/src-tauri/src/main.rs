@@ -191,6 +191,8 @@ fn main() -> anyhow::Result<()> {
             commands::pc_seat_set,
             commands::seats_get,
             commands::seats_set,
+            commands::student_assign,
+            commands::student_logout,
             commands::students_list,
             commands::student_add,
             commands::student_edit,

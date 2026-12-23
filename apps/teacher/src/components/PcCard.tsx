@@ -80,6 +80,11 @@ export function PcCard({ pc, selected, picture = false, onClick, onOpen, onMenu 
       <span className="w-full truncate text-base font-semibold" title={pc.pc_name}>
         {pc.pc_name}
       </span>
+      {pc.student && (
+        <span className="w-full truncate font-medium text-accent" title={pc.student.name}>
+          {pc.student.name}
+        </span>
+      )}
       <span className="mt-1 flex items-start gap-2">
         <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${LOOK[state].dot}`} />
         <span className="line-clamp-2">{stateText(pc, state)}</span>
