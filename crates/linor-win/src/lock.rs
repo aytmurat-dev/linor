@@ -149,6 +149,12 @@ fn lock_thread(shared: &Shared) {
             std::thread::sleep(RETRY);
         }
     }
+    // An older lock leaves the screen to this one, so it goes back even if this one never
+    // managed to lock. Does nothing when the user has the screen already.
+    match open_user_desktop() {
+        Ok(user) => leave(shared, &user),
+        Err(e) => tracing::error!("user desktop: {e}"),
+    }
 }
 
 struct Desktop(HDESK);
@@ -183,10 +189,7 @@ pub fn input_desktop_name() -> Result<String> {
     Ok(from_wide(&buf))
 }
 
-/// Locks until `stop`. Everything created here is released on every path.
-fn run_lock(shared: &Shared) -> Result<()> {
-    // SAFETY: the thread desktop is owned by the system and must not be closed.
-    let own = unsafe { GetThreadDesktop(GetCurrentThreadId()) }.ctx("GetThreadDesktop")?;
+fn open_user_desktop() -> Result<Desktop> {
     let name = wide("Default");
     // SAFETY: `name` is zero-terminated; the handle is closed by the wrapper.
     let user = unsafe {
@@ -198,7 +201,14 @@ fn run_lock(shared: &Shared) -> Result<()> {
         )
     }
     .ctx("OpenDesktopW")?;
-    let user = Desktop(user);
+    Ok(Desktop(user))
+}
+
+/// Locks until `stop`. Everything created here is released on every path.
+fn run_lock(shared: &Shared) -> Result<()> {
+    // SAFETY: the thread desktop is owned by the system and must not be closed.
+    let own = unsafe { GetThreadDesktop(GetCurrentThreadId()) }.ctx("GetThreadDesktop")?;
+    let user = open_user_desktop()?;
 
     let sd = SecurityDescriptor::from_sddl("D:P(A;;GA;;;SY)")?;
     let attributes = sd.attributes();
@@ -531,14 +541,19 @@ mod tests {
         // A new lock right after an unlock is not undone by the old one.
         drop(screen);
         let screen = LockScreen::show(LockText::default()).unwrap();
-        // Only SYSTEM can open the old desktop again; other accounts succeed when it is gone.
         std::thread::sleep(RETRY + Duration::from_millis(700));
-        assert_eq!(input_desktop_name().ok(), during.as_ref().ok().cloned());
+        let again = input_desktop_name();
         let start = Instant::now();
         drop(screen);
-        assert!(start.elapsed() < Duration::from_millis(WAIT_MS.into()));
+        let dropped = start.elapsed();
         wait_unlocked();
+        // Checked only now: a failure before this would end the process with a locked screen.
         assert_eq!(input_desktop_name().unwrap(), before);
+        assert!(dropped < Duration::from_millis(WAIT_MS.into()));
+        // Only SYSTEM can read the name of the lock desktop and surely open it again.
+        if during.as_deref().is_ok_and(|name| name == LOCK_DESKTOP) {
+            assert_eq!(again.unwrap(), LOCK_DESKTOP);
+        }
         eprintln!("input desktop during the lock: {during:?}");
     }
 }
