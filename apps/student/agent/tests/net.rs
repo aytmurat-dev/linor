@@ -1,0 +1,184 @@
+//! The internet endpoint and its limits (6.2, 6.4).
+mod common;
+
+use common::{code, ok, wait_for, TestAgent};
+use linor_agent::conn::ConnCtx;
+use linor_agent::ops::{Via, OPS};
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, ROOM_FILE};
+use linor_core::crypto::KeyPair;
+use linor_core::doc::Role::{Admin, Teacher};
+use linor_core::doc::{sign_doc, DocKind, RoomDoc, SignedDoc};
+use linor_core::proto::{AgentState, ErrCode};
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use tokio::sync::watch;
+use uuid::Uuid;
+
+const RELAY: &str = "https://relay.maktab.uz";
+const OTHER: &str = "https://relay2.maktab.uz:8443";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn room_put_accepts_only_this_room() {
+    let a = TestAgent::start(true, 60_000).await;
+    let t = a.teacher("Admin", &[Admin]).await;
+    let rpc = a.admin(&t).await;
+    let reject = async |doc: &SignedDoc| code(&rpc, "room.put", json!({ "doc": doc })).await;
+
+    let stranger = KeyPair::generate().unwrap();
+    let other_org = RoomDoc {
+        org_pk: stranger.public(),
+        ..a.room.clone()
+    };
+    let doc = sign_doc(DocKind::Room, &other_org, &stranger, None).unwrap();
+    assert_eq!(reject(&doc).await, ErrCode::Forbidden);
+
+    let other_room = RoomDoc {
+        room_id: Uuid::new_v4(),
+        ..a.room.clone()
+    };
+    let doc = sign_doc(DocKind::Room, &other_room, &a.org, None).unwrap();
+    assert_eq!(reject(&doc).await, ErrCode::BadRequest);
+
+    // The signature does not belong to this text.
+    let mut doc = a.room_doc(RELAY);
+    doc.sig = a.room_doc(OTHER).sig;
+    assert_eq!(reject(&doc).await, ErrCode::BadRequest);
+
+    let doc = sign_doc(DocKind::Membership, &a.room, &a.org, None).unwrap();
+    assert_eq!(reject(&doc).await, ErrCode::BadRequest);
+
+    let doc = a.room_doc("http://relay.maktab.uz");
+    assert_eq!(reject(&doc).await, ErrCode::BadRequest);
+
+    assert_eq!(a.app.room().unwrap().relay_url, None);
+    assert!(a.net.relays.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_room_document_moves_the_endpoint() {
+    let a = TestAgent::start(true, 60_000).await;
+    a.put_policy(1, json!({ "mode": "allow", "rules": [] }))
+        .await;
+    let first = a.start_net(RELAY).await;
+    let t = a.teacher("T", &[Teacher]).await;
+    let (rpc, hello) = a.hello_at(first, &t, ALPN_SESSION).await.unwrap();
+    assert!(hello.caps.iter().any(|c| c == "net"));
+
+    // The connection of the old endpoint ends and a new endpoint takes over.
+    let admin = a.teacher("A", &[Admin]).await;
+    let admin = a.admin(&admin).await;
+    ok(&admin, "room.put", json!({ "doc": a.room_doc(OTHER) })).await;
+    let moved = || a.net.relays.lock().unwrap().as_slice() == [RELAY, OTHER];
+    wait_for("the endpoint did not move", moved).await;
+    assert!(rpc.call::<Value>("status.get", &json!({})).await.is_err());
+    let saved = std::fs::read(linor_agent::state::state_file(&a.dir, ROOM_FILE)).unwrap();
+    let saved: SignedDoc = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved.verified_room().unwrap().relay_url.unwrap(), OTHER);
+
+    // The same document again changes nothing, and none ends the endpoint.
+    ok(&admin, "room.put", json!({ "doc": a.room_doc(OTHER) })).await;
+    ok(&admin, "room.put", json!({ "doc": a.room_doc("") })).await;
+    wait_for("still running", || !a.app.net_up.load(Ordering::Relaxed)).await;
+    assert_eq!(a.net.relays.lock().unwrap().len(), 2);
+    let (_, hello) = a.hello(&t, ALPN_SESSION).await.unwrap();
+    assert!(!hello.caps.iter().any(|c| c == "net"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_endpoint_is_built_again() {
+    let a = TestAgent::start(true, 60_000).await;
+    a.net.failures.store(1, Ordering::SeqCst);
+    a.start_net(RELAY).await;
+    assert_eq!(a.net.relays.lock().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn net_matrix_admin_protocol_is_not_offered() {
+    let a = TestAgent::start(true, 60_000).await;
+    let addr = a.start_net(RELAY).await;
+    let t = a.teacher("A", &[Admin, Teacher]).await;
+    assert!(a.connect_to(addr, &t, ALPN_ADMIN).await.is_err());
+    assert!(a.hello_at(addr, &t, ALPN_SESSION).await.is_ok());
+}
+
+/// What the internet may do, written here a second time on purpose: a change of the command
+/// table has to be repeated by hand (6.4.1).
+const NET: &[&str] = &[
+    "hello",
+    "status.get",
+    "lesson.claim",
+    "lesson.renew",
+    "lesson.release",
+    "lock.set",
+    "msg.show",
+    "power",
+    "events.sub",
+    "guard.lesson.apply",
+    "guard.lesson.clear",
+    "guard.now",
+    "template.list",
+    "log.pull",
+    "screen.thumb",
+    "screen.view",
+    "demo.start",
+    "demo.stop",
+    "demo.frames",
+];
+const LAN_ONLY: &[&str] = &[
+    "template.put",
+    "template.delete",
+    "revocations.get",
+    "revocations.put",
+];
+const ADMIN_LAN_ONLY: &[&str] = &[
+    "hello",
+    "membership.put",
+    "agent.rename",
+    "policy.put",
+    "policy.get",
+    "room.put",
+    "update.put",
+    "lists.put",
+    "freeze.get",
+    "freeze.set",
+];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn net_matrix_every_command() {
+    let a = TestAgent::start(true, 60_000).await;
+    let key = KeyPair::generate().unwrap();
+    let ctx = |alpn: &'static [u8]| ConnCtx {
+        peer_pk: key.public(),
+        holder_name: "T".into(),
+        roles: vec![Teacher, Admin],
+        serial: Uuid::new_v4(),
+        via: Via::Net,
+        alpn,
+        thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
+    };
+    let expected = NET.len() + LAN_ONLY.len() + ADMIN_LAN_ONLY.len();
+    assert_eq!(OPS.len(), expected, "a command is missing in this test");
+    let cases = [
+        (ALPN_SESSION, NET, true),
+        (ALPN_SESSION, LAN_ONLY, false),
+        (ALPN_ADMIN, ADMIN_LAN_ONLY, false),
+    ];
+    assert_eq!(a.app.state(), AgentState::Active);
+    for (alpn, ops, allowed) in cases {
+        for op in ops {
+            assert!(OPS.iter().any(|o| o.alpn == alpn && o.op == *op), "{op}");
+            let checked = linor_agent::commands::check_caller(&a.app, &ctx(alpn), op);
+            let code = checked.err().map(|e| e.code);
+            if allowed {
+                // Nobody has claimed a lesson here, so the owner's commands go one check further.
+                assert!(
+                    matches!(code, None | Some(ErrCode::NotFound | ErrCode::NotOwner)),
+                    "{op}: {code:?}"
+                );
+            } else {
+                assert_eq!(code, Some(ErrCode::LanOnly), "{op}");
+            }
+        }
+    }
+}

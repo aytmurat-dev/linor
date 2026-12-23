@@ -1,23 +1,26 @@
 //! Command dispatch and the handlers of Phase 1 (E.5).
 
-use crate::app::{App, Inner, VERSION};
+use crate::app::{lock, App, Inner, VERSION};
 use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::{demo, events, freeze, layer, policy, templates};
-use linor_core::consts::MEMBERSHIP_FILE;
+use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
+use linor_core::net::valid_relay_url;
 use linor_core::permit::check_admin_signed;
 use linor_core::proto::{
-    valid_pc_name, AgentRenameArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs, LessonIdArgs,
-    LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs, StatusData, UiMsg,
+    valid_pc_name, AgentRenameArgs, DocArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs,
+    LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
+    StatusData, UiMsg,
 };
 use linor_core::state::atomic_write;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -119,6 +122,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "demo.start" => demo::start(app, ctx, args),
         "demo.stop" => demo::stop(app, ctx, args),
         "membership.put" => membership_put(app, args).await,
+        "room.put" => room_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
         "policy.put" => policy::policy_put(app, args).await,
         "freeze.get" => freeze::get(app).await,
@@ -132,14 +136,17 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
 
 pub fn hello_data(app: &App) -> HelloData {
     let freeze: &[&str] = if app.can_freeze() { &["freeze"] } else { &[] };
-    let caps = CAPS.iter().chain(freeze);
+    let net_up = app.net_up.load(Ordering::Relaxed);
+    let net: &[&str] = if net_up { &["net"] } else { &[] };
+    let caps = CAPS.iter().chain(freeze).chain(net);
+    let room = app.room();
     let mut inner = app.inner();
     HelloData {
         agent_pk: app.agent_pk(),
         pc_name: inner.pc_name.clone(),
         agent_ver: VERSION.into(),
         state: app.state_of(&inner),
-        room_id: app.room.as_ref().map(|r| r.room_id),
+        room_id: room.as_ref().map(|r| r.room_id),
         time_ms: app.clock.now_ms(),
         lesson: app.lesson_state(&mut inner),
         caps: caps.map(|c| (*c).to_owned()).collect(),
@@ -299,12 +306,45 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
 
 // ---- administration ----
 
+/// Replaces the document of this room (6.2.4). It has no serial: only an administrator on the
+/// local network can send one, and only the organization can sign one.
+async fn room_put(app: &Arc<App>, args: Value) -> Reply {
+    let doc = parse::<DocArgs>(args)?.doc;
+    let room = policy::room(app)?;
+    let bad = |msg: &str| CmdError::new(ErrCode::BadRequest, msg);
+    if doc.kind != DocKind::Room {
+        return Err(bad("not a room document"));
+    }
+    if doc.signer != room.org_pk {
+        return Err(CmdError::new(ErrCode::Forbidden, "not_org"));
+    }
+    let new = doc.verified_room().map_err(|e| bad(&e.to_string()))?;
+    if new.room_id != room.room_id {
+        return Err(bad("room_id"));
+    }
+    if new
+        .relay_url
+        .as_deref()
+        .is_some_and(|u| !valid_relay_url(u))
+    {
+        return Err(bad("relay_url"));
+    }
+    let app = app.clone();
+    blocking(move || -> anyhow::Result<()> {
+        let path = state_file(&app.cfg.data_dir, ROOM_FILE);
+        let _write = lock(&app.room_file);
+        atomic_write(&path, &serde_json::to_vec(&doc)?)?;
+        tracing::info!(relay = new.relay_url, "new room document");
+        app.set_room(new);
+        Ok(())
+    })
+    .await?;
+    empty()
+}
+
 async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     let args: MembershipPutArgs = parse(args)?;
-    let room = app
-        .room
-        .as_ref()
-        .ok_or_else(|| CmdError::new(ErrCode::NotPaired, "no room"))?;
+    let room = policy::room(app)?;
     let doc = args.doc;
     if doc.kind != DocKind::Membership {
         return Err(CmdError::new(ErrCode::BadRequest, "not a membership"));
@@ -314,7 +354,7 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
         .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     let bad = |e: String| CmdError::new(ErrCode::BadRequest, e);
     let payload: MembershipDoc = doc.payload().map_err(|e| bad(e.to_string()))?;
-    check_membership(&payload, room, &app.agent_pk()).map_err(|e| bad(e.to_string()))?;
+    check_membership(&payload, &room, &app.agent_pk()).map_err(|e| bad(e.to_string()))?;
     if !valid_pc_name(&payload.pc_name) {
         return Err(bad("invalid computer name".into()));
     }

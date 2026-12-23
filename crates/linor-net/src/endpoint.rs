@@ -1,9 +1,10 @@
-//! LAN endpoint configuration (E.1).
+//! Endpoint configuration (E.1).
 
 use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, Watcher};
 use linor_core::consts::{IDLE_TIMEOUT_MS, KEEP_ALIVE_MS};
 use linor_core::crypto::Pk;
+use linor_core::net::valid_relay_url;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
 use thiserror::Error;
@@ -17,6 +18,8 @@ pub enum EndpointError {
     Bind(String),
     #[error("not a valid public key")]
     Key,
+    #[error("not a valid relay address")]
+    RelayUrl,
 }
 
 fn transport() -> Result<QuicTransportConfig, EndpointError> {
@@ -43,9 +46,27 @@ pub async fn build_lan_endpoint(seed: &[u8; 32], port: u16) -> Result<Endpoint, 
 
 /// Same as [`build_lan_endpoint`] with an explicit local address (tests use loopback).
 pub async fn bind_endpoint(seed: &[u8; 32], addr: SocketAddrV4) -> Result<Endpoint, EndpointError> {
+    bind(seed, addr, RelayMode::Disabled).await
+}
+
+/// Endpoint for the internet: the only relay it knows is `relay_url`.
+pub async fn build_net_endpoint(
+    seed: &[u8; 32],
+    port: u16,
+    relay_url: &str,
+) -> Result<Endpoint, EndpointError> {
+    let relay = RelayMode::Custom(parse_relay(relay_url)?.into());
+    bind(seed, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port), relay).await
+}
+
+async fn bind(
+    seed: &[u8; 32],
+    addr: SocketAddrV4,
+    relay: RelayMode,
+) -> Result<Endpoint, EndpointError> {
     Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(seed))
-        .relay_mode(RelayMode::Disabled)
+        .relay_mode(relay)
         .clear_ip_transports()
         .bind_addr(addr)
         .map_err(|e| EndpointError::Bind(e.to_string()))?
@@ -55,10 +76,42 @@ pub async fn bind_endpoint(seed: &[u8; 32], addr: SocketAddrV4) -> Result<Endpoi
         .map_err(|e| EndpointError::Bind(format!("{e:#}")))
 }
 
+fn endpoint_id(pk: &Pk) -> Result<PublicKey, EndpointError> {
+    PublicKey::from_bytes(&pk.to_bytes()).map_err(|_| EndpointError::Key)
+}
+
 /// Address of an agent on the local network.
 pub fn lan_addr(pk: &Pk, addr: SocketAddr) -> Result<EndpointAddr, EndpointError> {
-    let id = PublicKey::from_bytes(&pk.to_bytes()).map_err(|_| EndpointError::Key)?;
-    Ok(EndpointAddr::new(id).with_ip_addr(addr))
+    Ok(EndpointAddr::new(endpoint_id(pk)?).with_ip_addr(addr))
+}
+
+/// Address of an agent on the internet.
+pub fn net_addr(pk: &Pk, relay_url: &str) -> Result<EndpointAddr, EndpointError> {
+    Ok(EndpointAddr::new(endpoint_id(pk)?).with_relay_url(parse_relay(relay_url)?))
+}
+
+fn parse_relay(url: &str) -> Result<RelayUrl, EndpointError> {
+    if !valid_relay_url(url) {
+        return Err(EndpointError::RelayUrl);
+    }
+    url.parse().map_err(|_| EndpointError::RelayUrl)
+}
+
+/// Calls `report` with the state of the connection to the relay, first now and then after
+/// every change. Ends together with the endpoint.
+pub async fn watch_relay(endpoint: &Endpoint, mut report: impl FnMut(bool)) {
+    let mut status = endpoint.home_relay_status();
+    let mut last = None;
+    loop {
+        let online = status.get().iter().any(|relay| relay.is_connected());
+        if last.replace(online) != Some(online) {
+            report(online);
+        }
+        tokio::select! {
+            changed = status.updated() => if changed.is_err() { return },
+            () = endpoint.closed() => return,
+        }
+    }
 }
 
 /// Public key of the remote side of a connection.

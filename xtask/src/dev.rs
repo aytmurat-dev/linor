@@ -1,6 +1,6 @@
 //! `cargo xtask dev`: development-only commands that act as an organization and a teacher.
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use clap::{Subcommand, ValueEnum};
 use linor_core::applocker::build_xml;
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
@@ -12,7 +12,7 @@ use linor_core::lists::CategoryList;
 use linor_core::policy::BasePolicy;
 use linor_core::proto::{valid_pc_name, HelloArgs, HelloData, ListPutArgs};
 use linor_core::time::now_ms;
-use linor_net::endpoint::{build_lan_endpoint, lan_addr};
+use linor_net::endpoint::{build_lan_endpoint, build_net_endpoint, lan_addr, net_addr};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::Serialize;
 use serde_json::Value;
@@ -68,8 +68,12 @@ pub enum DevCmd {
     Call {
         #[arg(long)]
         org: PathBuf,
-        #[arg(long)]
-        addr: SocketAddr,
+        /// Address on the local network.
+        #[arg(long, required_unless_present = "net")]
+        addr: Option<SocketAddr>,
+        /// Relay address: connect over the internet instead (Phase 6).
+        #[arg(long, conflicts_with = "addr")]
+        net: Option<String>,
         #[arg(long)]
         agent: String,
         #[arg(long, value_enum, default_value = "session")]
@@ -154,20 +158,32 @@ pub fn run(cmd: DevCmd) -> Result<()> {
         DevCmd::Call {
             org,
             addr,
+            net,
             agent,
             alpn,
             op,
             args,
-        } => call(&org, addr, &agent, alpn, &op, &args),
+        } => {
+            let target = match (net, addr) {
+                (Some(relay), _) => Target::Net(relay),
+                (None, Some(addr)) => Target::Lan(addr),
+                (None, None) => bail!("--addr or --net is needed"),
+            };
+            call(&org, target, &agent, alpn, &op, &args)
+        }
         DevCmd::PutList {
             org,
             addr,
             agent,
             name,
             file,
-        } => connected(&org, addr, &agent, Alpn::Admin, async |rpc, _| {
-            put_list(rpc, name, &file).await
-        }),
+        } => connected(
+            &org,
+            Target::Lan(addr),
+            &agent,
+            Alpn::Admin,
+            async |rpc, _| put_list(rpc, name, &file).await,
+        ),
         DevCmd::Applocker { mode, dev_mode } => {
             let mode = serde_json::from_value(Value::String(mode))?;
             print!("{}", build_xml(mode, &[], dev_mode));
@@ -179,9 +195,13 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             agent,
             out,
             demo_s,
-        } => connected(&org, addr, &agent, Alpn::Session, async |rpc, _| {
-            crate::screen::run(rpc, &out, demo_s).await
-        }),
+        } => connected(
+            &org,
+            Target::Lan(addr),
+            &agent,
+            Alpn::Session,
+            async |rpc, _| crate::screen::run(rpc, &out, demo_s).await,
+        ),
         DevCmd::PublicKey { seed_file } => {
             println!("{}", read_key(seed_file)?.public());
             Ok(())
@@ -301,12 +321,12 @@ fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
     print_signed(org, DocKind::PolicyBase, &payload)
 }
 
-fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &str) -> Result<()> {
+fn call(org: &Path, target: Target, agent: &str, alpn: Alpn, op: &str, args: &str) -> Result<()> {
     let args: Value = match args.strip_prefix('@') {
         Some(file) => serde_json::from_slice(&fs::read(file).context(file.to_owned())?)?,
         None => serde_json::from_str(args).context("--args is not JSON")?,
     };
-    connected(org, addr, agent, alpn, async |rpc, hello| {
+    connected(org, target, agent, alpn, async |rpc, hello| {
         println!("hello: {}", serde_json::to_string_pretty(hello)?);
         if op == "hello" {
             return Ok(());
@@ -322,24 +342,40 @@ fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &
     })
 }
 
+enum Target {
+    Lan(SocketAddr),
+    /// Address of the relay.
+    Net(String),
+}
+
 /// Connects as the teacher, sends `hello` and runs `work`.
 fn connected(
     org: &Path,
-    addr: SocketAddr,
+    target: Target,
     agent: &str,
     alpn: Alpn,
     work: impl AsyncFnOnce(&RpcClient, &HelloData) -> Result<()>,
 ) -> Result<()> {
     let teacher = read_key(org.join(TEACHER_KEY))?;
     let permit = read_doc(org.join(PERMIT))?;
-    let target = lan_addr(&Pk::new(agent)?, addr)?;
+    let agent = Pk::new(agent)?;
+    let seed = teacher.seed();
     let alpn = match alpn {
         Alpn::Session => ALPN_SESSION,
         Alpn::Admin => ALPN_ADMIN,
     };
     tokio::runtime::Runtime::new()?.block_on(async {
-        let endpoint = build_lan_endpoint(&teacher.seed(), 0).await?;
-        let rpc = RpcClient::connect(&endpoint, target, alpn).await?;
+        let (endpoint, addr) = match &target {
+            Target::Lan(addr) => (
+                build_lan_endpoint(&seed, 0).await?,
+                lan_addr(&agent, *addr)?,
+            ),
+            Target::Net(relay) => {
+                let endpoint = build_net_endpoint(&seed, 0, relay).await?;
+                (endpoint, net_addr(&agent, relay)?)
+            }
+        };
+        let rpc = RpcClient::connect(&endpoint, addr, alpn).await?;
         let hello = HelloArgs {
             permit,
             app_ver: env!("CARGO_PKG_VERSION").into(),

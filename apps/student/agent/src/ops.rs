@@ -89,6 +89,7 @@ pub static OPS: &[Op] = &[
     admin("agent.rename", AgentState::Active),
     admin("policy.put", AgentState::Active),
     admin("policy.get", AgentState::Active),
+    admin("room.put", AgentState::Active),
     admin("update.put", AgentState::Active),
     admin("lists.put", AgentState::Active),
     admin("freeze.get", AgentState::Active),

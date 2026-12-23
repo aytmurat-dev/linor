@@ -21,6 +21,28 @@ pub fn url_host(url: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
+/// `https://<host>[:port][/]`. Plain `http` is accepted only for this computer (tests).
+pub fn valid_relay_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let (host, port) = rest.split_once(':').unwrap_or((rest, "443"));
+    let label = |l: &str| {
+        !l.is_empty()
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    };
+    let local = matches!(host, "localhost" | "127.0.0.1");
+    host.len() <= 253
+        && host.split('.').all(label)
+        && (local || host.contains('.'))
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p != 0)
+        && (scheme == "https" || (scheme == "http" && local))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -34,6 +56,32 @@ mod tests {
             ("https://", None),
         ] {
             assert_eq!(url_host(url).as_deref(), host);
+        }
+    }
+
+    #[test]
+    fn relay_urls() {
+        for ok in [
+            "https://relay.maktab.uz",
+            "https://relay.maktab.uz:8443/",
+            "http://localhost:3340",
+        ] {
+            assert!(valid_relay_url(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "relay.maktab.uz",
+            "http://relay.maktab.uz",
+            "https://relay",
+            "https://relay.maktab.uz/x",
+            "https://a@relay.maktab.uz",
+            "https://relay..uz",
+            "https://relay.uz:0",
+            "https://relay.uz:",
+            "https://relay.uz:+80",
+            "https://[::1]",
+        ] {
+            assert!(!valid_relay_url(bad), "{bad}");
         }
     }
 

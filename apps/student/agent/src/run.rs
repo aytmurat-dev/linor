@@ -6,6 +6,7 @@ use crate::conn::{handle, revoked_loop, Connections};
 use crate::dns::dns_loop;
 use crate::dns::system::dns_guard_loop;
 use crate::freeze::freeze_loop;
+use crate::net::net_loop;
 use crate::ops::Via;
 use crate::update::{clean_later, switch_loop};
 use anyhow::{Context, Result};
@@ -21,7 +22,7 @@ use std::time::Duration;
 use tokio::task::{JoinHandle, JoinSet};
 
 const STOP_LIMIT: Duration = Duration::from_secs(5);
-const BIND_RETRY_MAX: Duration = Duration::from_secs(30);
+pub(crate) const BIND_RETRY_MAX: Duration = Duration::from_secs(30);
 /// Every attempt starts PowerShell, so a Windows without Keyboard Filter is asked rarely.
 const KEYS_RETRY_MAX: Duration = Duration::from_millis(ENSURE_STATE_INTERVAL_MS);
 
@@ -30,6 +31,8 @@ struct Network {
     discovery: DiscoveryResponder,
     /// `None` while the computer is not paired (D.5).
     endpoint: Option<Endpoint>,
+    /// The internet endpoint; ends by itself after a stop request.
+    net: JoinHandle<()>,
     tasks: JoinSet<()>,
 }
 
@@ -64,8 +67,10 @@ impl Network {
         };
 
         let mut tasks = JoinSet::new();
+        // Both endpoints share the limits.
+        let conns = Arc::new(Connections::default());
+        let net = tokio::spawn(net_loop(app.clone(), conns.clone()));
         if let Some(endpoint) = &endpoint {
-            let conns = Arc::new(Connections::default());
             tasks.spawn(revoked_loop(app.clone(), conns.clone()));
             let server = app.clone();
             tasks.spawn(serve(
@@ -77,6 +82,7 @@ impl Network {
         Ok(Self {
             discovery,
             endpoint,
+            net,
             tasks,
         })
     }
@@ -96,13 +102,15 @@ impl Network {
 
     async fn stop(mut self) {
         self.tasks.abort_all();
-        if let Some(endpoint) = &self.endpoint {
-            if tokio::time::timeout(STOP_LIMIT, endpoint.close())
-                .await
-                .is_err()
-            {
-                tracing::warn!("endpoint did not close in time");
+        let lan = async {
+            if let Some(endpoint) = &self.endpoint {
+                endpoint.close().await;
             }
+        };
+        let both = async { tokio::join!(lan, &mut self.net) };
+        if tokio::time::timeout(STOP_LIMIT, both).await.is_err() {
+            tracing::warn!("the endpoints did not close in time");
+            self.net.abort();
         }
     }
 }
@@ -203,7 +211,7 @@ impl Agent {
 }
 
 /// Pause after `failures` failed attempts in a row: 1, 2, 4 … seconds, at most `max`.
-fn backoff(failures: u32, max: Duration) -> Duration {
+pub(crate) fn backoff(failures: u32, max: Duration) -> Duration {
     Duration::from_secs(1 << failures.saturating_sub(1).min(16)).min(max)
 }
 

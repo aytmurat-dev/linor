@@ -1,0 +1,15 @@
+[package]
+name = "relay-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+hex = "0.4.3"
+linor-core = { path = "../../crates/linor-core" }
+linor-net = { path = "../../crates/linor-net" }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }

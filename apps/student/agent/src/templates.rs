@@ -3,6 +3,7 @@
 use crate::app::{lock, App};
 use crate::commands::{blocking, data, empty, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
+use crate::policy::room;
 use crate::state::load_or_mark_bad;
 use anyhow::{ensure, Result};
 use linor_core::consts::{STATE_DIR, TEMPLATES_DIR, TEMPLATES_PER_OWNER};
@@ -69,10 +70,7 @@ pub fn layer_of(app: &App, id: Uuid, owner: &Pk) -> Result<Layer, CmdError> {
 
 pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let doc = parse::<DocArgs>(args)?.doc;
-    let room = app
-        .room
-        .as_ref()
-        .ok_or_else(|| CmdError::new(ErrCode::NotPaired, "no room"))?;
+    let room = room(app)?;
     let bad = |msg: String| CmdError::new(ErrCode::BadRequest, msg);
     if doc.kind != DocKind::Template {
         return Err(bad("not a template".into()));

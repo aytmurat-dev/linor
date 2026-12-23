@@ -46,3 +46,11 @@
   yuboriladi; berilgan identifikatorlar `consts.rs`dagi `EXT_ID_CHROME` va `EXT_ID_EDGE`ga yoziladi.
 - **Ungacha:** identifikatorlar bo'sh, `browser.force_extension` kengaytmani o'rnatmaydi; domen bloki DNS orqali
   ishlaydi, yo'l qoidalari esa faqat qo'lda yuklangan `build:dev` bilan.
+
+## B-7. Rele serveri yo'q (Stage 6.1 ning 1, 4, 5 va 8-pointlari)
+
+- **Sabab:** ochiq IPv4 manzilli server va domen nomini faqat odam oladi.
+- **Kerak:** `deploy/relay/README.md` bo'yicha server, `spikes/relay-check` bilan ikki xil tarmoqdan sinov
+  (`docs/spikes/relay.md`), manzilni `consts.rs`dagi `DEFAULT_RELAY_URL`ga yozish.
+- **Ungacha:** Phase 6 kodi soxta endpoint va bitta mashinadagi rasmiy rele bilan sinaladi. Xonada rele manzili
+  yozilmasa, internet yo'li o'chiq turadi va LAN'dagi ish o'zgarmaydi.

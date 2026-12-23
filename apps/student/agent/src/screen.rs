@@ -3,6 +3,7 @@
 use crate::app::{lock, App, Inner};
 use crate::commands::{check, check_caller, owned_lesson, parse, CmdError};
 use crate::conn::ConnCtx;
+use crate::ops::Via;
 use linor_core::consts::{THUMB_WAIT_MS, VIEW_WRITE_MS};
 use linor_core::proto::{ErrCode, HelperMsg, ThumbArgs, ThumbEvent, ThumbFrame, ViewArgs, ViewCmd};
 use linor_core::time::now_ms;
@@ -198,8 +199,11 @@ pub async fn thumb_stream(
 ) -> Result<(), CmdError> {
     const OP: &str = "screen.thumb";
     check_caller(app, ctx, OP)?;
-    let args: ThumbArgs = parse(args)?;
+    let mut args: ThumbArgs = parse(args)?;
     check(args.check())?;
+    if ctx.via == Via::Net {
+        args.limit_for_net();
+    }
     let mut watching = {
         let mut inner = app.inner();
         owned_lesson(app, &mut inner, ctx, OP)?;
@@ -290,8 +294,11 @@ pub async fn view_stream(
 ) -> Result<(), CmdError> {
     const OP: &str = "screen.view";
     check_caller(app, ctx, OP)?;
-    let args: ViewArgs = parse(args)?;
+    let mut args: ViewArgs = parse(args)?;
     check(args.check())?;
+    if ctx.via == Via::Net {
+        args.limit_for_net();
+    }
     let (mut watching, slot) = {
         let mut inner = app.inner();
         owned_lesson(app, &mut inner, ctx, OP)?;

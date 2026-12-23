@@ -6,6 +6,7 @@ use crate::dns::Dns;
 use crate::events::Event;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
+use crate::net::{NetEndpoints, RelayEndpoints};
 use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
@@ -28,6 +29,7 @@ use linor_store::Db;
 use serde_json::json;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch, Notify, Semaphore};
@@ -39,7 +41,7 @@ const EVENT_QUEUE: usize = 256;
 const META_PC_NAME: &str = "pc_name";
 
 /// Addresses and times that tests change.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
     pub lan_addr: SocketAddrV4,
@@ -50,6 +52,8 @@ pub struct Config {
     pub revoked_check: Duration,
     /// Key that signs the update packages.
     pub release_pk: String,
+    /// Makes the endpoint for the internet.
+    pub net: Arc<dyn NetEndpoints>,
 }
 
 impl Config {
@@ -65,6 +69,7 @@ impl Config {
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
             release_pk: RELEASE_PK.into(),
+            net: Arc::new(RelayEndpoints),
         }
     }
 }
@@ -110,14 +115,22 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn relay_host(room: &RoomDoc) -> Option<String> {
+    url_host(room.relay_url.as_deref()?)
+}
+
 pub struct App {
     pub cfg: Config,
     pub identity: KeyPair,
-    pub room: Option<RoomDoc>,
+    room: watch::Sender<Option<Arc<RoomDoc>>>,
+    /// Held while the room file changes.
+    pub(crate) room_file: Mutex<()>,
     pub db: Db,
     pub platform: Arc<dyn Platform>,
     pub helper: Link<HelperMsg>,
     pub ui: Link<UiMsg>,
+    /// The internet endpoint is running (6.2.2).
+    pub net_up: AtomicBool,
     /// Wanted state of the lock-time keyboard filter keys.
     pub focus_keys: watch::Sender<bool>,
     pub shutdown: watch::Sender<bool>,
@@ -168,15 +181,14 @@ impl App {
         let pc_name = stored
             .or_else(|| std::env::var("COMPUTERNAME").ok())
             .unwrap_or_else(|| "PC".into());
-        let relay_host = loaded
-            .room
-            .as_ref()
-            .and_then(|r| url_host(r.relay_url.as_deref()?));
+        let relay_host = loaded.room.as_ref().and_then(relay_host);
         let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
             cfg,
             identity: loaded.identity,
-            room: loaded.room,
+            room: watch::Sender::new(loaded.room.map(Arc::new)),
+            room_file: Mutex::new(()),
+            net_up: AtomicBool::new(false),
             db,
             platform,
             helper: Link::default(),
@@ -208,6 +220,21 @@ impl App {
         })
     }
 
+    pub fn room(&self) -> Option<Arc<RoomDoc>> {
+        self.room.borrow().clone()
+    }
+
+    pub fn rooms(&self) -> watch::Receiver<Option<Arc<RoomDoc>>> {
+        self.room.subscribe()
+    }
+
+    /// Replaces the document of the same room, together with the rules that depend on it.
+    pub(crate) fn set_room(&self, room: RoomDoc) {
+        self.guard.set_relay(relay_host(&room));
+        self.room.send_replace(Some(Arc::new(room)));
+        self.ensure.notify_one();
+    }
+
     pub fn inner(&self) -> MutexGuard<'_, Inner> {
         lock(&self.inner)
     }
@@ -217,7 +244,7 @@ impl App {
     }
 
     pub fn state_of(&self, inner: &Inner) -> AgentState {
-        agent_state(self.room.is_some(), inner.membership.is_some())
+        agent_state(self.room.borrow().is_some(), inner.membership.is_some())
     }
 
     pub fn state(&self) -> AgentState {
@@ -240,15 +267,16 @@ impl App {
     }
 
     pub fn here(&self, lan_port: u16) -> HereInfo {
+        let room = self.room();
         let inner = self.inner();
         HereInfo {
             agent_pk: self.agent_pk(),
             lan_port,
             state: self.state_of(&inner),
-            room_id: self.room.as_ref().map(|r| r.room_id),
+            room_id: room.as_ref().map(|r| r.room_id),
             pc_name: inner.pc_name.clone(),
             ver: VERSION.into(),
-            org_pk: self.room.as_ref().map(|r| r.org_pk.clone()),
+            org_pk: room.as_ref().map(|r| r.org_pk.clone()),
         }
     }
 

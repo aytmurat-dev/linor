@@ -3,7 +3,8 @@
 use crate::error::Result;
 use crate::proc::{ps_quote, run_powershell};
 use linor_core::consts::{
-    FW_DISCOVERY, FW_LAN, LAN_RANGES, PORT_DISCOVERY, PORT_LAN, REG_KEY, REG_LAN_RANGES,
+    FW_DISCOVERY, FW_LAN, FW_NET, LAN_RANGES, PORT_DISCOVERY, PORT_LAN, PORT_NET, REG_KEY,
+    REG_LAN_RANGES,
 };
 use linor_core::hardening::BlockRule;
 use linor_core::net::valid_cidr;
@@ -24,18 +25,22 @@ pub fn lan_ranges() -> Vec<String> {
         .collect()
 }
 
+fn allow(name: &str, port: u16, remote: &str) -> String {
+    let name = ps_quote(name);
+    format!(
+        "$p = @{{ Direction='Inbound'; Action='Allow'; Protocol='UDP'; LocalPort={port}; \
+         RemoteAddress={remote}; Profile='Any'; Enabled='True' }}\n\
+         if (Get-NetFirewallRule -Name {name} -ErrorAction SilentlyContinue) \
+         {{ Set-NetFirewallRule -Name {name} @p }} \
+         else {{ New-NetFirewallRule -Name {name} -DisplayName {name} @p | Out-Null }}\n"
+    )
+}
+
 fn script(ranges: &[String]) -> String {
     let remote: Vec<String> = ranges.iter().map(|r| ps_quote(r)).collect();
     let mut out = format!("$remote = @({})\n", remote.join(", "));
     for (name, port) in [(FW_LAN, PORT_LAN), (FW_DISCOVERY, PORT_DISCOVERY)] {
-        let name = ps_quote(name);
-        out.push_str(&format!(
-            "$p = @{{ Direction='Inbound'; Action='Allow'; Protocol='UDP'; LocalPort={port}; \
-             RemoteAddress=$remote; Profile='Any'; Enabled='True' }}\n\
-             if (Get-NetFirewallRule -Name {name} -ErrorAction SilentlyContinue) \
-             {{ Set-NetFirewallRule -Name {name} @p }} \
-             else {{ New-NetFirewallRule -Name {name} -DisplayName {name} @p | Out-Null }}\n"
-        ));
+        out.push_str(&allow(name, port, "$remote"));
     }
     out
 }
@@ -43,6 +48,15 @@ fn script(ranges: &[String]) -> String {
 /// Creates or repairs the inbound rules for the LAN and discovery ports.
 pub fn ensure_lan_rules() -> Result<()> {
     run_powershell(&script(&lan_ranges()), TIMEOUT).map(|_| ())
+}
+
+/// The rule of the internet endpoint exists only while the room has a relay (6.2.3).
+pub fn ensure_net_rule(wanted: bool) -> Result<()> {
+    if wanted {
+        run_powershell(&allow(FW_NET, PORT_NET, "'Any'"), TIMEOUT).map(|_| ())
+    } else {
+        remove_rules(&[FW_NET])
+    }
 }
 
 fn block_script(rules: &[BlockRule]) -> String {

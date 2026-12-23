@@ -358,7 +358,7 @@ fn hello(
     if req.op != "hello" {
         return Err(unauthorized("hello expected"));
     }
-    let room = app.room.as_ref().ok_or_else(|| unauthorized("no room"))?;
+    let room = app.room().ok_or_else(|| unauthorized("no room"))?;
     let args: HelloArgs = serde_json::from_value(req.args)
         .map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))?;
     let permit = verify_permit(

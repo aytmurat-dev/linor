@@ -1,0 +1,15 @@
+# iroh-relay 1.7.0. install.sh fills in the two @...@ values.
+enable_relay = true
+http_bind_addr = "0.0.0.0:80"
+enable_quic_addr_discovery = true
+enable_metrics = false
+access = "everyone"
+
+[tls]
+cert_mode = "LetsEncrypt"
+hostname = ["@RELAY_HOSTNAME@"]
+contact = "@CONTACT_EMAIL@"
+prod_tls = true
+cert_dir = "/var/lib/linor-relay"
+https_bind_addr = "0.0.0.0:443"
+quic_bind_addr = "0.0.0.0:7842"

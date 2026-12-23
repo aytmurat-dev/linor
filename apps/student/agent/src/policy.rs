@@ -35,6 +35,8 @@ pub struct ActivePolicy {
 struct Current {
     policy: Option<Arc<ActivePolicy>>,
     layer: Option<Arc<StoredLayer>>,
+    /// Always reachable (F.4).
+    relay_host: Option<String>,
     engine: Option<Arc<Engine>>,
     /// Loaded lists of the categories that the policy uses.
     lists: CategoryLists,
@@ -45,7 +47,6 @@ struct Current {
 /// The rules in force. Readers copy an `Arc`, so a change hardly ever waits for them.
 pub struct Guard {
     current: RwLock<Current>,
-    relay_host: Option<String>,
     lists_dir: PathBuf,
     /// Serial of the policy, for those who wait for a change.
     serials: watch::Sender<Option<u64>>,
@@ -65,7 +66,6 @@ impl Guard {
         let serial = policy.as_ref().map(|p| p.base.serial);
         let guard = Self {
             current: RwLock::default(),
-            relay_host,
             lists_dir,
             serials: watch::Sender::new(serial),
             versions: watch::Sender::new(0),
@@ -74,6 +74,7 @@ impl Guard {
         guard.change(|c| {
             c.policy = policy.map(Arc::new);
             c.layer = layer.map(Arc::new);
+            c.relay_host = relay_host;
         });
         guard
     }
@@ -90,7 +91,7 @@ impl Guard {
         self.load_lists(current);
         let layer = current.layer.as_ref().map(|l| &l.layer);
         let build = |p: &Arc<ActivePolicy>| {
-            let relay = self.relay_host.as_deref();
+            let relay = current.relay_host.as_deref();
             let engine = Engine::with_categories(&p.base, layer, relay, &current.lists);
             Arc::new(engine)
         };
@@ -144,6 +145,12 @@ impl Guard {
         self.serials.send_replace(Some(serial));
     }
 
+    pub(crate) fn set_relay(&self, host: Option<String>) {
+        if self.read().relay_host != host {
+            self.change(|c| c.relay_host = host);
+        }
+    }
+
     pub(crate) fn set_layer(&self, layer: Option<StoredLayer>) {
         self.change(|c| c.layer = layer.map(Arc::new));
     }
@@ -180,9 +187,8 @@ fn conflict(stored: u64) -> CmdError {
     err
 }
 
-fn room(app: &App) -> Result<&RoomDoc, CmdError> {
-    app.room
-        .as_ref()
+pub(crate) fn room(app: &App) -> Result<Arc<RoomDoc>, CmdError> {
+    app.room()
         .ok_or_else(|| CmdError::new(ErrCode::NotPaired, "no room"))
 }
 

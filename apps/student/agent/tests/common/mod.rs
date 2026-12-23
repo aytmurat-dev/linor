@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use linor_agent::app::{App, Config};
+use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
@@ -16,7 +17,7 @@ use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
 use linor_core::time::{now_ms, FakeClock};
 use linor_core::updaters::{Change, Updaters};
-use linor_net::endpoint::{bind_endpoint, lan_addr};
+use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
 use linor_store::Db;
@@ -163,7 +164,35 @@ pub struct Teacher {
     pub permit: SignedDoc,
 }
 
+/// Makes endpoints on loopback without a relay and remembers what was asked for.
+#[derive(Default)]
+pub struct FakeNet {
+    pub relays: Mutex<Vec<String>>,
+    pub addr: Mutex<Option<std::net::SocketAddr>>,
+    /// How many of the next attempts fail.
+    pub failures: AtomicU32,
+}
+
+impl NetEndpoints for FakeNet {
+    fn build<'a>(&'a self, seed: [u8; 32], relay_url: &'a str) -> Building<'a> {
+        Box::pin(async move {
+            self.relays.lock().unwrap().push(relay_url.into());
+            let left = |n: u32| n.checked_sub(1);
+            let failing = self
+                .failures
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, left);
+            if failing.is_ok() {
+                return Err(EndpointError::Bind("test".into()));
+            }
+            let endpoint = bind_endpoint(&seed, LOOPBACK).await?;
+            *self.addr.lock().unwrap() = endpoint.bound_sockets().first().copied();
+            Ok(endpoint)
+        })
+    }
+}
+
 pub struct TestAgent {
+    pub net: Arc<FakeNet>,
     pub dir: PathBuf,
     pub org: KeyPair,
     pub room: RoomDoc,
@@ -223,6 +252,7 @@ impl TestAgent {
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
         std::fs::write(state_file(&dir, COUNTERS_FILE), counters.to_string()).unwrap();
         let platform = Arc::new(platform);
+        let net = Arc::new(FakeNet::default());
         let cfg = Config {
             data_dir: dir.clone(),
             lan_addr: LOOPBACK,
@@ -231,6 +261,7 @@ impl TestAgent {
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
             release_pk: org.public().to_string(),
+            net: net.clone(),
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());
@@ -245,6 +276,7 @@ impl TestAgent {
             app,
             platform,
             clock,
+            net,
         }
     }
 
@@ -278,8 +310,38 @@ impl TestAgent {
     }
 
     pub async fn connect(&self, t: &Teacher, alpn: &[u8]) -> Result<RpcClient, RpcError> {
-        let addr = lan_addr(&self.app.agent_pk(), self.addr).unwrap();
+        self.connect_to(self.addr, t, alpn).await
+    }
+
+    pub async fn connect_to(
+        &self,
+        addr: std::net::SocketAddr,
+        t: &Teacher,
+        alpn: &[u8],
+    ) -> Result<RpcClient, RpcError> {
+        let addr = lan_addr(&self.app.agent_pk(), addr).unwrap();
         RpcClient::connect(&t.endpoint, addr, alpn).await
+    }
+
+    /// Gives the room a relay and waits for the internet endpoint.
+    pub async fn start_net(&self, relay: &str) -> std::net::SocketAddr {
+        let t = self.teacher("Admin", &[Role::Admin]).await;
+        let doc = self.room_doc(relay);
+        ok(&self.admin(&t).await, "room.put", json!({ "doc": doc })).await;
+        let up = || self.app.net_up.load(Ordering::Relaxed);
+        wait_for("no internet endpoint", up).await;
+        let addr = *self.net.addr.lock().unwrap();
+        addr.unwrap()
+    }
+
+    /// The document of this room with another relay; an empty one means none.
+    pub fn room_doc(&self, relay: &str) -> SignedDoc {
+        let relay_url = (!relay.is_empty()).then(|| relay.to_owned());
+        let room = RoomDoc {
+            relay_url,
+            ..self.room.clone()
+        };
+        sign_doc(DocKind::Room, &room, &self.org, None).unwrap()
     }
 
     pub async fn hello(
@@ -287,7 +349,16 @@ impl TestAgent {
         t: &Teacher,
         alpn: &[u8],
     ) -> Result<(RpcClient, HelloData), RpcError> {
-        let rpc = self.connect(t, alpn).await?;
+        self.hello_at(self.addr, t, alpn).await
+    }
+
+    pub async fn hello_at(
+        &self,
+        addr: std::net::SocketAddr,
+        t: &Teacher,
+        alpn: &[u8],
+    ) -> Result<(RpcClient, HelloData), RpcError> {
+        let rpc = self.connect_to(addr, t, alpn).await?;
         let args = HelloArgs {
             permit: t.permit.clone(),
             app_ver: "0".into(),

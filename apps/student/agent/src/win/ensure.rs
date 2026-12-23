@@ -6,9 +6,9 @@ use crate::platform::Platform;
 use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
-    ENSURE_STATE_INTERVAL_MS, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DNS_TRICK_OK, KF_STATIC, LAUNCHER_EXE,
-    LINOR_DATA_DIR, NMH_EXE, NMH_HOST, REG_DISABLE_LOCK, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM,
-    TASK_MAINTENANCE, TASK_WATCHDOG,
+    ENSURE_STATE_INTERVAL_MS, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DNS_TRICK_OK, FW_NET, KF_STATIC,
+    LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST, REG_DISABLE_LOCK, REG_NATIVE_HOSTS,
+    REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
 };
 use linor_core::hardening::desired_block_rules;
 use linor_core::policy::base::BrowserPolicy;
@@ -43,10 +43,11 @@ fn native_host(bin: &Path) -> Result<()> {
 }
 
 /// The steps do not depend on each other: a failed one is logged and the rest still run.
-pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>) {
-    let steps: [(&str, &dyn Fn() -> Result<()>); 7] = [
+pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>, relay: bool) {
+    let steps: [(&str, &dyn Fn() -> Result<()>); 8] = [
         ("DisableLockWorkstation", &disable_lock_workstation),
         ("firewall", &|| Ok(firewall::ensure_lan_rules()?)),
+        (FW_NET, &|| Ok(firewall::ensure_net_rule(relay)?)),
         ("Keyboard Filter", &|| super::set_keys(KF_STATIC, true)),
         (TASK_WATCHDOG, &|| {
             Ok(tasks::ensure_watchdog(&install_dir().join(LAUNCHER_EXE))?)
@@ -111,6 +112,8 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
             }
         }
         let bin = bin.clone();
-        let _ = tokio::task::spawn_blocking(move || ensure_state(&bin, browser.as_ref())).await;
+        let relay = app.room().is_some_and(|r| r.relay_url.is_some());
+        let work = move || ensure_state(&bin, browser.as_ref(), relay);
+        let _ = tokio::task::spawn_blocking(work).await;
     }
 }

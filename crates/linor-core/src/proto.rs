@@ -602,6 +602,12 @@ fn within<T: PartialOrd>(
 }
 
 impl ThumbArgs {
+    /// What a caller on the internet gets at most (6.4.3).
+    pub fn limit_for_net(&mut self) {
+        self.interval_ms = self.interval_ms.max(2000);
+        self.max_w = self.max_w.min(320);
+    }
+
     pub fn check(&self) -> ArgCheck {
         within(&self.interval_ms, 500..=5000, "interval_ms")?;
         within(&self.max_w, 160..=640, "max_w")?;
@@ -610,6 +616,12 @@ impl ThumbArgs {
 }
 
 impl ViewArgs {
+    /// What a caller on the internet gets at most (6.4.3).
+    pub fn limit_for_net(&mut self) {
+        self.max_w = self.max_w.min(1280);
+        self.fps = self.fps.min(5);
+    }
+
     pub fn check(&self) -> ArgCheck {
         within(&self.max_w, 640..=1920, "max_w")?;
         within(&self.fps, 1..=10, "fps")?;

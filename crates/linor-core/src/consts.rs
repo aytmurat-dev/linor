@@ -92,6 +92,8 @@ pub const PIPE_CLIENT_ACCESS: u32 = 0x0012_018b;
 // B.4 ports and network names
 pub const PORT_LAN: u16 = 47801;
 pub const PORT_NET: u16 = 47800;
+/// Relay offered to every room. Empty until the server exists (B-7).
+pub const DEFAULT_RELAY_URL: &str = "";
 pub const PORT_DISCOVERY: u16 = 47802;
 pub const ALPN_SESSION: &[u8] = b"linor/session/1";
 pub const ALPN_ADMIN: &[u8] = b"linor/admin/1";

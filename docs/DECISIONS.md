@@ -142,6 +142,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.8.1 | filtrlar: xona, sana, kompyuter | sana uchun tayyor davrlar (bugun, 7 kun, 30 kun) ham bor; bir vaqtda bitta hisobot ko'rsatiladi | har ko'rish `audit`ga bitta aniq qator bo'lib yoziladi |
 | 5.8.2 | dars xulosasi | saytlar va bloklar faqat shu darsda qatnashgan kompyuterlardan olinadi; tugashi yozilmagan darsda ular hisoblanmaydi | qatnashmagan kompyuter va noma'lum davr sonlarni buzadi |
 | 5.8.8 | olti buyruq | yana `report_pcs` (faqat kompyuter nomlari) | filtr ro'yxati uchun jurnalni so'rash ortiqcha `audit` qatori yozardi |
+| Phase 6 kirish sharti, 6.1.6 | Phase 5 sinovi va `relay_ok` | foydalanuvchi qarori bilan ulardan oldin boshlandi | B-3, B-7 |
+| 6.1.3 | dastur hujjatdagi usulda o'rnatiladi | rasmiy tayyor dastur, SHA-256 yig'indisi `install.sh`da yozilgan | 1 GB xotirali serverda manbadan yig'ib bo'lmaydi |
+| 6.1.5 | `spikes/relay-check` alohida endpoint quradi | `linor-net::build_net_endpoint`ni ishlatadi | mahsulotdagi sozlamaning o'zi sinaladi |
+| 6.2.3 | `relay_url` bor bo'lsa `Linor Net` qoidasi | yo'q bo'lsa qoida o'chiriladi | keraksiz ochiq port qolmasin |
+| 6.2.4 | — | rele manzili `https://<domen>[:port]` bo'lishi shart (`http` faqat `localhost` uchun) | xato manzil bilan imzolangan hujjat internet yo'lini jimgina o'chirib qo'ymasin |
+| E.1.6 | 16 ta ulanish | chegara `ep_lan` va `ep_net` uchun umumiy | ikkinchi yo'l chegarani ikki baravar qilmasin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
