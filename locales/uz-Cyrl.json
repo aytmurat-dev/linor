@@ -553,6 +553,7 @@
   "roster.published": "Ro'yxat nashr qilindi (№{{serial}}). U 30 soniya ichida kompyuterlarga yuboriladi.",
   "roster.stale": "Kompyuterlarda bu dasturdagidan yangiroq ro'yxat bor (masalan, dastur zaxiradan tiklangan). Ro'yxatni qayta nashr qiling.",
   "roster.state": "Ro'yxat №{{serial}}: {{count}}/{{total}} kompyuterga yetkazildi.",
+  "roster.unpublished": "Nashr qilinmagan o'zgarishlar bor",
   "seats.alphabetical": "Alifbo bo'yicha",
   "seats.button": "Sinfni joylashtirish",
   "seats.empty": "Bo'sh",

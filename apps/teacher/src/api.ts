@@ -427,6 +427,8 @@ export const studentsMakePins = (ids: string[]) => invoke<PinCard[]>("students_m
 export interface RosterInfo {
   serial: number;
   stale: boolean;
+  /** The students or their seats changed after the publication. */
+  unpublished: boolean;
   total: number;
   synced: number;
   refused: { pc_name: string; code: string }[];

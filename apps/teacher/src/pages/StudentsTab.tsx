@@ -69,7 +69,10 @@ function RosterCard() {
             ? t("roster.none")
             : t("roster.state", { serial: info.serial, count: info.synced, total: info.total })}
         </p>
-        <Button kind={info.stale ? "primary" : "secondary"} onClick={() => void publish()}>
+        {info.unpublished && (
+          <span className="rounded-full bg-warn/10 px-2.5 py-0.5 text-warn">{t("roster.unpublished")}</span>
+        )}
+        <Button kind={info.stale || info.unpublished ? "primary" : "secondary"} onClick={() => void publish()}>
           {t(info.stale ? "roster.publish_again" : "roster.publish")}
         </Button>
       </div>

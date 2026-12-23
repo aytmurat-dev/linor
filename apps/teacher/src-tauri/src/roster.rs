@@ -46,12 +46,9 @@ pub fn stored_doc(app: &App) -> Result<Option<(u64, SignedDoc)>> {
     Ok(Some((doc.payload::<RosterDoc>()?.serial, doc)))
 }
 
-/// The payload from the active students and the seats of these students (F.7).
-pub fn payload(app: &App, serial: u64) -> Result<RosterDoc> {
-    let students: Vec<RosterStudent> = app
-        .db
-        .students()?
-        .into_iter()
+fn students(app: &App) -> Result<Vec<RosterStudent>> {
+    let rows = app.db.students()?.into_iter();
+    Ok(rows
         .filter(|s| s.active)
         .map(|s| RosterStudent {
             id: s.student_id,
@@ -59,7 +56,12 @@ pub fn payload(app: &App, serial: u64) -> Result<RosterDoc> {
             class: s.class,
             pin: s.pin.map(|(salt, hash)| RosterPin { salt, hash }),
         })
-        .collect();
+        .collect())
+}
+
+/// The payload from the active students and the seats of these students (F.7).
+pub fn payload(app: &App, serial: u64) -> Result<RosterDoc> {
+    let students = students(app)?;
     if students.len() > ROSTER_MAX {
         return Err(AppError::new("too_large"));
     }
@@ -186,6 +188,8 @@ pub struct RosterInfo {
     pub serial: u64,
     /// A computer keeps a newer roster than this application: it has to be published again.
     pub stale: bool,
+    /// The students or their seats changed after the publication (7.2.3).
+    pub unpublished: bool,
     pub total: usize,
     pub synced: usize,
     pub refused: Vec<RosterRefusal>,
@@ -193,7 +197,13 @@ pub struct RosterInfo {
 
 pub fn info(app: &App) -> Result<RosterInfo> {
     app.admin.check()?;
-    let serial = stored_doc(app)?.map_or(0, |(serial, _)| serial);
+    let (serial, published) = match stored_doc(app)? {
+        Some((serial, doc)) => {
+            let doc: RosterDoc = doc.payload()?;
+            (serial, (doc.students, doc.seats))
+        }
+        None => Default::default(),
+    };
     let sync = app.db.roster_sync()?;
     let refused = lock(&app.roster.refused).clone();
     let agents: Vec<_> = app
@@ -206,6 +216,7 @@ pub fn info(app: &App) -> Result<RosterInfo> {
     Ok(RosterInfo {
         serial,
         stale: self::serial(app)? > serial,
+        unpublished: published != (students(app)?, app.db.seats()?),
         total: agents.len(),
         synced: agents
             .iter()
@@ -268,6 +279,14 @@ mod tests {
         assert_eq!(roster.students[0].id, ali);
         assert!(roster.students[0].pin.is_some());
         assert_eq!(roster.seats["5-A"], BTreeMap::from([(pc, ali)]));
+
+        assert!(!info(&app).unwrap().unpublished);
+        app.db.conn().execute("DELETE FROM seats", []).unwrap();
+        assert!(info(&app).unwrap().unpublished);
+        publish(&app).unwrap();
+        assert!(!info(&app).unwrap().unpublished);
+        students::set_active(&app, vali, true).unwrap();
+        assert!(info(&app).unwrap().unpublished);
 
         app.admin.lock();
         assert_eq!(publish(&app).unwrap_err().code, "admin_locked");
