@@ -373,6 +373,22 @@ export const internetSave = (url: string) => invoke<void>("internet_save", { url
 export const internetSet = (roomId: string, on: boolean) =>
   invoke<void>("internet_set", { roomId, on });
 
+export interface StudentInfo {
+  student_id: string;
+  name: string;
+  class: string;
+  has_pin: boolean;
+  active: boolean;
+}
+
+export const studentsList = () => invoke<StudentInfo[]>("students_list");
+export const studentAdd = (name: string, cls: string) =>
+  invoke<string>("student_add", { name, class: cls });
+export const studentEdit = (studentId: string, name: string, cls: string) =>
+  invoke<void>("student_edit", { studentId, name, class: cls });
+export const studentSetActive = (studentId: string, active: boolean) =>
+  invoke<void>("student_set_active", { studentId, active });
+
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
 export const lessonStart = (roomId: string) => invoke<void>("lesson_start", { roomId });

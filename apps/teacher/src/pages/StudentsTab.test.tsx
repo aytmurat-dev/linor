@@ -1,0 +1,52 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import { StudentsTab } from "./StudentsTab";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const { invoke } = await import("@tauri-apps/api/core");
+
+const ali = { student_id: "s1", name: "Ali", class: "5-A", has_pin: true, active: true };
+const vali = { student_id: "s2", name: "Vali", class: "5-B", has_pin: false, active: true };
+
+beforeEach(() => {
+  vi.mocked(invoke).mockReset().mockImplementation((command) =>
+    Promise.resolve(command === "students_list" ? [ali, vali] : null),
+  );
+});
+
+test("classes filter the students", async () => {
+  render(<StudentsTab />);
+  expect(await screen.findByText("Vali")).toBeInTheDocument();
+  expect(screen.getByText("2 ta o'quvchi")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "5-A" }));
+  expect(screen.queryByText("Vali")).not.toBeInTheDocument();
+  expect(screen.getByText("bor")).toBeInTheDocument();
+});
+
+test("adds, edits and deactivates", async () => {
+  render(<StudentsTab />);
+  await screen.findByText("Ali");
+  fireEvent.click(screen.getByRole("button", { name: "5-B" }));
+  fireEvent.click(screen.getByRole("button", { name: "O'quvchi qo'shish" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-B");
+  fireEvent.change(within(dialog).getByLabelText("Ism"), { target: { value: " Hasan " } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Saqlash" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("student_add", { name: "Hasan", class: "5-B" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Tahrirlash" }));
+  fireEvent.change(screen.getByLabelText("Ism"), { target: { value: "Vali Aliyev" } });
+  fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("student_edit", {
+      studentId: "s2",
+      name: "Vali Aliyev",
+      class: "5-B",
+    }),
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: "Faol" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("student_set_active", { studentId: "s2", active: false }),
+  );
+});

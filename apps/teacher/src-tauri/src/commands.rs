@@ -8,9 +8,10 @@ use crate::error::{AppError, Result};
 use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
+use crate::students::StudentInfo;
 use crate::{
     agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, scan,
-    screens, templates, update, view,
+    screens, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -187,6 +188,28 @@ pub fn internet_save(app: AppState, url: String) -> Result<()> {
 #[tauri::command]
 pub fn internet_set(app: AppState, room_id: Uuid, on: bool) -> Result<()> {
     internet::set_room(&app, room_id, on)
+}
+
+// ---- students ----
+
+#[tauri::command]
+pub fn students_list(app: AppState) -> Result<Vec<StudentInfo>> {
+    students::list(&app)
+}
+
+#[tauri::command]
+pub fn student_add(app: AppState, name: String, class: String) -> Result<Uuid> {
+    students::add(&app, &name, &class)
+}
+
+#[tauri::command]
+pub fn student_edit(app: AppState, student_id: Uuid, name: String, class: String) -> Result<()> {
+    students::edit(&app, student_id, &name, &class)
+}
+
+#[tauri::command]
+pub fn student_set_active(app: AppState, student_id: Uuid, active: bool) -> Result<()> {
+    students::set_active(&app, student_id, active)
 }
 
 // ---- room and lesson ----

@@ -44,6 +44,7 @@ mod screens;
 #[cfg(test)]
 mod screens_tests;
 mod share;
+mod students;
 mod templates;
 #[cfg(test)]
 mod testing;
@@ -184,6 +185,10 @@ fn main() -> anyhow::Result<()> {
             commands::internet_check,
             commands::internet_save,
             commands::internet_set,
+            commands::students_list,
+            commands::student_add,
+            commands::student_edit,
+            commands::student_set_active,
             commands::thumbs_visible,
             commands::update_load_package,
             commands::update_status,

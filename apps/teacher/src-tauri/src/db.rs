@@ -133,6 +133,17 @@ pub struct AgentRow {
     pub base_serial: u64,
 }
 
+/// A student of the organization (7.1.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StudentRow {
+    pub student_id: Uuid,
+    pub name: String,
+    pub class: String,
+    /// Salt and hash of the PIN, hex.
+    pub pin: Option<(String, String)>,
+    pub active: bool,
+}
+
 /// Policy of a room: what the administrator edits and what the computers get.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PolicyRow {
@@ -850,6 +861,74 @@ impl Db {
         let mut stmt = conn.prepare("SELECT template_id FROM template_sync WHERE agent_pk = ?1")?;
         let rows = stmt.query_map([pk.as_str()], |row| text(row, 0, Uuid::parse_str))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // ---- students ----
+
+    /// Sorted by class, then by name.
+    pub fn students(&self) -> Result<Vec<StudentRow>> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT student_id, name, class, pin_salt, pin_hash, active FROM students")?;
+        let rows = stmt.query_map([], |row| {
+            let salt: Option<String> = row.get(3)?;
+            let hash: Option<String> = row.get(4)?;
+            Ok(StudentRow {
+                student_id: text(row, 0, Uuid::parse_str)?,
+                name: row.get(1)?,
+                class: row.get(2)?,
+                pin: salt.zip(hash),
+                active: row.get(5)?,
+            })
+        })?;
+        let mut rows: Vec<StudentRow> = rows.collect::<rusqlite::Result<_>>()?;
+        rows.sort_by(|a, b| {
+            natural_cmp(&a.class, &b.class).then_with(|| natural_cmp(&a.name, &b.name))
+        });
+        Ok(rows)
+    }
+
+    pub fn insert_student(&self, s: &StudentRow) -> Result<()> {
+        let (salt, hash) = s.pin.clone().unzip();
+        self.conn().execute(
+            "INSERT INTO students (student_id, name, class, pin_salt, pin_hash, active)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                s.student_id.to_string(),
+                s.name,
+                s.class,
+                salt,
+                hash,
+                s.active
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn change_student(&self, sql: &str, id: Uuid, values: &[&dyn rusqlite::ToSql]) -> Result<()> {
+        let key = id.to_string();
+        let mut all: Vec<&dyn rusqlite::ToSql> = vec![&key];
+        all.extend_from_slice(values);
+        if self.conn().execute(sql, all.as_slice())? == 0 {
+            return Err(AppError::new("not_found"));
+        }
+        Ok(())
+    }
+
+    pub fn update_student(&self, id: Uuid, name: &str, class: &str) -> Result<()> {
+        self.change_student(
+            "UPDATE students SET name = ?2, class = ?3 WHERE student_id = ?1",
+            id,
+            &[&name, &class],
+        )
+    }
+
+    pub fn set_student_active(&self, id: Uuid, active: bool) -> Result<()> {
+        self.change_student(
+            "UPDATE students SET active = ?2 WHERE student_id = ?1",
+            id,
+            &[&active],
+        )
     }
 
     // ---- logs of the computers ----

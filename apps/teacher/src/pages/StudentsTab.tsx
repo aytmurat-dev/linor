@@ -1,0 +1,134 @@
+import { Button, Card, t, TextField } from "@linor/ui-kit";
+import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import * as api from "../api";
+import { Check } from "../components/Check";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { useStore } from "../store";
+
+const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
+const CELL = "py-1.5 pr-3 align-middle";
+
+type Edit = { student?: api.StudentInfo; cls: string };
+
+function StudentModal({ edit, onSave, onClose }: {
+  edit: Edit;
+  onSave: (name: string, cls: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(edit.student?.name ?? "");
+  const [cls, setCls] = useState(edit.student?.class ?? edit.cls);
+  const ready = name.trim() !== "" && cls.trim() !== "";
+  const save = () => ready && onSave(name.trim(), cls.trim());
+  const submit = (e: SyntheticEvent) => {
+    e.preventDefault();
+    save();
+  };
+  return (
+    <ConfirmModal
+      title={t(edit.student ? "students.edit" : "students.add")}
+      action={t("common.save")}
+      disabled={!ready}
+      onConfirm={save}
+      onClose={onClose}
+    >
+      <form onSubmit={submit} className="flex flex-col gap-3">
+        <TextField label={t("students.name")} value={name} onChange={setName} maxLength={80} autoFocus />
+        <TextField label={t("students.class")} value={cls} onChange={setCls} maxLength={20} placeholder="5-A" />
+        <button type="submit" hidden />
+      </form>
+    </ConfirmModal>
+  );
+}
+
+/** Classes and students of the organization (7.1.2). */
+export function StudentsTab() {
+  const run = useStore((s) => s.run);
+  const [students, setStudents] = useState<api.StudentInfo[]>();
+  const [cls, setCls] = useState<string>();
+  const [edit, setEdit] = useState<Edit>();
+
+  const load = useCallback(() => run(async () => setStudents(await api.studentsList())), [run]);
+  useEffect(() => void load(), [load]);
+  if (!students) return null;
+
+  const classes = [...new Set(students.map((s) => s.class))];
+  const shown = students.filter((s) => cls === undefined || s.class === cls);
+  const act = async (action: () => Promise<unknown>) => {
+    await run(async () => void (await action()));
+    await load();
+  };
+  const save = (name: string, value: string) => {
+    const student = edit?.student;
+    setEdit(undefined);
+    void act(() =>
+      student ? api.studentEdit(student.student_id, name, value) : api.studentAdd(name, value),
+    );
+  };
+
+  return (
+    <div className="flex items-start gap-4">
+      <Card className="w-48 shrink-0">
+        <h2 className="mb-2 font-semibold">{t("students.classes")}</h2>
+        <ul className="flex flex-col gap-0.5">
+          {[undefined, ...classes].map((name) => (
+            <li key={name ?? ""}>
+              <button
+                type="button"
+                aria-pressed={cls === name}
+                onClick={() => setCls(name)}
+                className="w-full rounded-md px-2 py-1 text-left hover:bg-line/50 aria-pressed:bg-accent/10 aria-pressed:font-medium"
+              >
+                {name ?? t("students.all")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card className="min-w-0 flex-1">
+        <div className="mb-3 flex items-center gap-2">
+          <Button onClick={() => setEdit({ cls: cls ?? "" })}>{t("students.add")}</Button>
+          <span className="ml-auto text-muted tabular-nums">
+            {t("students.count", { count: shown.length })}
+          </span>
+        </div>
+        {shown.length === 0 ? (
+          <p className="text-muted">{t("students.none")}</p>
+        ) : (
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className={HEAD}>{t("students.name")}</th>
+                <th className={HEAD}>{t("students.class")}</th>
+                <th className={HEAD}>{t("students.pin")}</th>
+                <th className={HEAD}>{t("students.active")}</th>
+                <th className={HEAD} />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {shown.map((s) => (
+                <tr key={s.student_id} className={s.active ? "" : "text-muted"}>
+                  <td className={CELL}>{s.name}</td>
+                  <td className={CELL}>{s.class}</td>
+                  <td className={CELL}>{t(s.has_pin ? "students.pin_yes" : "students.pin_no")}</td>
+                  <td className={CELL}>
+                    <Check
+                      label={t("students.active")}
+                      on={s.active}
+                      onChange={(on) => void act(() => api.studentSetActive(s.student_id, on))}
+                    />
+                  </td>
+                  <td className={`${CELL} text-right`}>
+                    <Button kind="secondary" onClick={() => setEdit({ student: s, cls: s.class })}>
+                      {t("students.edit")}
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Card>
+      {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
+    </div>
+  );
+}

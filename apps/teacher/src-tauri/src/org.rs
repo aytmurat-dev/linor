@@ -20,6 +20,8 @@ const MIN_PASSWORD: usize = 8;
 const MAX_ORG_NAME: usize = 80;
 const MAX_MY_NAME: usize = 60;
 const MAX_ROOM_NAME: usize = 40;
+const MAX_STUDENT_NAME: usize = 80;
+const MAX_CLASS_NAME: usize = 20;
 
 /// Trims and checks a name entered by the person.
 fn name(text: &str, max: usize) -> Result<String> {
@@ -37,6 +39,14 @@ pub fn my_name(text: &str) -> Result<String> {
 
 pub fn template_name(text: &str) -> Result<String> {
     name(text, MAX_ROOM_NAME)
+}
+
+pub fn student_name(text: &str) -> Result<String> {
+    name(text, MAX_STUDENT_NAME)
+}
+
+pub fn class_name(text: &str) -> Result<String> {
+    name(text, MAX_CLASS_NAME)
 }
 
 pub fn room_name(text: &str) -> Result<String> {
