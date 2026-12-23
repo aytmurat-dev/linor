@@ -1,10 +1,14 @@
 //! What the agent told the UI.
 
 use crate::demo::Demo;
+use crate::login::Asked;
 use linor_core::consts::DEFAULT_LANG;
-use linor_core::proto::{AgentState, DemoMode, TrayState, UiConfig};
+use linor_core::proto::{AgentState, DemoMode, StudentState, TrayState, UiConfig, UiMsg};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use tokio::sync::{mpsc::UnboundedSender, oneshot};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Message {
@@ -17,6 +21,12 @@ pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
     pub demo: Option<Demo>,
+    pub asked: Option<Asked>,
+    pub student: Option<StudentState>,
+    /// The connection to the agent.
+    pub agent: Option<UnboundedSender<UiMsg>>,
+    /// Requests without an answer.
+    waiting: HashMap<Uuid, oneshot::Sender<Result<(), String>>>,
     message: Option<Message>,
     /// Number of the newest message.
     seq: u32,
@@ -30,6 +40,10 @@ impl Default for UiState {
             config: None,
             tray: TrayState::Normal,
             demo: None,
+            asked: None,
+            student: None,
+            agent: None,
+            waiting: HashMap::new(),
             message: None,
             seq: 0,
         }))
@@ -42,6 +56,7 @@ pub struct UiInfo {
     version: &'static str,
     config: Option<UiConfig>,
     message: Option<Message>,
+    asked: Option<Asked>,
 }
 
 impl Inner {
@@ -53,6 +68,34 @@ impl Inner {
         self.config
             .as_ref()
             .is_some_and(|c| c.state == AgentState::Pending)
+    }
+
+    pub fn send(&self, msg: UiMsg) {
+        if let Some(agent) = &self.agent {
+            let _ = agent.send(msg);
+        }
+    }
+
+    /// The receiver fails when the agent goes away.
+    pub fn request(&mut self, rid: Uuid, msg: UiMsg) -> oneshot::Receiver<Result<(), String>> {
+        let (tx, rx) = oneshot::channel();
+        if self.agent.is_some() {
+            self.waiting.insert(rid, tx);
+            self.send(msg);
+        }
+        rx
+    }
+
+    pub fn answered(&mut self, rid: Uuid, result: Result<(), String>) {
+        if let Some(waiting) = self.waiting.remove(&rid) {
+            let _ = waiting.send(result);
+        }
+    }
+
+    /// The agent is gone.
+    pub fn disconnected(&mut self) {
+        self.agent = None;
+        self.waiting.clear();
     }
 
     pub fn demo_mode(&self) -> Option<DemoMode> {
@@ -98,6 +141,7 @@ impl UiState {
             version: env!("CARGO_PKG_VERSION"),
             config: inner.config.clone(),
             message: inner.message.clone(),
+            asked: inner.asked.clone(),
         }
     }
 }

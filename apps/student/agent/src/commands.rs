@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{demo, events, freeze, layer, policy, relay, roster, templates};
+use crate::{demo, events, freeze, layer, login, policy, relay, roster, templates};
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard", "screen", "ext"];
+const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools"];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -123,6 +123,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "relay.stop" => relay::stop(app, ctx, args),
         "demo.start" => demo::start(app, ctx, args),
         "demo.stop" => demo::stop(app, ctx, args),
+        "student.assign" => login::assign(app, ctx, args),
+        "student.logout" => login::logout(app, ctx),
         "membership.put" => membership_put(app, args).await,
         "room.put" => room_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
@@ -173,7 +175,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
             lesson_active: app.guard.layer().is_some(),
         },
         freeze: app.freeze_status(),
-        student: None,
+        student: inner.login.student(),
         active: app.active_app(),
         revocations_serial: app.revoked().serial,
     })

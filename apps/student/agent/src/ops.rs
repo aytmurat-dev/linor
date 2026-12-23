@@ -93,6 +93,8 @@ pub static OPS: &[Op] = &[
     session("demo.frames", true, AgentState::Active),
     session("relay.start", true, AgentState::Active),
     session("relay.stop", true, AgentState::Active),
+    session("student.assign", true, AgentState::Active),
+    session("student.logout", true, AgentState::Active),
     peer("hello"),
     peer("demo.start"),
     peer("demo.stop"),

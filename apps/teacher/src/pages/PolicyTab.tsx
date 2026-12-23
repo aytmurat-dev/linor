@@ -1,5 +1,5 @@
 import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
-import { Button, Card, errorText, t } from "@linor/ui-kit";
+import { Button, Card, errorText, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { BrowserCard } from "../components/BrowserCard";
@@ -9,7 +9,6 @@ import { CheckedField } from "../components/CheckedField";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { ProgramsCard } from "../components/ProgramsCard";
 import { RuleListEditor } from "../components/RuleListEditor";
-import { SelectField } from "../components/SelectField";
 import { flushDraft, saveSoon } from "../draft";
 import { reportResults, useStore } from "../store";
 

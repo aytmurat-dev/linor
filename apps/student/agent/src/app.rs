@@ -6,6 +6,7 @@ use crate::dns::Dns;
 use crate::events::Event;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
+use crate::login::Login;
 use crate::net::{NetEndpoints, RelayEndpoints};
 use crate::nmh::Seen;
 use crate::platform::Platform;
@@ -90,6 +91,7 @@ pub struct Inner {
     pub lock_text: String,
     /// Open streams that show the screen to the teacher.
     pub watchers: u32,
+    pub login: Login,
 }
 
 /// Connection to a local process: the newest accepted client wins.
@@ -344,6 +346,7 @@ impl App {
         self.screen.lesson_over();
         self.stop_demo(inner);
         self.relay.stop(None);
+        self.login_after_lesson(inner);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
@@ -357,6 +360,7 @@ impl App {
         self.current_lesson(&mut inner);
         self.expire_layer(&mut inner);
         self.expire_demo(&inner);
+        self.tick_login(&mut inner);
         drop(inner);
         self.log_window();
     }
@@ -379,9 +383,9 @@ impl App {
         }
     }
 
-    /// The keys are blocked during a lock and a full-screen demonstration.
+    /// The keys are blocked during a lock, a full-screen demonstration and a login.
     pub(crate) fn apply_focus_keys(&self, inner: &Inner) {
-        let on = inner.locked || self.demo.is_full();
+        let on = inner.locked || self.demo.is_full() || inner.login.window();
         self.focus_keys
             .send_if_modified(|old| std::mem::replace(old, on) != on);
     }
@@ -419,7 +423,8 @@ impl App {
     }
 
     /// Sends the complete current state to the UI. A running demonstration comes from
-    /// `pipes::serve_ui`, which begins it again for every connection.
+    /// `pipes::serve_ui`, which begins it again for every connection, and the login from
+    /// `login_ready`: only a new UI needs them again.
     pub fn resend_ui_state(&self) {
         let inner = self.inner();
         let pk = self.agent_pk();

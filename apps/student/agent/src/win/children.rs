@@ -1,6 +1,6 @@
 //! Starts and stops the helper and the student UI (1.5.4–1.5.6).
 
-use crate::app::lock;
+use crate::app::{lock, App};
 use crate::supervisor::{decide, Action, Role, RoleState};
 use linor_core::consts::{HELPER_EXE, STUDENT_UI_EXE};
 use linor_win::process::{process_exe_path, ChildProcess};
@@ -85,8 +85,8 @@ impl Children {
         started && process_exe_path(pid).is_ok_and(|path| same_path(&path, &slot.exe))
     }
 
-    /// One supervision step.
-    pub fn step(&self) {
+    /// One supervision step; returns the active session.
+    pub fn step(&self) -> Option<u32> {
         let session = active_session().map(|s| s.id);
         let mut slots = lock(&self.0);
         for action in decide(session, slots.helper.state(), slots.ui.state()) {
@@ -109,6 +109,7 @@ impl Children {
                 }
             }
         }
+        session
     }
 
     pub fn stop_all(&self) {
@@ -118,11 +119,13 @@ impl Children {
     }
 }
 
-pub async fn supervise(children: Arc<Children>) {
+pub async fn supervise(app: Arc<App>, children: Arc<Children>) {
     let mut every = tokio::time::interval(PERIOD);
     loop {
         every.tick().await;
         let children = children.clone();
-        let _ = tokio::task::spawn_blocking(move || children.step()).await;
+        if let Ok(session) = tokio::task::spawn_blocking(move || children.step()).await {
+            app.session_changed(session);
+        }
     }
 }

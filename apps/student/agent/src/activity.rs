@@ -3,7 +3,8 @@
 use crate::app::{lock, App};
 use crate::events::Event;
 use linor_core::consts::{
-    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_OK_LOG_MS, RECENT_HOSTS,
+    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_OK_LOG_MS, IDLE_AFTER_MS,
+    RECENT_HOSTS,
 };
 use linor_core::policy::base::LogsPolicy;
 use linor_core::policy::{Action, Decision};
@@ -94,7 +95,8 @@ fn remember(recent: &mut VecDeque<RecentHost>, entry: RecentHost) {
 #[derive(Default)]
 struct State {
     active: Option<(i64, Window)>,
-    idle: bool,
+    /// Nobody has touched the computer since then.
+    idle_since: Option<i64>,
     recent: VecDeque<RecentHost>,
     dns: DnsLog,
     apps: AppLog,
@@ -175,12 +177,20 @@ impl App {
     }
 
     pub fn idle_changed(&self, idle: bool) {
-        lock(&self.activity.0).idle = idle;
+        // The helper reports a pause when it has lasted this long.
+        let since = self.clock.now_ms() - i64::from(IDLE_AFTER_MS);
+        lock(&self.activity.0).idle_since = idle.then_some(since);
     }
 
     /// Nobody uses the computer for two minutes.
     pub fn idle(&self) -> bool {
-        lock(&self.activity.0).idle
+        lock(&self.activity.0).idle_since.is_some()
+    }
+
+    /// Length of the pause, when it is longer than two minutes.
+    pub(crate) fn idle_ms(&self) -> Option<i64> {
+        let since = lock(&self.activity.0).idle_since?;
+        Some(self.clock.now_ms().saturating_sub(since))
     }
 
     /// The helper ended, for example because the user logged off.
@@ -188,7 +198,7 @@ impl App {
         self.screen_lost();
         let had = {
             let mut state = lock(&self.activity.0);
-            state.idle = false;
+            state.idle_since = None;
             state.active.take().is_some()
         };
         if had {

@@ -76,6 +76,8 @@ pub async fn put(app: &Arc<App>, args: Value) -> Reply {
     let serial = roster.serial;
     let state = app.clone();
     blocking(move || Ok::<_, String>(accept(&state, &doc, roster, by_org))).await??;
+    // After the lock of the roster: the login takes the two locks in the other order.
+    app.roster_changed();
     data(&SerialData { serial })
 }
 

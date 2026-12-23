@@ -1,9 +1,8 @@
 import type { FreezeGetData, FreezeState } from "@linor/proto";
-import { Button, Card, errorText, t } from "@linor/ui-kit";
+import { Button, Card, errorText, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { FreezeModal, RestartModal, ThawModal } from "../components/FreezeModals";
-import { SelectField } from "../components/SelectField";
 import { reportResults, useStore } from "../store";
 
 const REFRESH_MS = 30_000;

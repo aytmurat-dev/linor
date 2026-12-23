@@ -244,6 +244,12 @@ pub struct LessonIdArgs {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StudentAssignArgs {
+    #[ts(type = "string")]
+    pub student_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LessonRenewData {
     #[ts(type = "number")]
     pub until_ms: i64,
@@ -825,6 +831,25 @@ pub struct UiConfig {
     pub state: AgentState,
 }
 
+/// A student in the login window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LoginStudent {
+    #[ts(type = "string")]
+    pub id: Uuid,
+    pub name: String,
+    pub class: String,
+    pub has_pin: bool,
+}
+
+/// The student who works now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct StudentState {
+    #[ts(type = "string")]
+    pub id: Uuid,
+    pub name: String,
+    pub class: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
 pub enum UiMsg {
@@ -848,6 +873,35 @@ pub enum UiMsg {
     DemoStart { mode: DemoMode, w: u32, h: u32 },
     #[serde(rename = "demo.stop")]
     DemoStop,
+    /// Opens the login window (7.3.3).
+    #[serde(rename = "login.show")]
+    LoginShow {
+        classes: Vec<String>,
+        students: Vec<LoginStudent>,
+    },
+    /// The answer is `re`; `msg` is `wrong_pin` or `locked`.
+    #[serde(rename = "login.try")]
+    LoginTry {
+        rid: Uuid,
+        student_id: Uuid,
+        pin: String,
+    },
+    /// Asks "is it you?" (7.3.4).
+    #[serde(rename = "login.assign")]
+    LoginAssign { student_id: Uuid, name: String },
+    /// `false`: it is somebody else, or the student leaves.
+    #[serde(rename = "login.confirm")]
+    LoginConfirm { ok: bool },
+    /// Closes the login window and the question; `login.show` or `login.assign` may follow.
+    #[serde(rename = "login.state")]
+    LoginState { student: Option<StudentState> },
+    #[serde(rename = "re")]
+    Re {
+        rid: Uuid,
+        ok: bool,
+        #[serde(default)]
+        msg: String,
+    },
     #[serde(other)]
     Unknown,
 }

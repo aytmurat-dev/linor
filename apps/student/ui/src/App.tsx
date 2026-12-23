@@ -2,7 +2,9 @@ import { setLang } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import { closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
 import { AboutView } from "./views/AboutView";
+import { AssignView } from "./views/AssignView";
 import { DemoView } from "./views/DemoView";
+import { LoginView } from "./views/LoginView";
 import { MessageView } from "./views/MessageView";
 import { PendingView } from "./views/PendingView";
 
@@ -35,6 +37,10 @@ export function App() {
       return info.message && <MessageView message={info.message} onClose={close} />;
     case "pending":
       return info.config && <PendingView config={info.config} />;
+    case "login":
+      return info.asked?.kind === "login" && <LoginView {...info.asked} />;
+    case "assign":
+      return info.asked?.kind === "confirm" && <AssignView key={info.asked.student_id} name={info.asked.name} />;
     default:
       return <AboutView info={info} />;
   }

@@ -1,7 +1,8 @@
 //! Pipe client: receives messages from the agent.
 
+use crate::login::Asked;
 use crate::state::UiState;
-use crate::{demo, tray, windows};
+use crate::{demo, login, tray, windows};
 use anyhow::Result;
 use linor_core::i18n::t;
 use linor_core::proto::{TilesHeader, TrayState, UiMsg};
@@ -11,6 +12,7 @@ use serde_json::Value;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
 
 /// Duration of a notice without a countdown.
 const NOTICE_S: u32 = 30;
@@ -24,8 +26,15 @@ pub async fn run(app: AppHandle, pipe: String) {
                 tracing::info!("pipe closed: {e}");
             }
             // Without the agent there is neither a lesson nor a viewer.
-            app.state::<UiState>().lock().tray = TrayState::Normal;
+            {
+                let state = app.state::<UiState>();
+                let mut state = state.lock();
+                state.tray = TrayState::Normal;
+                state.disconnected();
+            }
             demo::stop(&app);
+            // Nobody could answer a login now. The agent asks again when it is back.
+            login::ask(&app, None);
             update_tray(&app);
         }
         tokio::time::sleep(RETRY).await;
@@ -48,18 +57,34 @@ fn connect(_pipe: &str) -> Result<(tokio::io::DuplexStream, u32)> {
 
 async fn serve(
     app: &AppHandle,
-    mut pipe: impl AsyncRead + AsyncWrite + Unpin,
+    pipe: impl AsyncRead + AsyncWrite + Unpin,
     session_id: u32,
 ) -> Result<()> {
-    write_json(&mut pipe, &UiMsg::Ready { session_id }).await?;
-    loop {
-        let value: Value = read_json(&mut pipe).await?;
-        if value.get("ev").is_some() {
-            let header: TilesHeader = serde_json::from_value(value)?;
-            demo::show(app, &read_tiles(&mut pipe, header).await?);
-        } else {
-            handle(app, serde_json::from_value(value)?);
+    let (mut reader, mut writer) = tokio::io::split(pipe);
+    let (agent, mut queue) = mpsc::unbounded_channel();
+    agent.send(UiMsg::Ready { session_id })?;
+    app.state::<UiState>().lock().agent = Some(agent);
+    let read = async {
+        loop {
+            let value: Value = read_json(&mut reader).await?;
+            if value.get("ev").is_some() {
+                let header: TilesHeader = serde_json::from_value(value)?;
+                demo::show(app, &read_tiles(&mut reader, header).await?);
+            } else {
+                handle(app, serde_json::from_value(value)?);
+            }
         }
+    };
+    let write = async {
+        while let Some(msg) = queue.recv().await {
+            write_json(&mut writer, &msg).await?;
+        }
+        Ok(())
+    };
+    // Neither side is restarted after a cancellation, so half-read frames do not matter.
+    tokio::select! {
+        result = read => result,
+        result = write => result,
     }
 }
 
@@ -86,7 +111,23 @@ fn handle(app: &AppHandle, msg: UiMsg) {
         }
         UiMsg::DemoStart { mode, .. } => demo::start(app, mode),
         UiMsg::DemoStop => demo::stop(app),
-        UiMsg::Ready { .. } | UiMsg::Unknown => return,
+        UiMsg::LoginShow { classes, students } => {
+            login::ask(app, Some(Asked::Login { classes, students }));
+        }
+        UiMsg::LoginAssign { student_id, name } => {
+            login::ask(app, Some(Asked::Confirm { student_id, name }));
+        }
+        UiMsg::LoginState { student } => login::student(app, student),
+        UiMsg::Re { rid, ok, msg } => {
+            state
+                .lock()
+                .answered(rid, if ok { Ok(()) } else { Err(msg) });
+            return;
+        }
+        UiMsg::Ready { .. }
+        | UiMsg::LoginTry { .. }
+        | UiMsg::LoginConfirm { .. }
+        | UiMsg::Unknown => return,
     }
     update_tray(app);
     let _ = app.emit("changed", ());

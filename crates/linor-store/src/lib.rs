@@ -49,6 +49,7 @@ struct NewEvent {
     kind: String,
     host: Option<String>,
     detail: Option<String>,
+    student_id: Option<String>,
 }
 
 enum Job {
@@ -60,6 +61,8 @@ enum Job {
 /// Handle to the database. Events go through one queue and are written once a second.
 pub struct Db {
     conn: Mutex<Connection>,
+    /// Written into every new event.
+    student: Mutex<Option<String>>,
     queue: Option<SyncSender<Job>>,
     writer: Option<JoinHandle<()>>,
 }
@@ -88,6 +91,7 @@ impl Db {
             .spawn(move || write_loop(writer_conn, &jobs))?;
         Ok(Self {
             conn: Mutex::new(conn),
+            student: Mutex::default(),
             queue: Some(queue),
             writer: Some(writer),
         })
@@ -97,6 +101,15 @@ impl Db {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn student(&self) -> MutexGuard<'_, Option<String>> {
+        self.student.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The student of the events that follow (7.3.1).
+    pub fn set_student(&self, id: Option<String>) {
+        *self.student() = id;
+    }
+
     /// Queues an event. Never blocks the caller.
     pub fn log_event(&self, kind: &str, host: Option<&str>, detail: Option<&Value>) {
         let event = NewEvent {
@@ -104,6 +117,7 @@ impl Db {
             kind: kind.to_owned(),
             host: host.map(str::to_owned),
             detail: detail.map(Value::to_string),
+            student_id: self.student().clone(),
         };
         if let Some(queue) = &self.queue {
             if queue.try_send(Job::Event(event)).is_err() {
@@ -188,10 +202,10 @@ fn write_batch(conn: &mut Connection, batch: &[NewEvent]) -> rusqlite::Result<()
     let tx = conn.transaction()?;
     {
         let mut stmt = tx.prepare_cached(
-            "INSERT INTO events (ts_ms, kind, host, detail) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO events (ts_ms, kind, host, detail, student_id) VALUES (?1, ?2, ?3, ?4, ?5)",
         )?;
         for e in batch {
-            stmt.execute(params![e.ts_ms, e.kind, e.host, e.detail])?;
+            stmt.execute(params![e.ts_ms, e.kind, e.host, e.detail, e.student_id])?;
         }
     }
     tx.commit()

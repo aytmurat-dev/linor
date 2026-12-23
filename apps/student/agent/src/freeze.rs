@@ -100,6 +100,7 @@ impl App {
     /// The student UI of a session is connected.
     pub fn ui_ready(&self, session_id: u32) {
         self.resend_ui_state();
+        self.login_ready();
         lock(&self.freeze.cache).ui_session = Some(session_id);
         self.tell_frozen();
     }

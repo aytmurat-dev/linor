@@ -1,7 +1,6 @@
-import { Button, t, TextField, type TextKey } from "@linor/ui-kit";
+import { Button, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
-import { SelectField } from "../components/SelectField";
 import { useStore } from "../store";
 import { dateTime, reasonText } from "../text";
 

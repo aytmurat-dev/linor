@@ -266,6 +266,9 @@ pub const PASSWORD_P: u32 = 1;
 pub const PIN_M_KIB: u32 = 19_456;
 pub const PIN_T: u32 = 2;
 pub const PIN_P: u32 = 1;
+/// Wrong PINs in a row before one student has to wait, and that time (7.3.3).
+pub const PIN_TRIES: u32 = 5;
+pub const PIN_LOCK_MS: i64 = 60_000;
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
 pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
@@ -331,6 +334,9 @@ pub const REG_DISABLE_LOCK: &str = "DisableLockWorkstation";
 // 3.4–3.8 freezing
 /// Folder of the students that survives a restart of a frozen computer.
 pub const LINOR_DATA_DIR: &str = r"C:\LinorData";
+/// Folders in it: one for every student, and the link to the folder of the present one (7.3.7).
+pub const STUDENTS_DIR: &str = "Students";
+pub const MY_DIR: &str = "Mening papkam";
 pub const LINOR_DATA_SDDL: &str =
     "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";
 /// Results of Stage 0.6, which has not been carried out yet: assumed values.

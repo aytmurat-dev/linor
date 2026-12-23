@@ -7,6 +7,7 @@ use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
 use linor_net::frame::{read_bin, read_json, write_json, FrameError};
 use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
 use serde_json::Value;
+use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -65,16 +66,35 @@ pub async fn serve_helper(
 
 /// Serves one connected student UI.
 pub async fn serve_ui(
-    app: &App,
+    app: &Arc<App>,
     pipe: impl AsyncRead + AsyncWrite,
     mut rx: UnboundedReceiver<UiMsg>,
 ) -> Result<(), TileError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
     let read = async {
         loop {
-            if let UiMsg::Ready { session_id } = read_json(&mut reader).await? {
-                tracing::info!(session_id, "student UI is ready");
-                app.ui_ready(session_id);
+            match read_json(&mut reader).await? {
+                UiMsg::Ready { session_id } => {
+                    tracing::info!(session_id, "student UI is ready");
+                    app.ui_ready(session_id);
+                }
+                UiMsg::LoginTry {
+                    rid,
+                    student_id,
+                    pin,
+                } => {
+                    let state = app.clone();
+                    let done =
+                        tokio::task::spawn_blocking(move || state.login_try(student_id, &pin));
+                    let result = done.await.unwrap_or(Err("internal"));
+                    app.ui.send(UiMsg::Re {
+                        rid,
+                        ok: result.is_ok(),
+                        msg: result.err().unwrap_or_default().into(),
+                    });
+                }
+                UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
+                _ => {}
             }
         }
     };

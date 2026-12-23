@@ -1,8 +1,7 @@
-import { Button, t, TextField } from "@linor/ui-kit";
+import { Button, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { BarList } from "../components/BarList";
-import { SelectField } from "../components/SelectField";
 import { useStore } from "../store";
 import { dateTime } from "../text";
 import { dayStart } from "./JournalPage";

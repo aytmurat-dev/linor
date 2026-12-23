@@ -1,9 +1,8 @@
 import type { ApplockerMode, AppsPolicy, Launcher } from "@linor/proto";
-import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, SelectField, t, TextField } from "@linor/ui-kit";
 import { useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "./Check";
-import { SelectField } from "./SelectField";
 
 /** Ready sets of programs (5.6.9, 5.6.10). */
 export const SETS = {

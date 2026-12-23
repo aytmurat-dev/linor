@@ -129,6 +129,14 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 - Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6).
 - O'quvchining telefoni yoki o'z interneti bu himoyadan tashqarida.
 
+## 13. O'quvchi kirishining cheklovlari
+
+- Hamma o'quvchi bitta Windows akkauntida ishlaydi. Shuning uchun `C:\LinorData\Students` ichidagi shaxsiy papkalar
+  bir-biridan operatsion tizim darajasida **ajratilmagan**: o'quvchi boshqasining papkasini ochishi, o'zgartirishi va
+  o'chirishi mumkin.
+- PIN'i yo'q o'quvchi nomidan istalgan kishi kira oladi. `seat` rejimida "Ha" javobi tekshirilmaydi.
+- PIN 4 xonali: bitta o'quvchi uchun ketma-ket 5 xatodan keyin 60 soniya kutiladi. Hisob xotirada turadi.
+
 ## Zaiflik topilsa
 
 Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering.

@@ -4,9 +4,9 @@ use crate::error::{Ctx, Result, WinError};
 use crate::pipe::SecurityDescriptor;
 use crate::util::wide;
 use std::fs::File;
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{LocalFree, ERROR_ALREADY_EXISTS, HANDLE, HLOCAL};
 use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
@@ -21,6 +21,9 @@ use windows::Win32::Storage::FileSystem::{
     FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     MOVEFILE_DELAY_UNTIL_REBOOT, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
+use windows::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
+use windows::Win32::System::SystemServices::IO_REPARSE_TAG_MOUNT_POINT;
+use windows::Win32::System::IO::DeviceIoControl;
 
 /// Free bytes on the disk that holds the directory.
 pub fn free_space(dir: &Path) -> Result<u64> {
@@ -63,6 +66,83 @@ pub fn dir_owner_is_admin(path: &Path) -> Result<bool> {
 pub fn is_plain_dir(path: &Path) -> std::io::Result<bool> {
     let meta = std::fs::symlink_metadata(path)?;
     Ok(meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0)
+}
+
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0)
+}
+
+/// Makes `link` a junction to the full path `target`. An old link is replaced; anything else
+/// with this name gets another name, because it may hold somebody's files.
+pub fn set_junction(link: &Path, target: &Path) -> Result<()> {
+    remove_junction(link)?;
+    if std::fs::symlink_metadata(link).is_ok() {
+        let aside = (2..).map(|n| {
+            let mut name = link.as_os_str().to_owned();
+            name.push(format!(" ({n})"));
+            PathBuf::from(name)
+        });
+        let free = |path: &PathBuf| std::fs::symlink_metadata(path).is_err();
+        if let Some(aside) = aside.take(1000).find(free) {
+            std::fs::rename(link, aside)?;
+        }
+    }
+    std::fs::create_dir(link)?;
+    let made = point_to(link, target);
+    if made.is_err() {
+        let _ = std::fs::remove_dir(link);
+    }
+    made
+}
+
+/// Removes the link and not its target. An ordinary directory stays.
+pub fn remove_junction(link: &Path) -> Result<()> {
+    if is_link(link) {
+        std::fs::remove_dir(link)?;
+    }
+    Ok(())
+}
+
+/// Turns the empty directory into a mount point (`REPARSE_DATA_BUFFER`).
+fn point_to(dir: &Path, target: &Path) -> Result<()> {
+    let units = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let shown = target.display().to_string();
+    let (real, shown) = (units(&format!(r"\??\{shown}")), units(&shown));
+    let size = |units: &[u16]| {
+        u16::try_from(units.len() * 2).map_err(|_| WinError::Other("path is too long".into()))
+    };
+    let (real_size, shown_size) = (size(&real)?, size(&shown)?);
+    let paths = real_size
+        .checked_add(shown_size)
+        .and_then(|n| n.checked_add(8));
+    let paths = paths.ok_or_else(|| WinError::Other("path is too long".into()))?;
+    let mut data = IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes().to_vec();
+    // Length of the rest, reserved, then offset and length (without the zero) of both names.
+    let head = [paths, 0, 0, real_size - 2, real_size, shown_size - 2];
+    for unit in head.iter().chain(&real).chain(&shown) {
+        data.extend(unit.to_le_bytes());
+    }
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(dir)?;
+    let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+    let mut returned = 0;
+    // SAFETY: the handle is open and `data` is a buffer of `length` bytes. Nothing is read back.
+    unsafe {
+        DeviceIoControl(
+            HANDLE(file.as_raw_handle()),
+            FSCTL_SET_REPARSE_POINT,
+            Some(data.as_ptr().cast()),
+            length,
+            None,
+            0,
+            Some(&mut returned),
+            None,
+        )
+    }
+    .ctx("FSCTL_SET_REPARSE_POINT")
 }
 
 /// Creates one directory that has the security of `sddl` from its first moment.
@@ -182,6 +262,34 @@ mod tests {
         assert!(create_dir(&dir.join("x").join("y"), sddl).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn junction_moves_between_directories() {
+        let base = std::env::temp_dir().join(format!("linor-link-{}", std::process::id()));
+        let (link, a, b) = (base.join("Mening papkam"), base.join("a"), base.join("b"));
+        for (dir, text) in [(&a, "A"), (&b, "B")] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("f"), text).unwrap();
+        }
+        remove_junction(&link).unwrap();
+        // Something else has the name already: it is kept beside the link.
+        std::fs::create_dir(&link).unwrap();
+        std::fs::write(link.join("own"), "1").unwrap();
+        for (dir, text) in [(&a, "A"), (&b, "B")] {
+            set_junction(&link, dir).unwrap();
+            assert!(!is_plain_dir(&link).unwrap());
+            assert_eq!(std::fs::read_to_string(link.join("f")).unwrap(), text);
+        }
+        assert!(base.join("Mening papkam (2)").join("own").exists());
+        assert!(!base.join("Mening papkam (3)").exists());
+        remove_junction(&link).unwrap();
+        assert!(!link.exists() && a.join("f").exists() && b.join("f").exists());
+        std::fs::create_dir(&link).unwrap();
+        remove_junction(&link).unwrap();
+        assert!(link.exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     #[test]
     fn root_directory_is_repaired() {
         if system_exe("wineboot.exe").exists() {

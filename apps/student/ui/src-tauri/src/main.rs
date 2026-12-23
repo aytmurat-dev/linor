@@ -4,6 +4,7 @@
 
 mod demo;
 mod link;
+mod login;
 mod state;
 mod tray;
 mod windows;
@@ -42,7 +43,9 @@ fn main() -> anyhow::Result<()> {
             ui_info,
             close_message,
             demo::demo_open,
-            demo::demo_refresh
+            demo::demo_refresh,
+            login::login_try,
+            login::login_confirm
         ])
         .on_window_event(windows::on_event)
         .setup(move |app| {

@@ -1,9 +1,8 @@
-import { LANGS, t, TextField, type Lang, type TextKey } from "@linor/ui-kit";
+import { type Lang, LANGS, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ConfirmModal } from "./ConfirmModal";
-import { SelectField } from "./SelectField";
 
 const LANG_NAMES: Record<Lang, TextKey> = {
   "uz-Latn": "lang.uz_latn",

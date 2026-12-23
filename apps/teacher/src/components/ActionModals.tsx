@@ -1,9 +1,8 @@
 import type { PowerAction } from "@linor/proto";
-import { t } from "@linor/ui-kit";
+import { SelectField, t } from "@linor/ui-kit";
 import { useId, useState } from "react";
 import type { DemoMode } from "../api";
 import { ConfirmModal } from "./ConfirmModal";
-import { SelectField } from "./SelectField";
 
 function TextArea({ label, value, onChange, max }: {
   label: string;

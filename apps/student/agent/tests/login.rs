@@ -1,0 +1,330 @@
+//! The login of the student (7.3), with a fake student UI on the pipe.
+mod common;
+
+use common::{claim, code, ok, wait_for, TestAgent};
+use linor_agent::pipes::serve_ui;
+use linor_core::consts::ALPN_SESSION;
+use linor_core::crypto::hash_pin;
+use linor_core::doc::Role::{Admin, Teacher};
+use linor_core::doc::{sign_doc, DocKind};
+use linor_core::proto::{ErrCode, StudentState, UiMsg};
+use linor_core::time::now_ms;
+use linor_net::frame::{read_json, write_json};
+use linor_net::rpc::RpcClient;
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::io::DuplexStream;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+const WAIT: Duration = Duration::from_secs(5);
+
+struct Room {
+    a: TestAgent,
+    /// Its endpoint carries `rpc`.
+    teacher: common::Teacher,
+    rpc: RpcClient,
+    lesson: Uuid,
+    ali: Uuid,
+    /// Has no PIN.
+    vali: Uuid,
+}
+
+impl Room {
+    /// A user is logged on; the roster has two students and the lesson runs.
+    async fn new(mode: &str, auto_logout_min: u16) -> Self {
+        let a = TestAgent::start(true, 120_000).await;
+        let login = json!({"mode": mode, "auto_logout_min": auto_logout_min});
+        a.put_policy(1, json!({ "login": login })).await;
+        let t = a.teacher("A", &[Teacher, Admin]).await;
+        let (rpc, hello) = a.hello(&t, ALPN_SESSION).await.unwrap();
+        assert!(hello.caps.iter().any(|c| c == "tools"));
+        let room = Self {
+            teacher: t,
+            rpc,
+            lesson: Uuid::new_v4(),
+            ali: Uuid::new_v4(),
+            vali: Uuid::new_v4(),
+            a,
+        };
+        room.a.app.session_changed(Some(1));
+        let (salt, hash) = hash_pin("1234").unwrap();
+        let roster = json!({"serial": 1, "issued_ms": now_ms(), "seats": {}, "students": [
+            {"id": room.ali, "name": "Ali", "class": "5-A", "pin": {"salt": salt, "hash": hash}},
+            {"id": room.vali, "name": "Vali", "class": "5-B", "pin": null},
+        ]});
+        let doc = sign_doc(DocKind::Roster, &roster, &room.a.org, None).unwrap();
+        ok(
+            &room.a.admin(&room.teacher).await,
+            "roster.put",
+            json!({ "doc": doc }),
+        )
+        .await;
+        ok(&room.rpc, "lesson.claim", claim(room.lesson, false)).await;
+        room
+    }
+
+    async fn ui(&self) -> Ui {
+        let (mut ours, theirs) = tokio::io::duplex(1 << 20);
+        let app = self.a.app.clone();
+        let rx = app.ui.attach();
+        tokio::spawn(async move { serve_ui(&app, theirs, rx).await.map_err(|_| ()) });
+        let ready = UiMsg::Ready { session_id: 1 };
+        write_json(&mut ours, &ready).await.unwrap();
+        Ui(ours)
+    }
+
+    async fn status(&self) -> Value {
+        ok(&self.rpc, "status.get", json!({})).await["student"].clone()
+    }
+
+    async fn assign(&self, id: Uuid) {
+        ok(&self.rpc, "student.assign", json!({ "student_id": id })).await;
+    }
+
+    fn keys_blocked(&self) -> bool {
+        *self.a.app.focus_keys.borrow()
+    }
+
+    fn logins(&self) -> Vec<(String, String)> {
+        let events = self.a.events().into_iter();
+        events
+            .filter(|(kind, _)| kind == "login" || kind == "logout")
+            .map(|(kind, d)| {
+                (
+                    kind,
+                    format!("{} {}", d["name"], d["mode"]).replace('"', ""),
+                )
+            })
+            .collect()
+    }
+}
+
+struct Ui(DuplexStream);
+
+impl Ui {
+    /// The next message about the login.
+    async fn next(&mut self) -> UiMsg {
+        loop {
+            let msg = timeout(WAIT, read_json(&mut self.0))
+                .await
+                .unwrap()
+                .unwrap();
+            if !matches!(
+                msg,
+                UiMsg::Config(_) | UiMsg::Tray { .. } | UiMsg::Notice { .. }
+            ) {
+                return msg;
+            }
+        }
+    }
+
+    async fn is_empty(&mut self) {
+        assert_eq!(self.next().await, UiMsg::LoginState { student: None });
+    }
+
+    async fn shows(&mut self) {
+        let UiMsg::LoginShow { classes, students } = self.next().await else {
+            panic!("login.show expected");
+        };
+        assert_eq!(classes, ["5-A", "5-B"]);
+        let pins: Vec<bool> = students.iter().map(|s| s.has_pin).collect();
+        assert_eq!(pins, [true, false]);
+    }
+
+    async fn has(&mut self, id: Uuid, name: &str, class: &str) {
+        let student = Some(StudentState {
+            id,
+            name: name.into(),
+            class: class.into(),
+        });
+        assert_eq!(self.next().await, UiMsg::LoginState { student });
+    }
+
+    async fn asks(&mut self, student_id: Uuid) {
+        match self.next().await {
+            UiMsg::LoginAssign { student_id: id, .. } => assert_eq!(id, student_id),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn confirm(&mut self, ok: bool) {
+        write_json(&mut self.0, &UiMsg::LoginConfirm { ok })
+            .await
+            .unwrap();
+    }
+
+    async fn send_pin(&mut self, student_id: Uuid, pin: &str) -> Uuid {
+        let rid = Uuid::new_v4();
+        let msg = UiMsg::LoginTry {
+            rid,
+            student_id,
+            pin: pin.into(),
+        };
+        write_json(&mut self.0, &msg).await.unwrap();
+        rid
+    }
+
+    async fn refused(&mut self, student_id: Uuid, pin: &str) -> String {
+        let sent = self.send_pin(student_id, pin).await;
+        match self.next().await {
+            UiMsg::Re { rid, ok, msg } if rid == sent && !ok => msg,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn pin_login_and_its_lock() {
+    let r = Room::new("pin", 0).await;
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    ui.shows().await;
+    assert!(r.keys_blocked());
+    assert_eq!(ui.refused(Uuid::new_v4(), "1234").await, "unknown_student");
+    for _ in 0..5 {
+        assert_eq!(ui.refused(r.ali, "9999").await, "wrong_pin");
+    }
+    // Also the right PIN has to wait, a minute and not less.
+    assert_eq!(ui.refused(r.ali, "1234").await, "locked");
+    r.a.clock.advance(59_999);
+    assert_eq!(ui.refused(r.ali, "1234").await, "locked");
+    r.a.clock.advance(1);
+    assert_eq!(ui.refused(r.ali, "9999").await, "wrong_pin");
+    let rid = ui.send_pin(r.ali, "1234").await;
+    ui.has(r.ali, "Ali", "5-A").await;
+    let msg = String::new();
+    assert_eq!(ui.next().await, UiMsg::Re { rid, ok: true, msg });
+    assert!(!r.keys_blocked());
+    assert_eq!(r.status().await, json!({"id": r.ali, "name": "Ali"}));
+    // The window is closed, so nobody else can come in.
+    assert_eq!(ui.refused(r.vali, "").await, "closed");
+
+    // Every event of the student has the identifier; the ones around it do not.
+    r.a.app.db.log_event("dns_ok", Some("a.uz"), None);
+    ok(&r.rpc, "student.logout", json!({})).await;
+    ui.is_empty().await;
+    ui.shows().await;
+    assert_eq!(r.status().await, Value::Null);
+    r.a.app.db.log_event("dns_ok", Some("b.uz"), None);
+    r.a.app.db.flush().unwrap();
+    let rows = r.a.app.db.events_after(0, 100).unwrap();
+    let of = |kind: &str, host: Option<&str>| {
+        let row = rows
+            .iter()
+            .find(|e| e.kind == kind && e.host.as_deref() == host);
+        row.unwrap().student_id.clone()
+    };
+    let ali = Some(r.ali.to_string());
+    assert_eq!(of("login", None), ali);
+    assert_eq!(of("dns_ok", Some("a.uz")), ali);
+    assert_eq!(of("logout", None), ali);
+    assert_eq!(of("dns_ok", Some("b.uz")), None);
+    assert_eq!(of("lesson_start", None), None);
+
+    // A student without a PIN; a UI that was ended and started again knows the student.
+    r.a.app.login_try(r.vali, "").unwrap();
+    let mut ui = r.ui().await;
+    ui.has(r.vali, "Vali", "5-B").await;
+    // The next user of Windows begins without a student.
+    r.a.app.session_changed(None);
+    ui.is_empty().await;
+    assert!(!r.keys_blocked());
+    r.a.app.session_changed(Some(2));
+    ui.shows().await;
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    let expected = [
+        pair("login", "Ali pin"),
+        pair("logout", "Ali pin"),
+        pair("login", "Vali pin"),
+        pair("logout", "Vali pin"),
+    ];
+    assert_eq!(r.logins(), expected);
+}
+
+#[tokio::test]
+async fn assigned_student_answers() {
+    let r = Room::new("seat", 0).await;
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    let unknown = json!({"student_id": Uuid::new_v4()});
+    assert_eq!(
+        code(&r.rpc, "student.assign", unknown).await,
+        ErrCode::NotFound
+    );
+
+    r.assign(r.ali).await;
+    ui.asks(r.ali).await;
+    // The question comes again to a new UI, and nobody is logged in before the answer.
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    ui.asks(r.ali).await;
+    assert_eq!(r.status().await, Value::Null);
+    ui.confirm(true).await;
+    ui.has(r.ali, "Ali", "5-A").await;
+
+    // "No" to another one empties the computer and opens the login window.
+    r.assign(r.vali).await;
+    ui.asks(r.vali).await;
+    ui.confirm(false).await;
+    ui.is_empty().await;
+    ui.shows().await;
+    assert!(r.keys_blocked());
+    assert_eq!(r.status().await, Value::Null);
+    // The teacher assigns while the window is open.
+    r.assign(r.vali).await;
+    ui.is_empty().await;
+    ui.asks(r.vali).await;
+    assert!(!r.keys_blocked());
+    ui.confirm(true).await;
+    ui.has(r.vali, "Vali", "5-B").await;
+
+    // The lesson ends, and with it the login.
+    ok(&r.rpc, "lesson.release", json!({"lesson_id": r.lesson})).await;
+    ui.is_empty().await;
+    assert_eq!(r.status().await, Value::Null);
+    assert!(!r.keys_blocked());
+    assert_eq!(
+        code(&r.rpc, "student.assign", json!({"student_id": r.ali})).await,
+        ErrCode::NotOwner
+    );
+}
+
+#[tokio::test]
+async fn a_long_pause_ends_the_login() {
+    let r = Room::new("off", 5).await;
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    r.assign(r.ali).await;
+    ui.asks(r.ali).await;
+    ui.confirm(true).await;
+    ui.has(r.ali, "Ali", "5-A").await;
+    // Two minutes have passed when the helper reports a pause.
+    r.a.app.idle_changed(true);
+    r.a.clock.advance(3 * 60_000 - 1);
+    r.a.app.tick();
+    assert_ne!(r.status().await, Value::Null);
+    r.a.app.idle_changed(false);
+    r.a.clock.advance(60_000);
+    r.a.app.tick();
+    assert_ne!(r.status().await, Value::Null);
+    r.a.app.idle_changed(true);
+    r.a.clock.advance(3 * 60_000);
+    r.a.app.tick();
+    // The mode is off: no login window follows.
+    ui.is_empty().await;
+    assert_eq!(r.status().await, Value::Null);
+    assert!(!r.keys_blocked());
+}
+
+#[tokio::test]
+async fn the_window_follows_the_policy() {
+    let r = Room::new("off", 0).await;
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    r.a.put_policy(2, json!({"login": {"mode": "pin"}})).await;
+    ui.shows().await;
+    r.a.put_policy(3, json!({"login": {"mode": "off"}})).await;
+    ui.is_empty().await;
+    wait_for("the keys stay blocked", || !r.keys_blocked()).await;
+}

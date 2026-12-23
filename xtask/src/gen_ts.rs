@@ -47,6 +47,7 @@ pub fn run(root: &Path) -> Result<()> {
         proto::MembershipPutArgs,
         proto::AgentRenameArgs,
         proto::TrayState,
+        proto::StudentAssignArgs,
         proto::UiConfig,
         doc::RevocationsDoc,
         proto::DocArgs,

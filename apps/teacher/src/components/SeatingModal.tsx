@@ -1,9 +1,8 @@
-import { Button, t } from "@linor/ui-kit";
+import { Button, SelectField, t } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ConfirmModal } from "./ConfirmModal";
-import { SelectField } from "./SelectField";
 
 /** Students in the order of their names onto the computers in the order of theirs (7.2.2). */
 export function alphabetical(

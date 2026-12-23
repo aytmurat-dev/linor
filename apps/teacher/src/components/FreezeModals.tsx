@@ -1,8 +1,7 @@
-import { t } from "@linor/ui-kit";
+import { SelectField, t } from "@linor/ui-kit";
 import { useState, type ReactNode } from "react";
 import type { FreezeSetArgs } from "../api";
 import { ConfirmModal } from "./ConfirmModal";
-import { SelectField } from "./SelectField";
 
 /** What the administrator confirms before the first freeze (3.7.3). */
 const CHECKLIST = ["windows", "programs", "student", "bios", "tested"] as const;

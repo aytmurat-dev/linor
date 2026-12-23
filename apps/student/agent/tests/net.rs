@@ -128,6 +128,8 @@ const NET: &[&str] = &[
     "demo.frames",
     "relay.start",
     "relay.stop",
+    "student.assign",
+    "student.logout",
 ];
 const LAN_ONLY: &[&str] = &[
     "template.put",
