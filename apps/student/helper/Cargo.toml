@@ -4,9 +4,14 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# `--dump-thumb <file>` for a manual check of the pictures. Never part of a package.
+dev-tools = []
+
 [target.'cfg(windows)'.dependencies]
 anyhow = "1"
 linor-core = { path = "../../../crates/linor-core" }
 linor-net = { path = "../../../crates/linor-net" }
 linor-win = { path = "../../../crates/linor-win" }
-tokio = { version = "1.55.0", features = ["macros", "net", "rt", "time"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
+uuid = "1.29.3"

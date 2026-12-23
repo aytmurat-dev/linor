@@ -135,6 +135,9 @@ importers:
 
   packages/ui-kit:
     dependencies:
+      '@linor/proto':
+        specifier: workspace:*
+        version: link:../proto-ts
       i18next:
         specifier: ^27.2.16
         version: 27.2.16(typescript@6.0.3)

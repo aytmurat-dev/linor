@@ -124,6 +124,9 @@ pub const LESSON_RENEW_MS: u64 = 30_000;
 pub const LESSON_LAYER_MAX_MS: i64 = 28_800_000;
 pub const PERMIT_SKEW_MS: i64 = 86_400_000;
 pub const THUMB_DEFAULT_INTERVAL_MS: u64 = 1_000;
+/// `interval_ms` in a room with more than `THUMB_MANY` computers (4.2.5).
+pub const THUMB_SLOW_INTERVAL_MS: u64 = 2_000;
+pub const THUMB_MANY: usize = 20;
 pub const FULL_FRAME_EVERY_MS: u64 = 10_000;
 pub const LOG_SYNC_INTERVAL_MS: u64 = 60_000;
 pub const ENSURE_STATE_INTERVAL_MS: u64 = 600_000;
@@ -134,6 +137,14 @@ pub const WATCHDOG_INTERVAL_MIN: u32 = 5;
 pub const MAX_JSON_FRAME: usize = 1_048_576;
 pub const MAX_BIN_FRAME: usize = 8_388_608;
 pub const TILE_SIZE: u32 = 128;
+/// `screen_view_max_fps` of Stage 0.5 is not measured: this is the smaller of both answers.
+pub const SCREEN_VIEW_MAX_FPS: u32 = 5;
+/// `channel_mode` of Stage 0.8 is not measured: `raw` is assumed.
+pub const CHANNEL_BASE64: bool = false;
+/// Waiting for one small picture of the helper (4.1.6).
+pub const THUMB_WAIT_MS: u64 = 3_000;
+/// A view ends when one frame takes longer (4.4.3).
+pub const VIEW_WRITE_MS: u64 = 5_000;
 /// Sweep period for manually entered address ranges (E.2).
 pub const SCAN_SWEEP_MS: u64 = 60_000;
 pub const SCAN_SWEEP_IDLE_MS: u64 = 300_000;

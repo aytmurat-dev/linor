@@ -461,6 +461,89 @@ pub enum AgentEvent {
     Overlay(OverlayEvent),
 }
 
+// ---- Screen (Phase 4) ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ThumbArgs {
+    pub interval_ms: u32,
+    pub max_w: u32,
+    pub quality: u8,
+}
+
+/// Frames of `screen.thumb`; a binary frame with the JPEG follows `frame`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "ev", content = "data", rename_all = "snake_case")]
+pub enum ThumbEvent {
+    Frame(ThumbFrame),
+    Same,
+    Nouser,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ThumbFrame {
+    pub w: u32,
+    pub h: u32,
+    #[ts(type = "number")]
+    pub ts_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ViewArgs {
+    pub max_w: u32,
+    pub fps: u32,
+    pub quality: u8,
+}
+
+/// Sent by the client of `screen.view`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum ViewCmd {
+    Refresh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum DemoMode {
+    Full,
+    Window,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DemoStartArgs {
+    pub demo_id: Uuid,
+    pub mode: DemoMode,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Arguments of `demo.frames` and `demo.stop`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct DemoArgs {
+    pub demo_id: Uuid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TilesEv {
+    Tiles,
+}
+
+/// The JSON frame before the tiles (E.6.2). `cx` and `cy` are -1 without a cursor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TilesHeader {
+    pub ev: TilesEv,
+    #[ts(type = "number")]
+    pub seq: u64,
+    pub w: u32,
+    pub h: u32,
+    pub full: bool,
+    pub n: u32,
+    #[ts(type = "number")]
+    pub ts_ms: i64,
+    pub cx: i32,
+    pub cy: i32,
+}
+
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.
 pub type ArgCheck = Result<(), &'static str>;
 
@@ -484,6 +567,34 @@ impl FreezeSetArgs {
             return Err("thaw_boots");
         }
         Ok(())
+    }
+}
+
+fn within<T: PartialOrd>(
+    value: &T,
+    limits: std::ops::RangeInclusive<T>,
+    name: &'static str,
+) -> ArgCheck {
+    if limits.contains(value) {
+        Ok(())
+    } else {
+        Err(name)
+    }
+}
+
+impl ThumbArgs {
+    pub fn check(&self) -> ArgCheck {
+        within(&self.interval_ms, 500..=5000, "interval_ms")?;
+        within(&self.max_w, 160..=640, "max_w")?;
+        within(&self.quality, 30..=80, "quality")
+    }
+}
+
+impl ViewArgs {
+    pub fn check(&self) -> ArgCheck {
+        within(&self.max_w, 640..=1920, "max_w")?;
+        within(&self.fps, 1..=10, "fps")?;
+        within(&self.quality, 30..=85, "quality")
     }
 }
 
@@ -577,6 +688,27 @@ pub enum HelperMsg {
         #[ts(type = "number")]
         ts_ms: i64,
     },
+    /// The answer is `re`, with a binary frame when it is `ok`.
+    #[serde(rename = "cap.thumb")]
+    CapThumb { rid: Uuid, max_w: u32, quality: u8 },
+    #[serde(rename = "re")]
+    Re {
+        rid: Uuid,
+        ok: bool,
+        #[serde(default)]
+        msg: String,
+        #[serde(default)]
+        w: u32,
+        #[serde(default)]
+        h: u32,
+    },
+    /// The helper sends frames of E.6 until `cap.view.stop`.
+    #[serde(rename = "cap.view.start")]
+    CapViewStart(ViewArgs),
+    #[serde(rename = "cap.view.refresh")]
+    CapViewRefresh,
+    #[serde(rename = "cap.view.stop")]
+    CapViewStop,
     #[serde(other)]
     Unknown,
 }
@@ -616,6 +748,11 @@ pub enum UiMsg {
         #[serde(default)]
         params: BTreeMap<String, String>,
     },
+    /// Frames of E.6 follow until `demo.stop`.
+    #[serde(rename = "demo.start")]
+    DemoStart { mode: DemoMode, w: u32, h: u32 },
+    #[serde(rename = "demo.stop")]
+    DemoStop,
     #[serde(other)]
     Unknown,
 }
@@ -657,6 +794,47 @@ mod tests {
             state: TrayState::Lesson,
         });
         assert_eq!(v.unwrap(), json!({"t":"tray","state":"lesson"}));
+    }
+
+    #[test]
+    fn screen_shapes() {
+        let frame = ThumbEvent::Frame(ThumbFrame {
+            w: 1,
+            h: 2,
+            ts_ms: 3,
+        });
+        let v = serde_json::to_value(frame).unwrap();
+        assert_eq!(
+            v,
+            json!({"ev": "frame", "data": {"w": 1, "h": 2, "ts_ms": 3}})
+        );
+        let v = serde_json::to_value(ThumbEvent::Same).unwrap();
+        assert_eq!(v, json!({"ev": "same"}));
+        let v = serde_json::to_value(ViewCmd::Refresh).unwrap();
+        assert_eq!(v, json!({"cmd": "refresh"}));
+        let view = ViewArgs {
+            max_w: 960,
+            fps: 5,
+            quality: 50,
+        };
+        assert!(view.check().is_ok());
+        let v = serde_json::to_value(HelperMsg::CapViewStart(view)).unwrap();
+        assert_eq!(
+            v,
+            json!({"t": "cap.view.start", "max_w": 960, "fps": 5, "quality": 50})
+        );
+        let thumb = |interval_ms, max_w, quality| {
+            ThumbArgs {
+                interval_ms,
+                max_w,
+                quality,
+            }
+            .check()
+        };
+        assert!(thumb(500, 640, 30).is_ok());
+        assert_eq!(thumb(499, 320, 60), Err("interval_ms"));
+        assert_eq!(thumb(500, 641, 60), Err("max_w"));
+        assert_eq!(thumb(500, 320, 81), Err("quality"));
     }
 
     #[test]

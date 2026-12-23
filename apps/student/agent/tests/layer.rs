@@ -58,6 +58,7 @@ fn over_net(t: &Teacher) -> ConnCtx {
         serial: permit.serial,
         via: Via::Net,
         alpn: ALPN_SESSION,
+        thumbs: std::sync::Arc::default(),
     }
 }
 

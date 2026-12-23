@@ -268,6 +268,7 @@ async fn revocations_only_on_the_local_network() {
         serial: serial_of(&t),
         via: Via::Net,
         alpn: ALPN_SESSION,
+        thumbs: std::sync::Arc::default(),
     };
     for op in ["revocations.get", "revocations.put"] {
         let e = dispatch(&a.app, &ctx, op, json!({})).await.unwrap_err();

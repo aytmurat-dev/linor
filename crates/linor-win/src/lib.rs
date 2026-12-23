@@ -2,6 +2,7 @@
 //! Safe wrappers around the Windows API. This is the only crate that contains `unsafe` code.
 
 pub mod browsers;
+pub mod capture;
 pub mod dpapi;
 pub mod error;
 pub mod event;

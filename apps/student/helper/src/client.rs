@@ -1,23 +1,37 @@
 //! Pipe client: receives commands from the agent.
 
+use crate::screen::{self, Job};
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{ACTIVE_WINDOW_MS, AGENT_EXE, IDLE_AFTER_MS};
 use linor_core::proto::HelperMsg;
 use linor_core::time::now_ms;
-use linor_net::frame::{read_json, write_json};
+use linor_net::frame::{read_json, write_bin, write_json};
+use linor_net::tiles::{write_tile_frame, TileFrame};
 use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText};
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
 use linor_win::window::{active_window, idle_ms};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc as jobs, Arc};
 use std::time::Duration;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeClient;
+use tokio::sync::mpsc;
 use tokio::time::{sleep, Instant};
 
 const RETRY: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(30);
 const MAX_USER_TEXT: usize = 260;
+/// Messages that wait for the pipe. A slow pipe stops the camera, so a view skips pictures.
+const QUEUE: usize = 4;
+
+/// One element of the queue to the agent; its frames are never mixed with others (4.1.5).
+pub enum Out {
+    Json(HelperMsg),
+    Thumb(HelperMsg, Vec<u8>),
+    Tiles(TileFrame),
+}
 
 pub fn run(pipe: &str) -> Result<()> {
     restrict_dll_search()?;
@@ -64,46 +78,96 @@ fn cut(text: &str) -> String {
 }
 
 async fn serve(pipe: NamedPipeClient, screen: &mut Option<LockScreen>) -> Result<()> {
-    let (reader, mut writer) = tokio::io::split(pipe);
+    let (reader, writer) = tokio::io::split(pipe);
     let user = active_session().map(|s| s.user).unwrap_or_default();
     let ready = HelperMsg::Ready {
         session_id: session_of(std::process::id())?,
         user: cut(&user),
     };
-    write_json(&mut writer, &ready).await?;
+    let (out, queue) = mpsc::channel(QUEUE);
+    out.send(Out::Json(ready)).await?;
+    let locked = Arc::new(AtomicBool::new(screen.is_some()));
+    let covered = locked.clone();
+    let (jobs, work) = jobs::channel();
+    let pictures = out.clone();
+    // Ends after its current picture when `jobs` or `queue` is gone.
+    std::thread::Builder::new()
+        .name("camera".into())
+        .spawn(move || screen::run(covered, &work, &pictures))?;
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
-        result = obey(reader, screen) => result,
-        result = watch_user(writer) => result,
+        result = obey(reader, screen, &locked, &jobs) => result,
+        result = watch_user(out) => result,
+        result = write_all(writer, queue) => result,
     }
 }
 
+/// The only writer of the pipe.
+async fn write_all(
+    mut pipe: WriteHalf<NamedPipeClient>,
+    mut queue: mpsc::Receiver<Out>,
+) -> Result<()> {
+    while let Some(next) = queue.recv().await {
+        match next {
+            Out::Json(msg) => write_json(&mut pipe, &msg).await?,
+            Out::Thumb(msg, jpeg) => {
+                write_json(&mut pipe, &msg).await?;
+                write_bin(&mut pipe, &jpeg).await?;
+            }
+            Out::Tiles(frame) => write_tile_frame(&mut pipe, &frame).await?,
+        }
+    }
+    Ok(())
+}
+
 /// Carries out the commands of the agent.
-async fn obey(mut pipe: ReadHalf<NamedPipeClient>, screen: &mut Option<LockScreen>) -> Result<()> {
+async fn obey(
+    mut pipe: ReadHalf<NamedPipeClient>,
+    screen: &mut Option<LockScreen>,
+    locked: &AtomicBool,
+    jobs: &jobs::Sender<Job>,
+) -> Result<()> {
     loop {
-        if let HelperMsg::Lock {
-            on,
-            title,
-            text,
-            pc_name,
-        } = read_json(&mut pipe).await?
-        {
-            let content = LockText {
+        let job = match read_json(&mut pipe).await? {
+            HelperMsg::Lock {
+                on,
                 title,
                 text,
                 pc_name,
-            };
-            match (on, screen.as_ref()) {
-                (true, Some(open)) => open.set_text(content),
-                (true, None) => *screen = Some(LockScreen::show(content)?),
-                (false, _) => *screen = None,
+            } => {
+                locked.store(on, Ordering::SeqCst);
+                let content = LockText {
+                    title,
+                    text,
+                    pc_name,
+                };
+                match (on, screen.as_ref()) {
+                    (true, Some(open)) => open.set_text(content),
+                    (true, None) => *screen = Some(LockScreen::show(content)?),
+                    (false, _) => *screen = None,
+                }
+                continue;
             }
-        }
+            HelperMsg::CapThumb {
+                rid,
+                max_w,
+                quality,
+            } => Job::Thumb {
+                rid,
+                max_w,
+                quality,
+            },
+            HelperMsg::CapViewStart(args) => Job::ViewStart(args),
+            HelperMsg::CapViewRefresh => Job::ViewRefresh,
+            HelperMsg::CapViewStop => Job::ViewStop,
+            _ => continue,
+        };
+        jobs.send(job).ok().context("the camera has ended")?;
     }
 }
 
 /// Reports a new active window and the beginning and the end of a pause (2.6.1, 2.6.2).
-async fn watch_user(mut pipe: WriteHalf<NamedPipeClient>) -> Result<()> {
+async fn watch_user(out: mpsc::Sender<Out>) -> Result<()> {
     let mut every = tokio::time::interval(Duration::from_millis(ACTIVE_WINDOW_MS));
     let mut last = None;
     let mut was_idle = false;
@@ -119,7 +183,7 @@ async fn watch_user(mut pipe: WriteHalf<NamedPipeClient>) -> Result<()> {
                     pid: *pid,
                     ts_ms: now_ms(),
                 };
-                write_json(&mut pipe, &msg).await?;
+                out.send(Out::Json(msg)).await?;
             }
             last = window;
         }
@@ -127,7 +191,16 @@ async fn watch_user(mut pipe: WriteHalf<NamedPipeClient>) -> Result<()> {
         if idle != was_idle {
             was_idle = idle;
             let ts_ms = now_ms();
-            write_json(&mut pipe, &HelperMsg::Idle { idle, ts_ms }).await?;
+            out.send(Out::Json(HelperMsg::Idle { idle, ts_ms })).await?;
         }
     }
+}
+
+/// Writes one small picture of the desktop to a file.
+#[cfg(feature = "dev-tools")]
+pub fn dump_thumb(file: &str) -> Result<()> {
+    enable_dpi_awareness();
+    let mut camera = screen::Camera::new(Arc::default());
+    let (_, _, jpeg) = camera.thumb(320, 60).map_err(anyhow::Error::msg)?;
+    Ok(std::fs::write(file, jpeg)?)
 }

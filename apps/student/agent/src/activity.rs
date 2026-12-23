@@ -185,6 +185,7 @@ impl App {
 
     /// The helper ended, for example because the user logged off.
     pub fn helper_gone(&self) {
+        self.screen_lost();
         let had = {
             let mut state = lock(&self.activity.0);
             state.idle = false;

@@ -4,6 +4,7 @@
 mod dev;
 mod gen_ts;
 mod package;
+mod screen;
 mod update;
 mod version;
 

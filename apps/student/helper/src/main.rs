@@ -15,10 +15,21 @@
 
 #[cfg(windows)]
 mod client;
+#[cfg(windows)]
+mod screen;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
     let mut args = std::env::args().skip(1);
+    #[cfg(feature = "dev-tools")]
+    if let (Some("--dump-thumb"), Some(file)) =
+        (std::env::args().nth(1).as_deref(), std::env::args().nth(2))
+    {
+        return match client::dump_thumb(&file) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(_) => std::process::ExitCode::FAILURE,
+        };
+    }
     let (Some("--pipe"), Some(pipe)) = (args.next().as_deref(), args.next()) else {
         return std::process::ExitCode::from(2);
     };

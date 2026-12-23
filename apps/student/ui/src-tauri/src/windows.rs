@@ -1,19 +1,22 @@
-//! The three small windows. They are created on demand and destroyed when closed.
+//! The three small windows and the demonstration. They are created on demand and destroyed when closed.
 
 use crate::state::UiState;
 use linor_core::i18n::t;
+use linor_core::proto::DemoMode;
+use tauri::window::Color;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Msg, Pending};
+pub use Kind::{About, Demo, Msg, Pending};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     About,
     Msg,
     Pending,
+    Demo,
 }
 
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 130.0);
@@ -25,6 +28,7 @@ impl Kind {
             About => "about",
             Msg => "msg",
             Pending => "pending",
+            Demo => "demo",
         }
     }
 }
@@ -32,6 +36,10 @@ impl Kind {
 /// Opens the window, or brings the open one to the front.
 pub fn open(app: &AppHandle, kind: Kind) {
     if let Some(window) = app.get_webview_window(kind.label()) {
+        if kind == Demo {
+            let _ = window.show();
+            let _ = window.unminimize();
+        }
         if kind != Pending {
             let _ = window.set_focus();
         }
@@ -77,8 +85,41 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
             move_to_corner(&window)?;
             window.show()?;
         }
+        Demo => create_demo(app, base, &t(&lang, "tray.demo", &[]))?,
     }
     Ok(())
+}
+
+/// The teacher's screen: over the whole primary monitor, or in a window of the student.
+fn create_demo(
+    app: &AppHandle,
+    base: WebviewWindowBuilder<tauri::Wry, AppHandle>,
+    title: &str,
+) -> tauri::Result<()> {
+    let base = base.title(title).background_color(Color(0, 0, 0, 255));
+    let mode = app.state::<UiState>().lock().demo_mode();
+    if mode != Some(DemoMode::Full) {
+        base.resizable(true)
+            .maximizable(true)
+            .minimizable(true)
+            .inner_size(960.0, 540.0)
+            .center()
+            .build()?;
+        return Ok(());
+    }
+    let window = base
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()?;
+    if let Some(monitor) = window.primary_monitor()? {
+        window.set_position(*monitor.position())?;
+        window.set_size(*monitor.size())?;
+    }
+    window.show()?;
+    window.set_focus()
 }
 
 /// Bottom right corner of the primary monitor, above the taskbar.
@@ -115,15 +156,38 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             api.prevent_close();
         } else if window.label() == Msg.label() {
             window.state::<UiState>().lock().drop_message();
+        } else if window.label() == Demo.label() {
+            // The teacher ends a full screen; a window hides and the tray menu opens it.
+            api.prevent_close();
+            let mode = window.state::<UiState>().lock().demo_mode();
+            if mode != Some(DemoMode::Full) {
+                let _ = window.hide();
+            }
         }
     }
 }
 
-/// A message that arrived while the window was closing still has to be shown.
+pub fn close_demo(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(Demo.label()) {
+        let _ = window.destroy();
+    }
+}
+
+/// What began while the old window was closing still has to be shown.
 pub fn on_destroyed(app: &AppHandle, label: &str) {
-    if label == Msg.label() && app.state::<UiState>().lock().has_message() {
+    let wanted = {
+        let state = app.state::<UiState>();
+        let state = state.lock();
+        let list = [
+            (Msg, state.has_message()),
+            (Demo, state.demo_mode().is_some()),
+        ];
+        list.into_iter()
+            .find(|(kind, wanted)| *wanted && kind.label() == label)
+    };
+    if let Some((kind, _)) = wanted {
         let app = app.clone();
         // Windows cannot be created inside an event handler.
-        tauri::async_runtime::spawn(async move { open(&app, Msg) });
+        tauri::async_runtime::spawn(async move { open(&app, kind) });
     }
 }

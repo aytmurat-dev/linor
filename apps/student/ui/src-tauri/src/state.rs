@@ -1,7 +1,8 @@
 //! What the agent told the UI.
 
+use crate::demo::Demo;
 use linor_core::consts::DEFAULT_LANG;
-use linor_core::proto::{AgentState, TrayState, UiConfig};
+use linor_core::proto::{AgentState, DemoMode, TrayState, UiConfig};
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -12,10 +13,10 @@ pub struct Message {
     pub duration_s: u32,
 }
 
-#[derive(Debug)]
 pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
+    pub demo: Option<Demo>,
     message: Option<Message>,
     /// Number of the newest message.
     seq: u32,
@@ -28,6 +29,7 @@ impl Default for UiState {
         Self(Mutex::new(Inner {
             config: None,
             tray: TrayState::Normal,
+            demo: None,
             message: None,
             seq: 0,
         }))
@@ -51,6 +53,10 @@ impl Inner {
         self.config
             .as_ref()
             .is_some_and(|c| c.state == AgentState::Pending)
+    }
+
+    pub fn demo_mode(&self) -> Option<DemoMode> {
+        self.demo.as_ref().map(Demo::mode)
     }
 
     pub fn set_message(&mut self, text: String, duration_s: u32) {

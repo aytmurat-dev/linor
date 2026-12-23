@@ -197,6 +197,29 @@ Start-Sleep 4
 Save-Screen 'message'
 Check "message of $($words.Length) characters is accepted" { $message -match 'msg.show:' -and $message -notmatch 'error' }
 
+# ---- pictures of the screen and a demonstration (Phase 4) ----
+$screen = Start-Job {
+    & $using:xtask dev screen --org $using:org --addr 127.0.0.1:47801 --agent $using:pk --out $using:work --demo-s 12 2>&1 | ForEach-Object { $_.ToString() }
+}
+Start-Sleep 9
+Save-Screen 'demo'
+$r = (Wait-Job $screen -Timeout 60 | Receive-Job) -join "`n"
+Write-Host $r
+Check 'small picture of the screen' { $r -match 'thumb: 3\d\dx\d+ \d{4,} bytes' }
+Check 'view of the screen and its refresh' { $r -match 'view: \d+x\d+ \d+ tiles' -and $r -match 'refresh: complete' }
+Check 'demonstration' { $r -match 'demo: \d+ frames' }
+Check 'the small picture shows the desktop' {
+    Copy-Item "$work\thumb.jpg" $out
+    Add-Type -AssemblyName System.Drawing
+    $picture = [Drawing.Bitmap]::FromFile("$work\thumb.jpg")
+    $colors = @{}
+    for ($x = 0; $x -lt $picture.Width; $x += 8) { for ($y = 0; $y -lt $picture.Height; $y += 8) { $colors[$picture.GetPixel($x, $y).ToArgb()] = 1 } }
+    $picture.Dispose()
+    Write-Host "$($colors.Count) colors"
+    $colors.Count -gt 3
+}
+$r = Call 'lesson.claim' $lesson
+
 # ---- an ordinary user (table of Stage 1.10) ----
 $password = 'Aa1!' + [Guid]::NewGuid().ToString('N')
 $secure = ConvertTo-SecureString $password -AsPlainText -Force

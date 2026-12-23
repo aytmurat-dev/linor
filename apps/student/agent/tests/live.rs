@@ -214,6 +214,7 @@ async fn log_is_read_in_pages() {
         serial: Uuid::nil(),
         via: Via::Net,
         alpn: ALPN_SESSION,
+        thumbs: std::sync::Arc::default(),
     };
     let page = dispatch(&a.app, &net, "log.pull", pull(0, 5000)).await;
     let page = page.unwrap()["events"].as_array().unwrap().len();

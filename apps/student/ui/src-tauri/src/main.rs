@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 //! Student UI: tray icon, messages and the pairing code. Runs as the logged-on user.
 
+mod demo;
 mod link;
 mod state;
 mod tray;
@@ -37,7 +38,12 @@ fn main() -> anyhow::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .manage(UiState::default())
-        .invoke_handler(tauri::generate_handler![ui_info, close_message])
+        .invoke_handler(tauri::generate_handler![
+            ui_info,
+            close_message,
+            demo::demo_open,
+            demo::demo_refresh
+        ])
         .on_window_event(windows::on_event)
         .setup(move |app| {
             tray::create(app.handle())?;

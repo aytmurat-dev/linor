@@ -77,6 +77,20 @@ pub enum DevCmd {
         #[arg(long, default_value = "{}")]
         args: String,
     },
+    /// Take the lesson, get pictures of the screen and show a demonstration (Phase 4).
+    Screen {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        addr: SocketAddr,
+        #[arg(long)]
+        agent: String,
+        /// Directory for `thumb.jpg`.
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 5)]
+        demo_s: u64,
+    },
     /// Print the public key of an identity file.
     PublicKey {
         #[arg(long)]
@@ -122,6 +136,15 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             op,
             args,
         } => call(&org, addr, &agent, alpn, &op, &args),
+        DevCmd::Screen {
+            org,
+            addr,
+            agent,
+            out,
+            demo_s,
+        } => connected(&org, addr, &agent, Alpn::Session, async |rpc, _| {
+            crate::screen::run(rpc, &out, demo_s).await
+        }),
         DevCmd::PublicKey { seed_file } => {
             println!("{}", read_key(seed_file)?.public());
             Ok(())
@@ -223,12 +246,36 @@ fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
 }
 
 fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &str) -> Result<()> {
-    let teacher = read_key(org.join(TEACHER_KEY))?;
-    let permit = read_doc(org.join(PERMIT))?;
     let args: Value = match args.strip_prefix('@') {
         Some(file) => serde_json::from_slice(&fs::read(file).context(file.to_owned())?)?,
         None => serde_json::from_str(args).context("--args is not JSON")?,
     };
+    connected(org, addr, agent, alpn, async |rpc, hello| {
+        println!("hello: {}", serde_json::to_string_pretty(hello)?);
+        if op == "hello" {
+            return Ok(());
+        }
+        match rpc.call::<Value>(op, &args).await {
+            Ok(data) => println!("{op}: {}", serde_json::to_string_pretty(&data)?),
+            Err(RpcError::Remote { code, msg, extra }) => {
+                println!("{op}: error {} ({msg}) {extra:?}", code.as_str());
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    })
+}
+
+/// Connects as the teacher, sends `hello` and runs `work`.
+fn connected(
+    org: &Path,
+    addr: SocketAddr,
+    agent: &str,
+    alpn: Alpn,
+    work: impl AsyncFnOnce(&RpcClient, &HelloData) -> Result<()>,
+) -> Result<()> {
+    let teacher = read_key(org.join(TEACHER_KEY))?;
+    let permit = read_doc(org.join(PERMIT))?;
     let target = lan_addr(&Pk::new(agent)?, addr)?;
     let alpn = match alpn {
         Alpn::Session => ALPN_SESSION,
@@ -243,18 +290,9 @@ fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &
             lang: linor_core::consts::DEFAULT_LANG.into(),
         };
         let hello: HelloData = rpc.call("hello", &hello).await?;
-        println!("hello: {}", serde_json::to_string_pretty(&hello)?);
-        if op != "hello" {
-            match rpc.call::<Value>(op, &args).await {
-                Ok(data) => println!("{op}: {}", serde_json::to_string_pretty(&data)?),
-                Err(RpcError::Remote { code, msg, extra }) => {
-                    println!("{op}: error {} ({msg}) {extra:?}", code.as_str());
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
+        let result = work(&rpc, &hello).await;
         rpc.close();
         endpoint.close().await;
-        Ok(())
+        result
     })
 }

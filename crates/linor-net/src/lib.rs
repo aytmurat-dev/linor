@@ -4,6 +4,8 @@
 pub mod discovery;
 pub mod endpoint;
 pub mod frame;
+pub mod img;
 pub mod rpc;
+pub mod tiles;
 
 pub use iroh;

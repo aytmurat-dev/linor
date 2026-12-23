@@ -108,6 +108,14 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 3.7.5–6 | belgi | kompyuter qayta yuklanganda, eritilganda yoki `freeze.get` chegaradan past qiymat ko'rsatganda yo'qoladi | agent pasayish haqida hodisa yubormaydi |
 | 3.8.3–5 | dars xizmat sessiyasida rad etiladi | so'rov qabul qilingan paytdan boshlab | qayta yuklanishgacha qolgan 60 soniyada dars boshlanmasin |
 | 3.8.5 | `lesson.claim` → `busy` | bunday kompyuter xonadagi darsni to'xtatmaydi: qolganlarida dars boshlanadi, u tayyor bo'lgach o'zi qo'shiladi | yangilanish soatlab davom etishi mumkin |
+| 0.5, 0.8 | `screen_view_max_fps`, `channel_mode` o'lchov bilan | `consts.rs`da `SCREEN_VIEW_MAX_FPS` = 5 (ikki qiymatdan kichigi), `CHANNEL_BASE64` = `false`; o'lchanmagan | sinovlar keyinga qoldirilgan (B-1); base64 yo'li ham yozilgan |
+| Phase 4 kirish sharti | Phase 3 dars sinovi o'tgan | foydalanuvchi qarori bilan sinovdan oldin boshlandi | sinovlar keyinga qoldirilgan (B-3, B-5) |
+| 4.1.1 | `Frame` `linor-win`da | `linor-core::screen::Frame` | C.2: `linor-win` va `linor-net` bir-biriga bog'lanmaydi |
+| 4.1, 4.4.1 | ko'rish alohida oqimda | kichik rasm va ko'rish bitta "camera" oqimida | bitta GDI resurslari to'plami; oqim pipe'ni kutsa kadr olinmaydi |
+| 4.3.3 | o'zgarmagan kadr yuborilmaydi | faqat kursor siljigan bo'lsa, uning ostidagi bitta plitka yuboriladi | aks holda 4.4 "Tekshiruv"dagi sichqoncha harakati ko'rinmaydi; E.6.4 plitkasiz kadrni taqiqlaydi |
+| 4.4.2, 4.5.4–5 | kadrlar oqimdan oqimga yoziladi, `DemoCache` | agent va UI'da `TileStore` + har qabul qiluvchiga `TileSender` | sekin tarmoq yoki UI pipe'ni to'xtatmaydi; UI qayta ulansa to'liq kadr shu yerdan chiqadi |
+| 4.5.7 | 30 soniya jimlikda UI oynani yopadi | agent ham shu muddatda namoyishni to'xtatadi | klaviatura cheklovini faqat agent oladi |
+| 4.2.2 | `frame`, `same`, `nouser` | rasm olib bo'lmasa (masalan `Ctrl+Alt+Del`) hodisa yuborilmaydi | kartochka 10 soniyadan keyin o'zi xiralashadi, eski rasm yangi bo'lib ko'rinmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

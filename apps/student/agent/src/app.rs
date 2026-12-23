@@ -1,12 +1,14 @@
 //! Shared state of the agent.
 
 use crate::activity::Activity;
+use crate::demo::Demo;
 use crate::dns::Dns;
 use crate::events::Event;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
+use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
@@ -74,6 +76,8 @@ pub struct Inner {
     pub lesson: Option<Lesson>,
     pub locked: bool,
     pub lock_text: String,
+    /// Open streams that show the screen to the teacher.
+    pub watchers: u32,
 }
 
 /// Connection to a local process: the newest accepted client wins.
@@ -134,6 +138,8 @@ pub struct App {
     pub templates: Mutex<()>,
     pub update: Update,
     pub freeze: Freeze,
+    pub screen: Screen,
+    pub demo: Demo,
     inner: Mutex<Inner>,
 }
 
@@ -183,6 +189,8 @@ impl App {
             templates: Mutex::new(()),
             update: Update::default(),
             freeze: Freeze::default(),
+            screen: Screen::default(),
+            demo: Demo::default(),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,
@@ -287,6 +295,8 @@ impl App {
         };
         self.set_lock(inner, false, "", &lesson.owner_name);
         self.layer_after_lesson(inner, &lesson.owner_name);
+        self.screen.lesson_over();
+        self.stop_demo(inner);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
@@ -299,6 +309,7 @@ impl App {
         let mut inner = self.inner();
         self.current_lesson(&mut inner);
         self.expire_layer(&mut inner);
+        self.expire_demo(&inner);
         drop(inner);
         self.log_window();
     }
@@ -313,12 +324,19 @@ impl App {
         inner.locked = on;
         inner.lock_text = text.to_owned();
         self.send_lock(inner);
-        self.focus_keys.send_replace(on);
+        self.apply_focus_keys(inner);
         if changed {
             let kind = if on { "lock" } else { "unlock" };
             self.db.log_event(kind, None, Some(&json!({"by": by})));
             self.changed();
         }
+    }
+
+    /// The keys are blocked during a lock and a full-screen demonstration.
+    pub(crate) fn apply_focus_keys(&self, inner: &Inner) {
+        let on = inner.locked || self.demo.is_full();
+        self.focus_keys
+            .send_if_modified(|old| std::mem::replace(old, on) != on);
     }
 
     fn send_lock(&self, inner: &Inner) {
@@ -336,13 +354,16 @@ impl App {
     /// A helper connected. It may be the old one, still locked after a broken pipe, so it is
     /// told the current state whatever it is.
     pub fn helper_ready(&self) {
+        self.screen_lost();
         self.send_lock(&self.inner());
     }
 
     // ---- student UI ----
 
-    fn send_tray(&self, inner: &Inner) {
-        let state = if inner.lesson.is_some() {
+    pub(crate) fn send_tray(&self, inner: &Inner) {
+        let state = if inner.lesson.is_some() && inner.watchers > 0 {
+            TrayState::Viewing
+        } else if inner.lesson.is_some() {
             TrayState::Lesson
         } else {
             TrayState::Normal
@@ -350,7 +371,8 @@ impl App {
         self.ui.send(UiMsg::Tray { state });
     }
 
-    /// Sends the complete current state to the UI. Later phases add their messages here.
+    /// Sends the complete current state to the UI. A running demonstration comes from
+    /// `pipes::serve_ui`, which begins it again for every connection.
     pub fn resend_ui_state(&self) {
         let inner = self.inner();
         let pk = self.agent_pk();

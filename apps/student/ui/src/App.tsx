@@ -2,6 +2,7 @@ import { setLang } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import { closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
 import { AboutView } from "./views/AboutView";
+import { DemoView } from "./views/DemoView";
 import { MessageView } from "./views/MessageView";
 import { PendingView } from "./views/PendingView";
 
@@ -27,6 +28,7 @@ export function App() {
     };
   }, []);
 
+  if (windowLabel() === "demo") return <DemoView />;
   if (!info) return null;
   switch (windowLabel()) {
     case "msg":

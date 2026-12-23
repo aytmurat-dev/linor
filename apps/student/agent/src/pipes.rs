@@ -1,0 +1,108 @@
+//! What the agent and its two local programs say to each other (E.7). Works on any stream.
+
+use crate::app::App;
+use crate::demo::{DemoOut, DemoOutput};
+use crate::screen::Thumb;
+use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
+use linor_net::frame::{read_bin, read_json, write_json, FrameError};
+use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
+use serde_json::Value;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc::UnboundedReceiver;
+
+/// Serves one connected helper until its pipe closes or a newer one replaces it.
+pub async fn serve_helper(
+    app: &App,
+    pipe: impl AsyncRead + AsyncWrite,
+    mut rx: UnboundedReceiver<HelperMsg>,
+) -> Result<(), TileError> {
+    let (mut reader, mut writer) = tokio::io::split(pipe);
+    let read = async {
+        loop {
+            let value: Value = read_json(&mut reader).await?;
+            if value.get("ev").is_some() {
+                let header: TilesHeader =
+                    serde_json::from_value(value).map_err(FrameError::from)?;
+                let frame = read_tiles(&mut reader, header).await?;
+                app.view_tiles(&frame);
+                continue;
+            }
+            match serde_json::from_value(value).map_err(FrameError::from)? {
+                HelperMsg::Ready { session_id, .. } => {
+                    tracing::info!(session_id, "helper is ready");
+                    app.helper_ready();
+                }
+                HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
+                HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
+                HelperMsg::Re { rid, ok, msg, w, h } => {
+                    let thumb = if ok {
+                        let jpeg = read_bin(&mut reader).await?;
+                        Thumb::Picture { w, h, jpeg }
+                    } else if msg == "locked" {
+                        Thumb::Locked
+                    } else {
+                        tracing::debug!("no picture: {msg}");
+                        Thumb::Failed
+                    };
+                    app.thumb_answer(rid, thumb);
+                }
+                _ => {}
+            }
+        }
+    };
+    let write = async {
+        while let Some(msg) = rx.recv().await {
+            write_json(&mut writer, &msg).await?;
+        }
+        Ok(())
+    };
+    // Neither side is restarted after a cancellation, so half-read frames do not matter.
+    tokio::select! {
+        result = read => result,
+        result = write => result,
+    }
+}
+
+/// Serves one connected student UI.
+pub async fn serve_ui(
+    app: &App,
+    pipe: impl AsyncRead + AsyncWrite,
+    mut rx: UnboundedReceiver<UiMsg>,
+) -> Result<(), TileError> {
+    let (mut reader, mut writer) = tokio::io::split(pipe);
+    let read = async {
+        loop {
+            if let UiMsg::Ready { session_id } = read_json(&mut reader).await? {
+                tracing::info!(session_id, "student UI is ready");
+                app.ui_ready(session_id);
+            }
+        }
+    };
+    let write = async {
+        let mut changed = app.demo.watch();
+        changed.mark_changed();
+        let mut demo = DemoOutput::default();
+        loop {
+            tokio::select! {
+                biased;
+                msg = rx.recv() => match msg {
+                    Some(msg) => write_json(&mut writer, &msg).await?,
+                    None => return Ok(()),
+                },
+                _ = changed.changed() => {
+                    let Some(next) = demo.next(&app.demo) else { continue };
+                    // There may be more.
+                    changed.mark_changed();
+                    match next {
+                        DemoOut::Msg(msg) => write_json(&mut writer, &msg).await?,
+                        DemoOut::Tiles(frame) => write_tile_frame(&mut writer, &frame).await?,
+                    }
+                }
+            }
+        }
+    };
+    tokio::select! {
+        result = read => result,
+        result = write => result,
+    }
+}

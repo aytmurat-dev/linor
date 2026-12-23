@@ -2,8 +2,10 @@
 
 use crate::app::{lock, App};
 use crate::commands::{check_caller, dispatch, hello_data, CmdError};
+use crate::demo;
 use crate::events;
 use crate::ops::Via;
+use crate::screen;
 use crate::update;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
@@ -21,6 +23,7 @@ use std::collections::{hash_map, HashMap, VecDeque};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 /// Identity of a verified caller.
@@ -32,6 +35,8 @@ pub struct ConnCtx {
     pub serial: Uuid,
     pub via: Via,
     pub alpn: &'static [u8],
+    /// The newest `screen.thumb` of this connection.
+    pub thumbs: Arc<watch::Sender<Uuid>>,
 }
 
 #[derive(Default)]
@@ -249,15 +254,40 @@ async fn answer(
     ctx: Arc<ConnCtx>,
     req: Request,
     mut send: SendStream,
-    recv: RecvStream,
+    mut recv: RecvStream,
 ) {
+    let (id, op) = (req.id, req.op.as_str());
     if req.op == "update.put" {
         return receive_update(&app, &ctx, req, send, recv).await;
     }
     if req.op == "events.sub" {
         return subscribe(&app, &ctx, req.id, send).await;
     }
-    match dispatch(&app, &ctx, &req.op, req.args).await {
+    let stream = match op {
+        "screen.thumb" => {
+            Some(screen::thumb_stream(&app, &ctx, id, req.args.clone(), &mut send).await)
+        }
+        "screen.view" => {
+            let args = req.args.clone();
+            Some(screen::view_stream(&app, &ctx, id, args, &mut send, &mut recv).await)
+        }
+        _ => None,
+    };
+    let result = match stream {
+        // The stream has sent its own answer.
+        Some(Ok(())) => {
+            let _ = send.finish();
+            return;
+        }
+        Some(Err(e)) => Err(e),
+        None if op == "demo.frames" => {
+            let result = demo::frames(&app, &ctx, req.args, &mut recv).await;
+            let _ = recv.stop(0u32.into());
+            result
+        }
+        None => dispatch(&app, &ctx, op, req.args).await,
+    };
+    match result {
         Ok(data) => {
             if let Err(e) = reply_ok(&mut send, req.id, &data).await {
                 tracing::debug!("reply: {e}");
@@ -347,6 +377,7 @@ fn hello(
         serial: permit.serial,
         via,
         alpn,
+        thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     })
 }
 

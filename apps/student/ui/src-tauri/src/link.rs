@@ -1,11 +1,13 @@
 //! Pipe client: receives messages from the agent.
 
 use crate::state::UiState;
-use crate::{tray, windows};
+use crate::{demo, tray, windows};
 use anyhow::Result;
 use linor_core::i18n::t;
-use linor_core::proto::{TrayState, UiMsg};
+use linor_core::proto::{TilesHeader, TrayState, UiMsg};
 use linor_net::frame::{read_json, write_json};
+use linor_net::tiles::read_tiles;
+use serde_json::Value;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -23,6 +25,7 @@ pub async fn run(app: AppHandle, pipe: String) {
             }
             // Without the agent there is neither a lesson nor a viewer.
             app.state::<UiState>().lock().tray = TrayState::Normal;
+            demo::stop(&app);
             update_tray(&app);
         }
         tokio::time::sleep(RETRY).await;
@@ -50,7 +53,13 @@ async fn serve(
 ) -> Result<()> {
     write_json(&mut pipe, &UiMsg::Ready { session_id }).await?;
     loop {
-        handle(app, read_json(&mut pipe).await?);
+        let value: Value = read_json(&mut pipe).await?;
+        if value.get("ev").is_some() {
+            let header: TilesHeader = serde_json::from_value(value)?;
+            demo::show(app, &read_tiles(&mut pipe, header).await?);
+        } else {
+            handle(app, serde_json::from_value(value)?);
+        }
     }
 }
 
@@ -75,6 +84,8 @@ fn handle(app: &AppHandle, msg: UiMsg) {
             drop(state);
             windows::open(app, windows::Msg);
         }
+        UiMsg::DemoStart { mode, .. } => demo::start(app, mode),
+        UiMsg::DemoStop => demo::stop(app),
         UiMsg::Ready { .. } | UiMsg::Unknown => return,
     }
     update_tray(app);

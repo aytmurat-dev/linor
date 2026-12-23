@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{events, freeze, layer, policy, templates};
+use crate::{demo, events, freeze, layer, policy, templates};
 use linor_core::consts::MEMBERSHIP_FILE;
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard"];
+const CAPS: &[&str] = &["lock", "guard", "screen"];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -58,7 +58,7 @@ pub(crate) fn parse<T: DeserializeOwned>(args: Value) -> Result<T, CmdError> {
     serde_json::from_value(args).map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))
 }
 
-fn check(result: Result<(), &'static str>) -> Result<(), CmdError> {
+pub(crate) fn check(result: Result<(), &'static str>) -> Result<(), CmdError> {
     result.map_err(|msg| CmdError::new(ErrCode::BadRequest, msg))
 }
 
@@ -116,6 +116,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "template.list" => templates::list(app, ctx).await,
         "template.delete" => templates::delete(app, ctx, args).await,
         "log.pull" => events::log_pull(app, ctx, args).await,
+        "demo.start" => demo::start(app, ctx, args),
+        "demo.stop" => demo::stop(app, ctx, args),
         "membership.put" => membership_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
         "policy.put" => policy::policy_put(app, args).await,
