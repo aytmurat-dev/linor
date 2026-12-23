@@ -37,6 +37,8 @@ enum Cmd {
     Status,
     /// Bind the computer to a room.
     ImportRoom { file: PathBuf },
+    /// Prepare this computer for a disk image that other computers will get.
+    PrepareImage,
     /// Bind the computer to a room with the code that the teacher application shows.
     Pair,
     /// Replace the additional LAN ranges; without arguments the list becomes empty.

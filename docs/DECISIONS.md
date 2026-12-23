@@ -184,6 +184,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.1.3 | jadvalda har ruxsatnoma alohida qator | har o'qituvchiga bitta qator: eng yangi ruxsatnomasi | uzaytirilgan ruxsatnomaning eskisi ham ko'rinsa, qaysi biri amalda ekani chalkashadi |
 | 8.2.1 | tugma bitta ruxsatnomani bekor qiladi | o'qituvchining hamma amaldagi ruxsatnomalari birga bekor bo'ladi | uzaytirishdan keyin eskisi ham amalda qoladi, jadvalda esa faqat yangisi ko'rinadi |
 | 8.4.6 | `install --pair` kodni so'raydi | kod o'rnatish tugagach so'raladi; ulanib bo'lmasa dasturlar o'rnatilgan holda qoladi, chiqish kodi 7, keyin `pair` bilan takrorlanadi | so'rovda `agent_pk` kerak, kalitni esa birinchi ishga tushgan agent yaratadi |
+| 8.5.1 | `agent.unpair` hamma fayllarni o'zi o'chiradi va DNS'ni tiklaydi | darhol `membership.json` va `room.json` o'chiriladi, qolgani va DNS — agent qayta ishga tushganda, fayllar o'qilishidan oldin | ishlab turgan vazifalar o'chirilgan faylni qayta yozib qo'yishi mumkin; xona va tasdiq yo'q bo'lsa tozalash har ishga tushishda takrorlanadi, shuning uchun uzilib qolmaydi |
+| 8.5.4 | `prepare-image` ro'yxatdagi fayllarni o'chiradi | qo'shimcha: DNS sozlamasi tiklanadi va `upstream_dns.json` o'chiriladi | siyosatsiz agent DNS proksini yuritmaydi, tarmoq kartalari esa boshqa kompyuterda boshqacha |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

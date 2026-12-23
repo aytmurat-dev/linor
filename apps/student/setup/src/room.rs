@@ -1,11 +1,15 @@
 //! Room file: validation and installation into `state\`.
 
 use crate::fail::{Fail, OrFail, Result, OTHER, ROOM_CONFLICT};
-use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE};
+use linor_core::consts::{
+    COUNTERS_FILE, DB_DIR, IDENTITY_FILE, LOGS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE,
+    POLICY_LESSON_FILE, ROOM_FILE, STATE_DIR, TMP_DIR, UPSTREAM_DNS_FILE,
+};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, read_json_opt};
+use std::io::ErrorKind;
 use std::path::Path;
 
 /// A room file that passed every check.
@@ -55,14 +59,49 @@ pub fn install(state_dir: &Path, new: &RoomFile) -> Result<()> {
     let same_room = read_room(&target).is_some_and(|old| old.room_id == new.room.room_id);
     if !same_room {
         // First the approval: an interruption must not leave it next to a foreign room.
-        match std::fs::remove_file(state_dir.join(MEMBERSHIP_FILE)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                return Err(e).or_fail(MEMBERSHIP_FILE)
-            }
-            _ => {}
-        }
+        gone(std::fs::remove_file(state_dir.join(MEMBERSHIP_FILE))).or_fail(MEMBERSHIP_FILE)?;
     }
     atomic_write(&target, &new.bytes).or_fail(ROOM_FILE)
+}
+
+/// Deletes what belongs to this one computer; the room, the programs and the lists stay (8.5.4).
+pub fn forget_identity(data: &Path) -> Result<()> {
+    let state = data.join(STATE_DIR);
+    let files = [
+        IDENTITY_FILE,
+        MEMBERSHIP_FILE,
+        POLICY_BASE_FILE,
+        POLICY_LESSON_FILE,
+        COUNTERS_FILE,
+        UPSTREAM_DNS_FILE,
+    ];
+    for name in files {
+        gone(std::fs::remove_file(state.join(name))).or_fail(name)?;
+    }
+    for name in [DB_DIR, LOGS_DIR, TMP_DIR] {
+        let entries = match std::fs::read_dir(data.join(name)) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            entries => entries.or_fail(name)?,
+        };
+        for entry in entries {
+            let entry = entry.or_fail(name)?;
+            let path = entry.path();
+            // The type of the entry itself: a link is not followed.
+            if entry.file_type().or_fail(name)?.is_dir() {
+                std::fs::remove_dir_all(path).or_fail(name)?;
+            } else {
+                std::fs::remove_file(path).or_fail(name)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn gone(result: std::io::Result<()>) -> std::io::Result<()> {
+    match result {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Public key of the agent, when it has already created one.
@@ -137,6 +176,55 @@ mod tests {
         std::fs::write(&garbage, "{}").unwrap();
         assert_eq!(load(&garbage).unwrap_err().code, OTHER);
         assert_eq!(load(&dir.0.join("missing")).unwrap_err().code, OTHER);
+    }
+
+    #[test]
+    fn an_image_keeps_the_room() {
+        let dir = Dir::new();
+        let write = |name: &str| {
+            let path = dir.0.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        };
+        let kept = [
+            "current.txt",
+            "state/lists/a.txt",
+            "state/revoked.json",
+            "state/room.json",
+        ];
+        kept.into_iter().for_each(write);
+        [
+            "state/identity.key",
+            "state/membership.json",
+            "state/policy_base.json",
+            "state/policy_lesson.json",
+            "state/counters.json",
+            "state/upstream_dns.json",
+            "db/linor.sqlite",
+            "logs/agent.log",
+            "tmp/files/part",
+        ]
+        .into_iter()
+        .for_each(write);
+        forget_identity(&dir.0).unwrap();
+        // Also when nothing is left to delete.
+        forget_identity(&dir.0).unwrap();
+        let mut left = Vec::new();
+        let mut dirs = vec![dir.0.clone()];
+        while let Some(next) = dirs.pop() {
+            for entry in std::fs::read_dir(next).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else {
+                    let name = path.strip_prefix(&dir.0).unwrap();
+                    left.push(name.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        left.sort();
+        assert_eq!(left, kept);
+        assert!(dir.0.join("db").is_dir());
     }
 
     #[test]

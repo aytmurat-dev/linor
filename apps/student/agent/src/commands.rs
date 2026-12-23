@@ -5,6 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
+use crate::unpair::unpair;
 use crate::{
     demo, events, freeze, input, layer, login, policy, poll, relay, roster, templates, tools,
 };
@@ -138,6 +139,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "membership.put" => membership_put(app, args).await,
         "room.put" => room_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
+        "agent.unpair" => unpair(app).await,
         "policy.put" => policy::policy_put(app, args).await,
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,

@@ -63,7 +63,7 @@ export function PendingRow({ agent, onApprove, onReject }: {
 }
 
 export function PcsTab() {
-  const { rooms, run, refresh } = useStore();
+  const { rooms, run, refresh, notify } = useStore();
   const [agents, setAgents] = useState<api.AgentInfo[]>([]);
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
@@ -258,7 +258,13 @@ export function PcsTab() {
           title={t("pcs.remove")}
           action={t("pcs.remove")}
           danger
-          onConfirm={() => void change(() => api.agentRemove(dialog.agent.agent_pk))}
+          onConfirm={() => {
+            const { agent_pk, pc_name } = dialog.agent;
+            void change(async () => {
+              const unpaired = await api.agentRemove(agent_pk);
+              if (!unpaired) notify(t("pcs.remove_offline", { name: pc_name }), "error");
+            });
+          }}
           onClose={close}
         >
           <p>{t("pcs.remove_confirm", { name: dialog.agent.pc_name })}</p>

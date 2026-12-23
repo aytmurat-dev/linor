@@ -745,7 +745,8 @@ export const agentReject = (agentPk: string) => invoke<void>("agent_reject", { a
 export const agentRestore = (agentPk: string) => invoke<void>("agent_restore", { agentPk });
 export const agentRename = (agentPk: string, pcName: string) =>
   invoke<void>("agent_rename", { agentPk, pcName });
-export const agentRemove = (agentPk: string) => invoke<void>("agent_remove", { agentPk });
+/** `false`: the computer was not reached and still keeps its room. */
+export const agentRemove = (agentPk: string) => invoke<boolean>("agent_remove", { agentPk });
 export const scanRangesGet = (roomId: string) => invoke<string[]>("scan_ranges_get", { roomId });
 export const scanRangesSet = (roomId: string, ranges: string[]) =>
   invoke<void>("scan_ranges_set", { roomId, ranges });

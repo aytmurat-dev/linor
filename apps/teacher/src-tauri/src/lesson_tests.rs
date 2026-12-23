@@ -14,7 +14,8 @@ use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    AGENT_DB_FILE, ALPN_SESSION, BIN_DIR, ROOM_FILE, STATE_DIR, TEMPLATES_DIR, UPDATES_DIR,
+    AGENT_DB_FILE, ALPN_SESSION, BIN_DIR, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TEMPLATES_DIR,
+    UPDATES_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
@@ -675,7 +676,9 @@ async fn removed_computer_is_released() {
         .await
         .unwrap();
     assert!(lock_now(&room, &pc));
-    agents::remove(app, &pc.pk).unwrap();
+    assert!(agents::remove(app, &pc.pk).await.unwrap());
+    let state = pc.app.cfg.data_dir.join(STATE_DIR);
+    assert!(!state.join(ROOM_FILE).exists() && !state.join(MEMBERSHIP_FILE).exists());
     wait_pc(&pc, "released", |a| {
         let inner = a.inner();
         inner.lesson.is_none() && !inner.locked

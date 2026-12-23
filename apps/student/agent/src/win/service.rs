@@ -4,6 +4,7 @@ use crate::app::{App, Config, VERSION};
 use crate::freeze::is_servicing_session;
 use crate::run::Agent;
 use crate::state;
+use crate::unpair;
 use crate::update::report_version;
 use crate::win::children::{supervise, Children};
 use crate::win::ensure::ensure_loop;
@@ -16,6 +17,7 @@ use linor_core::consts::{
 use linor_core::time::now_ms;
 use linor_store::Db;
 use linor_win::event::NamedEvent;
+use linor_win::netcfg::guard_dns_restore;
 use linor_win::paths::{data_dir, ensure_data_dirs};
 use linor_win::process::{process_exe_path, stop_programs_in};
 use serde_json::json;
@@ -43,6 +45,7 @@ pub fn run(console: bool, stop_event: &str) -> Result<i32> {
 fn start(stop_event: &str) -> Result<i32> {
     let data = ensure_data_dirs().context("data directories")?;
     let db = Db::open(&data.join(DB_DIR).join(AGENT_DB_FILE)).context("database")?;
+    unpair::clean(&data, || Ok(guard_dns_restore(&data)?));
     let loaded = state::load(&data, now_ms())?;
     let app = App::new(Config::new(data), loaded, db, Arc::new(WindowsPlatform));
     let state = app.state();

@@ -15,7 +15,7 @@ use linor_core::proto::{valid_pc_name, AgentRenameArgs, MembershipPutArgs, PC_NA
 use linor_core::time::now_ms;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use uuid::Uuid;
@@ -216,13 +216,22 @@ pub async fn rename(app: &App, pk: &Pk, name: &str) -> Result<()> {
     app.db.mark_changed()
 }
 
-pub fn remove(app: &App, pk: &Pk) -> Result<()> {
+/// `false`: the computer did not take the order, so it keeps its room and its rules (8.5.2).
+pub async fn remove(app: &App, pk: &Pk) -> Result<bool> {
     app.admin.touch()?;
     let row = row_in(app, pk, ACTIVE)?;
+    let unpaired = match admin_call(app, pk, "agent.unpair", &json!({})).await {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(agent = %pk, "agent.unpair: {e}");
+            false
+        }
+    };
     app.db.set_agent_state(pk, REMOVED)?;
     app.db
         .audit("agent_remove", Some(pk.as_str()), Some(&row.pc_name))?;
-    app.db.mark_changed()
+    app.db.mark_changed()?;
+    Ok(unpaired)
 }
 
 #[cfg(test)]

@@ -61,6 +61,7 @@ pub fn run(cmd: Option<Cmd>) -> Result<()> {
         }) => uninstall(keep_data, from_temp),
         Some(Cmd::Status) => status(),
         Some(Cmd::ImportRoom { file }) => import_room(&file),
+        Some(Cmd::PrepareImage) => prepare_image(),
         Some(Cmd::Pair) => pair_room(),
         Some(Cmd::SetLanRanges { ranges }) => set_lan_ranges(&ranges),
     }
@@ -499,6 +500,29 @@ fn set_lan_ranges(ranges: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// On a frozen computer the change would be undone by the next start of Windows.
+fn need_thawed() -> Result<()> {
+    if uwf::status().is_ok_and(|s| s.current_enabled || s.next_enabled) {
+        return Err(Fail::new(FROZEN, "setup.frozen", &[]));
+    }
+    Ok(())
+}
+
+/// Every computer made from the image creates its own key and waits for approval (8.5.4).
+fn prepare_image() -> Result<()> {
+    let data = data_dir();
+    need_installation(&data)?;
+    need_thawed()?;
+    say("setup.step_stop", &[]);
+    stop_service()?;
+    stop_old_programs(&data);
+    // Without a policy the new agent does not run the DNS proxy.
+    guard_dns_restore(&data).or_fail("DNS")?;
+    room::forget_identity(&data)?;
+    say("setup.image_ready", &[]);
+    Ok(())
+}
+
 // ---- uninstall (1.7.6) ----
 
 fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
@@ -508,10 +532,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
         return continue_from_temp(&own, keep_data);
     }
 
-    // The removal would come back with the next start of Windows.
-    if uwf::status().is_ok_and(|s| s.current_enabled || s.next_enabled) {
-        return Err(Fail::new(FROZEN, "setup.frozen", &[]));
-    }
+    need_thawed()?;
 
     // Without its programs an installed service would only fail, so nothing else is removed
     // before the service is gone.

@@ -1,0 +1,77 @@
+//! Taking the computer out of its room (8.5.1).
+
+use crate::app::App;
+use crate::commands::{blocking, empty, Reply};
+use crate::state::state_file;
+use anyhow::{Context, Result};
+use linor_core::consts::{
+    LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, ROOM_FILE, ROSTER_FILE,
+    TEMPLATES_DIR, UPSTREAM_DNS_FILE,
+};
+use std::io::{ErrorKind, Result as IoResult};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Time for the answer to leave before the endpoints close.
+const ANSWER_TIME: Duration = Duration::from_millis(500);
+
+/// Deletes the binding and restarts the agent. The rest goes at the start, when no task can
+/// write it again.
+pub async fn unpair(app: &Arc<App>) -> Reply {
+    let here = app.clone();
+    blocking(move || -> Result<()> {
+        // First the approval: an interruption leaves a computer that waits for approval.
+        for name in [MEMBERSHIP_FILE, ROOM_FILE] {
+            gone(std::fs::remove_file(state_file(&here.cfg.data_dir, name))).context(name)?;
+        }
+        Ok(())
+    })
+    .await?;
+    app.db.log_event("unpaired", None, None);
+    tracing::info!("taken out of the room");
+    let app = app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(ANSWER_TIME).await;
+        app.update.restart.store(true, Ordering::SeqCst);
+        app.shutdown.send_replace(true);
+    });
+    empty()
+}
+
+/// Called at the start, before the files are read. Without a room and an approval nothing of
+/// the old room may stay. The firewall and the browsers follow from the missing policy.
+pub fn clean(data_dir: &Path, restore_dns: impl FnOnce() -> Result<()>) {
+    let file = |name| state_file(data_dir, name);
+    // A damaged `room.json` is not an order to forget the room: its approval is still there.
+    if file(ROOM_FILE).exists() || file(MEMBERSHIP_FILE).exists() {
+        return;
+    }
+    let log = |name: &str, done: IoResult<()>| {
+        if let Err(e) = gone(done) {
+            tracing::error!("{name}: {e}");
+        }
+    };
+    for name in [POLICY_BASE_FILE, POLICY_LESSON_FILE, ROSTER_FILE] {
+        log(name, std::fs::remove_file(file(name)));
+    }
+    for name in [TEMPLATES_DIR, LISTS_DIR] {
+        log(name, std::fs::remove_dir_all(file(name)));
+    }
+    let dns = file(UPSTREAM_DNS_FILE);
+    if dns.exists() {
+        match restore_dns() {
+            // The next policy has to save the setting of that time.
+            Ok(()) => log(UPSTREAM_DNS_FILE, std::fs::remove_file(dns)),
+            Err(e) => tracing::error!("DNS: {e:#}"),
+        }
+    }
+}
+
+fn gone(result: IoResult<()>) -> IoResult<()> {
+    match result {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}

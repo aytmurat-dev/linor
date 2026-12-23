@@ -162,6 +162,7 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "freeze.get",
     "freeze.set",
     "roster.put",
+    "agent.unpair",
 ];
 
 #[tokio::test(flavor = "multi_thread")]

@@ -667,8 +667,8 @@ pub async fn agent_rename(app: AppState<'_>, agent_pk: Pk, pc_name: String) -> R
 }
 
 #[tauri::command]
-pub fn agent_remove(app: AppState, agent_pk: Pk) -> Result<()> {
-    agents::remove(&app, &agent_pk)
+pub async fn agent_remove(app: AppState<'_>, agent_pk: Pk) -> Result<bool> {
+    agents::remove(&app, &agent_pk).await
 }
 
 #[tauri::command]
