@@ -42,7 +42,15 @@ jobs:
         with:
           path: *cached
           key: *key
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: |
+            dist/student/*.exe
+            dist/teacher/*.exe
+          key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'xtask/src/package.rs', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
       - name: Packages
+        if: ${{ steps.packages.outputs.cache-hit != 'true' }}
         run: |
           cargo xtask package-student
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -58,7 +66,9 @@ jobs:
       - name: Student programs on this machine
         timeout-minutes: 15
         shell: powershell
-        run: ./scripts/windows-smoke.ps1
+        run: |
+          cargo build -q -p xtask
+          ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

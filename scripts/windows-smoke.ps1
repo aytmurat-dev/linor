@@ -40,8 +40,8 @@ function Wait-For {
 function Run {
     param([string]$Exe, [string[]]$Arguments)
     $ErrorActionPreference = 'Continue'
-    $text = & $Exe @Arguments 2>&1 | Out-String
-    return $text
+    # `ToString` leaves out the position text that PowerShell adds to stderr lines.
+    return (& $Exe @Arguments 2>&1 | ForEach-Object { $_.ToString() }) -join "`n"
 }
 
 function Call {
@@ -52,7 +52,8 @@ function Call {
         '--agent', $script:pk, '--alpn', $Alpn, '--op', $Op, '--args', "@$file")
 }
 
-function Get-Program { param([string]$Name) @(Get-CimInstance Win32_Process -Filter "Name='$Name'") }
+# The comma keeps an array of one element an array.
+function Get-Program { param([string]$Name) , @(Get-CimInstance Win32_Process -Filter "Name='$Name'") }
 
 Add-Type -TypeDefinition @'
 using System;
@@ -135,6 +136,7 @@ if (-not (Get-Service LinorAgent -ErrorAction SilentlyContinue)) {
     Start-Service LinorAgent
 }
 
+try {
 # ---- service and its programs ----
 $bin = Join-Path $data "bin\$((Get-Content "$data\current.txt" -Raw).Trim())"
 Check 'service runs as LocalSystem' {
@@ -242,9 +244,15 @@ $t = Wait-For { [Desk]::Input() -ne 'Default' } 5
 Check 'locked before the teacher disappears' { $null -ne $t }
 $t = Wait-For { [Desk]::Input() -eq 'Default' } 140
 Check "opens by itself without the teacher ($([Math]::Round($t0.Elapsed.TotalSeconds)) s, limit 125)" { $null -ne $t -and $t0.Elapsed.TotalSeconds -le 126 }
+} catch {
+    $script:failed++
+    Write-Host "FAIL  script stopped: $($_ | Out-String)"
+} finally {
+    Copy-Item "$data\logs" (Join-Path $out 'logs') -Recurse -ErrorAction Continue
+}
 
 # ---- removal ----
-Copy-Item "$data\logs" (Join-Path $out 'logs') -Recurse -ErrorAction Continue
+$names = 'linor-launcher', 'linor-agent', 'linor-helper', 'linor-student-ui'
 Run $setup @('uninstall') | Write-Host
 Write-Host "uninstall exit code $LASTEXITCODE"
 Check 'removal leaves no service, program, data or rule' {
