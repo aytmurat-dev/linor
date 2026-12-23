@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PolicyDraft, PolicyStatus } from "../api";
 import { useStore } from "../store";
 import { draft, policyStatus } from "../testing";
-import { parseDays, parseUpstream, PolicyTab } from "./PolicyTab";
+import { parseDays, parseNumber, parseUpstream, PolicyTab } from "./PolicyTab";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -192,7 +192,35 @@ test("a wrong text never reaches the draft", async () => {
   expect(days).toHaveValue("30");
 });
 
+test("settings of the freezing", async () => {
+  await open();
+  const section = within(card(/^Muzlatish$/));
+  const type = (label: string, value: string) =>
+    fireEvent.change(section.getByLabelText(label), { target: { value } });
+  type("Vaqtinchalik xotira turi", "ram");
+  type("Vaqtinchalik xotira hajmi, MB", "4096");
+  type("Ogohlantirish chegarasi, %", "90");
+  expect(section.getByText("1 dan 89 gacha son kiriting.")).toBeInTheDocument();
+  type("Ogohlantirish chegarasi, %", "60");
+  type("Qayta yuklash chegarasi, %", "99");
+  expect(section.queryByLabelText("Kun")).toBeNull();
+  fireEvent.click(section.getByRole("checkbox"));
+  type("Kun", "7");
+  type("Soat", "0");
+  await wait(1_000);
+  expect(saved.freeze).toEqual({
+    overlay_type: "ram",
+    overlay_mb: 4096,
+    warn_pct: 60,
+    crit_pct: 99,
+    maintenance: { enabled: true, weekday: 7, hour: 0 },
+  });
+});
+
 test("parsers", () => {
+  expect(["1", " 9 ", "10", "0", "-1", "1.5", ""].map((s) => parseNumber(s, 1, 9))).toEqual([
+    1, 9, undefined, undefined, undefined, undefined, undefined,
+  ]);
   expect(parseUpstream(" 8.8.8.8, 2001:db8::1 ")).toEqual(["8.8.8.8", "2001:db8::1"]);
   expect(parseUpstream("")).toEqual([]);
   for (const bad of ["8.8.8", "8.8.8.256", "8.8.8.8.", "08.8.8.8", "dns.uz", "::g", "1::2::3"]) {

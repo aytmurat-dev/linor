@@ -1,6 +1,7 @@
 import { errorText, t } from "@linor/ui-kit";
 import type { MouseEvent } from "react";
 import type { PcInfo } from "../api";
+import { busyText } from "../text";
 
 export type CardState = "offline" | "error" | "busy" | "locked" | "online";
 
@@ -19,8 +20,11 @@ const LOOK: Record<CardState, { dot: string; card: string }> = {
   online: { dot: "bg-ok", card: "bg-white" },
 };
 
+const BADGE = "rounded px-1.5 py-0.5 font-medium";
+const WARNING = { warning: "bg-warn/10 text-warn", critical: "bg-danger/10 text-danger" };
+
 function stateText(pc: PcInfo, state: CardState): string {
-  if (state === "busy") return t("pc.busy", { owner: pc.busy_owner ?? "" });
+  if (state === "busy") return busyText(pc.busy_owner ?? "", "pc");
   if (state === "error") return `${t("pc.error")}: ${errorText(pc.error ?? "")}`;
   return t(`pc.${state}`);
 }
@@ -49,6 +53,15 @@ export function PcCard({ pc, selected, onClick, onMenu }: {
         <span className="line-clamp-2">{stateText(pc, state)}</span>
       </span>
       {pc.clock_bad && <span className="mt-1 text-xs text-danger">{t("pc.clock_bad")}</span>}
+      {(pc.frozen || pc.disk_low || pc.overlay !== "normal") && (
+        <span className="mt-1 flex flex-wrap gap-1 text-xs">
+          {pc.frozen && <span className={`${BADGE} bg-accent/10 text-accent`}>{t("pc.frozen")}</span>}
+          {pc.overlay !== "normal" && (
+            <span className={`${BADGE} ${WARNING[pc.overlay]}`}>{t(`pc.overlay_${pc.overlay}`)}</span>
+          )}
+          {pc.disk_low && <span className={`${BADGE} ${WARNING.warning}`}>{t("pc.disk_low")}</span>}
+        </span>
+      )}
       {pc.active && (
         <span
           className="mt-1 w-full truncate text-xs"

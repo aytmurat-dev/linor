@@ -8,6 +8,14 @@ export function reasonText(rule: string): string {
   return text === key ? rule : text;
 }
 
+/**
+ * Who keeps the computer or the room busy. A computer that installs the updates of Windows
+ * answers with the owner `maintenance` (3.8.5).
+ */
+export function busyText(owner: string, place: "pc" | "room"): string {
+  return owner === "maintenance" ? t(`${place}.maintenance`) : t(`${place}.busy`, { owner });
+}
+
 const two = (n: number) => String(n).padStart(2, "0");
 
 export function clock(ms: number): string {

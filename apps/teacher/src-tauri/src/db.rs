@@ -324,6 +324,17 @@ impl Db {
         Ok(())
     }
 
+    /// Computers that this application has frozen before.
+    pub fn frozen_before(&self) -> Result<HashSet<Pk>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT target FROM audit
+             WHERE action = 'freeze_set' AND json_extract(detail, '$.mode') = 'frozen'",
+        )?;
+        let rows = stmt.query_map([], |row| text(row, 0, |s| Pk::new(s)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     #[cfg(test)]
     pub fn audit_rows(&self, action: &str) -> Vec<(String, String)> {
         let conn = self.conn();

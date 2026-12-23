@@ -2,6 +2,8 @@
 import type {
   ActiveApp,
   BasePolicy,
+  FreezeGetData,
+  FreezeSetArgs,
   GuardNowData,
   Layer,
   LayerMode,
@@ -14,6 +16,8 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
+
+export type { FreezeSetArgs };
 
 export interface AppError {
   code: string;
@@ -64,6 +68,10 @@ export interface PcInfo {
   busy_owner: string | null;
   clock_bad: boolean;
   error: string | null;
+  frozen: boolean;
+  /** Use of the overlay. */
+  overlay: "normal" | "warning" | "critical";
+  disk_low: boolean;
 }
 
 export interface LayerInfo {
@@ -198,6 +206,16 @@ export interface UpdateStatus {
   pcs: PcUpdate[];
 }
 
+export interface PcFreeze {
+  agent_pk: string;
+  pc_name: string;
+  online: boolean;
+  data: FreezeGetData | null;
+  error: string | null;
+  /** Not frozen yet: the checklist comes first. */
+  first: boolean;
+}
+
 export type Targets = "all" | string[];
 
 export interface ActionResult {
@@ -288,6 +306,10 @@ export const updateLoadPackage = (path: string) => invoke<void>("update_load_pac
 export const updateStatus = () => invoke<UpdateStatus>("update_status");
 export const updatePush = (targets: Targets) => invoke<void>("update_push", { targets });
 export const updateAutoSet = (on: boolean) => invoke<void>("update_auto_set", { on });
+
+export const freezeStatus = (roomId: string) => invoke<PcFreeze[]>("freeze_status", { roomId });
+export const freezeSet = (roomId: string, targets: Targets, args: FreezeSetArgs) =>
+  invoke<ActionResult[]>("freeze_set", { roomId, targets, args });
 
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));

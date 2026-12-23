@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcInfo, PolicyDraft, PcUpdate, PolicyStatus, RoomSnapshot, UpdateStatus } from "./api";
+import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyStatus, RoomSnapshot, UpdateStatus } from "./api";
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",
@@ -16,6 +16,9 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   busy_owner: null,
   clock_bad: false,
   error: null,
+  frozen: false,
+  overlay: "normal",
+  disk_low: false,
   ...over,
 });
 
@@ -105,5 +108,25 @@ export const updateStatus = (over: Partial<UpdateStatus> = {}): UpdateStatus => 
   rolled_back: false,
   tested: false,
   pcs: [pcUpdate()],
+  ...over,
+});
+
+export const pcFreeze = (
+  over: Partial<PcFreeze> = {},
+  data: Partial<NonNullable<PcFreeze["data"]>> = {},
+): PcFreeze => ({
+  agent_pk: "a1",
+  pc_name: "PC-01",
+  online: true,
+  data: {
+    current: "frozen",
+    next: "frozen",
+    thaw_boots_left: 0,
+    overlay: { type: "disk", max_mb: 8192, used_mb: 2048 },
+    disk_free_mb: 51_200,
+    ...data,
+  },
+  error: null,
+  first: false,
   ...over,
 });

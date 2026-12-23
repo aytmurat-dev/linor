@@ -291,7 +291,7 @@ async fn send(
     .await
 }
 
-fn checked(result: std::result::Result<(), &'static str>) -> Result<()> {
+pub fn checked(result: std::result::Result<(), &'static str>) -> Result<()> {
     result.map_err(|e| {
         tracing::info!("arguments: {e}");
         AppError::new("bad_request")

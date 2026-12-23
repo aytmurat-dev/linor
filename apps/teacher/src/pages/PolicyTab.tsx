@@ -1,4 +1,4 @@
-import type { FailMode, GuardMode, GuardPolicy, LessonPolicy, LogsPolicy, MayAllow, YoutubeMode } from "@linor/proto";
+import type { FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
 import { Button, Card, errorText, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
@@ -30,6 +30,109 @@ export function parseUpstream(text: string): string[] | undefined {
 export function parseDays(text: string): number | undefined {
   const days = /^\d{1,3}$/.test(text.trim()) ? Number(text) : 0;
   return days >= 1 && days <= 365 ? days : undefined;
+}
+
+/** Whole number from `min` to `max`. */
+export function parseNumber(text: string, min: number, max: number): number | undefined {
+  const n = /^\d{1,7}$/.test(text.trim()) ? Number(text) : -1;
+  return n >= min && n <= max ? n : undefined;
+}
+
+const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
+const MAX_OVERLAY_MB = 1_048_576;
+
+function PercentField({ label, value, min, max, onChange }: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <CheckedField
+      label={label}
+      error={t("policy.bad_pct", { min, max })}
+      value={value}
+      format={String}
+      parse={(text) => parseNumber(text, min, max)}
+      onChange={onChange}
+    />
+  );
+}
+
+/** Settings of the freezing (3.7.4). */
+function FreezeCard({ freeze, onChange }: {
+  freeze: FreezePolicy;
+  onChange: (part: Partial<FreezePolicy>) => void;
+}) {
+  const { maintenance } = freeze;
+  const setMaintenance = (part: Partial<FreezePolicy["maintenance"]>) =>
+    onChange({ maintenance: { ...maintenance, ...part } });
+  return (
+    <Card title={t("policy.freeze")}>
+      <div className="grid gap-x-6 gap-y-3 lg:grid-cols-2">
+        <SelectField
+          label={t("policy.overlay_type")}
+          value={freeze.overlay_type}
+          onChange={(type) => onChange({ overlay_type: type as OverlayType })}
+          options={[
+            { value: "disk", text: t("policy.overlay_disk") },
+            { value: "ram", text: t("policy.overlay_ram") },
+          ]}
+        />
+        <CheckedField
+          label={t("policy.overlay_mb")}
+          hint={t("policy.overlay_help")}
+          error={t("policy.bad_overlay_mb")}
+          value={freeze.overlay_mb}
+          format={String}
+          parse={(text) => parseNumber(text, 0, MAX_OVERLAY_MB)}
+          onChange={(overlay_mb) => onChange({ overlay_mb })}
+        />
+        <PercentField
+          label={t("policy.warn_pct")}
+          value={freeze.warn_pct}
+          min={1}
+          max={freeze.crit_pct - 1}
+          onChange={(warn_pct) => onChange({ warn_pct })}
+        />
+        <PercentField
+          label={t("policy.crit_pct")}
+          value={freeze.crit_pct}
+          min={freeze.warn_pct + 1}
+          max={99}
+          onChange={(crit_pct) => onChange({ crit_pct })}
+        />
+        <div className="lg:col-span-2">
+          <Check
+            label={t("policy.maintenance")}
+            on={maintenance.enabled}
+            onChange={(enabled) => setMaintenance({ enabled })}
+          />
+        </div>
+        {maintenance.enabled && (
+          <>
+            <SelectField
+              label={t("policy.maint_day")}
+              value={String(maintenance.weekday)}
+              onChange={(day) => setMaintenance({ weekday: Number(day) })}
+              options={WEEKDAYS.map((day) => ({ value: String(day), text: t(`policy.day_${day}`) }))}
+            />
+            <SelectField
+              label={t("policy.maint_hour")}
+              value={String(maintenance.hour)}
+              onChange={(hour) => setMaintenance({ hour: Number(hour) })}
+              options={HOURS.map((hour) => ({
+                value: String(hour),
+                text: `${String(hour).padStart(2, "0")}:00`,
+              }))}
+            />
+          </>
+        )}
+      </div>
+    </Card>
+  );
 }
 
 function Check({ label, on, onChange }: {
@@ -181,6 +284,8 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   const setLesson = (part: Partial<LessonPolicy>) =>
     change({ ...draft, lesson: { ...lesson, ...part } });
   const setLogs = (part: Partial<LogsPolicy>) => change({ ...draft, logs: { ...logs, ...part } });
+  const setFreeze = (part: Partial<FreezePolicy>) =>
+    change({ ...draft, freeze: { ...draft.freeze, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
   const unpublished = dirty || status.unpublished;
   const republish = working ? undefined : () => void publish();
@@ -320,6 +425,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
           </div>
         </Card>
       </div>
+      <FreezeCard freeze={draft.freeze} onChange={setFreeze} />
       <PcTable pcs={status.pcs} />
       {copying && <CopyModal rooms={others} onCopy={copy} onClose={() => setCopying(false)} />}
     </div>

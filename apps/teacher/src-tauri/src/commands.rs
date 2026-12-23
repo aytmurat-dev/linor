@@ -6,11 +6,13 @@ use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
-use crate::{agents, journal, layer, lesson, link, org, policy, rooms, scan, templates, update};
+use crate::{
+    agents, freeze, journal, layer, lesson, link, org, policy, rooms, scan, templates, update,
+};
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
-use linor_core::proto::{GuardNowData, PowerAction, TemplateInfo};
+use linor_core::proto::{FreezeSetArgs, GuardNowData, PowerAction, TemplateInfo};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -393,4 +395,19 @@ pub async fn update_push(app: AppState<'_>, targets: Targets) -> Result<()> {
 #[tauri::command]
 pub fn update_auto_set(app: AppState, on: bool) -> Result<()> {
     update::set_auto(&app, on)
+}
+
+#[tauri::command]
+pub async fn freeze_status(app: AppState<'_>, room_id: Uuid) -> Result<Vec<freeze::PcFreeze>> {
+    freeze::status(&app, room_id).await
+}
+
+#[tauri::command]
+pub async fn freeze_set(
+    app: AppState<'_>,
+    room_id: Uuid,
+    targets: Targets,
+    args: FreezeSetArgs,
+) -> Result<Vec<ActionResult>> {
+    freeze::set(&app, room_id, &targets, &args).await
 }

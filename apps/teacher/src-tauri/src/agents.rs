@@ -7,15 +7,16 @@ use crate::engine::by_name;
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
-use linor_core::consts::ALPN_ADMIN;
+use linor_core::consts::{ALPN_ADMIN, RPC_TIMEOUT_MS};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc};
 use linor_core::proto::{valid_pc_name, AgentRenameArgs, MembershipPutArgs, PC_NAME_MAX};
 use linor_core::time::now_ms;
-use linor_net::rpc::RpcClient;
+use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use uuid::Uuid;
 
 /// One row of the "Computers" page.
@@ -89,13 +90,24 @@ fn row_in(app: &App, pk: &Pk, state: &str) -> Result<AgentRow> {
     Ok(row)
 }
 
-/// Short administration connection for one command.
-async fn admin_call(app: &App, pk: &Pk, op: &str, args: &impl Serialize) -> Result<()> {
+/// Short administration connection for one command; waits for its answer up to `wait`.
+pub async fn admin_ask<T: DeserializeOwned>(
+    app: &App,
+    pk: &Pk,
+    op: &str,
+    args: &impl Serialize,
+    wait: Duration,
+) -> Result<T> {
     let addr = app.engine.address(pk)?;
     let (rpc, _) = open(app, pk, addr, ALPN_ADMIN).await?;
-    let result = RpcClient::call::<Value>(&rpc, op, args).await;
+    let result = rpc.clone().with_timeout(wait).call(op, args).await;
     rpc.close();
-    result?;
+    Ok(result?)
+}
+
+async fn admin_call(app: &App, pk: &Pk, op: &str, args: &impl Serialize) -> Result<()> {
+    let wait = Duration::from_millis(RPC_TIMEOUT_MS);
+    admin_ask::<Value>(app, pk, op, args, wait).await?;
     Ok(())
 }
 

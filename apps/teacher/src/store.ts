@@ -1,6 +1,7 @@
 import { errorText, setLang, t } from "@linor/ui-kit";
 import { create } from "zustand";
 import * as api from "./api";
+import { busyText } from "./text";
 
 export interface Notice {
   id: number;
@@ -96,7 +97,7 @@ export const useStore = create<Store>()((set, get) => ({
       }
       const text =
         code === "busy" && typeof params.owner_name === "string"
-          ? t("room.busy", { owner: params.owner_name })
+          ? busyText(params.owner_name, "room")
           : errorText(code, params);
       get().notify(text, "error");
       return false;

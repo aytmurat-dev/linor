@@ -4,12 +4,13 @@ import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
 import { flushDraft } from "../draft";
 import { useStore } from "../store";
+import { FreezeTab } from "./FreezeTab";
 import { PcsTab } from "./PcsTab";
 import { PolicyTab } from "./PolicyTab";
 import { RoomsTab } from "./RoomsTab";
 import { UpdateTab } from "./UpdateTab";
 
-const TABS = ["rooms", "pcs", "policy", "update", "backup"] as const;
+const TABS = ["rooms", "pcs", "policy", "freeze", "update", "backup"] as const;
 
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
@@ -35,9 +36,9 @@ export function AdminPage() {
     });
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex items-end gap-6 border-b border-line bg-white px-6 pt-3">
+      <header className="flex flex-wrap items-end gap-x-6 border-b border-line bg-white px-6 pt-3">
         <h1 className="pb-3 text-xl font-semibold">{t("admin.title")}</h1>
-        <div role="tablist" className="flex gap-1">
+        <div role="tablist" className="order-last flex w-full gap-1 xl:order-none xl:w-auto">
           {TABS.map((name) => (
             <button
               key={name}
@@ -45,13 +46,13 @@ export function AdminPage() {
               role="tab"
               aria-selected={tab === name}
               onClick={() => setTab(name)}
-              className="border-b-2 border-transparent px-3 pb-3 text-muted hover:text-ink aria-selected:border-accent aria-selected:font-medium aria-selected:text-ink"
+              className="border-b-2 border-transparent px-3 pb-3 whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-medium aria-selected:text-ink"
             >
               {t(`admin.tab_${name}`)}
             </button>
           ))}
         </div>
-        <Button kind="secondary" className="mb-2 ml-auto" onClick={() => void lock()}>
+        <Button kind="secondary" className="mb-2 ml-auto whitespace-nowrap" onClick={() => void lock()}>
           {t("admin.lock")}
         </Button>
       </header>
@@ -59,6 +60,7 @@ export function AdminPage() {
         {tab === "rooms" && <RoomsTab />}
         {tab === "pcs" && <PcsTab />}
         {tab === "policy" && <PolicyTab />}
+        {tab === "freeze" && <FreezeTab />}
         {tab === "update" && <UpdateTab />}
         {tab === "backup" && <BackupTab />}
       </div>

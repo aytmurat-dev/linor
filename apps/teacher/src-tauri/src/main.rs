@@ -11,6 +11,9 @@ mod discovery;
 mod engine;
 mod error;
 mod events;
+mod freeze;
+#[cfg(test)]
+mod freeze_tests;
 mod journal;
 mod keys;
 mod layer;
@@ -135,6 +138,8 @@ fn main() -> anyhow::Result<()> {
             commands::template_apply,
             commands::guard_now,
             commands::logs_query,
+            commands::freeze_status,
+            commands::freeze_set,
             commands::update_load_package,
             commands::update_status,
             commands::update_push,

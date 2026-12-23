@@ -8,12 +8,18 @@ use crate::error::{AppError, Result};
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
 use linor_core::consts::{
-    AGENT_OFFLINE_AFTER_MS, LESSON_RENEW_MS, LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
+    AGENT_OFFLINE_AFTER_MS, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS, LOG_SYNC_INTERVAL_MS,
+    STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
-use linor_core::policy::base::MayAllow;
+use linor_core::freeze::Level;
+use linor_core::policy::base::{FreezePolicy, MayAllow};
 use linor_core::policy::Layer;
-use linor_core::proto::{ActiveApp, BlockedEvent, LessonState, LockSetArgs, StatusData};
+use linor_core::proto::{
+    ActiveApp, BlockedEvent, FreezeGetData, FreezeState, LessonState, LockSetArgs, OverlayEvent,
+    StatusData,
+};
+use linor_core::time::now_ms;
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
 use serde::Serialize;
@@ -30,6 +36,12 @@ use uuid::Uuid;
 const BLOCKED_ROWS: usize = 100;
 /// A status sent before the layer was applied may come after it.
 const STALE_STATUS: Duration = Duration::from_secs(2);
+/// `owner_name` of a computer that installs the updates of Windows (3.8.5).
+const MAINTENANCE: &str = "maintenance";
+/// Such a computer is asked again after this time.
+const MAINTENANCE_RETRY: Duration = Duration::from_secs(60);
+/// The time of the last start is computed from two clocks.
+const BOOT_ERROR_MS: i64 = 30_000;
 
 /// Periods; tests shorten them.
 #[derive(Debug, Clone, Copy)]
@@ -116,6 +128,8 @@ pub struct Link {
     pub claimed: Option<(Uuid, Instant)>,
     /// Lesson of another teacher.
     pub busy: Option<LessonState>,
+    /// The computer refused the lesson then: it installs the updates of Windows.
+    maintenance: Option<Instant>,
     pub user: Option<String>,
     pub locked: bool,
     pub active: Option<ActiveApp>,
@@ -123,6 +137,13 @@ pub struct Link {
     pub base_serial: Option<u64>,
     pub layer: LinkLayer,
     pub clock_bad: bool,
+    pub frozen: bool,
+    /// Marks of the `overlay` events (3.7.5). The computer sends every event once, so they
+    /// stay after a lost connection. They end with a restart or a better `freeze.get`.
+    pub overlay: Level,
+    pub disk_low: bool,
+    /// Last start of the computer, by the clock of this one.
+    boot_ms: Option<i64>,
     /// Refused by the computer; stays until a `hello` succeeds.
     pub error: Option<String>,
     /// Start of the first attempt that did not reach the computer, and its error.
@@ -140,6 +161,8 @@ impl Link {
         }
         self.claimed = None;
         self.busy = None;
+        self.maintenance = None;
+        self.frozen = false;
         self.user = None;
         self.locked = false;
         self.active = None;
@@ -151,7 +174,22 @@ impl Link {
         self.user = status.user;
         self.locked = status.locked;
         self.active = status.active;
-        self.busy = status.lesson.filter(|l| l.owner_pk != *me);
+        // The status does not tell about the maintenance.
+        let in_maintenance = |at: Instant| at.elapsed() < MAINTENANCE_RETRY;
+        if status.lesson.is_some() || !self.maintenance.is_some_and(in_maintenance) {
+            self.maintenance = None;
+            self.busy = status.lesson.filter(|l| l.owner_pk != *me);
+        }
+        let boot_ms = now_ms() - status.uptime_ms;
+        if self.boot_ms.is_some_and(|b| boot_ms > b + BOOT_ERROR_MS) {
+            self.overlay = Level::Normal;
+            self.disk_low = false;
+        }
+        self.boot_ms = Some(boot_ms);
+        self.frozen = status.freeze.current == FreezeState::Frozen;
+        if !self.frozen {
+            self.overlay = Level::Normal;
+        }
         let serial = Some(status.guard.base_serial);
         self.base_serial = serial;
         if self.layer.serial.is_none() {
@@ -160,6 +198,36 @@ impl Link {
         let fresh = |at: Instant| at.elapsed() < STALE_STATUS;
         if status.guard.lesson_active || !self.layer.at.is_some_and(fresh) {
             self.layer.active = status.guard.lesson_active;
+        }
+    }
+
+    /// The computer refused the lesson.
+    pub fn refused_lesson(&mut self, foreign: LessonState) {
+        self.maintenance = (foreign.owner_name == MAINTENANCE).then(Instant::now);
+        self.busy = Some(foreign);
+    }
+
+    pub fn overlay_event(&mut self, event: &OverlayEvent) {
+        match event.level.as_str() {
+            "warning" => self.overlay = Level::Warning,
+            "critical" => self.overlay = Level::Critical,
+            "disk_low" => self.disk_low = true,
+            other => tracing::debug!("unknown overlay level: {other}"),
+        }
+    }
+
+    /// Corrects the marks by an answer to `freeze.get`; the limits are those of the agent.
+    pub fn measured(&mut self, data: &FreezeGetData, limits: &FreezePolicy) {
+        let used = data.overlay.used_mb * 100;
+        if let (FreezeState::Frozen, Some(pct)) =
+            (data.current, used.checked_div(data.overlay.max_mb))
+        {
+            self.overlay = self.overlay.next(pct, limits.warn_pct, limits.crit_pct);
+        }
+        if data.disk_free_mb < DISK_LOW_MB {
+            self.disk_low = true;
+        } else if data.disk_free_mb > DISK_LOW_END_MB {
+            self.disk_low = false;
         }
     }
 
@@ -293,6 +361,10 @@ pub struct PcInfo {
     pub busy_owner: Option<String>,
     pub clock_bad: bool,
     pub error: Option<String>,
+    pub frozen: bool,
+    /// Use of the overlay.
+    pub overlay: Level,
+    pub disk_low: bool,
 }
 
 /// The wanted rules of the lesson.
@@ -398,7 +470,9 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             let connected = link.rpc.is_some();
             let seen = state.seen.get(&row.agent_pk);
             if foreign.is_none() {
-                foreign = link.busy.as_ref();
+                // A computer in maintenance is not a lesson of another teacher.
+                let lesson = link.busy.as_ref();
+                foreign = lesson.filter(|_| link.maintenance.is_none());
             }
             PcInfo {
                 online: connected || seen.is_some_and(Seen::online),
@@ -411,6 +485,13 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 active: link.active.clone(),
                 layer_error: link.layer.error.clone(),
                 partial: link.layer.partial.clone(),
+                frozen: link.frozen,
+                overlay: if connected {
+                    link.overlay
+                } else {
+                    Level::Normal
+                },
+                disk_low: connected && link.disk_low,
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,
                 state: row.state,

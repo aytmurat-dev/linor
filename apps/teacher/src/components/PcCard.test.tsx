@@ -8,6 +8,7 @@ test.each([
   ["online", pc(), "Onlayn"],
   ["locked", pc({ locked: true }), "Qulflangan"],
   ["busy", pc({ busy_owner: "Karimov" }), "Band: Karimov"],
+  ["busy", pc({ busy_owner: "maintenance" }), "Windows yangilanmoqda"],
   ["error", pc({ error: "unauthorized" }), "Xato: Ruxsatnoma qabul qilinmadi."],
   ["error", pc({ connected: false, error: "offline" }), "Xato: Kompyuterga ulanib bo'lmadi."],
   ["offline", pc({ online: false, connected: false, error: "offline" }), "Oflayn"],
@@ -28,4 +29,19 @@ test("the active program is shown", () => {
   const active = { exe: "chrome.exe", title: "Dars" };
   render(<PcCard pc={pc({ active })} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />);
   expect(screen.getByRole("button")).toHaveTextContent("chrome.exe Dars");
+});
+
+test("marks of the freezing", () => {
+  const show = (data: Parameters<typeof pc>[0]) => (
+    <PcCard pc={pc(data)} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />
+  );
+  const { rerender } = render(show({}));
+  const card = screen.getByRole("button");
+  expect(card).not.toHaveTextContent(/Muzlatilgan|xotira|Diskda/);
+  rerender(show({ frozen: true, overlay: "warning", disk_low: true }));
+  expect(card).toHaveTextContent("Muzlatilgan");
+  expect(card).toHaveTextContent("Vaqtinchalik xotira to'lib bormoqda");
+  expect(card).toHaveTextContent("Diskda joy kam");
+  rerender(show({ frozen: true, overlay: "critical" }));
+  expect(card).toHaveTextContent("Vaqtinchalik xotira to'ldi");
 });

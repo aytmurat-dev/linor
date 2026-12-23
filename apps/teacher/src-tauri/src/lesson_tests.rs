@@ -37,8 +37,20 @@ pub fn release_key() -> KeyPair {
     KeyPair::from_seed(&[7; 32])
 }
 
-#[derive(Default)]
-struct FakePlatform(Mutex<Vec<PowerAction>>);
+pub struct FakePlatform {
+    pub power: Mutex<Vec<PowerAction>>,
+    /// `None`: the state cannot be read.
+    pub uwf: Mutex<Option<UwfStatus>>,
+}
+
+impl Default for FakePlatform {
+    fn default() -> Self {
+        Self {
+            power: Mutex::default(),
+            uwf: Mutex::new(Some(UwfStatus::off())),
+        }
+    }
+}
 
 impl Platform for FakePlatform {
     fn free_space(&self, _dir: &Path) -> anyhow::Result<u64> {
@@ -51,9 +63,18 @@ impl Platform for FakePlatform {
         Ok(8 << 30)
     }
     fn uwf_status(&self) -> anyhow::Result<UwfStatus> {
-        Ok(UwfStatus::off())
+        let status = self.uwf.lock().unwrap().clone();
+        status.ok_or_else(|| anyhow::anyhow!("test failure"))
     }
-    fn uwf(&self, _cmd: &UwfCmd) -> anyhow::Result<()> {
+    fn uwf(&self, cmd: &UwfCmd) -> anyhow::Result<()> {
+        let mut uwf = self.uwf.lock().unwrap();
+        let uwf = uwf.as_mut().unwrap();
+        match cmd {
+            UwfCmd::FilterEnable => uwf.next_enabled = true,
+            UwfCmd::FilterDisable => uwf.next_enabled = false,
+            UwfCmd::ProtectVolume => uwf.volume_next = true,
+            _ => {}
+        }
         Ok(())
     }
     fn prepare_shared_dir(&self) -> anyhow::Result<()> {
@@ -78,7 +99,7 @@ impl Platform for FakePlatform {
         Some("Student".into())
     }
     fn power(&self, action: PowerAction, _: u32) -> anyhow::Result<()> {
-        self.0.lock().unwrap().push(action);
+        self.power.lock().unwrap().push(action);
         Ok(())
     }
     fn adapters(&self) -> anyhow::Result<Vec<linor_core::dnscfg::Adapter>> {
@@ -100,7 +121,7 @@ pub struct Pc {
     pub dir: PathBuf,
     pub pk: Pk,
     pub app: Arc<AgentApp>,
-    platform: Arc<FakePlatform>,
+    pub platform: Arc<FakePlatform>,
     pub addr: SocketAddr,
     task: tokio::task::JoinHandle<()>,
 }
@@ -290,7 +311,7 @@ async fn lesson_life() {
     lesson::power_send(app, &one, PowerAction::Restart, 0)
         .await
         .unwrap();
-    assert_eq!(*pc1.platform.0.lock().unwrap(), [PowerAction::Restart]);
+    assert_eq!(*pc1.platform.power.lock().unwrap(), [PowerAction::Restart]);
     let long = lesson::msg_send(app, &ALL, "x".repeat(501), 0).await;
     assert_eq!(long.unwrap_err().code, "bad_request");
 

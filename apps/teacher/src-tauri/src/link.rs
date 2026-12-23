@@ -304,7 +304,9 @@ impl LinkTask {
             };
             match serde_json::from_value(value) {
                 Ok(AgentEvent::Status(status)) => self.status(*status),
-                Ok(AgentEvent::Overlay(_)) => {}
+                Ok(AgentEvent::Overlay(event)) => {
+                    self.with(|link| link.overlay_event(&event));
+                }
                 Ok(AgentEvent::Blocked(event)) => {
                     let mut state = self.app.engine.state();
                     let link = state.links.get(&self.pk);
@@ -367,7 +369,7 @@ impl LinkTask {
         let id = lesson.lesson_id;
         match claim(rpc, id).await? {
             Claimed::Busy(foreign) => {
-                self.with(|link| link.busy = Some(foreign));
+                self.with(|link| link.refused_lesson(foreign));
                 return Ok(());
             }
             Claimed::Yes => {}

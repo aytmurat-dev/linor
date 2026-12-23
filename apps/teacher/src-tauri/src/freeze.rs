@@ -1,0 +1,108 @@
+//! The freeze sheet of the administration section (3.7).
+
+use crate::agents::admin_ask;
+use crate::app::App;
+use crate::engine::active_rows;
+use crate::error::{AppError, Result};
+use crate::lesson::{checked, ActionResult, Targets};
+use crate::policy::published;
+use futures_util::future::join_all;
+use linor_core::crypto::Pk;
+use linor_core::proto::{FreezeGetData, FreezeSetArgs, FreezeState};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+use uuid::Uuid;
+
+/// The computer starts PowerShell to answer.
+const GET_WAIT: Duration = Duration::from_secs(30);
+/// The first freeze runs many commands on the computer.
+const SET_WAIT: Duration = Duration::from_secs(180);
+
+/// One row of the table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PcFreeze {
+    pub agent_pk: Pk,
+    pub pc_name: String,
+    pub online: bool,
+    pub data: Option<FreezeGetData>,
+    pub error: Option<String>,
+    /// Not frozen yet: the checklist comes first (3.7.3).
+    pub first: bool,
+}
+
+/// Asks every online computer of the room.
+pub async fn status(app: &App, room_id: Uuid) -> Result<Vec<PcFreeze>> {
+    app.admin.check()?;
+    let rows = active_rows(app, room_id)?;
+    let args = &json!({});
+    let answers = join_all(rows.iter().map(|row| async {
+        let online = app.engine.address(&row.agent_pk).is_ok();
+        let answer = if online {
+            Some(admin_ask(app, &row.agent_pk, "freeze.get", args, GET_WAIT).await)
+        } else {
+            None
+        };
+        (online, answer)
+    }))
+    .await;
+    let known = app.db.frozen_before()?;
+    let limits = published(app, room_id)?.map_or_else(Default::default, |p| p.settings.freeze);
+    let mut state = app.engine.state();
+    let pcs = rows
+        .into_iter()
+        .zip(answers)
+        .map(|(row, (online, answer))| {
+            let (data, error) = match answer.transpose() {
+                Ok(data) => (data, None),
+                Err(e) => (None, Some(e.code)),
+            };
+            if let (Some(data), Some(link)) = (&data, state.links.get_mut(&row.agent_pk)) {
+                link.measured(data, &limits);
+            }
+            let frozen = |d: &FreezeGetData| [d.current, d.next].contains(&FreezeState::Frozen);
+            PcFreeze {
+                first: !known.contains(&row.agent_pk) && !data.as_ref().is_some_and(frozen),
+                agent_pk: row.agent_pk,
+                pc_name: row.pc_name,
+                online,
+                data,
+                error,
+            }
+        });
+    Ok(pcs.collect())
+}
+
+/// Freezes or thaws computers of one room. Returns when all of them have answered.
+pub async fn set(
+    app: &App,
+    room_id: Uuid,
+    targets: &Targets,
+    args: &FreezeSetArgs,
+) -> Result<Vec<ActionResult>> {
+    app.admin.key()?;
+    checked(args.check())?;
+    let mut rows = active_rows(app, room_id)?;
+    if let Targets::Some(pks) = targets {
+        rows.retain(|r| pks.contains(&r.agent_pk));
+    }
+    let calls = rows.into_iter().map(|row| async move {
+        let error = set_one(app, &row.agent_pk, args).await.err();
+        ActionResult {
+            agent_pk: row.agent_pk,
+            error: error.map(|e| e.code),
+        }
+    });
+    Ok(join_all(calls).await)
+}
+
+async fn set_one(app: &App, pk: &Pk, args: &FreezeSetArgs) -> Result<()> {
+    let answer = admin_ask::<Value>(app, pk, "freeze.set", args, SET_WAIT).await;
+    answer.map_err(|e| match e.code.as_str() {
+        // The arguments were checked here, so the feature of Windows is off there.
+        "bad_request" => AppError::new("freeze_unavailable"),
+        _ => e,
+    })?;
+    let detail = serde_json::to_string(args)?;
+    app.db.audit("freeze_set", Some(pk.as_str()), Some(&detail))
+}
