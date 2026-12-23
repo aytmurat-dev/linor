@@ -54,6 +54,9 @@ mod quiz_tests;
 mod reports;
 #[cfg(test)]
 mod reports_tests;
+mod revocations;
+#[cfg(test)]
+mod revocations_tests;
 #[cfg(test)]
 mod room_tests;
 mod rooms;
@@ -112,6 +115,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(internet::keep_loop(app.clone()));
     tauri::async_runtime::spawn(internet::sync_loop(app.clone()));
     tauri::async_runtime::spawn(roster::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(revocations::sync_loop(app.clone()));
     tauri::async_runtime::spawn(share::share_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
@@ -149,6 +153,10 @@ fn main() -> anyhow::Result<()> {
             commands::permit_issue,
             commands::permit_extend,
             commands::permit_list,
+            commands::permit_revoke,
+            commands::permit_renew_mine,
+            commands::revocations_reissue,
+            commands::revocations_waiting,
             commands::admin_lock,
             commands::room_list,
             commands::room_create,

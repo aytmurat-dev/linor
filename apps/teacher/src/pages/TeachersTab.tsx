@@ -8,6 +8,7 @@ import { dateText } from "../text";
 import { dayStart } from "./JournalPage";
 
 const VALID_DAYS = 365;
+const REFRESH_MS = 5_000;
 
 /** `YYYY-MM-DD` of the local day that is `plus` days away. */
 function dayText(plus: number): string {
@@ -100,8 +101,20 @@ export function TeachersTab() {
   const { run, notify } = useStore();
   const [permits, setPermits] = useState<api.PermitInfo[]>([]);
   const [adding, setAdding] = useState<api.Candidate>();
-  const load = useCallback(async () => setPermits(await api.permitList()), []);
-  useEffect(() => void run(load), [run, load]);
+  const [dialog, setDialog] = useState<"mine" | api.PermitInfo>();
+  const [waiting, setWaiting] = useState<string[]>([]);
+  const load = useCallback(async () => {
+    setPermits(await api.permitList());
+    setWaiting(await api.revocationsWaiting());
+  }, []);
+  useEffect(() => {
+    void run(load);
+    const timer = setInterval(() => {
+      // The section may have closed itself; its event opens another page.
+      api.revocationsWaiting().then(setWaiting, () => undefined);
+    }, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [run, load]);
 
   const choose = () =>
     run(async () => {
@@ -119,9 +132,31 @@ export function TeachersTab() {
       await load();
     });
 
+  const change = (action: () => Promise<void>, done: string) => {
+    setDialog(undefined);
+    void run(async () => {
+      await action();
+      notify(done);
+      await load();
+    });
+  };
+
   return (
     <>
-      <Button onClick={() => void choose()}>{t("teachers.add")}</Button>
+      <div className="flex gap-3">
+        <Button onClick={() => void choose()}>{t("teachers.add")}</Button>
+        <Button kind="secondary" onClick={() => setDialog("mine")}>
+          {t("teachers.renew_mine")}
+        </Button>
+      </div>
+      {waiting.length > 0 && (
+        <div role="note" className="mt-4 rounded-md bg-warn/10 p-3 text-warn">
+          <p className="font-medium">
+            {t("revocations.waiting", { count: waiting.length, list: waiting.join(", ") })}
+          </p>
+          <p className="mt-1">{t("revocations.lan_note")}</p>
+        </div>
+      )}
       <Card className="mt-4">
         <table className="w-full">
           <thead>
@@ -151,12 +186,17 @@ export function TeachersTab() {
                 </td>
                 <td className="py-2 text-right">
                   {!p.mine && p.state !== "revoked" && (
-                    <Button
-                      kind="secondary"
-                      onClick={() => void give(p.name, (path) => api.permitExtend(p.serial, path))}
-                    >
-                      {t("teachers.extend")}
-                    </Button>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        kind="secondary"
+                        onClick={() => void give(p.name, (path) => api.permitExtend(p.serial, path))}
+                      >
+                        {t("teachers.extend")}
+                      </Button>
+                      <Button kind="secondary" onClick={() => setDialog(p)}>
+                        {t("teachers.revoke")}
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -164,6 +204,27 @@ export function TeachersTab() {
           </tbody>
         </table>
       </Card>
+      {dialog === "mine" && (
+        <ConfirmModal
+          title={t("teachers.renew_mine")}
+          action={t("teachers.renew_mine")}
+          onConfirm={() => change(api.permitRenewMine, t("settings.permit_renewed"))}
+          onClose={() => setDialog(undefined)}
+        >
+          <p>{t("teachers.renew_mine_help")}</p>
+        </ConfirmModal>
+      )}
+      {typeof dialog === "object" && (
+        <ConfirmModal
+          title={t("teachers.revoke")}
+          action={t("teachers.revoke_do")}
+          danger
+          onConfirm={() => change(() => api.permitRevoke(dialog.serial), t("teachers.revoked", { name: dialog.name }))}
+          onClose={() => setDialog(undefined)}
+        >
+          <p>{t("teachers.revoke_confirm", { name: dialog.name })}</p>
+        </ConfirmModal>
+      )}
       {adding && (
         <IssueModal
           teacher={adding}

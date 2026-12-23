@@ -26,14 +26,17 @@ const permit = (over: Partial<PermitInfo>): PermitInfo => ({
 });
 const button = (name: string) => screen.getByRole("button", { name });
 let permits: PermitInfo[];
+let waiting: string[];
 
 beforeEach(() => {
+  waiting = [];
   permits = [permit({ serial: "s0", name: "Ustoz", mine: true, rooms: null }), permit({})];
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation((name) => {
     if (name === "permit_list") return Promise.resolve(permits);
     if (name === "permit_candidate")
       return Promise.resolve({ teacher_pk: "ff", name: "Lola", code: "ffeeddcc" });
+    if (name === "revocations_waiting") return Promise.resolve(waiting);
     return Promise.resolve(undefined);
   });
   useStore.setState({
@@ -85,6 +88,23 @@ test("only the permits of others are extended", async () => {
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("permit_extend", { serial: "s1", path: "C:\\k.lnrpermit" }),
   );
+});
+
+test("a permit is revoked", async () => {
+  render(<TeachersTab />);
+  await screen.findByRole("row", { name: /^Karim/ });
+  fireEvent.click(button("Ruxsatnomani bekor qilish"));
+  waiting = ["PC-02"];
+  permits[1] = permit({ state: "revoked" });
+  fireEvent.click(button("Ha, bekor qilinsin"));
+  expect(await screen.findByRole("note")).toHaveTextContent("PC-02");
+  expect(invoke).toHaveBeenCalledWith("permit_revoke", { serial: "s1" });
+  expect(screen.queryByRole("button", { name: "Ruxsatnomani bekor qilish" })).toBeNull();
+
+  fireEvent.click(button("O'z ruxsatnomamni qayta chiqarish"));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "O'z ruxsatnomamni qayta chiqarish" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("permit_renew_mine"));
 });
 
 test("a deputy administrator has four tabs", () => {

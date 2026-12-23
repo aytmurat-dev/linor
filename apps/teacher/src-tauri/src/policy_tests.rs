@@ -293,7 +293,16 @@ async fn drafts_are_copied_and_deleted_with_the_room() {
     set_draft(app, room.room_id, &settings("a.uz")).unwrap();
     copy_from(app, other, room.room_id).unwrap();
     assert_eq!(app.db.policy(other).unwrap().draft, settings("a.uz"));
-    app.db.raise_foreign_policy(other, 4, "X").unwrap();
+    app.db
+        .raise_foreign_policy(
+            other,
+            &crate::db::ForeignPolicy {
+                serial: 4,
+                name: "X".into(),
+                permit: None,
+            },
+        )
+        .unwrap();
     crate::rooms::delete(app, other).unwrap();
     assert_eq!(app.db.policy(other).unwrap_err().code, "not_found");
     assert_eq!(app.db.foreign_policy(other).unwrap(), None);

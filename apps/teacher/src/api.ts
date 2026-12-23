@@ -41,6 +41,8 @@ export interface Status {
   /** A deputy administrator has to choose a password first. */
   needs_password: boolean;
   permit_until_ms: number | null;
+  /** The list of revoked permits has to be signed again. */
+  revocations_stale: boolean;
   org_name: string | null;
   version: string;
   admin_unlocked: boolean;
@@ -306,6 +308,8 @@ export interface PolicyStatus {
   published_serial: number;
   unpublished: boolean;
   foreign: string | null;
+  /** That administrator has lost the permit. */
+  foreign_revoked: boolean;
   serial_jump: boolean;
   has_org_key: boolean;
   pcs: PcPolicyInfo[];
@@ -417,6 +421,12 @@ export const permitCandidate = (path: string) => invoke<Candidate>("permit_candi
 export const permitIssue = (args: IssueArgs, path: string) => invoke<void>("permit_issue", { args, path });
 export const permitExtend = (serial: string, path: string) => invoke<void>("permit_extend", { serial, path });
 export const permitList = () => invoke<PermitInfo[]>("permit_list");
+/** Revokes every permit of this teacher. */
+export const permitRevoke = (serial: string) => invoke<void>("permit_revoke", { serial });
+export const permitRenewMine = () => invoke<void>("permit_renew_mine");
+export const revocationsReissue = () => invoke<void>("revocations_reissue");
+/** Names of the computers without the newest list of revoked permits. */
+export const revocationsWaiting = () => invoke<string[]>("revocations_waiting");
 export const roomList = () => invoke<Room[]>("room_list");
 export const roomCreate = (name: string) => invoke<string>("room_create", { name });
 export const roomRename = (roomId: string, name: string) =>
@@ -790,6 +800,8 @@ export const freezeSet = (roomId: string, targets: Targets, args: FreezeSetArgs)
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
+export const onRevocationsStale = (f: (stale: boolean) => void) =>
+  listen<boolean>("revocations_stale", (e) => f(e.payload));
 export const onCloseAsked = (f: () => void) => listen("close_asked", f);
 
 const BACKUP = { name: "linor-org-backup.lnrkey", ext: "lnrkey" };

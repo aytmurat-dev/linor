@@ -2,13 +2,14 @@
 
 use crate::agents::admin_ask;
 use crate::app::App;
-use crate::db::{Published, ACTIVE, M_ORG_NAME};
+use crate::db::{ForeignPolicy, Published, ACTIVE, M_ORG_NAME};
 use crate::engine::{active_rows, Refusal, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
 use crate::lists::ListInfo;
 use crate::org::admin_sign;
+use crate::revocations;
 use crate::screens::lock;
 use linor_core::consts::{
     ALPN_ADMIN, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
@@ -183,7 +184,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
     let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
     let row = app.db.policy(room_id)?;
     let own = row.published.map_or(0, |p| p.serial);
-    let foreign = app.db.foreign_policy(room_id)?.map_or(0, |(s, _)| s);
+    let foreign = app.db.foreign_policy(room_id)?.map_or(0, |f| f.serial);
     let policy = BasePolicy {
         serial: own.max(foreign) + 1,
         room_id,
@@ -235,18 +236,18 @@ async fn check_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
     let mut elsewhere = lock(&app.engine.elsewhere);
     elsewhere.remove(&room_id);
     if let Some(doc) = found {
-        if let Some((theirs, name)) = foreign(app, room_id, &doc)? {
-            app.db.raise_foreign_policy(room_id, theirs, &name)?;
-            if theirs >= serial && !signer_revoked(app, &doc)? {
+        if let Some(theirs) = foreign(app, room_id, &doc)? {
+            app.db.raise_foreign_policy(room_id, &theirs)?;
+            if theirs.serial >= serial && !signer_revoked(app, &theirs)? {
                 elsewhere.insert(room_id, doc);
             }
         }
     }
     match app.db.foreign_policy(room_id)? {
         // Every publication of ours takes a higher serial.
-        Some((theirs, name)) if theirs >= serial => {
+        Some(theirs) if theirs.serial >= serial => {
             let can_accept = elsewhere.contains_key(&room_id);
-            let error = AppError::new("policy_changed_elsewhere").with("name", name);
+            let error = AppError::new("policy_changed_elsewhere").with("name", theirs.name);
             Err(error.with("can_accept", can_accept))
         }
         _ => Ok(()),
@@ -254,15 +255,11 @@ async fn check_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
 }
 
 /// The administrator who signed the document has lost the permit.
-fn signer_revoked(app: &App, doc: &SignedDoc) -> Result<bool> {
-    let permit = doc.chain.first();
-    let Some(permit) = permit.map(|p| p.payload::<PermitDoc>()).transpose()? else {
-        return Ok(false);
-    };
-    let rows = app.db.permits()?;
-    Ok(rows
-        .iter()
-        .any(|r| r.revoked && r.permit.serial == permit.serial))
+fn signer_revoked(app: &App, policy: &ForeignPolicy) -> Result<bool> {
+    match policy.permit {
+        Some(permit) => revocations::is_revoked(app, permit),
+        None => Ok(false),
+    }
 }
 
 /// Takes the policy that stopped the last publication.
@@ -366,16 +363,16 @@ fn settle(app: &App, pk: &Pk, room_id: Uuid, found: &SignedDoc) -> Result<bool> 
             return Ok(true);
         }
     }
-    if let Some((serial, name)) = foreign(app, room_id, found)? {
-        app.db.raise_foreign_policy(room_id, serial, &name)?;
-        app.db.set_base_serial(pk, room_id, serial)?;
+    if let Some(theirs) = foreign(app, room_id, found)? {
+        app.db.raise_foreign_policy(room_id, &theirs)?;
+        app.db.set_base_serial(pk, room_id, theirs.serial)?;
     }
     Ok(false)
 }
 
 /// Serial and signer of a policy published from another application. A document that no
 /// administrator signed must not move our serials.
-fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<(u64, String)>> {
+fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<ForeignPolicy>> {
     let Some(org_pk) = app.org_pk()? else {
         return Ok(None);
     };
@@ -391,11 +388,18 @@ fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<(u64, Str
         return Ok(None);
     }
     // A document of the organization key has no permit: its owner is the organization.
-    let name = match doc.chain.first() {
-        Some(permit) => permit.payload::<PermitDoc>()?.holder_name,
-        None => app.db.meta(M_ORG_NAME)?.unwrap_or_default(),
+    let (name, permit) = match doc.chain.first() {
+        Some(permit) => {
+            let permit: PermitDoc = permit.payload()?;
+            (permit.holder_name, Some(permit.serial))
+        }
+        None => (app.db.meta(M_ORG_NAME)?.unwrap_or_default(), None),
     };
-    Ok(Some((policy.serial, name)))
+    Ok(Some(ForeignPolicy {
+        serial: policy.serial,
+        name,
+        permit,
+    }))
 }
 
 fn refusal(app: &App, pk: &Pk, published: &Published) -> Option<String> {
@@ -471,6 +475,8 @@ pub struct PolicyStatus {
     pub unpublished: bool,
     /// Name of another administrator whose policy is newer than ours.
     pub foreign: Option<String>,
+    /// That administrator has lost the permit (8.2.4).
+    pub foreign_revoked: bool,
     /// A computer accepts only a policy signed with the organization key.
     pub serial_jump: bool,
     pub has_org_key: bool,
@@ -514,12 +520,15 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
             }
         })
         .collect();
+    // Every publication of ours takes a higher serial.
     let foreign = app.db.foreign_policy(room_id)?;
+    let foreign = foreign.filter(|f| f.serial >= serial);
+    let revoked = foreign.as_ref().map(|f| signer_revoked(app, f));
     Ok(PolicyStatus {
         published_serial: serial,
         unpublished: current.is_none_or(|p| p.settings != row.draft),
-        // Every publication of ours takes a higher serial.
-        foreign: foreign.filter(|(s, _)| *s >= serial).map(|(_, name)| name),
+        foreign_revoked: revoked.transpose()?.unwrap_or(false),
+        foreign: foreign.map(|f| f.name),
         serial_jump: pcs.iter().any(|p| p.error.as_deref() == Some(SERIAL_JUMP)),
         has_org_key: app.dir.join(ORG_KEY_FILE).exists(),
         pcs,

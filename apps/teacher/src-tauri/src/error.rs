@@ -77,7 +77,9 @@ impl From<RpcError> for AppError {
                 code: ErrCode::Unauthorized,
                 msg,
                 ..
-            } if msg == "expired" => Self::new("permit_expired"),
+            } if ["expired", "revoked"].contains(&msg.as_str()) => {
+                Self::new(&format!("permit_{msg}"))
+            }
             RpcError::Remote { code, msg, extra } => {
                 tracing::info!(code = code.as_str(), "agent: {msg}");
                 Self {

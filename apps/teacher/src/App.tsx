@@ -1,4 +1,4 @@
-import { t, Toast } from "@linor/ui-kit";
+import { Button, t, Toast } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
@@ -12,6 +12,15 @@ import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
 import { showRoom, useStore } from "./store";
 import { dateText } from "./text";
+
+function reissueRevocations() {
+  const { run, refresh, notify } = useStore.getState();
+  void run(async () => {
+    await api.revocationsReissue();
+    await refresh();
+    notify(t("revocations.reissued"));
+  });
+}
 
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
@@ -29,6 +38,14 @@ function Main() {
         >
           {t("backup.stale")}
         </button>
+      )}
+      {status?.revocations_stale === true && (
+        <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          <p className="flex-1">{t("revocations.stale")}</p>
+          <Button kind="secondary" onClick={reissueRevocations}>
+            {t("revocations.reissue")}
+          </Button>
+        </div>
       )}
       {until !== null && until - now < PERMIT_WARN_MS && (
         <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
@@ -67,6 +84,9 @@ export function App() {
           adminUnlocked: false,
           page: s.page === "admin" ? "room" : s.page,
         })),
+      ),
+      api.onRevocationsStale((stale) =>
+        useStore.setState((s) => ({ status: s.status && { ...s.status, revocations_stale: stale } })),
       ),
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];

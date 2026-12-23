@@ -127,6 +127,7 @@ pub async fn delete_room(app: &App, room_id: Uuid) -> Result<()> {
 
 /// Connects again with the new permit: now, or when the running lesson ends.
 pub async fn reopen(app: &App) {
+    app.revocations.ask_again();
     let _gate = app.engine.lesson_gate.lock().await;
     let mut state = app.engine.state();
     if state.lesson.is_some() {
@@ -444,6 +445,13 @@ impl LinkTask {
 
     fn status(&self, status: StatusData) {
         let me = self.app.teacher.public();
+        let seen = self
+            .app
+            .db
+            .revocations_seen(&self.pk, status.revocations_serial);
+        if let Err(e) = seen {
+            tracing::error!("revocations: {e}");
+        }
         self.with(|link| link.status(status, &me));
         attendance::seen(&self.app, &self.pk);
         exam::watch(&self.app, &self.pk);

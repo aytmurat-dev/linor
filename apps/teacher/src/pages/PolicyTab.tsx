@@ -138,9 +138,14 @@ function FreezeCard({ freeze, onChange }: {
   );
 }
 
-function Warning({ text, onRepublish }: { text: string; onRepublish?: () => void }) {
+function Warning({ text, danger = false, onRepublish }: {
+  text: string;
+  danger?: boolean;
+  onRepublish?: () => void;
+}) {
+  const color = danger ? "bg-danger/10 text-danger" : "bg-warn/10 text-warn";
   return (
-    <div role="alert" className="flex items-center gap-4 rounded-md bg-warn/10 p-3 text-warn">
+    <div role="alert" className={`flex items-center gap-4 rounded-md p-3 ${color}`}>
       <p className="flex-1 font-medium">{text}</p>
       {onRepublish && <Button onClick={onRepublish}>{t("policy.republish")}</Button>}
     </div>
@@ -327,7 +332,11 @@ export function PolicySheet({ roomId }: { roomId: string }) {
         )}
       </div>
       {status.foreign !== null && (
-        <Warning text={t("policy.foreign", { name: status.foreign })} onRepublish={republish} />
+        <Warning
+          text={t(status.foreign_revoked ? "policy.foreign_revoked" : "policy.foreign", { name: status.foreign })}
+          danger={status.foreign_revoked}
+          onRepublish={republish}
+        />
       )}
       {status.serial_jump && (
         <Warning

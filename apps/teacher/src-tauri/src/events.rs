@@ -10,6 +10,8 @@ use tauri::{AppHandle, Emitter};
 const ROOM_STATE: &str = "room_state";
 /// The administration section locked itself.
 const ADMIN_LOCKED: &str = "admin_locked";
+/// `bool`: the list of revoked permits has to be signed again.
+const REVOCATIONS_STALE: &str = "revocations_stale";
 /// The person closes the window while a lesson is running.
 const CLOSE_ASKED: &str = "close_asked";
 const EVERY: Duration = Duration::from_millis(250);
@@ -26,6 +28,7 @@ pub fn ask_close(handle: &AppHandle) {
 
 pub async fn run(handle: AppHandle, app: Arc<App>) {
     let mut last: Option<RoomSnapshot> = None;
+    let mut stale = false;
     let mut every = tokio::time::interval(EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -37,6 +40,10 @@ pub async fn run(handle: AppHandle, app: Arc<App>) {
             }
             Ok(_) => {}
             Err(e) => tracing::error!("snapshot: {e}"),
+        }
+        if app.revocations.is_stale() != stale {
+            stale = !stale;
+            emit(&handle, REVOCATIONS_STALE, stale);
         }
         if app.admin.lock_if_idle(Instant::now()) {
             emit(&handle, ADMIN_LOCKED, ());

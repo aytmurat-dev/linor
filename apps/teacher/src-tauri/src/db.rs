@@ -121,6 +121,11 @@ pub const M_ROSTER_SERIAL: &str = "roster_serial";
 pub const M_ROSTER_DOC: &str = "roster_doc";
 /// Serial of the roster that every computer keeps (7.1.6).
 const M_ROSTER_SYNC: &str = "roster_sync";
+pub const M_REVOCATIONS_SERIAL: &str = "revocations_serial";
+pub const M_REVOCATIONS_DOC: &str = "revocations_doc";
+/// Revoked permits that the table does not know (8.2.2).
+pub const M_REVOCATIONS_EXTRA: &str = "revocations_extra";
+const M_REVOCATIONS_SYNC: &str = "revocations_sync";
 
 pub const PENDING: &str = "pending";
 pub const ACTIVE: &str = "active";
@@ -315,6 +320,8 @@ fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
 pub type ListSync = BTreeMap<String, BTreeMap<String, String>>;
 /// Hash of the last room document that every computer accepted.
 pub type RoomSync = BTreeMap<String, String>;
+/// Serial of the list of revoked permits that every computer keeps.
+pub type RevocationsSync = BTreeMap<String, u64>;
 /// Serial of the roster that every computer keeps.
 pub type RosterSync = BTreeMap<String, u64>;
 
@@ -341,6 +348,16 @@ pub struct PermitRow {
     pub permit: PermitDoc,
     pub mine: bool,
     pub revoked: bool,
+}
+
+/// Highest policy that another administrator published for a room.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignPolicy {
+    pub serial: u64,
+    /// Who signed it.
+    pub name: String,
+    /// Permit of the signer; `None`: the organization key.
+    pub permit: Option<Uuid>,
 }
 
 impl Db {
@@ -534,6 +551,37 @@ impl Db {
         Ok(())
     }
 
+    /// A new list of revoked permits and what it says about the ones we know.
+    pub fn set_revocations(
+        &self,
+        serial: u64,
+        doc: &SignedDoc,
+        revoked: &[Uuid],
+        extra: &[Uuid],
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for id in revoked {
+            let sql = "UPDATE permits SET revoked = 1 WHERE serial = ?1";
+            tx.execute(sql, [id.to_string()])?;
+        }
+        set_meta(&tx, M_REVOCATIONS_SERIAL, &serial.to_string())?;
+        set_meta(&tx, M_REVOCATIONS_DOC, &serde_json::to_string(doc)?)?;
+        set_meta(&tx, M_REVOCATIONS_EXTRA, &serde_json::to_string(extra)?)?;
+        Ok(tx.commit()?)
+    }
+
+    pub fn revocations_sync(&self) -> Result<RevocationsSync> {
+        self.change_map(M_REVOCATIONS_SYNC, |_| {})
+    }
+
+    pub fn revocations_seen(&self, pk: &Pk, serial: u64) -> Result<()> {
+        self.change_map(M_REVOCATIONS_SYNC, |sync: &mut RevocationsSync| {
+            sync.insert(pk.to_string(), serial);
+        })?;
+        Ok(())
+    }
+
     /// In the order in which they were issued.
     pub fn permits(&self) -> Result<Vec<PermitRow>> {
         let conn = self.conn();
@@ -625,11 +673,8 @@ impl Db {
         }
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
-        for key in [
-            scan_key(room_id),
-            foreign_key(room_id),
-            foreign_name_key(room_id),
-        ] {
+        let keys = foreign_keys(room_id).into_iter();
+        for key in keys.chain([scan_key(room_id)]) {
             tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
         }
         if tx.execute("DELETE FROM rooms WHERE room_id = ?1", [&id])? == 0 {
@@ -775,6 +820,9 @@ impl Db {
         self.change_map(M_ROSTER_SYNC, |sync: &mut RosterSync| {
             sync.remove(pk.as_str());
         })?;
+        self.change_map(M_REVOCATIONS_SYNC, |sync: &mut RevocationsSync| {
+            sync.remove(pk.as_str());
+        })?;
         self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
             sync.remove(pk.as_str());
         })?;
@@ -874,12 +922,8 @@ impl Db {
         self.set_draft(policy.room_id, &policy.settings)?;
         self.set_published(policy.room_id, policy.serial, doc)?;
         // It is not foreign any more.
-        let keys = [
-            foreign_key(policy.room_id),
-            foreign_name_key(policy.room_id),
-        ];
-        self.conn()
-            .execute("DELETE FROM meta WHERE key IN (?1, ?2)", keys)?;
+        let sql = "DELETE FROM meta WHERE key IN (?1, ?2, ?3)";
+        self.conn().execute(sql, foreign_keys(policy.room_id))?;
         Ok(())
     }
 
@@ -892,25 +936,29 @@ impl Db {
         Ok(())
     }
 
-    /// Highest serial that another administrator published for the room, and the name.
-    pub fn foreign_policy(&self, room_id: Uuid) -> Result<Option<(u64, String)>> {
-        let serial = self.meta(&foreign_key(room_id))?;
+    pub fn foreign_policy(&self, room_id: Uuid) -> Result<Option<ForeignPolicy>> {
+        let [serial, name, permit] = foreign_keys(room_id);
+        let serial = self.meta(&serial)?;
         let Some(serial) = serial.and_then(|v| v.parse().ok()) else {
             return Ok(None);
         };
-        let name = self.meta(&foreign_name_key(room_id))?;
-        Ok(Some((serial, name.unwrap_or_default())))
+        Ok(Some(ForeignPolicy {
+            serial,
+            name: self.meta(&name)?.unwrap_or_default(),
+            permit: self.meta(&permit)?.and_then(|v| v.parse().ok()),
+        }))
     }
 
-    pub fn raise_foreign_policy(&self, room_id: Uuid, serial: u64, name: &str) -> Result<()> {
-        if self
-            .foreign_policy(room_id)?
-            .is_some_and(|(known, _)| known >= serial)
-        {
+    pub fn raise_foreign_policy(&self, room_id: Uuid, new: &ForeignPolicy) -> Result<()> {
+        let known = self.foreign_policy(room_id)?;
+        if known.is_some_and(|known| known.serial >= new.serial) {
             return Ok(());
         }
-        self.set_meta(&foreign_name_key(room_id), name)?;
-        self.set_meta(&foreign_key(room_id), &serial.to_string())
+        let [serial, name, permit] = foreign_keys(room_id);
+        self.set_meta(&name, &new.name)?;
+        let id = new.permit.map(|id| id.to_string()).unwrap_or_default();
+        self.set_meta(&permit, &id)?;
+        self.set_meta(&serial, &new.serial.to_string())
     }
 
     // ---- templates ----
@@ -1280,12 +1328,13 @@ fn scan_key(room_id: Uuid) -> String {
     format!("scan_ranges_{room_id}")
 }
 
-fn foreign_key(room_id: Uuid) -> String {
-    format!("policy_foreign_{room_id}")
-}
-
-fn foreign_name_key(room_id: Uuid) -> String {
-    format!("policy_foreign_name_{room_id}")
+/// Serial, name and permit of [`ForeignPolicy`].
+fn foreign_keys(room_id: Uuid) -> [String; 3] {
+    [
+        format!("policy_foreign_{room_id}"),
+        format!("policy_foreign_name_{room_id}"),
+        format!("policy_foreign_permit_{room_id}"),
+    ]
 }
 
 #[cfg(test)]

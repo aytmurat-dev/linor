@@ -151,6 +151,9 @@ test("warnings and the table", async () => {
   const alerts = screen.getAllByRole("alert");
   expect(alerts).toHaveLength(2);
   expect(alerts[0]).toHaveTextContent("Karim");
+  status = { ...status, foreign_revoked: true };
+  await wait(2_000);
+  expect(screen.getByText(/ruxsatnomasi bekor qilingan admin/)).toBeVisible();
   expect(screen.getByRole("row", { name: /PC-01 Rad etilgan: .*\(forbidden\)/ })).toBeVisible();
   expect(screen.getByRole("row", { name: "PC-02 Yangi qoidalarni olgan 3" })).toBeVisible();
   fireEvent.click(within(alerts[1]!).getByRole("button", { name: "Qayta nashr qilish" }));

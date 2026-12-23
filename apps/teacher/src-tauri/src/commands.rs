@@ -14,7 +14,7 @@ use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, permits, policy,
-    reports, rooms, roster, scan, screens, seats, students, templates, update, view,
+    reports, revocations, rooms, roster, scan, screens, seats, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -53,6 +53,8 @@ pub struct Status {
     /// A deputy administrator has to choose a password first.
     needs_password: bool,
     permit_until_ms: Option<i64>,
+    /// The list of revoked permits has to be signed again (8.2.2).
+    revocations_stale: bool,
     org_name: Option<String>,
     version: &'static str,
     admin_unlocked: bool,
@@ -68,6 +70,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
         key_code: permits::key_code(&app.teacher.public()),
         needs_password: access == org::Access::Deputy && app.db.meta(M_ADMIN_PW)?.is_none(),
         permit_until_ms: permits::until_ms(&app)?,
+        revocations_stale: app.revocations.is_stale(),
         access,
         org_name: app.db.meta(M_ORG_NAME)?,
         version: env!("CARGO_PKG_VERSION"),
@@ -156,6 +159,28 @@ pub fn permit_extend(app: AppState, serial: Uuid, path: PathBuf) -> Result<()> {
 #[tauri::command]
 pub fn permit_list(app: AppState) -> Result<Vec<permits::PermitInfo>> {
     permits::list(&app)
+}
+
+#[tauri::command]
+pub fn permit_revoke(app: AppState, serial: Uuid) -> Result<()> {
+    revocations::revoke(&app, serial)
+}
+
+#[tauri::command]
+pub async fn permit_renew_mine(app: AppState<'_>) -> Result<()> {
+    revocations::renew_mine(&app)?;
+    link::reopen(&app).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn revocations_reissue(app: AppState) -> Result<()> {
+    revocations::reissue(&app)
+}
+
+#[tauri::command]
+pub fn revocations_waiting(app: AppState) -> Result<Vec<String>> {
+    revocations::waiting(&app)
 }
 
 #[tauri::command]
