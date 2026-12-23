@@ -393,3 +393,33 @@ test("paths of the programs", async () => {
     expect(launcherPath(bad)).toBe(false);
   }
 });
+
+test("another administrator was faster", async () => {
+  status = policyStatus({ foreign: "Karim" });
+  const works = answers.policy_publish!;
+  let canAccept = true;
+  answers.policy_publish = (args) =>
+    args.force === true
+      ? works(args)
+      : Promise.reject({ code: "policy_changed_elsewhere", params: { name: "Karim", can_accept: canAccept } });
+  answers.policy_accept = () => {
+    saved = draft({ block: ["theirs.uz"] });
+  };
+  await open();
+  fireEvent.click(button("Qayta nashr qilish"));
+  await wait(0);
+  expect(screen.getByRole("dialog")).toHaveTextContent("Karim");
+  fireEvent.click(button("Ularnikini qabul qilish"));
+  await wait(0);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText("theirs.uz")).toBeInTheDocument();
+
+  canAccept = false;
+  fireEvent.click(button("Qayta nashr qilish"));
+  await wait(0);
+  expect(screen.queryByRole("button", { name: "Ularnikini qabul qilish" })).toBeNull();
+  fireEvent.click(button("O'zimnikini nashr qilish"));
+  await wait(0);
+  expect(invoke).toHaveBeenCalledWith("policy_publish", { roomId: "r1", force: true });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

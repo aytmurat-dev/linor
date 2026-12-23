@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::attendance;
-use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
+use crate::db::{Seats, M_ADMIN_PW, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
@@ -13,8 +13,8 @@ use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, policy, reports,
-    rooms, roster, scan, screens, seats, students, templates, update, view,
+    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, permits, policy,
+    reports, rooms, roster, scan, screens, seats, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -45,6 +45,14 @@ async fn blocking<T: Send + 'static>(
 #[derive(Debug, Serialize)]
 pub struct Status {
     configured: bool,
+    /// The request for a permit was written; the permit is awaited (8.1.1).
+    joining: bool,
+    /// First characters of the key of this application.
+    key_code: String,
+    access: org::Access,
+    /// A deputy administrator has to choose a password first.
+    needs_password: bool,
+    permit_until_ms: Option<i64>,
     org_name: Option<String>,
     version: &'static str,
     admin_unlocked: bool,
@@ -53,12 +61,19 @@ pub struct Status {
 
 #[tauri::command]
 pub fn app_status(app: AppState) -> Result<Status> {
+    let access = org::access(&app)?;
     Ok(Status {
         configured: app.org_pk()?.is_some(),
+        joining: permits::joining(&app)?,
+        key_code: permits::key_code(&app.teacher.public()),
+        needs_password: access == org::Access::Deputy && app.db.meta(M_ADMIN_PW)?.is_none(),
+        permit_until_ms: permits::until_ms(&app)?,
+        access,
         org_name: app.db.meta(M_ORG_NAME)?,
         version: env!("CARGO_PKG_VERSION"),
         admin_unlocked: app.admin.is_unlocked(),
-        backup_stale: app.db.backup_stale()?,
+        // Only the owner of the key makes backups.
+        backup_stale: access == org::Access::Owner && app.db.backup_stale()?,
     })
 }
 
@@ -97,6 +112,50 @@ pub fn backup_export(app: AppState, path: PathBuf) -> Result<()> {
 #[tauri::command]
 pub async fn admin_unlock(app: AppState<'_>, password: String) -> Result<()> {
     blocking(&app, move |app| org::unlock(app, &password)).await
+}
+
+#[tauri::command]
+pub async fn admin_set_password(app: AppState<'_>, password: String) -> Result<()> {
+    blocking(&app, move |app| org::set_password(app, &password)).await
+}
+
+// ---- teachers and permits ----
+
+#[tauri::command]
+pub fn permit_ask(app: AppState, name: String, path: PathBuf) -> Result<()> {
+    permits::ask(&app, &name, &path)
+}
+
+#[tauri::command]
+pub fn permit_join(app: AppState, path: PathBuf) -> Result<()> {
+    permits::join(&app, &path)
+}
+
+#[tauri::command]
+pub async fn permit_renew(app: AppState<'_>, path: PathBuf) -> Result<()> {
+    permits::renew(&app, &path)?;
+    link::reopen(&app).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn permit_candidate(app: AppState, path: PathBuf) -> Result<permits::Candidate> {
+    permits::candidate(&app, &path)
+}
+
+#[tauri::command]
+pub fn permit_issue(app: AppState, args: permits::IssueArgs, path: PathBuf) -> Result<()> {
+    permits::issue(&app, &args, &path)
+}
+
+#[tauri::command]
+pub fn permit_extend(app: AppState, serial: Uuid, path: PathBuf) -> Result<()> {
+    permits::extend(&app, serial, &path)
+}
+
+#[tauri::command]
+pub fn permit_list(app: AppState) -> Result<Vec<permits::PermitInfo>> {
+    permits::list(&app)
 }
 
 #[tauri::command]
@@ -584,7 +643,7 @@ pub fn scan_ranges_get(app: AppState, room_id: Uuid) -> Result<Vec<String>> {
 
 #[tauri::command]
 pub fn scan_ranges_set(app: AppState, room_id: Uuid, ranges: Vec<String>) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     app.db.room(room_id)?;
     scan::expand(&ranges)?;
     app.db.set_scan_ranges(room_id, &ranges)
@@ -596,7 +655,7 @@ pub async fn scan_now(
     discovery: State<'_, Arc<Discovery>>,
     room_id: Uuid,
 ) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     discovery.scan_now(room_id).await
 }
 
@@ -650,13 +709,22 @@ pub async fn policy_import_rules(
     list: policy::List,
     existing: Vec<String>,
 ) -> Result<policy::Imported> {
-    app.admin.key()?;
+    app.admin.touch()?;
     blocking(&app, move |_| policy::import_file(&path, list, &existing)).await
 }
 
 #[tauri::command]
-pub async fn policy_publish(app: AppState<'_>, room_id: Uuid) -> Result<Vec<ActionResult>> {
-    policy::publish(&app, room_id).await
+pub async fn policy_publish(
+    app: AppState<'_>,
+    room_id: Uuid,
+    force: bool,
+) -> Result<Vec<ActionResult>> {
+    policy::publish(&app, room_id, force).await
+}
+
+#[tauri::command]
+pub fn policy_accept(app: AppState, room_id: Uuid) -> Result<()> {
+    policy::accept_elsewhere(&app, room_id)
 }
 
 #[tauri::command]

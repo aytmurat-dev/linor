@@ -27,7 +27,7 @@ async fn publish_with(room: &Room, edit: impl FnOnce(&mut PolicySettings)) {
     let mut settings = PolicySettings::default();
     edit(&mut settings);
     set_draft(&room.app, room.room_id, &settings).unwrap();
-    for result in publish(&room.app, room.room_id).await.unwrap() {
+    for result in publish(&room.app, room.room_id, true).await.unwrap() {
         assert_eq!(result.error, None);
     }
 }
@@ -204,7 +204,7 @@ async fn lists_reach_the_computers() {
     sync(app).await.unwrap();
     assert!(!on_pc(&pc, "games").exists());
     // A new import is sent.
-    app.admin.unlock(org);
+    app.admin.unlock(Some(org));
     import(app, &text_file(&room.dir, "other.uz\n"), "adult").unwrap();
     room.see(&pc);
     sync(app).await.unwrap();

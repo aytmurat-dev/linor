@@ -7,9 +7,10 @@ use crate::engine::by_name;
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
+use crate::org::admin_sign;
 use linor_core::consts::{ALPN_ADMIN, RPC_TIMEOUT_MS};
 use linor_core::crypto::Pk;
-use linor_core::doc::{sign_doc, DocKind, MembershipDoc};
+use linor_core::doc::{DocKind, MembershipDoc};
 use linor_core::proto::{valid_pc_name, AgentRenameArgs, MembershipPutArgs, PC_NAME_MAX};
 use linor_core::time::now_ms;
 use serde::de::DeserializeOwned;
@@ -113,7 +114,7 @@ async fn admin_call(app: &App, pk: &Pk, op: &str, args: &impl Serialize) -> Resu
 
 /// `code_tail`: the last characters of the long code, required when the short code repeats.
 pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) -> Result<()> {
-    let org = app.admin.key()?;
+    app.admin.touch()?;
     let name = pc_name(name)?;
     let row = row_in(app, pk, PENDING)?;
     if duplicate_codes(&app.db.agents()?).contains(&pk.pc_code()) {
@@ -128,7 +129,7 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
         pc_name: name.clone(),
         approved_ms: now_ms(),
     };
-    let doc = sign_doc(DocKind::Membership, &payload, &org, None)?;
+    let doc = admin_sign(app, DocKind::Membership, &payload)?;
     let args = MembershipPutArgs { doc };
     admin_call(app, pk, "membership.put", &args).await?;
     app.db.approve_agent(pk, &name, &args.doc)?;
@@ -161,7 +162,7 @@ pub async fn approve_all(
     pks: &[Pk],
     prefix: &str,
 ) -> Result<Vec<ActionResult>> {
-    app.admin.key()?;
+    app.admin.touch()?;
     let prefix = prefix.trim();
     // Room for the longest suffix.
     pc_name(&format!("{prefix}-000"))?;
@@ -194,19 +195,19 @@ pub async fn approve_all(
 
 /// Hides a foreign device; deleting the row would only bring it back.
 pub fn reject(app: &App, pk: &Pk) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     row_in(app, pk, PENDING)?;
     app.db.set_agent_state(pk, IGNORED)
 }
 
 pub fn restore(app: &App, pk: &Pk) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     row_in(app, pk, IGNORED)?;
     app.db.set_agent_state(pk, PENDING)
 }
 
 pub async fn rename(app: &App, pk: &Pk, name: &str) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     let pc_name = pc_name(name)?;
     row_in(app, pk, ACTIVE)?;
     let args = AgentRenameArgs { pc_name };
@@ -216,7 +217,7 @@ pub async fn rename(app: &App, pk: &Pk, name: &str) -> Result<()> {
 }
 
 pub fn remove(app: &App, pk: &Pk) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     let row = row_in(app, pk, ACTIVE)?;
     app.db.set_agent_state(pk, REMOVED)?;
     app.db

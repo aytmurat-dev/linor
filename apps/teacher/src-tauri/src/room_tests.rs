@@ -53,7 +53,7 @@ async fn publish_with(room: &Room, edit: impl FnOnce(&mut PolicySettings)) {
     let mut settings = PolicySettings::default();
     edit(&mut settings);
     set_draft(&room.app, room.room_id, &settings).unwrap();
-    for result in publish(&room.app, room.room_id).await.unwrap() {
+    for result in publish(&room.app, room.room_id, true).await.unwrap() {
         assert_eq!(result.error, None);
     }
 }
@@ -503,7 +503,7 @@ async fn old_events_are_deleted_by_the_policy_of_the_room() {
     let mut settings = PolicySettings::default();
     settings.logs.retention_days = 5;
     set_draft(app, short, &settings).unwrap();
-    publish(app, short).await.unwrap();
+    publish(app, short, true).await.unwrap();
     let left = |room_id| {
         let f = LogFilter {
             room_id,

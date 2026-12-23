@@ -26,6 +26,17 @@ pub struct Kdf {
     salt: String,
 }
 
+impl Kdf {
+    fn derive(&self, password: &str) -> Result<[u8; 32]> {
+        let damaged = || AppError::new("bad_key_file");
+        if self.alg != KDF || self.m_kib > MAX_M_KIB || self.t > MAX_T || self.p > MAX_T {
+            return Err(damaged());
+        }
+        let salt = hex::decode(&self.salt).map_err(|_| damaged())?;
+        derive_key(password.as_bytes(), &salt, self.m_kib, self.t, self.p).map_err(|_| damaged())
+    }
+}
+
 /// `org_key.json`: the organization seed encrypted with the administration password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrgKeyFile {
@@ -67,22 +78,13 @@ impl OrgKeyFile {
     /// `wrong_password` when the password does not open the key.
     pub fn decrypt(&self, password: &str) -> Result<KeyPair> {
         let damaged = || AppError::new("bad_key_file");
-        let kdf = &self.kdf;
-        let supported = self.v == 1
-            && kdf.alg == KDF
-            && self.aead == AEAD
-            && kdf.m_kib <= MAX_M_KIB
-            && kdf.t <= MAX_T
-            && kdf.p <= MAX_T;
-        if !supported {
+        if self.v != 1 || self.aead != AEAD {
             return Err(damaged());
         }
-        let salt = hex::decode(&kdf.salt).map_err(|_| damaged())?;
         let ct = hex::decode(&self.ct).map_err(|_| damaged())?;
         let mut nonce = [0u8; NONCE_LEN];
         hex::decode_to_slice(&self.nonce, &mut nonce).map_err(|_| damaged())?;
-        let key = derive_key(password.as_bytes(), &salt, kdf.m_kib, kdf.t, kdf.p)
-            .map_err(|_| damaged())?;
+        let key = self.kdf.derive(password)?;
         let mut plain =
             open(&key, AAD_ORG_KEY, &nonce, &ct).map_err(|_| AppError::new("wrong_password"))?;
         let pair = <&[u8; 32]>::try_from(plain.as_slice()).map(KeyPair::from_seed);
@@ -91,6 +93,46 @@ impl OrgKeyFile {
         match pair {
             Ok(pair) if pair.public() == self.org_pk => Ok(pair),
             _ => Err(damaged()),
+        }
+    }
+}
+
+/// `meta.admin_pw`: the password of a deputy administrator, who has no key to encrypt.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PasswordHash {
+    kdf: Kdf,
+    hash: String,
+}
+
+impl PasswordHash {
+    pub fn new(password: &str) -> Result<Self> {
+        let salt = random_bytes::<SALT_LEN>()?;
+        let kdf = Kdf {
+            alg: KDF.into(),
+            m_kib: PASSWORD_M_KIB,
+            t: PASSWORD_T,
+            p: PASSWORD_P,
+            salt: hex::encode(salt),
+        };
+        let hash = kdf.derive(password)?;
+        Ok(Self {
+            kdf,
+            hash: hex::encode(hash),
+        })
+    }
+
+    pub fn check(&self, password: &str) -> Result<()> {
+        let hash = hex::encode(self.kdf.derive(password)?);
+        // Every byte is compared, so the time does not tell where they differ.
+        let same = hash
+            .bytes()
+            .zip(self.hash.bytes())
+            .fold(0, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+        if same && hash.len() == self.hash.len() {
+            Ok(())
+        } else {
+            Err(AppError::new("wrong_password"))
         }
     }
 }

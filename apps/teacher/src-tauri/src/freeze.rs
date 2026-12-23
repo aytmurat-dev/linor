@@ -81,7 +81,7 @@ pub async fn set(
     targets: &Targets,
     args: &FreezeSetArgs,
 ) -> Result<Vec<ActionResult>> {
-    app.admin.key()?;
+    app.admin.touch()?;
     checked(args.check())?;
     let mut rows = active_rows(app, room_id)?;
     if let Targets::Some(pks) = targets {

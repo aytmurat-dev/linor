@@ -5,6 +5,7 @@ use crate::engine::{snapshot, PcInfo, RoomSnapshot, Seen, Timing};
 use crate::internet::{self, Relays};
 use crate::journal::LogFilter;
 use crate::lesson::{AllWord, Targets};
+use crate::permits_tests::enter;
 use crate::testing::TempDir;
 use crate::{agents, lesson, link, org, policy, rooms, roster, seats, share, students};
 use linor_agent::app::{App as AgentApp, Config};
@@ -213,6 +214,20 @@ pub struct Room {
 
 impl Room {
     pub async fn new() -> Self {
+        let (dir, app) = Self::app();
+        org::create(&app, "O", "Ustoz", "password1").unwrap();
+        let room_id = rooms::create(&app, "R").unwrap();
+        Self::run(dir, app, room_id).await
+    }
+
+    /// The application of another teacher with a permit for this room.
+    pub async fn other(&self, name: &str, admin: bool) -> Self {
+        let (dir, app) = Self::app();
+        enter(&self.app, &app, &dir, name, admin);
+        Self::run(dir, app, self.room_id).await
+    }
+
+    fn app() -> (TempDir, App) {
         let dir = TempDir::new();
         let mut app = App::open(dir.path()).unwrap();
         app.engine.timing = Timing {
@@ -225,8 +240,10 @@ impl Room {
         app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
         app.release_pk = release_key().public().to_string();
-        org::create(&app, "O", "Ustoz", "password1").unwrap();
-        let room_id = rooms::create(&app, "R").unwrap();
+        (dir, app)
+    }
+
+    async fn run(dir: TempDir, app: App, room_id: Uuid) -> Self {
         let endpoint = bind_endpoint(&app.teacher.seed(), LOOPBACK).await.unwrap();
         app.engine.endpoint.set(endpoint).unwrap();
         link::select_room(&app, Some(room_id)).await.unwrap();
@@ -342,7 +359,7 @@ async fn students_come_to_their_seats() {
     let mut settings = PolicySettings::default();
     settings.login.mode = LoginMode::Seat;
     policy::set_draft(app, room.room_id, &settings).unwrap();
-    policy::publish(app, room.room_id).await.unwrap();
+    policy::publish(app, room.room_id, true).await.unwrap();
     roster::publish(app).unwrap();
     roster::sync(app).await.unwrap();
     for pc in [&pc1, &pc2] {

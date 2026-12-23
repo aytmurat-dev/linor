@@ -1,5 +1,6 @@
 //! Internet rules of a room: draft, import, publication and delivery (Stage 2.7).
 
+use crate::agents::admin_ask;
 use crate::app::App;
 use crate::db::{Published, ACTIVE, M_ORG_NAME};
 use crate::engine::{active_rows, Refusal, LAN_ONLY};
@@ -7,12 +8,14 @@ use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
 use crate::lists::ListInfo;
+use crate::org::admin_sign;
+use crate::screens::lock;
 use linor_core::consts::{
     ALPN_ADMIN, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
-    POLICY_MAX_RULES, SERIAL_MAX,
+    POLICY_MAX_RULES, RPC_TIMEOUT_MS, SERIAL_MAX,
 };
 use linor_core::crypto::Pk;
-use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::doc::{DocKind, PermitDoc, SignedDoc};
 use linor_core::lists::parse_rules;
 use linor_core::permit::check_stored_admin_signed;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings};
@@ -103,7 +106,7 @@ fn validate(settings: &PolicySettings) -> Result<()> {
 }
 
 pub fn set_draft(app: &App, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     validate(draft)?;
     if !APPLOCKER_OK && draft.apps.applocker != ApplockerMode::Off {
         return Err(AppError::new("applocker_not_ready"));
@@ -112,7 +115,7 @@ pub fn set_draft(app: &App, room_id: Uuid, draft: &PolicySettings) -> Result<()>
 }
 
 pub fn copy_from(app: &App, room_id: Uuid, from: Uuid) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     app.db.set_draft(room_id, &app.db.policy(from)?.draft)
 }
 
@@ -175,7 +178,7 @@ pub fn published(app: &App, room_id: Uuid) -> Result<Option<BasePolicy>> {
 
 /// Signs the draft with the next serial and stores it.
 fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
-    let org = app.admin.key()?;
+    app.admin.touch()?;
     let gate = &app.engine.publish_gate;
     let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
     let row = app.db.policy(room_id)?;
@@ -191,7 +194,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
         return Err(AppError::internal("no serials are left"));
     }
     validate(&policy.settings)?;
-    let doc = sign_doc(DocKind::PolicyBase, &policy, &org, None)?;
+    let doc = admin_sign(app, DocKind::PolicyBase, &policy)?;
     // A larger request cannot be sent, which would look like a network error for ever.
     if serde_json::to_vec(&doc)?.len() + REQUEST_EXTRA > MAX_JSON_FRAME {
         return Err(AppError::new("too_large"));
@@ -204,8 +207,80 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
     )
 }
 
-/// Publishes the draft and sends it to the computers that are online.
-pub async fn publish(app: &App, room_id: Uuid) -> Result<Vec<ActionResult>> {
+// ---- two administrators (8.1.7) ----
+
+/// Computers that are asked for their policy before a publication. One answer is enough.
+const ASKED: usize = 3;
+
+/// Looks for a policy that another administrator published. `Err`: the person has to choose.
+async fn check_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
+    app.admin.touch()?;
+    let online = active_rows(app, room_id)?.into_iter();
+    let online = online.filter(|r| app.engine.address(&r.agent_pk).is_ok());
+    let mut found = None;
+    for row in online.take(ASKED) {
+        let wait = Duration::from_millis(RPC_TIMEOUT_MS);
+        let answer = admin_ask(app, &row.agent_pk, "policy.get", &json!({}), wait).await;
+        match answer {
+            Ok(PolicyGetData { doc, .. }) => {
+                found = doc;
+                break;
+            }
+            Err(e) => tracing::info!(agent = %row.agent_pk, "policy.get: {e}"),
+        }
+    }
+    let ours = app.db.policy(room_id)?.published;
+    let serial = ours.as_ref().map_or(0, |p| p.serial);
+    let found = found.filter(|doc| ours.is_none_or(|p| p.doc != *doc));
+    let mut elsewhere = lock(&app.engine.elsewhere);
+    elsewhere.remove(&room_id);
+    if let Some(doc) = found {
+        if let Some((theirs, name)) = foreign(app, room_id, &doc)? {
+            app.db.raise_foreign_policy(room_id, theirs, &name)?;
+            if theirs >= serial && !signer_revoked(app, &doc)? {
+                elsewhere.insert(room_id, doc);
+            }
+        }
+    }
+    match app.db.foreign_policy(room_id)? {
+        // Every publication of ours takes a higher serial.
+        Some((theirs, name)) if theirs >= serial => {
+            let can_accept = elsewhere.contains_key(&room_id);
+            let error = AppError::new("policy_changed_elsewhere").with("name", name);
+            Err(error.with("can_accept", can_accept))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The administrator who signed the document has lost the permit.
+fn signer_revoked(app: &App, doc: &SignedDoc) -> Result<bool> {
+    let permit = doc.chain.first();
+    let Some(permit) = permit.map(|p| p.payload::<PermitDoc>()).transpose()? else {
+        return Ok(false);
+    };
+    let rows = app.db.permits()?;
+    Ok(rows
+        .iter()
+        .any(|r| r.revoked && r.permit.serial == permit.serial))
+}
+
+/// Takes the policy that stopped the last publication.
+pub fn accept_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
+    app.admin.touch()?;
+    let doc = lock(&app.engine.elsewhere).remove(&room_id);
+    let doc = doc.ok_or_else(|| AppError::new("not_found"))?;
+    let gate = &app.engine.publish_gate;
+    let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
+    app.db.adopt_policy(&doc.payload()?, &doc)
+}
+
+/// Publishes the draft and sends it to the computers that are online. Without `force` it stops
+/// when another administrator was faster.
+pub async fn publish(app: &App, room_id: Uuid, force: bool) -> Result<Vec<ActionResult>> {
+    if !force {
+        check_elsewhere(app, room_id).await?;
+    }
     sign_draft(app, room_id)?;
     let rows = active_rows(app, room_id)?;
     let calls = rows

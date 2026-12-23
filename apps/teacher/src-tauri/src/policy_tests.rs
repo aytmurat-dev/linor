@@ -86,7 +86,7 @@ async fn publication() {
 
     for (serial, blocked) in [(1, "a.uz"), (2, "b.uz"), (3, "b.uz")] {
         set_draft(app, id, &settings(blocked)).unwrap();
-        let results = publish(app, id).await.unwrap();
+        let results = publish(app, id, true).await.unwrap();
         assert!(results.len() == 2 && results.iter().all(|r| r.error.is_none()));
         let now = status(app, id).unwrap();
         assert_eq!((now.published_serial, now.unpublished), (serial, false));
@@ -119,7 +119,7 @@ async fn publication() {
     assert_eq!(error.params["field"], "guard.upstream");
     app.admin.lock();
     let locked = |code: String| assert_eq!(code, "admin_locked");
-    locked(publish(app, id).await.unwrap_err().code);
+    locked(publish(app, id, true).await.unwrap_err().code);
     locked(set_draft(app, id, &settings("d.uz")).unwrap_err().code);
     locked(copy_from(app, id, id).unwrap_err().code);
     locked(status(app, id).unwrap_err().code);
@@ -132,8 +132,8 @@ async fn parallel_publications_take_different_serials() {
     let room = Room::new().await;
     let pc = room.add("PC-01").await;
     let (a, b) = tokio::join!(
-        publish(&room.app, room.room_id),
-        publish(&room.app, room.room_id)
+        publish(&room.app, room.room_id, true),
+        publish(&room.app, room.room_id, true)
     );
     assert!(a.is_ok() && b.is_ok());
     assert_eq!(policy(&room).published.unwrap().serial, 2);
@@ -153,7 +153,7 @@ async fn too_large_policy_is_not_published() {
         .map(|n| normalize_rule(&format!("a.uz/{n}{}", "x".repeat(190))).unwrap())
         .collect();
     set_draft(&room.app, room.room_id, &large).unwrap();
-    let error = publish(&room.app, room.room_id).await.unwrap_err();
+    let error = publish(&room.app, room.room_id, true).await.unwrap_err();
     assert_eq!(error.code, "too_large");
     assert_eq!(policy(&room).published, None);
 }
@@ -164,7 +164,7 @@ async fn queue_sends_when_a_computer_comes_back() {
     let pc = room.add("PC-01").await;
     let dir = pc.stop().await;
     room.app.engine.state().seen.clear();
-    let results = publish(&room.app, room.room_id).await.unwrap();
+    let results = publish(&room.app, room.room_id, true).await.unwrap();
     assert!(results.is_empty());
     send_waiting(&room.app).await.unwrap();
     assert_eq!(shown(&room), (PcPolicy::Offline, None));
@@ -176,12 +176,12 @@ async fn queue_sends_when_a_computer_comes_back() {
     let org = room.app.admin.key().unwrap();
     room.app.admin.lock();
     send_waiting(&room.app).await.unwrap();
-    room.app.admin.unlock(org);
+    room.app.admin.unlock(Some(org));
     assert_eq!(base_serial(&room, &pc), 1);
     assert_eq!(shown(&room), (PcPolicy::Current, None));
 
     // A network error is not a refusal: the next cycle tries again.
-    publish(&room.app, room.room_id).await.unwrap();
+    publish(&room.app, room.room_id, true).await.unwrap();
     room.app
         .db
         .set_base_serial(&pc.pk, room.room_id, 0)
@@ -200,7 +200,7 @@ async fn conflicts() {
     let room = Room::new().await;
     let (app, id) = (&room.app, room.room_id);
     let pc = room.add("PC-01").await;
-    publish(app, id).await.unwrap();
+    publish(app, id, true).await.unwrap();
 
     // The computer has our document already, only the answer was lost.
     app.db.set_base_serial(&pc.pk, id, 0).unwrap();
@@ -211,7 +211,7 @@ async fn conflicts() {
     // Another administrator published a higher serial.
     let theirs = signed_by_deputy(&room, Role::Admin, 7);
     put(&room, &pc, theirs.clone()).await;
-    let results = publish(app, id).await.unwrap();
+    let results = publish(app, id, true).await.unwrap();
     assert_eq!(results[0].error.as_deref(), Some("conflict"));
     let now = status(app, id).unwrap();
     assert_eq!(now.foreign.as_deref(), Some("Yordamchi"));
@@ -224,7 +224,7 @@ async fn conflicts() {
     send_waiting(app).await.unwrap();
     assert_eq!(stored(&room, &pc).await, Some(theirs));
 
-    let results = publish(app, id).await.unwrap();
+    let results = publish(app, id, true).await.unwrap();
     assert_eq!(results[0].error, None);
     let now = status(app, id).unwrap();
     assert_eq!((now.published_serial, now.foreign), (8, None));
@@ -277,7 +277,7 @@ async fn refused_documents_are_not_sent_again() {
     assert_eq!(base_serial(&room, &pc), 0);
 
     // A new publication ends the refusal.
-    let results = publish(app, id).await.unwrap();
+    let results = publish(app, id, true).await.unwrap();
     assert_eq!(results[0].error, None);
     assert_eq!(base_serial(&room, &pc), SERIAL_FIRST_MAX + 2);
     assert_eq!(shown(&room), (PcPolicy::Current, None));

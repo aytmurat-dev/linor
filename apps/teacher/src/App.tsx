@@ -11,9 +11,14 @@ import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
 import { showRoom, useStore } from "./store";
+import { dateText } from "./text";
+
+const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
   const { status, page, adminUnlocked, selectedRoom, openAdmin } = useStore();
+  const [now] = useState(Date.now);
+  const until = status?.permit_until_ms ?? null;
   return (
     <div className="flex h-full flex-col">
       {status?.backup_stale === true && (
@@ -24,6 +29,11 @@ function Main() {
         >
           {t("backup.stale")}
         </button>
+      )}
+      {until !== null && until - now < PERMIT_WARN_MS && (
+        <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          {t(until < now ? "permit.ended" : "permit.ends", { date: dateText(until) })}
+        </p>
       )}
       <div className="flex min-h-0 flex-1">
         <Sidebar />

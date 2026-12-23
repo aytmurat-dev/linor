@@ -151,7 +151,7 @@ async fn loading_a_package() {
     let mut again = App::open(&app.dir).unwrap();
     restore(&again);
     assert_eq!(push(&again, &ALL).err().unwrap().code, "admin_locked");
-    again.admin.unlock(KeyPair::generate().unwrap());
+    again.admin.unlock(Some(KeyPair::generate().unwrap()));
     // This build has another release key.
     assert!(status(&again).unwrap().package.is_none());
     again.release_pk = key.public().to_string();
@@ -317,7 +317,7 @@ async fn automatic_delivery() {
     std::fs::write(file, counters).unwrap();
     room.see(&pcs[2]);
     deliver(app, auto_jobs(app).unwrap()).await;
-    app.admin.unlock(KeyPair::generate().unwrap());
+    app.admin.unlock(Some(KeyPair::generate().unwrap()));
     let shown = status(app).unwrap();
     assert!(shown.rolled_back && !shown.auto && !shown.tested);
     assert_eq!(state(app, &pcs[2]), PcState::RolledBack);

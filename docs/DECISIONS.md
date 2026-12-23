@@ -181,6 +181,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.8.4 | ilova har 3 soniyada `move` yuboradi | `dy = 0` bo'lgan `wheel` yuboradi | takror `move` birgalikda boshqarishda sichqonchani o'quvchidan tortib oladi |
 | 7.9.2 | imtihon shabloni internet orqali `template_id` bilan yoqiladi | imtihon oynasidagi sozlama saqlangan andoza bilan bir xil bo'lsa, ilova uni o'zi `template_id` bilan yuboradi; ruxsat etilgan dasturlar va ovoz belgisi andozaga kirmaydi | `Layer`da bu ikki maydon yo'q, tanlash uchun alohida tugma ham kerak emas |
 | 7.9.2 | `duration_ms` = tanlangan davomiylik | kompyuter qayta ulanganda faqat qolgan vaqt yuboriladi | aks holda qayta ulangan kompyuterda cheklov imtihondan uzoqroq qoladi |
+| 8.1.3 | jadvalda har ruxsatnoma alohida qator | har o'qituvchiga bitta qator: eng yangi ruxsatnomasi | uzaytirilgan ruxsatnomaning eskisi ham ko'rinsa, qaysi biri amalda ekani chalkashadi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

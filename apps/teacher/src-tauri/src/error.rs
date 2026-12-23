@@ -1,5 +1,6 @@
 //! Errors shown to the person: a code for `error.<code>` and its parameters (1.8.13).
 
+use linor_core::proto::ErrCode;
 use linor_net::rpc::RpcError;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -71,6 +72,12 @@ internal_from!(
 impl From<RpcError> for AppError {
     fn from(e: RpcError) -> Self {
         match e {
+            // The person can do something about it.
+            RpcError::Remote {
+                code: ErrCode::Unauthorized,
+                msg,
+                ..
+            } if msg == "expired" => Self::new("permit_expired"),
             RpcError::Remote { code, msg, extra } => {
                 tracing::info!(code = code.as_str(), "agent: {msg}");
                 Self {

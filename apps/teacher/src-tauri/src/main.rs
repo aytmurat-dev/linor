@@ -42,6 +42,9 @@ mod lists;
 mod lists_tests;
 mod org;
 mod pace;
+mod permits;
+#[cfg(test)]
+mod permits_tests;
 mod policy;
 #[cfg(test)]
 mod policy_tests;
@@ -138,6 +141,14 @@ fn main() -> anyhow::Result<()> {
             commands::org_restore,
             commands::backup_export,
             commands::admin_unlock,
+            commands::admin_set_password,
+            commands::permit_ask,
+            commands::permit_join,
+            commands::permit_renew,
+            commands::permit_candidate,
+            commands::permit_issue,
+            commands::permit_extend,
+            commands::permit_list,
             commands::admin_lock,
             commands::room_list,
             commands::room_create,
@@ -183,6 +194,7 @@ fn main() -> anyhow::Result<()> {
             commands::policy_draft_set,
             commands::policy_import_rules,
             commands::policy_publish,
+            commands::policy_accept,
             commands::policy_status,
             commands::policy_copy_from,
             commands::layer_set,

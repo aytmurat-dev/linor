@@ -7,7 +7,7 @@ use crate::policy::new_draft;
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
 use linor_core::policy::base::PolicySettings;
-use linor_core::policy::Layer;
+use linor_core::policy::{BasePolicy, Layer};
 use linor_core::proto::EventRow;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -112,6 +112,8 @@ pub fn last_class_key(room_id: Uuid) -> String {
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
 pub const M_UPDATE_BAD: &str = "update_rolled_back";
+/// Password of a deputy administrator (8.1.6).
+pub const M_ADMIN_PW: &str = "admin_pw";
 const M_SCHEMA: &str = "schema_version";
 /// Serial of the last roster of this application (F.9).
 pub const M_ROSTER_SERIAL: &str = "roster_serial";
@@ -248,6 +250,17 @@ fn insert_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
     insert_policy(c, room.room_id, &new_draft())
 }
 
+fn update_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<usize> {
+    Ok(c.execute(
+        "UPDATE rooms SET name = ?2, doc = ?3 WHERE room_id = ?1",
+        params![
+            room.room_id.to_string(),
+            room.room_name,
+            serde_json::to_string(doc)?
+        ],
+    )?)
+}
+
 /// Every room has a draft.
 fn insert_policy(c: &Connection, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
     c.execute(
@@ -259,9 +272,14 @@ fn insert_policy(c: &Connection, room_id: Uuid, draft: &PolicySettings) -> Resul
 
 fn insert_my_permit(tx: &Connection, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
     tx.execute("UPDATE permits SET mine = 0", [])?;
-    tx.execute(
+    insert_permit(tx, permit, doc, true)
+}
+
+fn insert_permit(c: &Connection, permit: &PermitDoc, doc: &SignedDoc, mine: bool) -> Result<()> {
+    c.execute(
         "INSERT INTO permits (serial, holder_pk, holder_name, roles, rooms, not_before_ms,
-         not_after_ms, doc, mine) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1)",
+         not_after_ms, doc, mine) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT (serial) DO UPDATE SET mine = excluded.mine",
         params![
             permit.serial.to_string(),
             permit.holder_pk.as_str(),
@@ -271,6 +289,7 @@ fn insert_my_permit(tx: &Connection, permit: &PermitDoc, doc: &SignedDoc) -> Res
             permit.not_before_ms,
             permit.not_after_ms,
             serde_json::to_string(doc)?,
+            mine,
         ],
     )?;
     Ok(())
@@ -307,6 +326,21 @@ pub struct NewOrg<'a> {
     pub permit: (&'a PermitDoc, &'a SignedDoc),
     pub rooms: Vec<(RoomDoc, SignedDoc)>,
     pub agents: Vec<AgentRow>,
+}
+
+/// What a new permit of this application brings, in one transaction.
+pub struct NewPermit<'a> {
+    pub permit: (&'a PermitDoc, &'a SignedDoc),
+    /// Signed again with the permit.
+    pub templates: &'a [(Uuid, SignedDoc)],
+    pub rooms: &'a [(RoomDoc, SignedDoc)],
+    pub agents: &'a [AgentRow],
+}
+
+pub struct PermitRow {
+    pub permit: PermitDoc,
+    pub mine: bool,
+    pub revoked: bool,
 }
 
 impl Db {
@@ -452,18 +486,14 @@ impl Db {
         Ok(tx.commit()?)
     }
 
-    /// Replaces the permit of this application after its holder changed the name. The
-    /// templates signed with it go to every computer again.
-    pub fn replace_my_permit(
-        &self,
-        permit: &PermitDoc,
-        doc: &SignedDoc,
-        templates: &[(Uuid, SignedDoc)],
-    ) -> Result<()> {
+    /// Replaces the permit of this application. The templates signed with it go to every
+    /// computer again.
+    pub fn replace_my_permit(&self, new: &NewPermit) -> Result<()> {
+        let (permit, doc) = new.permit;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         insert_my_permit(&tx, permit, doc)?;
-        for (id, doc) in templates {
+        for (id, doc) in new.templates {
             tx.execute(
                 "UPDATE templates SET doc = ?2, updated_ms = MAX(?3, updated_ms + 1)
                  WHERE template_id = ?1",
@@ -471,8 +501,56 @@ impl Db {
             )?;
         }
         tx.execute("DELETE FROM template_sync", [])?;
+        for (room, doc) in new.rooms {
+            if update_room(&tx, room, doc)? == 0 {
+                insert_room(&tx, room, doc)?;
+            }
+        }
+        for a in new.agents {
+            tx.execute(
+                "INSERT INTO agents (agent_pk, room_id, pc_name, state) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (agent_pk) DO UPDATE SET
+                 base_serial = CASE WHEN room_id = excluded.room_id THEN base_serial ELSE 0 END,
+                 room_id = excluded.room_id, pc_name = excluded.pc_name, state = excluded.state",
+                params![
+                    a.agent_pk.as_str(),
+                    a.room_id.to_string(),
+                    a.pc_name,
+                    a.state
+                ],
+            )?;
+        }
         set_meta(&tx, M_MY_NAME, &permit.holder_name)?;
         Ok(tx.commit()?)
+    }
+
+    pub fn insert_permit(&self, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
+        insert_permit(&self.conn(), permit, doc, false)
+    }
+
+    pub fn delete_permit(&self, serial: Uuid) -> Result<()> {
+        let sql = "DELETE FROM permits WHERE serial = ?1";
+        self.conn().execute(sql, [serial.to_string()])?;
+        Ok(())
+    }
+
+    /// In the order in which they were issued.
+    pub fn permits(&self) -> Result<Vec<PermitRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT doc, mine, revoked FROM permits ORDER BY rowid")?;
+        let rows = stmt.query_map([], |row| {
+            let doc: SignedDoc = text(row, 0, |s| serde_json::from_str(s))?;
+            Ok((doc, row.get(1)?, row.get(2)?))
+        })?;
+        rows.map(|row| {
+            let (doc, mine, revoked) = row?;
+            Ok(PermitRow {
+                permit: doc.payload()?,
+                mine,
+                revoked,
+            })
+        })
+        .collect()
     }
 
     /// The permit of this application.
@@ -519,14 +597,7 @@ impl Db {
     }
 
     pub fn update_room(&self, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
-        self.conn().execute(
-            "UPDATE rooms SET name = ?2, doc = ?3 WHERE room_id = ?1",
-            params![
-                room.room_id.to_string(),
-                room.room_name,
-                serde_json::to_string(doc)?
-            ],
-        )?;
+        update_room(&self.conn(), room, doc)?;
         Ok(())
     }
 
@@ -795,6 +866,20 @@ impl Db {
                 serde_json::to_string(doc)?
             ],
         )?;
+        Ok(())
+    }
+
+    /// The policy of another administrator becomes ours, also as the draft (8.1.7).
+    pub fn adopt_policy(&self, policy: &BasePolicy, doc: &SignedDoc) -> Result<()> {
+        self.set_draft(policy.room_id, &policy.settings)?;
+        self.set_published(policy.room_id, policy.serial, doc)?;
+        // It is not foreign any more.
+        let keys = [
+            foreign_key(policy.room_id),
+            foreign_name_key(policy.room_id),
+        ];
+        self.conn()
+            .execute("DELETE FROM meta WHERE key IN (?1, ?2)", keys)?;
         Ok(())
     }
 

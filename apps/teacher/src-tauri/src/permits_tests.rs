@@ -1,0 +1,265 @@
+//! Permits of other teachers and deputy administrators (8.1).
+
+use crate::app::App;
+use crate::error::Result;
+use crate::lesson_tests::Room;
+use crate::permits::{self, Candidate, IssueArgs, PermitState};
+use crate::policy::{self, accept_elsewhere, publish, published};
+use crate::testing::TempDir;
+use crate::{agents, lesson, org, rooms};
+use linor_core::crypto::KeyPair;
+use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::permit::check_admin_signed;
+use linor_core::policy::base::PolicySettings;
+use linor_core::time::now_ms;
+use serde_json::{json, Value};
+use std::path::Path;
+use uuid::Uuid;
+
+const DAY: i64 = 86_400_000;
+
+fn new_app(dir: &TempDir) -> App {
+    App::open(dir.path()).unwrap()
+}
+
+fn args(candidate: &Candidate, rooms: Option<Vec<Uuid>>, admin: bool) -> IssueArgs {
+    IssueArgs {
+        teacher_pk: candidate.teacher_pk.clone(),
+        name: candidate.name.clone(),
+        rooms,
+        admin,
+        not_before_ms: now_ms() - DAY,
+        not_after_ms: now_ms() + 365 * DAY,
+    }
+}
+
+fn change(path: &Path, edit: impl FnOnce(&mut Value)) {
+    let mut json: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    edit(&mut json);
+    std::fs::write(path, json.to_string()).unwrap();
+}
+
+/// Gives `app` a permit for the rooms of `owner`.
+pub fn enter(owner: &App, app: &App, dir: &TempDir, name: &str, admin: bool) {
+    let (ask, permit) = (
+        dir.path().join("a.lnrteacher"),
+        dir.path().join("a.lnrpermit"),
+    );
+    permits::ask(app, name, &ask).unwrap();
+    let candidate = permits::candidate(owner, &ask).unwrap();
+    permits::issue(owner, &args(&candidate, None, admin), &permit).unwrap();
+    permits::join(app, &permit).unwrap();
+}
+
+#[test]
+fn both_files() {
+    let (dir, dir2, dir3) = (TempDir::new(), TempDir::new(), TempDir::new());
+    let (owner, app) = (new_app(&dir), new_app(&dir2));
+    org::create(&owner, "Maktab", "Ega", "password1").unwrap();
+    let known = rooms::create(&owner, "9-xona").unwrap();
+    rooms::create(&owner, "10-xona").unwrap();
+    let pc = KeyPair::generate().unwrap().public();
+    owner.db.insert_agent(&pc, known, "PC-1", "active").unwrap();
+    let waiting = KeyPair::generate().unwrap().public();
+    owner
+        .db
+        .insert_agent(&waiting, known, "X", "pending")
+        .unwrap();
+
+    let ask = dir.path().join("a.lnrteacher");
+    assert!(!permits::joining(&app).unwrap());
+    permits::ask(&app, " Karim ", &ask).unwrap();
+    assert!(permits::joining(&app).unwrap());
+    let karim = permits::candidate(&owner, &ask).unwrap();
+    assert_eq!(karim.name, "Karim");
+    assert!(app.teacher.public().as_str().starts_with(&karim.code) && karim.code.len() == 8);
+
+    let file = dir.path().join("a.lnrpermit");
+    let code = |r: Result<()>| r.unwrap_err().code;
+    let mut wrong = args(&karim, Some(vec![]), false);
+    assert_eq!(code(permits::issue(&owner, &wrong, &file)), "bad_request");
+    wrong.rooms = Some(vec![Uuid::new_v4()]);
+    assert_eq!(
+        code(permits::issue(&owner, &wrong, &file)),
+        "permit_no_rooms"
+    );
+    let nowhere = dir.path().join("no").join("a.lnrpermit");
+    let one = args(&karim, Some(vec![known]), false);
+    assert_eq!(code(permits::issue(&owner, &one, &nowhere)), "file");
+    assert_eq!(permits::list(&owner).unwrap().len(), 1);
+    permits::issue(&owner, &one, &file).unwrap();
+    let list = permits::list(&owner).unwrap();
+    assert!(list[0].mine && list[0].rooms.is_none());
+    assert_eq!(list[1].rooms, Some(vec!["9-xona".to_owned()]));
+    assert_eq!((list[1].state, list[1].admin), (PermitState::Active, false));
+    assert_eq!(owner.db.audit_actions(), ["permit_issue"]);
+
+    // A file for somebody else, and damaged ones.
+    let other = new_app(&dir3);
+    assert_eq!(code(permits::join(&other, &file)), "permit_not_mine");
+    let good = std::fs::read(&file).unwrap();
+    let stranger = KeyPair::generate().unwrap();
+    let mut room = owner.db.room(known).unwrap().doc.verified_room().unwrap();
+    room.org_pk = stranger.public();
+    let foreign = sign_doc(DocKind::Room, &room, &stranger, None).unwrap();
+    let denied = owner
+        .db
+        .rooms()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.room_id != known);
+    let denied = denied.unwrap().doc;
+    type Edit = Box<dyn FnOnce(&mut Value)>;
+    let edits: Vec<Edit> = vec![
+        Box::new(|j| j["v"] = json!(2)),
+        Box::new(|j| j["rooms"] = json!([])),
+        Box::new(|j| j["permit"]["sig"] = j["rooms"][0]["sig"].clone()),
+        Box::new(|j| j["rooms"][0]["sig"] = j["permit"]["sig"].clone()),
+        Box::new(move |j| j["rooms"][0] = serde_json::to_value(foreign).unwrap()),
+        Box::new(move |j| j["rooms"][0] = serde_json::to_value(denied).unwrap()),
+        Box::new(|j| j["rooms"] = json!([j["rooms"][0], j["rooms"][0]])),
+        Box::new(|j| j["agents"][0]["room_id"] = json!(Uuid::new_v4())),
+        Box::new(|j| j["agents"][0]["pc_name"] = json!("a\nb")),
+    ];
+    for (n, edit) in edits.into_iter().enumerate() {
+        std::fs::write(&file, &good).unwrap();
+        change(&file, edit);
+        assert_eq!(code(permits::join(&app, &file)), "bad_permit_file", "{n}");
+    }
+    let signed = |not_after_ms| {
+        let mut permit: PermitDoc = serde_json::from_slice::<Value>(&good)
+            .and_then(|j| serde_json::from_value::<SignedDoc>(j["permit"].clone()))
+            .unwrap()
+            .payload()
+            .unwrap();
+        permit.not_after_ms = not_after_ms;
+        let org = owner.admin.key().unwrap();
+        serde_json::to_value(sign_doc(DocKind::Permit, &permit, &org, None).unwrap()).unwrap()
+    };
+    std::fs::write(&file, &good).unwrap();
+    change(&file, |j| j["permit"] = signed(now_ms() - DAY));
+    assert_eq!(code(permits::join(&app, &file)), "permit_expired");
+    assert!(app.org_pk().unwrap().is_none());
+
+    std::fs::write(&file, &good).unwrap();
+    permits::join(&app, &file).unwrap();
+    assert_eq!(app.org_pk().unwrap(), owner.org_pk().unwrap());
+    let rows = app.db.rooms().unwrap();
+    assert!(rows.len() == 1 && rows[0].room_id == known);
+    let pcs = app.db.agents().unwrap();
+    assert!(pcs.len() == 1 && pcs[0].agent_pk == pc && pcs[0].state == "active");
+    assert_eq!(code(permits::join(&app, &file)), "already_configured");
+    assert_eq!(org::access(&app).unwrap(), org::Access::None);
+    assert_eq!(
+        org::unlock(&app, "password1").unwrap_err().code,
+        "forbidden"
+    );
+
+    // One year more, now with a new computer.
+    let new = KeyPair::generate().unwrap().public();
+    owner
+        .db
+        .insert_agent(&new, known, "PC-2", "active")
+        .unwrap();
+    rooms::rename(&owner, known, "9-A").unwrap();
+    permits::extend(&owner, list[1].serial, &file).unwrap();
+    permits::renew(&app, &file).unwrap();
+    permits::renew(&app, &file).unwrap();
+    assert_eq!(app.db.rooms().unwrap()[0].name, "9-A");
+    assert_eq!(app.db.agents().unwrap().len(), 2);
+    let again = permits::list(&owner).unwrap();
+    assert!(again.len() == 2 && again[1].serial != list[1].serial);
+    let mine = app.db.my_permit().unwrap().unwrap();
+    assert_eq!(mine.payload::<PermitDoc>().unwrap().serial, again[1].serial);
+
+    let stranger = new_app(&dir3);
+    org::create(&stranger, "B", "T", "password1").unwrap();
+    let room = rooms::create(&stranger, "B").unwrap();
+    permits::issue(&stranger, &args(&karim, Some(vec![room]), false), &file).unwrap();
+    assert_eq!(code(permits::renew(&app, &file)), "permit_other_org");
+}
+
+#[test]
+fn password_of_a_deputy() {
+    let (dir, dir2) = (TempDir::new(), TempDir::new());
+    let (owner, app) = (new_app(&dir), new_app(&dir2));
+    org::create(&owner, "O", "Ega", "password1").unwrap();
+    assert_eq!(org::access(&owner).unwrap(), org::Access::Owner);
+    rooms::create(&owner, "R").unwrap();
+    enter(&owner, &app, &dir, "Yordamchi", true);
+    assert_eq!(org::access(&app).unwrap(), org::Access::Deputy);
+
+    let code = |r: Result<()>| r.unwrap_err().code;
+    assert_eq!(code(org::unlock(&app, "")), "no_password");
+    assert_eq!(code(org::set_password(&app, "short")), "weak_password");
+    assert_eq!(code(org::set_password(&owner, "password2")), "bad_request");
+    org::set_password(&app, "password2").unwrap();
+    assert!(app.admin.is_unlocked());
+    // Set once: whoever sits here later cannot replace it.
+    assert_eq!(code(org::set_password(&app, "password3")), "bad_request");
+    app.admin.lock();
+    assert_eq!(code(org::unlock(&app, "password3")), "wrong_password");
+    org::unlock(&app, "password2").unwrap();
+    // The sheets of the organization stay closed.
+    let refused = rooms::create(&app, "X").unwrap_err();
+    assert_eq!(refused.code, "org_key_needed");
+    assert_eq!(permits::list(&app).unwrap_err().code, "org_key_needed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deputy_approves_and_publishes() {
+    let room = Room::new().await;
+    let id = room.room_id;
+    let pc = room.add("PC-01").await;
+    let deputy = room.other("Yordamchi", true).await;
+    org::set_password(&deputy.app, "password2").unwrap();
+    deputy.see(&pc);
+
+    let mut settings = PolicySettings::default();
+    settings.lesson.may_dev_mode = true;
+    policy::set_draft(&deputy.app, id, &settings).unwrap();
+    let done = publish(&deputy.app, id, false).await.unwrap();
+    assert_eq!(done[0].error, None);
+    let doc = deputy.app.db.policy(id).unwrap().published.unwrap().doc;
+    let org_pk = room.app.org_pk().unwrap().unwrap();
+    assert_ne!(doc.signer, org_pk);
+    check_admin_signed(&doc, &org_pk, now_ms(), &[]).unwrap();
+    agents::rename(&deputy.app, &pc.pk, "PC-07").await.unwrap();
+
+    // The owner is told about it before the own rules go out, and takes them.
+    let refused = publish(&room.app, id, false).await.unwrap_err();
+    assert_eq!(refused.code, "policy_changed_elsewhere");
+    assert_eq!(refused.params["name"], "Yordamchi");
+    assert_eq!(refused.params["can_accept"], true);
+    assert_eq!(room.app.db.policy(id).unwrap().published, None);
+    accept_elsewhere(&room.app, id).unwrap();
+    let ours = published(&room.app, id).unwrap().unwrap();
+    assert!(ours.settings.lesson.may_dev_mode && ours.serial == 1);
+    assert_eq!(room.app.db.policy(id).unwrap().draft, settings);
+    let now = policy::status(&room.app, id).unwrap();
+    assert!(!now.unpublished && now.foreign.is_none());
+    let nothing = accept_elsewhere(&room.app, id).unwrap_err();
+    assert_eq!(nothing.code, "not_found");
+
+    // Now the owner publishes, and the deputy insists.
+    assert_eq!(publish(&room.app, id, false).await.unwrap()[0].error, None);
+    policy::set_draft(&deputy.app, id, &PolicySettings::default()).unwrap();
+    let refused = publish(&deputy.app, id, false).await.unwrap_err();
+    assert_eq!(refused.params["name"], "O");
+    assert_eq!(publish(&deputy.app, id, true).await.unwrap()[0].error, None);
+    assert_eq!(published(&deputy.app, id).unwrap().unwrap().serial, 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_teacher_runs_a_lesson() {
+    let room = Room::new().await;
+    let pc = room.add("PC-01").await;
+    let teacher = room.other("Karim", false).await;
+    teacher.see(&pc);
+    teacher.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(&teacher.app, room.room_id, None)
+        .await
+        .unwrap();
+    let owner = pc.app.inner().lesson.as_ref().map(|l| l.owner_name.clone());
+    assert_eq!(owner.as_deref(), Some("Karim"));
+}

@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { useStore } from "../store";
+import { status } from "../testing";
 import { Wizard } from "./Wizard";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn(), open: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
-const { save } = await import("@tauri-apps/plugin-dialog");
+const { open, save } = await import("@tauri-apps/plugin-dialog");
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -48,4 +50,31 @@ test("forms are checked and the backup cannot be skipped", async () => {
   fireEvent.click(next());
   expect(await screen.findByLabelText("Xona nomi")).toBeInTheDocument();
   expect(next()).toBeDisabled();
+});
+
+test("joining with a permit goes on after a restart", async () => {
+  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockResolvedValue(undefined);
+  useStore.setState({ status: status({ configured: false, access: "none" }) });
+  const done = vi.fn();
+  const first = render(<Wizard onDone={done} />);
+  fireEvent.click(screen.getByRole("button", { name: /Ruxsatnoma bilan/ }));
+  type("Ismingiz", "Karim");
+  vi.mocked(save).mockResolvedValueOnce("E:\\Karim.lnrteacher");
+  fireEvent.click(screen.getByRole("button", { name: "So'rov faylini saqlash" }));
+  expect(await screen.findByText("0a1b2c3d")).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("permit_ask", { name: "Karim", path: "E:\\Karim.lnrteacher" });
+  first.unmount();
+
+  useStore.setState({ status: status({ configured: false, access: "none", joining: true }) });
+  render(<Wizard onDone={done} />);
+  const load = screen.getByRole("button", { name: "Ruxsatnomani yuklash" });
+  vi.mocked(open).mockResolvedValueOnce(null);
+  fireEvent.click(load);
+  await waitFor(() => expect(load).toBeEnabled());
+  expect(done).not.toHaveBeenCalled();
+  vi.mocked(open).mockResolvedValueOnce("E:\\k.lnrpermit");
+  fireEvent.click(load);
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(invoke).toHaveBeenCalledWith("permit_join", { path: "E:\\k.lnrpermit" });
 });

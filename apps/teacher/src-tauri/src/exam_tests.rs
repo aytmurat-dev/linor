@@ -28,7 +28,10 @@ async fn publish(room: &Room, may_allowlist: bool) {
     let mut settings = PolicySettings::default();
     settings.lesson.may_allowlist = may_allowlist;
     policy::set_draft(&room.app, room.room_id, &settings).unwrap();
-    for result in policy::publish(&room.app, room.room_id).await.unwrap() {
+    for result in policy::publish(&room.app, room.room_id, true)
+        .await
+        .unwrap()
+    {
         assert_eq!(result.error, None);
     }
 }

@@ -47,9 +47,11 @@ export function Sidebar() {
         <Item current={page === "reports"} onClick={openReports}>
           {t("report.title")}
         </Item>
-        <Item current={page === "admin"} onClick={openAdmin}>
-          {t("admin.title")}
-        </Item>
+        {status?.access !== "none" && (
+          <Item current={page === "admin"} onClick={openAdmin}>
+            {t("admin.title")}
+          </Item>
+        )}
         <Item current={false} onClick={() => setSettings(true)}>
           {t("settings.title")}
         </Item>

@@ -1,7 +1,8 @@
-import { type Lang, LANGS, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
+import { Button, type Lang, LANGS, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
+import { dateText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
 
 const LANG_NAMES: Record<Lang, TextKey> = {
@@ -16,7 +17,8 @@ const wrong = (speed: string) =>
   speed !== "" && !(/^\d{1,4}$/.test(speed) && +speed >= 1 && +speed <= 1000);
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
-  const { settings, run, refresh } = useStore();
+  const { settings, status, run, refresh, notify } = useStore();
+  const owner = status?.access === "owner";
   const [lang, setLang] = useState(settings.lang);
   const [name, setName] = useState(settings.my_name);
 
@@ -35,6 +37,16 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       await refresh();
     });
   };
+
+  const renew = () =>
+    run(async () => {
+      const path = await api.choosePermitFile();
+      if (path === null) return;
+      await api.permitRenew(path);
+      onClose();
+      await refresh();
+      notify(t("settings.permit_renewed"));
+    });
 
   return (
     <ConfirmModal
@@ -56,8 +68,21 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         value={name}
         onChange={setName}
         maxLength={60}
-        hint={t("settings.my_name_locked")}
+        disabled={!owner}
+        hint={t(owner ? "settings.my_name_locked" : "settings.my_name_permit")}
       />
+      {!owner && (
+        <div className="mt-3 flex items-center gap-3">
+          <Button kind="secondary" onClick={() => void renew()}>
+            {t("settings.permit_renew")}
+          </Button>
+          {typeof status?.permit_until_ms === "number" && (
+            <span className="text-muted">
+              {t("settings.permit_until", { date: dateText(status.permit_until_ms) })}
+            </span>
+          )}
+        </div>
+      )}
       <TextField
         className="mt-3"
         label={t("settings.demo_mbps")}

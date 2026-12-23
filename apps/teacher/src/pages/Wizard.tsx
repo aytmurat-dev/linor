@@ -2,12 +2,11 @@ import { Button, Card, t, TextField } from "@linor/ui-kit";
 import { useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
+import { MIN_PASSWORD } from "../components/PasswordModal";
 import { RoomPackage } from "../components/RoomPackage";
 import { useStore } from "../store";
 
-const MIN_PASSWORD = 8;
-
-type Step = "choose" | "create" | "restore" | "backup" | "room" | "package";
+type Step = "choose" | "create" | "ask" | "join" | "restore" | "backup" | "room" | "package";
 
 function Form({ title, action, disabled, onSubmit, onBack, children }: {
   title: string;
@@ -110,6 +109,47 @@ function RestoreForm({ onDone, onBack }: { onDone: () => void; onBack: () => voi
   );
 }
 
+/** The request goes to the administrator as a file. */
+function AskForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const { settings, run } = useStore();
+  const [name, setName] = useState(settings.my_name);
+  const ask = () =>
+    run(async () => {
+      const path = await api.chooseTeacherTarget(name.trim());
+      if (path === null) return;
+      await api.permitAsk(name, path);
+      onDone();
+    });
+  return (
+    <Form title={t("wizard.join")} action={t("wizard.ask_save")} disabled={name.trim() === ""} onSubmit={ask} onBack={onBack}>
+      <TextField label={t("wizard.my_name")} value={name} onChange={setName} maxLength={60} autoFocus />
+      <p className="text-muted">{t("wizard.ask_help")}</p>
+    </Form>
+  );
+}
+
+function JoinForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+  const { status, run } = useStore();
+  const join = async () => {
+    let joined = false;
+    const ok = await run(async () => {
+      const path = await api.choosePermitFile();
+      if (path === null) return;
+      await api.permitJoin(path);
+      joined = true;
+    });
+    if (ok && joined) onDone();
+  };
+  return (
+    <Form title={t("wizard.join")} action={t("wizard.join_load")} disabled={false} onSubmit={join} onBack={onBack}>
+      <p>{t("wizard.join_help")}</p>
+      <p>
+        {t("wizard.key_code")} <strong className="font-mono text-base select-text">{status?.key_code}</strong>
+      </p>
+    </Form>
+  );
+}
+
 function BackupStep({ onDone }: { onDone: () => void }) {
   const [saved, setSaved] = useState(false);
   return (
@@ -158,7 +198,8 @@ function Choice({ title, help, onClick }: { title: string; help: string; onClick
 
 /** First start: the organization, its backup and the first room. */
 export function Wizard({ onDone }: { onDone: () => void }) {
-  const [step, setStep] = useState<Step>("choose");
+  // The request was written at an earlier start: now the answer is awaited.
+  const [step, setStep] = useState<Step>(() => (useStore.getState().status?.joining ? "join" : "choose"));
   const [room, setRoom] = useState<{ id: string; name: string }>();
   const back = () => setStep("choose");
   return (
@@ -169,10 +210,13 @@ export function Wizard({ onDone }: { onDone: () => void }) {
           <div className="space-y-3">
             <Choice title={t("wizard.create")} help={t("wizard.create_help")} onClick={() => setStep("create")} />
             <Choice title={t("wizard.restore")} help={t("wizard.restore_help")} onClick={() => setStep("restore")} />
+            <Choice title={t("wizard.join")} help={t("wizard.join_choice")} onClick={() => setStep("ask")} />
           </div>
         )}
         {step === "create" && <CreateForm onDone={() => setStep("backup")} onBack={back} />}
         {step === "restore" && <RestoreForm onDone={onDone} onBack={back} />}
+        {step === "ask" && <AskForm onDone={() => setStep("join")} onBack={back} />}
+        {step === "join" && <JoinForm onDone={onDone} onBack={() => setStep("ask")} />}
         {step === "backup" && <BackupStep onDone={() => setStep("room")} />}
         {step === "room" && (
           <RoomStep

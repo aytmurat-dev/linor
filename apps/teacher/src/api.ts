@@ -32,6 +32,15 @@ export interface AppError {
 
 export interface Status {
   configured: boolean;
+  /** The request for a permit was written; the permit is awaited. */
+  joining: boolean;
+  /** First characters of the key of this application. */
+  key_code: string;
+  /** What this application may do in the administration section. */
+  access: "owner" | "deputy" | "none";
+  /** A deputy administrator has to choose a password first. */
+  needs_password: boolean;
+  permit_until_ms: number | null;
   org_name: string | null;
   version: string;
   admin_unlocked: boolean;
@@ -367,6 +376,47 @@ export const orgRestore = (path: string, password: string, myName: string) =>
 export const backupExport = (path: string) => invoke<void>("backup_export", { path });
 export const adminUnlock = (password: string) => invoke<void>("admin_unlock", { password });
 export const adminLock = () => invoke<void>("admin_lock");
+export const adminSetPassword = (password: string) => invoke<void>("admin_set_password", { password });
+
+/** What the administrator compares with the new teacher. */
+export interface Candidate {
+  teacher_pk: string;
+  name: string;
+  code: string;
+}
+
+export interface IssueArgs {
+  teacher_pk: string;
+  name: string;
+  /** null: every room. */
+  rooms: string[] | null;
+  /** Also a deputy administrator. */
+  admin: boolean;
+  not_before_ms: number;
+  not_after_ms: number;
+}
+
+/** The newest permit of a teacher. */
+export interface PermitInfo {
+  serial: string;
+  name: string;
+  code: string;
+  admin: boolean;
+  /** Names; null: every room. */
+  rooms: string[] | null;
+  not_before_ms: number;
+  not_after_ms: number;
+  state: "active" | "future" | "expired" | "revoked";
+  mine: boolean;
+}
+
+export const permitAsk = (name: string, path: string) => invoke<void>("permit_ask", { name, path });
+export const permitJoin = (path: string) => invoke<void>("permit_join", { path });
+export const permitRenew = (path: string) => invoke<void>("permit_renew", { path });
+export const permitCandidate = (path: string) => invoke<Candidate>("permit_candidate", { path });
+export const permitIssue = (args: IssueArgs, path: string) => invoke<void>("permit_issue", { args, path });
+export const permitExtend = (serial: string, path: string) => invoke<void>("permit_extend", { serial, path });
+export const permitList = () => invoke<PermitInfo[]>("permit_list");
 export const roomList = () => invoke<Room[]>("room_list");
 export const roomCreate = (name: string) => invoke<string>("room_create", { name });
 export const roomRename = (roomId: string, name: string) =>
@@ -702,8 +752,11 @@ export const policyDraftSet = (roomId: string, draft: PolicyDraft) =>
   invoke<void>("policy_draft_set", { roomId, draft });
 export const policyImportRules = (path: string, list: RuleList, existing: string[]) =>
   invoke<Imported>("policy_import_rules", { path, list, existing });
-export const policyPublish = (roomId: string) =>
-  invoke<ActionResult[]>("policy_publish", { roomId });
+/** Without `force` it fails when another administrator was faster. */
+export const policyPublish = (roomId: string, force: boolean) =>
+  invoke<ActionResult[]>("policy_publish", { roomId, force });
+/** Takes the policy that stopped the last publication. */
+export const policyAccept = (roomId: string) => invoke<void>("policy_accept", { roomId });
 export const policyStatus = (roomId: string) => invoke<PolicyStatus>("policy_status", { roomId });
 export const policyCopyFrom = (roomId: string, fromRoomId: string) =>
   invoke<void>("policy_copy_from", { roomId, fromRoomId });
@@ -746,13 +799,22 @@ export const chooseBackupTarget = () =>
 export const chooseBackupSource = () =>
   open({ filters: [{ name: BACKUP.ext, extensions: [BACKUP.ext] }] });
 
-/** File name for a room package; characters that Windows forbids are replaced. */
-export function packageName(room: string): string {
-  return `${room.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "")}.lnrroom`;
-}
+/** Characters that Windows forbids in a file name are replaced. */
+const fileName = (name: string, ext: string) =>
+  `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "")}.${ext}`;
 
-export const chooseRoomTarget = (room: string) =>
-  save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });
+const saveAs = (name: string, ext: string) =>
+  save({ defaultPath: fileName(name, ext), filters: [{ name: ext, extensions: [ext] }] });
+const openOnly = (ext: string) => open({ filters: [{ name: ext, extensions: [ext] }] });
+
+export const chooseTeacherTarget = (name: string) => saveAs(name, "lnrteacher");
+export const chooseTeacherFile = () => openOnly("lnrteacher");
+export const choosePermitTarget = (name: string) => saveAs(name, "lnrpermit");
+export const choosePermitFile = () => openOnly("lnrpermit");
+
+export const packageName = (room: string) => fileName(room, "lnrroom");
+
+export const chooseRoomTarget = (room: string) => saveAs(room, "lnrroom");
 
 export const chooseReportTarget = (name: string) =>
   save({ defaultPath: `${name.replace(/[<>:"/\\|?*]/g, "_")}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
@@ -760,4 +822,4 @@ export const chooseReportTarget = (name: string) =>
 export const chooseRuleFile = () => open({});
 export const chooseCsv = () => open({ filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });
 export const choosePackage = () =>
-  open({ filters: [{ name: "lnrpkg", extensions: ["lnrpkg"] }] });
+  openOnly("lnrpkg");

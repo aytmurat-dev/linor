@@ -169,7 +169,7 @@ fn clean(dir: &Path, keep: Option<&Path>) {
 
 /// Takes a package chosen by the administrator. The old one stays when the new one is bad.
 pub fn load(app: &App, source: &Path) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     let _loading = lock(&app.update.loading);
     let size = std::fs::metadata(source).map_err(AppError::file)?.len();
     if size > UPDATE_MAX_BYTES {
@@ -405,7 +405,7 @@ fn check_tested(app: &App) -> Result<()> {
 }
 
 pub fn set_auto(app: &App, on: bool) -> Result<()> {
-    app.admin.key()?;
+    app.admin.touch()?;
     if on {
         check_tested(app)?;
     }
@@ -464,7 +464,7 @@ fn claim(app: &App, wanted: impl Fn(&Pk, Option<&Progress>) -> bool) -> Result<V
 
 /// Starts a delivery by hand; `deliver` runs it.
 pub fn push(app: &App, targets: &Targets) -> Result<Vec<Job>> {
-    app.admin.key()?;
+    app.admin.touch()?;
     match targets {
         Targets::Some(pks) if pks.len() <= 1 => claim(app, |pk, _| pks.contains(pk)),
         Targets::Some(pks) => {

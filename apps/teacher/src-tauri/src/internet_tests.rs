@@ -114,7 +114,7 @@ async fn a_lesson_moves_between_the_networks() {
     // The administration needs the local network.
     assert_eq!(code(app.engine.address(&pc.pk)), "lan_only");
     // Nobody hears of a new policy silently: the person sees the reason.
-    let published = policy::publish(app, room.room_id).await.unwrap();
+    let published = policy::publish(app, room.room_id, true).await.unwrap();
     assert_eq!(published[0].error.as_deref(), Some("lan_only"));
     let status = policy::status(app, room.room_id).unwrap();
     assert_eq!(status.pcs[0].error.as_deref(), Some("lan_only"));

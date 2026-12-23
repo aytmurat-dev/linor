@@ -1,5 +1,19 @@
 // Sample data for the tests.
-import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyOptions, PolicyStatus, Rights, RoomSnapshot, UpdateStatus } from "./api";
+import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyOptions, PolicyStatus, Rights, RoomSnapshot, Status, UpdateStatus } from "./api";
+
+export const status = (over: Partial<Status> = {}): Status => ({
+  configured: true,
+  joining: false,
+  key_code: "0a1b2c3d",
+  access: "owner",
+  needs_password: false,
+  permit_until_ms: null,
+  org_name: "Maktab",
+  version: "0.8.0",
+  admin_unlocked: false,
+  backup_stale: false,
+  ...over,
+});
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",

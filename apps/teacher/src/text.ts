@@ -30,10 +30,12 @@ export function clock(ms: number): string {
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(":");
 }
 
-export function dateTime(ms: number): string {
+export function dateText(ms: number): string {
   const d = new Date(ms);
-  return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${clock(ms)}`;
+  return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
+
+export const dateTime = (ms: number): string => `${dateText(ms)} ${clock(ms)}`;
 
 /** `A`, `B` and so on. */
 export const letter = (option: number): string => String.fromCharCode(65 + option);

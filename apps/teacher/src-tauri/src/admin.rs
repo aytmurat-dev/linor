@@ -12,8 +12,10 @@ const IDLE: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Default)]
 struct Inner {
-    /// The key wipes its seed when it is dropped.
-    org: Option<(KeyPair, Instant)>,
+    /// Time of the last use while the section is open.
+    used: Option<Instant>,
+    /// Not known to a deputy administrator. The key wipes its seed when it is dropped.
+    org: Option<KeyPair>,
     failures: u32,
     wait_until: Option<Instant>,
 }
@@ -43,14 +45,15 @@ impl Admin {
 
     /// Opens a key file. Failures are counted for every file together. Slow: about a second.
     pub fn open(&self, file: &OrgKeyFile, password: &str) -> Result<KeyPair> {
-        self.open_at(file, password, Instant::now())
+        self.attempt(Instant::now(), || file.decrypt(password))
     }
 
-    fn open_at(&self, file: &OrgKeyFile, password: &str, now: Instant) -> Result<KeyPair> {
+    /// Runs a check of a password, unless there were too many wrong ones.
+    pub fn attempt<T>(&self, now: Instant, check: impl FnOnce() -> Result<T>) -> Result<T> {
         // The lock is held during the check, so parallel calls cannot get extra attempts.
         let mut inner = self.inner();
         Self::check_wait(&mut inner, now)?;
-        let result = file.decrypt(password);
+        let result = check();
         match &result {
             Ok(_) => inner.failures = 0,
             Err(e) if e.code == "wrong_password" => {
@@ -64,30 +67,42 @@ impl Admin {
         result
     }
 
-    pub fn unlock(&self, org: KeyPair) {
-        self.inner().org = Some((org, Instant::now()));
+    /// `None`: a deputy administrator, who signs with the own key and permit (8.1.6).
+    pub fn unlock(&self, org: Option<KeyPair>) {
+        let mut inner = self.inner();
+        inner.org = org;
+        inner.used = Some(Instant::now());
     }
 
     pub fn lock(&self) {
-        self.inner().org = None;
+        let mut inner = self.inner();
+        inner.org = None;
+        inner.used = None;
     }
 
     pub fn is_unlocked(&self) -> bool {
-        self.inner().org.is_some()
+        self.inner().used.is_some()
     }
 
-    /// The organization key; every use restarts the idle time.
-    pub fn key(&self) -> Result<KeyPair> {
-        match self.inner().org.as_mut() {
-            Some((key, used)) => {
+    /// Every use restarts the idle time.
+    pub fn touch(&self) -> Result<()> {
+        match self.inner().used.as_mut() {
+            Some(used) => {
                 *used = Instant::now();
-                Ok(key.clone())
+                Ok(())
             }
             None => Err(AppError::new("admin_locked")),
         }
     }
 
-    /// Like [`Admin::key`] for pages that only look: does not count as a use.
+    /// The organization key, for what only its owner may do.
+    pub fn key(&self) -> Result<KeyPair> {
+        self.touch()?;
+        let org = self.inner().org.clone();
+        org.ok_or_else(|| AppError::new("org_key_needed"))
+    }
+
+    /// Like [`Admin::touch`] for pages that only look: does not count as a use.
     pub fn check(&self) -> Result<()> {
         if self.is_unlocked() {
             Ok(())
@@ -99,9 +114,12 @@ impl Admin {
     /// Locks after five idle minutes. Returns true when it locked now.
     pub fn lock_if_idle(&self, now: Instant) -> bool {
         let mut inner = self.inner();
-        let idle = matches!(&inner.org, Some((_, used)) if now.duration_since(*used) >= IDLE);
+        let idle = inner
+            .used
+            .is_some_and(|used| now.duration_since(used) >= IDLE);
         if idle {
             inner.org = None;
+            inner.used = None;
         }
         idle
     }
@@ -117,7 +135,7 @@ mod tests {
         let file = OrgKeyFile::encrypt(&org, "password").unwrap();
         let admin = Admin::default();
         let t0 = Instant::now();
-        let try_at = |pw: &str, t| admin.open_at(&file, pw, t).map_err(|e| e.code);
+        let try_at = |pw: &str, t| admin.attempt(t, || file.decrypt(pw)).map_err(|e| e.code);
         for _ in 0..MAX_FAILURES {
             assert_eq!(try_at("nope", t0).unwrap_err(), "wrong_password");
         }
@@ -133,7 +151,10 @@ mod tests {
     fn idle_lock() {
         let admin = Admin::default();
         assert_eq!(admin.key().unwrap_err().code, "admin_locked");
-        admin.unlock(KeyPair::generate().unwrap());
+        admin.unlock(None);
+        admin.touch().unwrap();
+        assert_eq!(admin.key().unwrap_err().code, "org_key_needed");
+        admin.unlock(Some(KeyPair::generate().unwrap()));
         admin.key().unwrap();
         assert!(!admin.lock_if_idle(Instant::now()));
         assert!(admin.lock_if_idle(Instant::now() + IDLE));

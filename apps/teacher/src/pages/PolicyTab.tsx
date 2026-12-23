@@ -1,5 +1,5 @@
 import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
-import { Button, Card, errorText, SelectField, t } from "@linor/ui-kit";
+import { Button, Card, Modal, errorText, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { BrowserCard } from "../components/BrowserCard";
@@ -212,6 +212,8 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   const [dirty, setDirty] = useState(false);
   const [copying, setCopying] = useState(false);
   const [working, setWorking] = useState(false);
+  /** Another administrator was faster. */
+  const [elsewhere, setElsewhere] = useState<{ name: string; canAccept: boolean }>();
   // Counts the changes: an older one that was saved does not end the newer one.
   const changes = useRef(0);
 
@@ -250,16 +252,33 @@ export function PolicySheet({ roomId }: { roomId: string }) {
       });
     });
   };
-  const publish = async () => {
+  const publish = async (force = false) => {
     setWorking(true);
+    setElsewhere(undefined);
     await run(async () => {
       await flushDraft();
-      const results = await api.policyPublish(roomId);
+      let results;
+      try {
+        results = await api.policyPublish(roomId, force);
+      } catch (e) {
+        const { code, params } = api.toAppError(e);
+        if (code !== "policy_changed_elsewhere") throw e;
+        setElsewhere({ name: String(params.name), canAccept: params.can_accept === true });
+        return;
+      }
       notify(t("policy.published"));
       reportResults(results, (pk) => status?.pcs.find((p) => p.agent_pk === pk)?.pc_name ?? pk);
       await loadStatus();
     });
     setWorking(false);
+  };
+  const accept = () => {
+    setElsewhere(undefined);
+    void run(async () => {
+      await api.policyAccept(roomId);
+      await Promise.all([loadDraft(), loadStatus()]);
+      notify(t("policy.accepted"));
+    });
   };
   const copy = (from: string) => {
     setCopying(false);
@@ -479,6 +498,25 @@ export function PolicySheet({ roomId }: { roomId: string }) {
       </div>
       <FreezeCard freeze={draft.freeze} onChange={setFreeze} />
       <PcTable pcs={status.pcs} />
+      {elsewhere && (
+        <Modal
+          title={t("policy.elsewhere_title")}
+          onClose={() => setElsewhere(undefined)}
+          footer={
+            <>
+              {elsewhere.canAccept && (
+                <Button kind="secondary" onClick={accept}>
+                  {t("policy.elsewhere_accept")}
+                </Button>
+              )}
+              <Button onClick={() => void publish(true)}>{t("policy.elsewhere_publish")}</Button>
+            </>
+          }
+        >
+          <p>{t("policy.changed_elsewhere", { name: elsewhere.name })}</p>
+          {elsewhere.canAccept && <p className="mt-2 text-muted">{t("policy.elsewhere_help")}</p>}
+        </Modal>
+      )}
       {copying && <CopyModal rooms={others} onCopy={copy} onClose={() => setCopying(false)} />}
     </div>
   );

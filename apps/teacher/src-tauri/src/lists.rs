@@ -162,7 +162,7 @@ pub struct ImportedList {
 /// Makes a list from a text file. An imported list with this name is replaced; the name of a
 /// built-in one is refused, because it would change what the policies of all rooms mean.
 pub fn import(app: &App, path: &Path, name: &str) -> Result<ImportedList> {
-    app.admin.key()?;
+    app.admin.touch()?;
     let name = name.trim().to_lowercase();
     if !valid_category(&name) {
         return Err(AppError::new("bad_list_name"));

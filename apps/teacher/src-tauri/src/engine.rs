@@ -18,6 +18,7 @@ use linor_core::consts::{
     LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
+use linor_core::doc::SignedDoc;
 use linor_core::freeze::Level;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, FreezePolicy, MayAllow};
 use linor_core::policy::decide::CategoryLists;
@@ -441,6 +442,8 @@ pub struct Engine {
     pub lesson_gate: tokio::sync::Mutex<()>,
     /// Two publications never take the same serial.
     pub publish_gate: Mutex<()>,
+    /// Policies of other administrators that stopped a publication.
+    pub elsewhere: Mutex<HashMap<Uuid, SignedDoc>>,
     /// The lesson, its computers or the wanted pictures have changed.
     pub changed: watch::Sender<()>,
 }
