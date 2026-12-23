@@ -45,7 +45,7 @@ async fn next(helper: &mut DuplexStream) -> HelperMsg {
     let read = async {
         loop {
             let msg = read_json(helper).await.unwrap();
-            if !matches!(msg, HelperMsg::Lock { .. }) {
+            if !matches!(msg, HelperMsg::Lock { .. } | HelperMsg::SoundMute { .. }) {
                 return msg;
             }
         }

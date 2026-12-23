@@ -238,6 +238,10 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
         }
         m => panic!("{m:?}"),
     }
+    assert_eq!(
+        helper.recv().await,
+        Some(HelperMsg::SoundMute { on: false })
+    );
     // The lesson is not renewed: it expires and the screen opens by itself.
     let msg = tokio::time::timeout(Duration::from_secs(3), helper.recv()).await;
     assert!(matches!(msg, Ok(Some(HelperMsg::Lock { on: false, .. }))));
@@ -258,6 +262,57 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
     let keys = a.platform.keys.lock().unwrap().clone();
     assert_eq!((keys.first(), keys.last()), (Some(&false), Some(&false)));
     assert!(keys.contains(&true));
+}
+
+#[tokio::test]
+async fn sites_programs_and_the_sound() {
+    let a = TestAgent::start(true, LONG).await;
+    let id = Uuid::new_v4();
+    let paint = json!({"id": id, "name": "Paint", "path": r"C:\Windows\mspaint.exe", "args": "/p"});
+    a.put_policy(1, json!({"apps": {"launchers": [paint]}}))
+        .await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let site = json!({"url": "https://a.uz"});
+    assert_eq!(
+        code(&rpc, "site.open", site.clone()).await,
+        ErrCode::NotFound
+    );
+    let (mut ui, mut helper) = (a.app.ui.attach(), a.app.helper.attach());
+    ok(&rpc, "site.open", site).await;
+    let url = "https://a.uz".to_owned();
+    assert_eq!(ui.recv().await, Some(UiMsg::Open { url }));
+    let bad = json!({"url": r"C:\Windows\System32\calc.exe"});
+    assert_eq!(code(&rpc, "site.open", bad).await, ErrCode::BadRequest);
+
+    let unknown = json!({"launcher_id": Uuid::new_v4()});
+    assert_eq!(code(&rpc, "app.run", unknown).await, ErrCode::NotFound);
+    ok(&rpc, "app.run", json!({ "launcher_id": id })).await;
+    let (path, args) = (r"C:\Windows\mspaint.exe".to_owned(), "/p".to_owned());
+    assert_eq!(ui.recv().await, Some(UiMsg::Run { path, args }));
+
+    for exe in ["Explorer.exe", "linor-agent.exe", "calc"] {
+        let bad = json!({ "exe": exe });
+        assert_eq!(code(&rpc, "app.close", bad).await, ErrCode::BadRequest);
+    }
+    ok(&rpc, "app.close", json!({"exe": "Game.EXE"})).await;
+    let exe = "game.exe".to_owned();
+    assert_eq!(helper.recv().await, Some(HelperMsg::AppClose { exe }));
+
+    for on in [true, true] {
+        ok(&rpc, "sound.mute", json!({ "on": on })).await;
+    }
+    assert_eq!(helper.recv().await, Some(HelperMsg::SoundMute { on: true }));
+    // An interrupted lesson does not leave a silent computer.
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    assert_eq!(
+        helper.recv().await,
+        Some(HelperMsg::SoundMute { on: false })
+    );
+    ok(&rpc, "sound.mute", json!({"on": true})).await;
+    drop((helper.recv().await, t));
+    a.app.shutdown.send_replace(true);
 }
 
 /// Waits up to `seconds` until the condition holds.

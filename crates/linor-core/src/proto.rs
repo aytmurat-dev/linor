@@ -1,10 +1,10 @@
 //! Messages of the RPC protocol (E.3–E.5), discovery (E.2) and local pipes (E.7).
 
-use crate::consts::THAW_BOOTS_MAX;
+use crate::consts::{SITE_URL_MAX, THAW_BOOTS_MAX};
 use crate::crypto::Pk;
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
-use crate::policy::{Action, Effective, Layer, Rule};
+use crate::policy::{is_protected, Action, Effective, Layer, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -247,6 +247,26 @@ pub struct LessonIdArgs {
 pub struct StudentAssignArgs {
     #[ts(type = "string")]
     pub student_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SiteOpenArgs {
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppRunArgs {
+    pub launcher_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppCloseArgs {
+    pub exe: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoundMuteArgs {
+    pub on: bool,
 }
 
 /// The bytes of the file follow in binary frames (7.4.3).
@@ -635,6 +655,38 @@ impl LockSetArgs {
     }
 }
 
+impl SiteOpenArgs {
+    pub fn check(&self) -> ArgCheck {
+        let web = ["http://", "https://"].iter().any(|p| {
+            self.url
+                .strip_prefix(p)
+                .is_some_and(|rest| !rest.is_empty())
+        });
+        if !web
+            || self
+                .url
+                .contains(|c: char| c.is_whitespace() || c.is_control())
+        {
+            return Err("url");
+        }
+        if self.url.chars().count() > SITE_URL_MAX {
+            return Err("url is too long");
+        }
+        Ok(())
+    }
+}
+
+impl AppCloseArgs {
+    pub fn check(&self) -> ArgCheck {
+        let exe = self.exe.to_lowercase();
+        let file_name = crate::files::valid_name(&exe) && exe.ends_with(".exe");
+        if !file_name || is_protected(&exe) {
+            return Err("exe");
+        }
+        Ok(())
+    }
+}
+
 impl FreezeSetArgs {
     pub fn check(&self) -> ArgCheck {
         if self.thaw_boots > THAW_BOOTS_MAX {
@@ -795,6 +847,11 @@ pub enum HelperMsg {
     CapViewRefresh,
     #[serde(rename = "cap.view.stop")]
     CapViewStop,
+    #[serde(rename = "sound.mute")]
+    SoundMute { on: bool },
+    /// File name of the program in small letters.
+    #[serde(rename = "app.close")]
+    AppClose { exe: String },
     #[serde(other)]
     Unknown,
 }
@@ -952,6 +1009,12 @@ pub enum UiMsg {
         #[ts(type = "number")]
         size: u64,
     },
+    /// An address for the default browser.
+    #[serde(rename = "open")]
+    Open { url: String },
+    /// A program of the policy.
+    #[serde(rename = "run")]
+    Run { path: String, args: String },
     #[serde(rename = "re")]
     Re {
         rid: Uuid,
@@ -1046,6 +1109,37 @@ mod tests {
         assert_eq!(thumb(499, 320, 60), Err("interval_ms"));
         assert_eq!(thumb(500, 641, 60), Err("max_w"));
         assert_eq!(thumb(500, 320, 81), Err("quality"));
+    }
+
+    #[test]
+    fn sites_and_programs() {
+        let site = |url: &str| SiteOpenArgs { url: url.into() }.check().is_ok();
+        assert!(site("https://a.uz/x?y=1") && site("http://a.uz"));
+        assert!(site(&format!("https://{}", "a".repeat(1992))));
+        assert!(!site(&format!("https://{}", "a".repeat(1993))));
+        for bad in [
+            "",
+            "a.uz",
+            "https://",
+            "file:///C:/a",
+            "calc.exe",
+            "https://a b",
+            "javascript:1",
+        ] {
+            assert!(!site(bad), "{bad}");
+        }
+        let exe = |exe: &str| AppCloseArgs { exe: exe.into() }.check().is_ok();
+        assert!(exe("WINWORD.EXE") && exe("unity hub.exe"));
+        for bad in [
+            "",
+            "a",
+            "Explorer.exe",
+            "linor-agent.exe",
+            r"C:\a.exe",
+            "../a.exe",
+        ] {
+            assert!(!exe(bad), "{bad}");
+        }
     }
 
     #[test]

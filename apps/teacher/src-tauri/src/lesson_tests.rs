@@ -772,3 +772,29 @@ async fn only_a_deleted_room_is_deselected() {
     delete().await.unwrap();
     assert_eq!(selected(), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_computer_is_silent_too() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc1 = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(app, room.room_id, None).await.unwrap();
+    let silent = async |pc: &Pc, on: bool| {
+        for _ in 0..200 {
+            if pc.app.inner().muted == on {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("muted is not {on}");
+    };
+    let done = lesson::sound_mute(app, &ALL, true).await.unwrap();
+    assert_eq!(done[0].error, None);
+    silent(&pc1, true).await;
+    let pc2 = room.add("PC-02").await;
+    silent(&pc2, true).await;
+    lesson::end(app).await.unwrap();
+    silent(&pc1, false).await;
+    silent(&pc2, false).await;
+}

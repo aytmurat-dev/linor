@@ -9,8 +9,8 @@ use crate::policy::published;
 use linor_core::crypto::Pk;
 use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
-    ErrCode, LessonClaimArgs, LessonIdArgs, LessonState, LockSetArgs, MsgShowArgs, PowerAction,
-    PowerArgs, StudentAssignArgs,
+    AppCloseArgs, AppRunArgs, ErrCode, LessonClaimArgs, LessonIdArgs, LessonState, LockSetArgs,
+    MsgShowArgs, PowerAction, PowerArgs, SiteOpenArgs, SoundMuteArgs, StudentAssignArgs,
 };
 use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
@@ -93,6 +93,7 @@ pub fn lock_gate(app: &App, pk: &Pk) -> Result<Arc<tokio::sync::Mutex<()>>> {
 /// `lock_gate` of the link, so a later change of the state is sent after this one.
 pub async fn apply_desired(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
     apply_lock(app, pk, rpc, lesson_id).await?;
+    apply_mute(app, pk, rpc, lesson_id).await?;
     match layer::apply(app, pk, rpc, lesson_id).await {
         // A refused layer does not end the connection; the panel shows it.
         Err(e) if !e.is_network() => {
@@ -115,6 +116,26 @@ async fn apply_lock(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
     match want {
         Some(want) => send_lock(app, pk, rpc, &want.lock_args()).await,
         None => Ok(()),
+    }
+}
+
+/// The sound part of the desired state.
+async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
+    let want = {
+        let state = app.engine.state();
+        let lesson = state.lesson.as_ref();
+        lesson
+            .filter(|l| l.lesson_id == lesson_id)
+            .map(|l| l.desired.muted)
+    };
+    let Some(on) = want else { return Ok(()) };
+    match rpc.call::<Value>("sound.mute", &SoundMuteArgs { on }).await {
+        // An older program on the computer does not have the command.
+        Err(RpcError::Remote { code, .. }) => {
+            tracing::info!(agent = %pk, code = code.as_str(), "sound.mute");
+            Ok(())
+        }
+        result => result.map(|_| ()).map_err(AppError::from),
     }
 }
 
@@ -453,6 +474,49 @@ pub async fn lock_set(
         }
     })
     .await
+}
+
+/// Like the lock: for the whole room it also holds for computers that join later.
+pub async fn sound_mute(app: &App, targets: &Targets, on: bool) -> Result<Vec<ActionResult>> {
+    if let (Targets::All(_), Some(lesson)) = (targets, &mut app.engine.state().lesson) {
+        lesson.desired.muted = on;
+    }
+    send(app, targets, "sound.mute", &SoundMuteArgs { on }).await
+}
+
+pub async fn site_open(app: &App, targets: &Targets, url: String) -> Result<Vec<ActionResult>> {
+    let args = SiteOpenArgs { url };
+    checked(args.check())?;
+    send(app, targets, "site.open", &args).await
+}
+
+/// A program of the policy, without its path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LauncherInfo {
+    pub id: Uuid,
+    pub name: String,
+}
+
+pub fn launchers(app: &App, room_id: Uuid) -> Result<Vec<LauncherInfo>> {
+    let policy = published(app, room_id)?;
+    let launchers = policy
+        .map(|p| p.settings.apps.launchers)
+        .unwrap_or_default();
+    let info = launchers.into_iter().map(|l| LauncherInfo {
+        id: l.id,
+        name: l.name,
+    });
+    Ok(info.collect())
+}
+
+pub async fn app_run(app: &App, targets: &Targets, launcher_id: Uuid) -> Result<Vec<ActionResult>> {
+    send(app, targets, "app.run", &AppRunArgs { launcher_id }).await
+}
+
+pub async fn app_close(app: &App, targets: &Targets, exe: String) -> Result<Vec<ActionResult>> {
+    let args = AppCloseArgs { exe };
+    checked(args.check())?;
+    send(app, targets, "app.close", &args).await
 }
 
 pub async fn msg_send(

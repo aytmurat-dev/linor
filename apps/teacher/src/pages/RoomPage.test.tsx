@@ -95,6 +95,52 @@ test("a student is assigned and logged out from the menu of a card", async () =>
   );
 });
 
+test("a site, a program and the sound for the whole room", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(
+      command === "launchers_get" ? [{ id: "p1", name: "Paint" }] : command === "guard_now" ? { active: null, hosts: [] } : [],
+    ),
+  );
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: snapshot({
+      lesson: mine,
+      pcs: [
+        pc({ active: { exe: "game.exe", title: "" } }),
+        pc({ agent_pk: "a2", active: { exe: "explorer.exe", title: "" } }),
+      ],
+    }),
+  });
+  render(<RoomPage roomId="r1" />);
+  const tool = (name: string) => {
+    fireEvent.click(button("Asboblar"));
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+  };
+  const called = (command: string, args: object) =>
+    waitFor(() => expect(invoke).toHaveBeenCalledWith(command, { targets: "all", ...args }));
+
+  tool("Saytni ochish");
+  const address = screen.getByLabelText("Sayt manzili");
+  fireEvent.change(address, { target: { value: "file:///C:/a" } });
+  expect(button("Ochish")).toBeDisabled();
+  fireEvent.change(address, { target: { value: "kitob.uz/dars" } });
+  fireEvent.click(button("Ochish"));
+  await called("site_open", { url: "https://kitob.uz/dars" });
+
+  tool("Dasturni ishga tushirish");
+  expect(await screen.findByRole("option", { name: "Paint" })).toBeInTheDocument();
+  fireEvent.click(button("Ishga tushirish"));
+  await called("app_run", { launcherId: "p1" });
+
+  tool("Dasturni yopish");
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  fireEvent.click(button("Yopish"));
+  await called("app_close", { exe: "game.exe" });
+
+  tool("Ovozni o'chirish");
+  await called("sound_mute", { on: true });
+});
+
 test("locking all, then a selection", async () => {
   show(mine);
   fireEvent.click(button("Hammasini qulflash"));

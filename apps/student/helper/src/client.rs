@@ -2,7 +2,9 @@
 
 use crate::screen::{self, Job};
 use anyhow::{ensure, Context, Result};
-use linor_core::consts::{ACTIVE_WINDOW_MS, AGENT_EXE, IDLE_AFTER_MS};
+use linor_core::consts::{
+    ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, IDLE_AFTER_MS, MUTE_INTERVAL_MS,
+};
 use linor_core::proto::HelperMsg;
 use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_bin, write_json};
@@ -11,7 +13,8 @@ use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText}
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
-use linor_win::window::{active_window, idle_ms};
+use linor_win::sound::set_mute;
+use linor_win::window::{active_window, close_programs, idle_ms};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc as jobs, Arc};
 use std::time::Duration;
@@ -36,21 +39,28 @@ pub enum Out {
 pub fn run(pipe: &str) -> Result<()> {
     restrict_dll_search()?;
     enable_dpi_awareness();
+    let (mute, wanted) = jobs::channel();
+    let sound = std::thread::Builder::new()
+        .name("sound".into())
+        .spawn(move || keep_muted(&wanted))?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(client_loop(pipe));
+        .block_on(client_loop(pipe, &mute));
+    // The sound comes back too.
+    drop(mute);
+    let _ = sound.join();
     wait_unlocked();
     Ok(())
 }
 
 /// Ends when the agent cannot be reached for 30 seconds. The lock starts to open with the return.
-async fn client_loop(pipe: &str) {
+async fn client_loop(pipe: &str, mute: &jobs::Sender<bool>) {
     let mut screen = None;
     let mut lost = Instant::now();
     while lost.elapsed() < GIVE_UP {
         if let Ok(client) = connect(pipe) {
-            let _ = serve(client, &mut screen).await;
+            let _ = serve(client, &mut screen, mute).await;
             lost = Instant::now();
         }
         sleep(RETRY).await;
@@ -77,7 +87,38 @@ fn cut(text: &str) -> String {
     text.chars().take(MAX_USER_TEXT).collect()
 }
 
-async fn serve(pipe: NamedPipeClient, screen: &mut Option<LockScreen>) -> Result<()> {
+/// Keeps the sound off while it is wanted (7.5.4). The state outlives the connection, and the
+/// sound comes back when the agent is gone for good.
+fn keep_muted(wanted: &jobs::Receiver<bool>) {
+    let every = Duration::from_millis(MUTE_INTERVAL_MS);
+    let mut on = false;
+    loop {
+        let next = if on {
+            wanted.recv_timeout(every)
+        } else {
+            wanted.recv().map_err(Into::into)
+        };
+        let now = match next {
+            Ok(now) => now,
+            Err(jobs::RecvTimeoutError::Timeout) => on,
+            Err(jobs::RecvTimeoutError::Disconnected) => false,
+        };
+        // Without a sound device there is nothing to do; the next turn tries again.
+        if now || on {
+            let _ = set_mute(now);
+        }
+        on = now;
+        if matches!(next, Err(jobs::RecvTimeoutError::Disconnected)) {
+            return;
+        }
+    }
+}
+
+async fn serve(
+    pipe: NamedPipeClient,
+    screen: &mut Option<LockScreen>,
+    mute: &jobs::Sender<bool>,
+) -> Result<()> {
     let (reader, writer) = tokio::io::split(pipe);
     let user = active_session().map(|s| s.user).unwrap_or_default();
     let ready = HelperMsg::Ready {
@@ -96,7 +137,7 @@ async fn serve(pipe: NamedPipeClient, screen: &mut Option<LockScreen>) -> Result
         .spawn(move || screen::run(covered, &work, &pictures))?;
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
-        result = obey(reader, screen, &locked, &jobs) => result,
+        result = obey(reader, screen, &locked, &jobs, mute) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -126,6 +167,7 @@ async fn obey(
     screen: &mut Option<LockScreen>,
     locked: &AtomicBool,
     jobs: &jobs::Sender<Job>,
+    mute: &jobs::Sender<bool>,
 ) -> Result<()> {
     loop {
         let job = match read_json(&mut pipe).await? {
@@ -146,6 +188,17 @@ async fn obey(
                     (true, None) => *screen = Some(LockScreen::show(content)?),
                     (false, _) => *screen = None,
                 }
+                continue;
+            }
+            HelperMsg::SoundMute { on } => {
+                mute.send(on).ok().context("the sound thread has ended")?;
+                continue;
+            }
+            HelperMsg::AppClose { exe } => {
+                let wait = Duration::from_millis(APP_CLOSE_MS);
+                std::thread::Builder::new()
+                    .name("close".into())
+                    .spawn(move || close_programs(&exe, wait))?;
                 continue;
             }
             HelperMsg::CapThumb {

@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 
 /// UTF-16 with a terminating zero.
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
@@ -29,6 +30,27 @@ impl Drop for OwnedHandle {
             unsafe {
                 let _ = CloseHandle(self.0);
             }
+        }
+    }
+}
+
+/// COM is ready on this thread while the value lives.
+pub struct ComThread(bool);
+
+impl ComThread {
+    pub fn new() -> Self {
+        // SAFETY: a plain call. It fails when the thread has another kind of COM, which is
+        // good enough and must not be ended here.
+        let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self(ready.is_ok())
+    }
+}
+
+impl Drop for ComThread {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: matches the successful call in `new` on the same thread.
+            unsafe { CoUninitialize() }
         }
     }
 }

@@ -60,6 +60,8 @@ impl Room {
         };
         write_json(&mut ours, &ready).await.unwrap();
         assert!(matches!(next(&mut ours).await, HelperMsg::Lock { .. }));
+        let sound = next(&mut ours).await;
+        assert_eq!(sound, HelperMsg::SoundMute { on: false });
         ours
     }
 

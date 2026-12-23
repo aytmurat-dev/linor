@@ -102,6 +102,7 @@ pub struct DesiredState {
     pub demo: Option<WantedDemo>,
     /// The class of the lesson, when the teacher named one (7.2.4).
     pub class: Option<String>,
+    pub muted: bool,
     /// Students that the computers have not been told yet (7.3.4).
     pub seats: BTreeMap<Pk, Uuid>,
 }

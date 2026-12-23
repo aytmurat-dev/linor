@@ -127,6 +127,12 @@ pub const PROTECTED_EXE: &[&str] = &[
     "ctfmon.exe",
     "fontdrvhost.exe",
 ];
+/// Address of `site.open` (7.5.1).
+pub const SITE_URL_MAX: usize = 2000;
+/// A program that does not close by itself is ended (7.5.3).
+pub const APP_CLOSE_MS: u64 = 5_000;
+/// The sound is turned off again so often (7.5.4).
+pub const MUTE_INTERVAL_MS: u64 = 2_000;
 pub const APP_GUARD_INTERVAL_MS: u64 = 2_000;
 /// One program is written to the log and shown to the student once in this time.
 pub const APP_BLOCK_LOG_MS: i64 = 30_000;

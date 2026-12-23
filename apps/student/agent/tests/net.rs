@@ -130,6 +130,10 @@ const NET: &[&str] = &[
     "relay.stop",
     "student.assign",
     "student.logout",
+    "site.open",
+    "app.run",
+    "app.close",
+    "sound.mute",
 ];
 const LAN_ONLY: &[&str] = &[
     "files.push",

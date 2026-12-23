@@ -403,6 +403,19 @@ export interface Seating {
 export const studentAssign = (agentPk: string, studentId: string) =>
   invoke<ActionResult[]>("student_assign", { agentPk, studentId });
 export const studentLogout = (targets: Targets) => invoke<ActionResult[]>("student_logout", { targets });
+/** A program of the policy that a teacher may start. */
+export interface LauncherInfo {
+  id: string;
+  name: string;
+}
+
+export const siteOpen = (targets: Targets, url: string) => invoke<ActionResult[]>("site_open", { targets, url });
+export const launchersGet = (roomId: string) => invoke<LauncherInfo[]>("launchers_get", { roomId });
+export const appRun = (targets: Targets, launcherId: string) =>
+  invoke<ActionResult[]>("app_run", { targets, launcherId });
+export const appClose = (targets: Targets, exe: string) => invoke<ActionResult[]>("app_close", { targets, exe });
+export const soundMute = (targets: Targets, on: boolean) => invoke<ActionResult[]>("sound_mute", { targets, on });
+
 /** Result of a transfer with one computer. */
 export interface PcFiles {
   agent_pk: string;

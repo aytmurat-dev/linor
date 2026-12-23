@@ -37,9 +37,14 @@ pub fn valid_category(name: &str) -> bool {
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
+/// A program that Windows or Linor needs; the name is in small letters.
+pub fn is_protected(name: &str) -> bool {
+    name.starts_with("linor-") || PROTECTED_EXE.contains(&name)
+}
+
 /// `^[a-z0-9._-]{1,64}\.exe$`, and not a program that Windows or Linor needs (5.6.3).
 pub fn valid_exe(name: &str) -> bool {
-    if name.starts_with("linor-") || PROTECTED_EXE.contains(&name) {
+    if is_protected(name) {
         return false;
     }
     name.strip_suffix(".exe").is_some_and(|stem| {

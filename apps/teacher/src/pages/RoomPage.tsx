@@ -11,6 +11,7 @@ import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { RoomLayout } from "../components/RoomLayout";
 import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModal";
+import { CloseModal, RunModal, SiteModal } from "../components/ToolModals";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -26,7 +27,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -92,6 +93,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
       disabled: !mine,
       onClick: () => show({ kind: "power", action }),
     }));
+
+  const toolItems = (): MenuItem[] => [
+    { text: t("tools.site"), onClick: () => show({ kind: "site" }) },
+    {
+      text: t("tools.run"),
+      onClick: () => void run(async () => show({ kind: "run", launchers: await api.launchersGet(roomId) })),
+    },
+    { text: t("tools.close"), onClick: () => show({ kind: "close" }) },
+    { text: t("tools.mute"), onClick: () => void act(() => api.soundMute(targets, true)) },
+    { text: t("tools.unmute"), onClick: () => void act(() => api.soundMute(targets, false)) },
+  ];
+  const openItems = (e: MouseEvent, items: MenuItem[]) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenu({ x: rect.left, y: rect.bottom + 4, items });
+  };
 
   const toggleLesson = async () => {
     setWorking(true);
@@ -225,12 +241,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
           kind="secondary"
           disabled={!mine}
           aria-haspopup="menu"
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            setMenu({ x: rect.left, y: rect.bottom + 4, items: powerItems() });
-          }}
+          onClick={(e) => openItems(e, powerItems())}
         >
           {t("power.menu")}
+        </Button>
+        <Button
+          kind="secondary"
+          disabled={!mine}
+          aria-haspopup="menu"
+          onClick={(e) => openItems(e, toolItems())}
+        >
+          {t("tools.menu")}
         </Button>
         <Button
           kind="secondary"
@@ -346,6 +367,26 @@ export function RoomPage({ roomId }: { roomId: string }) {
           seating={dialog.seating}
           cls={lesson?.class ?? null}
           onAssign={(id) => void act(() => api.studentAssign(dialog.pc.agent_pk, id))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "site" && (
+        <SiteModal
+          onOpen={(url) => void act(() => api.siteOpen(targets, url))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "run" && (
+        <RunModal
+          launchers={dialog.launchers}
+          onRun={(id) => void act(() => api.appRun(targets, id))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "close" && (
+        <CloseModal
+          pcs={pcs}
+          onCloseProgram={(exe) => void act(() => api.appClose(targets, exe))}
           onClose={() => setDialog(undefined)}
         />
       )}

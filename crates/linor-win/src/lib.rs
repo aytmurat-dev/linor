@@ -20,6 +20,7 @@ pub mod registry;
 pub mod service;
 pub mod session;
 pub mod shell;
+pub mod sound;
 pub mod sysinfo;
 pub mod tasks;
 pub mod updaters;

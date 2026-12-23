@@ -29,6 +29,7 @@ pub mod screen;
 pub mod state;
 pub mod supervisor;
 pub mod templates;
+pub mod tools;
 pub mod update;
 #[cfg(windows)]
 pub mod win;

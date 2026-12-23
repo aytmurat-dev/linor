@@ -90,6 +90,7 @@ pub struct Inner {
     pub lesson: Option<Lesson>,
     pub locked: bool,
     pub lock_text: String,
+    pub muted: bool,
     /// Open streams that show the screen to the teacher.
     pub watchers: u32,
     pub login: Login,
@@ -345,6 +346,7 @@ impl App {
             return;
         };
         self.set_lock(inner, false, "", &lesson.owner_name);
+        self.set_mute(inner, false);
         self.layer_after_lesson(inner, &lesson.owner_name);
         self.screen.lesson_over();
         self.stop_demo(inner);
@@ -393,6 +395,12 @@ impl App {
             .send_if_modified(|old| std::mem::replace(old, on) != on);
     }
 
+    pub fn set_mute(&self, inner: &mut Inner, on: bool) {
+        if std::mem::replace(&mut inner.muted, on) != on {
+            self.helper.send(HelperMsg::SoundMute { on });
+        }
+    }
+
     fn send_lock(&self, inner: &Inner) {
         let sent = self.helper.send(HelperMsg::Lock {
             on: inner.locked,
@@ -409,7 +417,10 @@ impl App {
     /// told the current state whatever it is.
     pub fn helper_ready(&self) {
         self.screen_lost();
-        self.send_lock(&self.inner());
+        let inner = self.inner();
+        self.send_lock(&inner);
+        // Also `false`: the helper may remember the state of an agent that was restarted.
+        self.helper.send(HelperMsg::SoundMute { on: inner.muted });
     }
 
     // ---- student UI ----

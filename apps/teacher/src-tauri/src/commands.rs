@@ -222,6 +222,49 @@ pub async fn student_logout(app: AppState<'_>, targets: Targets) -> Result<Vec<A
     lesson::student_logout(&app, &targets).await
 }
 
+// ---- sites, programs and sound ----
+
+#[tauri::command]
+pub async fn site_open(
+    app: AppState<'_>,
+    targets: Targets,
+    url: String,
+) -> Result<Vec<ActionResult>> {
+    lesson::site_open(&app, &targets, url).await
+}
+
+#[tauri::command]
+pub fn launchers_get(app: AppState, room_id: Uuid) -> Result<Vec<lesson::LauncherInfo>> {
+    lesson::launchers(&app, room_id)
+}
+
+#[tauri::command]
+pub async fn app_run(
+    app: AppState<'_>,
+    targets: Targets,
+    launcher_id: Uuid,
+) -> Result<Vec<ActionResult>> {
+    lesson::app_run(&app, &targets, launcher_id).await
+}
+
+#[tauri::command]
+pub async fn app_close(
+    app: AppState<'_>,
+    targets: Targets,
+    exe: String,
+) -> Result<Vec<ActionResult>> {
+    lesson::app_close(&app, &targets, exe).await
+}
+
+#[tauri::command]
+pub async fn sound_mute(
+    app: AppState<'_>,
+    targets: Targets,
+    on: bool,
+) -> Result<Vec<ActionResult>> {
+    lesson::sound_mute(&app, &targets, on).await
+}
+
 // ---- files ----
 
 fn documents(handle: &AppHandle) -> Result<PathBuf> {

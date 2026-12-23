@@ -129,6 +129,16 @@ async fn write_work(
     Ok(())
 }
 
+/// A browser may need seconds to start; the messages of the agent do not wait for it.
+#[cfg(windows)]
+fn start(work: impl FnOnce() -> linor_win::error::Result<()> + Send + 'static) {
+    std::thread::spawn(move || {
+        if let Err(e) = work() {
+            tracing::warn!("start: {e}");
+        }
+    });
+}
+
 fn answer(app: &AppHandle, rid: Uuid, result: std::result::Result<(), &str>) {
     app.state::<UiState>().lock().send(UiMsg::Re {
         rid,
@@ -186,6 +196,20 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         }
         UiMsg::FileCollect { rid, folder } => {
             files.collect(student(), rid, folder);
+            return;
+        }
+        UiMsg::Open { url } => {
+            #[cfg(windows)]
+            start(move || linor_win::shell::open_url(&url));
+            #[cfg(not(windows))]
+            drop(url);
+            return;
+        }
+        UiMsg::Run { path, args } => {
+            #[cfg(windows)]
+            start(move || linor_win::shell::run(Path::new(&path), &args));
+            #[cfg(not(windows))]
+            drop((path, args));
             return;
         }
         UiMsg::Re { rid, ok, msg, .. } => {
