@@ -89,6 +89,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 3.2.5 | `result` = `ok` | launcher qaytargan bo'lsa `rolled_back` | aks holda qaytarish jurnalda muvaffaqiyatli yangilanishga o'xshardi |
 | 3.2.6 | 0 va 75 dan boshqa kod | umuman ishga tushmagan agent erta nosozlik hisoblanmaydi | 2.9 dagi fayl nomini o'zgartirish sinovi versiyani qaytarmasligi kerak |
 | 3.2.9 | — | `package-update --crash-on-start` | sinov paketini yig'adigan buyruq kerak |
+| 3.3.4 | "Hammasiga" sinovdan keyin yoqiladi | shart backend'da ham tekshiriladi: bittadan ko'p kompyuterga yuborish va avto-tarqatishni yoqish uchun; sinov natijasi xotirada, ilova qayta ochilsa 2 daqiqa qayta kutiladi | faqat tugmani o'chirish sinovni chetlab o'tishga yo'l qo'yardi |
+| 3.3.5 | — | boshqa paket yuklansa avto-tarqatish o'chadi | yangi paket ham avval bitta kompyuterda sinaladi |
+| 3.3.5 | — | avto-tarqatish: aloqa xatosi va `busy` keyingi 30 s siklda, disk kabi xatolar 10 daqiqadan keyin, F.8 shartlari buzilsa qayta urinilmaydi | javob o'zgarmaydigan joyda tarmoq band qilinmaydi |
+| 3.3.6 | qaytarilgan paket | `meta.update_rolled_back`da versiya va kompyuterlar saqlanadi; boshqa versiya yuklanguncha "Hammasiga" va avto-tarqatish yopiq | ilova qayta ochilganda nosoz paket tarqalib ketmaydi |
+| 3.3 | "Dars tugashini kutmoqda" | paket qabul qilingach yangi versiya ko'ringuncha shu holat; o'chib-yongan va eski versiyada qolgan kompyuter yana "Eskirgan" | agent javobi darhol almashish bilan kutishni ajratmaydi; kutayotgan paket faqat agent xotirasida |
+| 3.3 | — | `audit`da har kompyuterga bitta `update_push` (paket qabul qilinganda) | takroriy urinishlar jurnalni to'ldirmasin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
