@@ -55,3 +55,14 @@ jobs:
             dist/student/*.exe
             dist/teacher/*.exe
           retention-days: 14
+      - name: Student programs on this machine
+        timeout-minutes: 15
+        shell: powershell
+        run: ./scripts/windows-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: smoke
+          path: dist/smoke
+          if-no-files-found: ignore
+          retention-days: 14

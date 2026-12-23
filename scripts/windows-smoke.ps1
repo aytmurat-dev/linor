@@ -1,0 +1,256 @@
+# Runs the installed student programs on a disposable Windows machine of GitHub Actions:
+# service, agent, helper, UI, lock, rights of an ordinary user, removal.
+# It changes the system, so it refuses to run anywhere else.
+# It does not replace the human tests of Stage 1.10.
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a disposable GitHub Actions machine.' }
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$setup = Join-Path $root 'dist\student\linor-student-setup.exe'
+$xtask = Join-Path $root 'target\debug\xtask.exe'
+$out = Join-Path $root 'dist\smoke'
+$work = Join-Path $env:RUNNER_TEMP 'linor-smoke'
+$install = 'C:\Program Files\Linor\Student'
+$data = 'C:\ProgramData\Linor\Student'
+$windowsKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$script:failed = 0
+New-Item -ItemType Directory -Force $out, $work | Out-Null
+
+function Check {
+    param([string]$Name, [scriptblock]$Test)
+    $detail = ''
+    try { $ok = [bool](& $Test) } catch { $ok = $false; $detail = " ($($_.Exception.Message))" }
+    if ($ok) { Write-Host "PASS  $Name" } else { $script:failed++; Write-Host "FAIL  $Name$detail" }
+}
+
+# Seconds until the condition holds, or $null.
+function Wait-For {
+    param([scriptblock]$Test, [double]$Seconds)
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        if (& $Test) { return [Math]::Round($watch.Elapsed.TotalSeconds, 2) }
+        Start-Sleep -Milliseconds 50
+    }
+    return $null
+}
+
+# Native programs write to stderr, which must not stop this script.
+function Run {
+    param([string]$Exe, [string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    $text = & $Exe @Arguments 2>&1 | Out-String
+    return $text
+}
+
+function Call {
+    param([string]$Op, [string]$Json = '{}', [string]$Alpn = 'session', [string]$Org = $script:org)
+    $file = Join-Path $work 'args.json'
+    [IO.File]::WriteAllText($file, $Json)
+    return Run $xtask @('dev', 'call', '--org', $Org, '--addr', '127.0.0.1:47801',
+        '--agent', $script:pk, '--alpn', $Alpn, '--op', $Op, '--args', "@$file")
+}
+
+function Get-Program { param([string]$Name) @(Get-CimInstance Win32_Process -Filter "Name='$Name'") }
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Desk {
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desk);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern bool GetUserObjectInformationW(IntPtr obj, int index, StringBuilder text, int size, out int need);
+    [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
+    public static string Input() {
+        IntPtr desk = OpenInputDesktop(0, false, 1);
+        if (desk == IntPtr.Zero) return "error " + Marshal.GetLastWin32Error();
+        var text = new StringBuilder(128); int need;
+        GetUserObjectInformationW(desk, 2, text, 256, out need);
+        CloseDesktop(desk);
+        return text.ToString();
+    }
+}
+'@
+
+function Save-Screen {
+    param([string]$Name)
+    try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $area = [Windows.Forms.SystemInformation]::VirtualScreen
+        $image = New-Object Drawing.Bitmap $area.Width, $area.Height
+        $graphics = [Drawing.Graphics]::FromImage($image)
+        $graphics.CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+        $image.Save((Join-Path $out "$Name.png"))
+    } catch { Write-Host "no screenshot: $($_.Exception.Message)" }
+}
+
+# Runs PowerShell text as an ordinary user and returns what it wrote to the result file.
+function As-Student {
+    param([string]$Code)
+    $id = [Guid]::NewGuid().ToString('N')
+    $result = "C:\Users\Public\linor-$id.txt"
+    $full = "try { `$r = & { $Code } } catch { `$r = 'ERROR ' + `$_.Exception.Message }; [IO.File]::WriteAllText('$result', [string]`$r)"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($full))
+    $process = Start-Process powershell.exe -Credential $script:student -LoadUserProfile -PassThru `
+        -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+    if (-not $process.WaitForExit(60000)) { throw 'the user process did not end' }
+    if (-not (Test-Path $result)) { throw 'the user process left no result' }
+    $text = [IO.File]::ReadAllText($result)
+    Write-Host "      student: $text"
+    return $text
+}
+
+$os = Get-ItemProperty $windowsKey
+$session = (Get-Process -Id $PID).SessionId
+Write-Host "Windows: $($os.ProductName) $($os.EditionID) $($os.CurrentBuildNumber); session $session, console $([Desk]::WTSGetActiveConsoleSessionId()), input desktop $([Desk]::Input())"
+
+$script:org = Join-Path $work 'org'
+$foreign = Join-Path $work 'foreign'
+Run $xtask @('dev', 'org-new', '--out', $org) | Write-Host
+Run $xtask @('dev', 'org-new', '--out', $foreign) | Write-Host
+$room = Join-Path $org 'room.lnrroom'
+
+# ---- installer ----
+Run $setup @('install', '--room', $room, '--quiet', '--no-reboot') | Write-Host
+$code = $LASTEXITCODE
+Check "setup refuses Windows Server (exit code $code)" { $code -eq 3 -and -not (Test-Path $data) }
+
+# This server has no Keyboard Filter, so the installer can only be followed up to that step.
+$edition = $os.EditionID
+Set-ItemProperty $windowsKey EditionID 'Enterprise'
+try { Run $setup @('install', '--room', $room, '--quiet', '--no-reboot') | Write-Host; $code = $LASTEXITCODE }
+finally { Set-ItemProperty $windowsKey EditionID $edition }
+Write-Host "install with the edition check satisfied: exit code $code"
+Check 'setup wrote the programs and the room' {
+    (Test-Path "$install\linor-launcher.exe") -and (Test-Path "$data\state\room.json") -and
+    (Test-Path "$data\bin\$((Get-Content "$data\current.txt" -Raw).Trim())\linor-agent.exe")
+}
+if (-not (Get-Service LinorAgent -ErrorAction SilentlyContinue)) {
+    Write-Host 'the rest of the installation is done by this script'
+    Run "$install\linor-launcher.exe" @('install-service') | Write-Host
+    Start-Service LinorAgent
+}
+
+# ---- service and its programs ----
+$bin = Join-Path $data "bin\$((Get-Content "$data\current.txt" -Raw).Trim())"
+Check 'service runs as LocalSystem' {
+    $s = Get-CimInstance Win32_Service -Filter "Name='LinorAgent'"
+    $s.State -eq 'Running' -and $s.StartName -eq 'LocalSystem'
+}
+$t = Wait-For { (Get-Program 'linor-agent.exe').Count -eq 1 -and (Test-Path "$data\state\identity.key") } 20
+Check "agent started ($t s)" { $null -ne $t }
+$t = Wait-For { (Get-Program 'linor-helper.exe').Count -eq 1 -and (Get-Program 'linor-student-ui.exe').Count -eq 1 } 20
+Check "helper and UI started in the console session ($t s)" { $null -ne $t }
+$logs = { (Get-ChildItem "$data\logs" -File | ForEach-Object { $f = [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite,Delete'); $r = New-Object IO.StreamReader $f; $r.ReadToEnd(); $r.Dispose() }) -join "`n" }
+$t = Wait-For { $l = & $logs; $l -match 'helper is ready' -and $l -match 'student UI is ready' } 30
+Check "helper and UI connected to the agent ($t s)" { $null -ne $t }
+Check 'helper is SYSTEM, UI is the logged-on user' {
+    $h = Invoke-CimMethod -InputObject (Get-Program 'linor-helper.exe')[0] -MethodName GetOwner
+    $u = Invoke-CimMethod -InputObject (Get-Program 'linor-student-ui.exe')[0] -MethodName GetOwner
+    Write-Host "      helper: $($h.User), UI: $($u.User)"
+    $h.User -eq 'SYSTEM' -and $u.User -eq $env:USERNAME
+}
+$t = Wait-For { @(Get-NetFirewallRule -Name 'Linor LAN', 'Linor Discovery' -ErrorAction SilentlyContinue).Count -eq 2 } 60
+Check "firewall rules exist ($t s)" { $null -ne $t }
+Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue |
+    Format-Table Name, Enabled, Direction, Action, Profile -AutoSize | Out-String | Write-Host
+Run 'icacls.exe' @($data) | Write-Host
+Check 'data directory belongs to SYSTEM and Administrators only' {
+    $rules = (Get-Acl $data).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    -not @($rules | Where-Object { @('S-1-5-18', 'S-1-5-32-544') -notcontains $_.IdentityReference.Value })
+}
+
+# ---- commands of the teacher ----
+$script:pk = (Run $xtask @('dev', 'public-key', '--seed-file', "$data\state\identity.key")).Trim()
+Write-Host "agent key: $pk"
+Check 'agent waits for approval and refuses commands' {
+    $r = Call 'lock.set' '{"on":true}'; Write-Host $r; $r -match '"pending"' -and $r -match 'error'
+}
+$doc = (Run $xtask @('dev', 'membership', '--org', $org, '--agent', $pk, '--name', 'PC-01')).Trim()
+Check 'approval' { $r = Call 'membership.put' "{`"doc`":$doc}" 'admin'; Write-Host $r; $r -notmatch 'error' }
+Check 'key of another organization is unauthorized' { $r = Call 'status.get' '{}' 'session' $foreign; Write-Host $r; $r -match 'unauthorized' }
+$lesson = "{`"lesson_id`":`"$([Guid]::NewGuid())`",`"owner_name`":`"Smoke`"}"
+Check 'lesson starts' { $r = Call 'lesson.claim' $lesson; $r -match 'lesson.claim:' -and $r -notmatch 'error' }
+
+Check 'input desktop is Default before the lock' { [Desk]::Input() -eq 'Default' }
+foreach ($round in 1..3) {
+    $r = Call 'lock.set' '{"on":true,"text":"Smoke"}'
+    $t = Wait-For { [Desk]::Input() -ne 'Default' } 10
+    Check "lock $round changes the desktop ($t s after the reply; now $([Desk]::Input()))" { $null -ne $t -and $t -le 1 }
+    $r = Call 'lock.set' '{"on":false}'
+    $t = Wait-For { [Desk]::Input() -eq 'Default' } 10
+    Check "unlock $round ($t s after the reply)" { $null -ne $t -and $t -le 1 }
+}
+$words = ('xabar ' * 83).Trim() + ' OXR'
+$r = Call 'msg.show' "{`"text`":`"$words`",`"duration_s`":20}"
+Start-Sleep 4
+Save-Screen 'message'
+Check "message of $($words.Length) characters is accepted" { $r -notmatch 'error' }
+
+# ---- an ordinary user (table of Stage 1.10) ----
+$password = 'Aa1!' + [Guid]::NewGuid().ToString('N')
+$secure = ConvertTo-SecureString $password -AsPlainText -Force
+New-LocalUser 'Student' -Password $secure -PasswordNeverExpires | Out-Null
+Add-LocalGroupMember -SID 'S-1-5-32-545' -Member 'Student' -ErrorAction SilentlyContinue
+$script:student = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\Student", $secure)
+Check 'student is an ordinary interactive user' {
+    (As-Student "[Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value -join ' '") -match 'S-1-5-4( |$)'
+}
+Check 'student cannot read the state directory' { (As-Student "(Get-ChildItem '$data\state' -ErrorAction Stop).Count") -match '^ERROR' }
+$helperPid = (Get-Program 'linor-helper.exe')[0].ProcessId
+Check 'student cannot stop the helper' {
+    (As-Student "Stop-Process -Id $helperPid -Force -ErrorAction Stop; 'stopped'") -match '^ERROR' -and (Get-Process -Id $helperPid)
+}
+$ui = (Get-Program 'linor-student-ui.exe')[0]
+$pipe = ($ui.CommandLine -replace '.*--pipe\s+"?([^"\s]+)"?.*', '$1') -replace '^\\\\\.\\pipe\\', ''
+Check 'student cannot open a server on the pipe of the UI' {
+    (As-Student "`$p = [System.IO.Pipes.NamedPipeServerStream]::new('$pipe','InOut',254); 'opened'") -match '^ERROR'
+}
+Check 'agent disconnects a copy of the UI' {
+    As-Student "`$p = Start-Process '$bin\linor-student-ui.exe' -ArgumentList '--pipe','\\.\pipe\$pipe' -PassThru; Start-Sleep 5; if (-not `$p.HasExited) { `$p.Kill() }; 'done'" | Out-Null
+    (& $logs) -match 'unexpected process on the pipe' -and (Get-Process -Id $ui.ProcessId)
+}
+
+# ---- recovery ----
+Stop-Process -Id (Get-Program 'linor-student-ui.exe')[0].ProcessId -Force
+$t = Wait-For { $n = Get-Program 'linor-student-ui.exe'; $n.Count -eq 1 -and $n[0].ProcessId -ne $ui.ProcessId } 15
+Check "UI starts again ($t s)" { $null -ne $t -and $t -le 3 }
+
+Start-Sleep 20
+$names = 'linor-launcher', 'linor-agent', 'linor-helper', 'linor-student-ui'
+$cpu = { (Get-Process $names | Measure-Object CPU -Sum).Sum }
+$before = & $cpu; Start-Sleep 20
+$load = [Math]::Round((((& $cpu) - $before) / 20 / [Environment]::ProcessorCount) * 100, 2)
+# The web view of the UI runs in its own processes.
+$all = @(Get-CimInstance Win32_Process)
+$ids = @(Get-Process $names | ForEach-Object Id)
+do { $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId); $ids += $more } while ($more)
+$private = Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess } |
+    ForEach-Object { [pscustomobject]@{ Name = $_.Name; MB = [Math]::Round($_.WorkingSetPrivate / 1MB, 1) } }
+$private | Format-Table -AutoSize | Out-String | Write-Host
+$mb = ($private | Measure-Object MB -Sum).Sum
+Check "idle: $mb MB private memory (limit 150), processor $load % (limit 2)" { $mb -lt 150 -and $load -lt 2 }
+
+$t0 = [Diagnostics.Stopwatch]::StartNew()
+$r = Call 'lesson.renew' $lesson
+$r = Call 'lock.set' '{"on":true,"text":"TTL"}'
+$t = Wait-For { [Desk]::Input() -ne 'Default' } 5
+Check 'locked before the teacher disappears' { $null -ne $t }
+$t = Wait-For { [Desk]::Input() -eq 'Default' } 140
+Check "opens by itself without the teacher ($([Math]::Round($t0.Elapsed.TotalSeconds)) s, limit 125)" { $null -ne $t -and $t0.Elapsed.TotalSeconds -le 126 }
+
+# ---- removal ----
+Copy-Item "$data\logs" (Join-Path $out 'logs') -Recurse -ErrorAction Continue
+Run $setup @('uninstall') | Write-Host
+Write-Host "uninstall exit code $LASTEXITCODE"
+Check 'removal leaves no service, program, data or rule' {
+    -not (Get-Service LinorAgent -ErrorAction SilentlyContinue) -and -not (Test-Path $install) -and
+    -not (Test-Path $data) -and -not (Get-Process $names -ErrorAction SilentlyContinue) -and
+    -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue)
+}
+Write-Host "failed checks: $script:failed"
+exit $script:failed

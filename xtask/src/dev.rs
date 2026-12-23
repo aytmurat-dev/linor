@@ -53,6 +53,11 @@ pub enum DevCmd {
         #[arg(long, default_value = "{}")]
         args: String,
     },
+    /// Print the public key of an identity file.
+    PublicKey {
+        #[arg(long)]
+        seed_file: PathBuf,
+    },
     /// Find two seeds whose computers show the same short code.
     CodeTwins,
 }
@@ -75,6 +80,10 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             op,
             args,
         } => call(&org, addr, &agent, alpn, &op, &args),
+        DevCmd::PublicKey { seed_file } => {
+            println!("{}", read_key(seed_file)?.public());
+            Ok(())
+        }
         DevCmd::CodeTwins => code_twins(),
     }
 }
