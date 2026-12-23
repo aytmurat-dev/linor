@@ -8,6 +8,7 @@ import { InternetPanel } from "../components/InternetPanel";
 import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
+import { RoomLayout } from "../components/RoomLayout";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -18,6 +19,10 @@ const POWER_DELAY_S = 30;
 
 /** Width of a card with a picture in pixels (4.2.8). */
 const SIZES = [["small", 160], ["medium", 240], ["large", 320]] as const;
+const VIEWS = ["grid", "layout"] as const;
+
+const CHOICE =
+  "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
 type Dialog = { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "power"; action: PowerAction };
 
@@ -45,6 +50,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [working, setWorking] = useState(false);
+  const [view, setView] = useState<(typeof VIEWS)[number]>("grid");
   const [cardWidth, setCardWidth] = useState<number>(SIZES[0][1]);
 
   const room = rooms.find((r) => r.room_id === roomId);
@@ -55,7 +61,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const thumbs = mine && current?.thumbs === true;
   const demo = current?.demo ?? null;
   const busyRoom = lesson !== null && !mine;
-  const cards = useVisibleCards(pcs.map((pc) => pc.agent_pk));
+  const cards = useVisibleCards(pcs.map((pc) => pc.agent_pk), view);
   const overInternet = pcs.some((pc) => pc.path === "net");
   const noRelay = current?.relay === false && pcs.length > 0 && !pcs.some((pc) => pc.online);
 
@@ -126,6 +132,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
   };
 
   const some = selected.length > 0;
+  const card = (pc: api.PcInfo) => (
+    <PcCard
+      key={pc.agent_pk}
+      pc={pc}
+      selected={selected.includes(pc.agent_pk)}
+      picture={thumbs}
+      onClick={(e) => select(e, pc.agent_pk)}
+      onOpen={mine ? () => openView(pc.agent_pk) : undefined}
+      onMenu={(e) => openMenu(e, pc)}
+    />
+  );
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-white px-6 py-3">
@@ -217,13 +234,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 type="button"
                 aria-pressed={cardWidth === width}
                 onClick={() => setCardWidth(width)}
-                className="border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium"
+                className={CHOICE}
               >
                 {t(`room.size_${name}`)}
               </button>
             ))}
           </div>
         )}
+        <div role="group" aria-label={t("room.view")} className="flex">
+          {VIEWS.map((name) => (
+            <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)} className={CHOICE}>
+              {t(`room.view_${name}`)}
+            </button>
+          ))}
+        </div>
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
@@ -237,6 +261,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
         >
           {pcs.length === 0 ? (
             <p className="max-w-prose pt-4 text-muted">{t("room.empty")}</p>
+          ) : view === "layout" ? (
+            <RoomLayout
+              pcs={pcs}
+              width={thumbs ? cardWidth : 180}
+              picture={thumbs}
+              card={card}
+              onMove={(pk, seat) => run(() => api.pcSeatSet(pk, seat))}
+            />
           ) : (
             <div
               className="grid gap-3"
@@ -244,17 +276,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
                 gridTemplateColumns: `repeat(auto-fill, ${thumbs ? `${cardWidth}px` : "minmax(170px, 1fr)"})`,
               }}
             >
-              {pcs.map((pc) => (
-                <PcCard
-                  key={pc.agent_pk}
-                  pc={pc}
-                  selected={selected.includes(pc.agent_pk)}
-                  picture={thumbs}
-                  onClick={(e) => select(e, pc.agent_pk)}
-                  onOpen={mine ? () => openView(pc.agent_pk) : undefined}
-                  onMenu={(e) => openMenu(e, pc)}
-                />
-              ))}
+              {pcs.map(card)}
             </div>
           )}
         </div>

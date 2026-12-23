@@ -83,6 +83,8 @@ export interface PcInfo {
   disk_low: boolean;
   /** No news of the screen for some time. */
   picture_old: boolean;
+  /** Place in the layout of the room, pixels. */
+  seat: [number, number] | null;
 }
 
 export interface LayerInfo {
@@ -372,6 +374,9 @@ export const internetCheck = (url: string) => invoke<void>("internet_check", { u
 export const internetSave = (url: string) => invoke<void>("internet_save", { url });
 export const internetSet = (roomId: string, on: boolean) =>
   invoke<void>("internet_set", { roomId, on });
+
+export const pcSeatSet = (agentPk: string, seat: [number, number]) =>
+  invoke<void>("pc_seat_set", { agentPk, seat });
 
 export interface StudentInfo {
   student_id: string;

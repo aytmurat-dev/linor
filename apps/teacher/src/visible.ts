@@ -5,9 +5,10 @@ const SETTLE_MS = 200;
 
 /**
  * Tells the backend which cards are on the screen (6.5.2). `pks` are the cards of the page in
- * the element of the returned reference; every card has `data-pk`.
+ * the element of the returned reference; every card has `data-pk`. Another `view` draws the
+ * cards anew.
  */
-export function useVisibleCards(pks: string[]) {
+export function useVisibleCards(pks: string[], view: string) {
   const root = useRef<HTMLDivElement>(null);
   const key = pks.join(" ");
   useEffect(() => {
@@ -33,6 +34,6 @@ export function useVisibleCards(pks: string[]) {
       observer.disconnect();
       send([]);
     };
-  }, [key]);
+  }, [key, view]);
   return root;
 }

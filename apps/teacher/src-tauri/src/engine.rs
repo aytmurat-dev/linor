@@ -505,6 +505,8 @@ pub struct PcInfo {
     pub disk_low: bool,
     /// No news of the screen for some time (4.2.8).
     pub picture_old: bool,
+    /// Place in the layout of the room.
+    pub seat: Option<(i64, i64)>,
 }
 
 /// The wanted rules of the lesson.
@@ -703,6 +705,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 },
                 disk_low: connected && link.disk_low,
                 picture_old: app.screens.is_old(&row.agent_pk),
+                seat: row.seat,
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,
                 state: row.state,

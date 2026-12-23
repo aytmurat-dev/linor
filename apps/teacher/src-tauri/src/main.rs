@@ -187,6 +187,7 @@ fn main() -> anyhow::Result<()> {
             commands::internet_check,
             commands::internet_save,
             commands::internet_set,
+            commands::pc_seat_set,
             commands::students_list,
             commands::student_add,
             commands::student_edit,

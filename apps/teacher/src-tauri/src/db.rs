@@ -137,6 +137,8 @@ pub struct AgentRow {
     pub agent_ver: Option<String>,
     /// Serial of the policy that the computer is known to have; 0 when unknown.
     pub base_serial: u64,
+    /// Place of the card in the layout of the room (7.2.1).
+    pub seat: Option<(i64, i64)>,
 }
 
 /// A student of the organization (7.1.2).
@@ -202,7 +204,7 @@ fn sql_serial(serial: u64) -> Result<i64> {
 
 const AGENT_COLUMNS: &str =
     "agent_pk, room_id, pc_name, state, membership_doc, last_ip, first_seen_ms, agent_ver, \
-     base_serial";
+     base_serial, seat_x, seat_y";
 
 fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
     let doc: Option<String> = row.get(4)?;
@@ -217,6 +219,7 @@ fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
         first_seen_ms: row.get(6)?,
         agent_ver: row.get(7)?,
         base_serial: read_serial(row, 8)?,
+        seat: row.get::<_, Option<i64>>(9)?.zip(row.get(10)?),
     })
 }
 
@@ -702,6 +705,14 @@ impl Db {
         self.conn().execute(
             "UPDATE agents SET state = ?2 WHERE agent_pk = ?1",
             [pk.as_str(), state],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_agent_seat(&self, pk: &Pk, (x, y): (i64, i64)) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET seat_x = ?2, seat_y = ?3 WHERE agent_pk = ?1",
+            params![pk.as_str(), x, y],
         )?;
         Ok(())
     }
@@ -1207,6 +1218,20 @@ mod tests {
         ] {
             assert!(names.iter().any(|n| n == name), "{name}");
         }
+    }
+
+    #[test]
+    fn places_of_the_cards_are_kept() {
+        let dir = TempDir::new();
+        let path = dir.path().join("t.sqlite");
+        let pk = linor_core::crypto::KeyPair::generate().unwrap().public();
+        let db = Db::open(&path).unwrap();
+        db.insert_agent(&pk, Uuid::new_v4(), "PC", ACTIVE).unwrap();
+        assert_eq!(db.agent(&pk).unwrap().seat, None);
+        db.set_agent_seat(&pk, (40, 120)).unwrap();
+        drop(db);
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.agent(&pk).unwrap().seat, Some((40, 120)));
     }
 
     #[test]

@@ -21,6 +21,7 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   overlay: "normal",
   disk_low: false,
   picture_old: false,
+  seat: null,
   ...over,
 });
 

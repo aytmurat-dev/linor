@@ -310,6 +310,7 @@ mod tests {
             first_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
+            seat: None,
         };
         let mut rows = [row(None), row(Some("10.0.0.10")), row(Some("10.0.0.9"))];
         let names = assign_names(&mut rows, "PC", &HashSet::from(["pc-02".to_owned()]));

@@ -206,6 +206,7 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
             first_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
+            seat: None,
         });
     }
 

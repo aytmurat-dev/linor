@@ -190,6 +190,14 @@ pub fn internet_set(app: AppState, room_id: Uuid, on: bool) -> Result<()> {
     internet::set_room(&app, room_id, on)
 }
 
+/// Moves a card in the layout of the room (7.2.1).
+#[tauri::command]
+pub fn pc_seat_set(app: AppState, agent_pk: Pk, seat: (i64, i64)) -> Result<()> {
+    app.db.set_agent_seat(&agent_pk, seat)?;
+    app.engine.changed.send_replace(());
+    Ok(())
+}
+
 // ---- students ----
 
 #[tauri::command]
