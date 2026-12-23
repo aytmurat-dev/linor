@@ -378,6 +378,23 @@ export const internetSet = (roomId: string, on: boolean) =>
 export const pcSeatSet = (agentPk: string, seat: [number, number]) =>
   invoke<void>("pc_seat_set", { agentPk, seat });
 
+export interface Pupil {
+  student_id: string;
+  name: string;
+  class: string;
+}
+
+/** Class, then `agent_pk`, then `student_id`. */
+export type Seats = Record<string, Record<string, string>>;
+
+export interface Seating {
+  students: Pupil[];
+  seats: Seats;
+}
+
+export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
+export const seatsSet = (roomId: string, seats: Seats) => invoke<void>("seats_set", { roomId, seats });
+
 export interface StudentInfo {
   student_id: string;
   name: string;

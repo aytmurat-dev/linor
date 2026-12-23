@@ -14,7 +14,7 @@ use linor_core::proto::DocArgs;
 use linor_core::time::now_ms;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::MissedTickBehavior;
@@ -63,18 +63,11 @@ pub fn payload(app: &App, serial: u64) -> Result<RosterDoc> {
     if students.len() > ROSTER_MAX {
         return Err(AppError::new("too_large"));
     }
-    let ids: HashSet<_> = students.iter().map(|s| s.id).collect();
-    let mut seats: BTreeMap<String, BTreeMap<_, _>> = BTreeMap::new();
-    for (class, pk, id) in app.db.seats()? {
-        if ids.contains(&id) {
-            seats.entry(class).or_default().insert(pk, id);
-        }
-    }
     Ok(RosterDoc {
         serial,
         issued_ms: now_ms(),
         students,
-        seats,
+        seats: app.db.seats()?,
     })
 }
 
@@ -239,6 +232,7 @@ mod tests {
     use crate::testing::TempDir;
     use linor_core::crypto::KeyPair;
     use rusqlite::params;
+    use std::collections::BTreeMap;
     use uuid::Uuid;
 
     #[test]

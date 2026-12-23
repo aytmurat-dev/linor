@@ -44,6 +44,7 @@ mod scan;
 mod screens;
 #[cfg(test)]
 mod screens_tests;
+mod seats;
 mod share;
 mod students;
 mod templates;
@@ -188,6 +189,8 @@ fn main() -> anyhow::Result<()> {
             commands::internet_save,
             commands::internet_set,
             commands::pc_seat_set,
+            commands::seats_get,
+            commands::seats_set,
             commands::students_list,
             commands::student_add,
             commands::student_edit,

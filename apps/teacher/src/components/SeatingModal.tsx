@@ -1,0 +1,95 @@
+import { Button, t } from "@linor/ui-kit";
+import { useEffect, useState } from "react";
+import * as api from "../api";
+import { useStore } from "../store";
+import { ConfirmModal } from "./ConfirmModal";
+import { SelectField } from "./SelectField";
+
+/** Students in the order of their names onto the computers in the order of theirs (7.2.2). */
+export function alphabetical(
+  pcs: Pick<api.PcInfo, "agent_pk" | "pc_name">[],
+  students: api.Pupil[],
+): Record<string, string> {
+  const { compare } = new Intl.Collator("uz", { numeric: true });
+  const names = [...students].sort((a, b) => compare(a.name, b.name));
+  const places = [...pcs].sort((a, b) => compare(a.pc_name, b.pc_name)).slice(0, names.length);
+  return Object.fromEntries(places.map((pc, i) => [pc.agent_pk, names[i]!.student_id]));
+}
+
+/** Who of the class sits where (7.2.2). */
+export function SeatingModal({ roomId, pcs, onClose }: {
+  roomId: string;
+  pcs: api.PcInfo[];
+  onClose: () => void;
+}) {
+  const run = useStore((s) => s.run);
+  const [seating, setSeating] = useState<api.Seating>();
+  const [chosen, setChosen] = useState<string>();
+  /** Classes changed here; all of them are saved. */
+  const [edited, setEdited] = useState<api.Seats>({});
+  useEffect(() => {
+    void run(async () => setSeating(await api.seatsGet(roomId)));
+  }, [run, roomId]);
+  if (!seating) return null;
+
+  const classes = [...new Set(seating.students.map((s) => s.class))];
+  const cls = chosen ?? classes[0];
+  const students = seating.students.filter((s) => s.class === cls);
+  const seats = (cls !== undefined && (edited[cls] ?? seating.seats[cls])) || {};
+  const change = (next: Record<string, string>) =>
+    cls !== undefined && setEdited({ ...edited, [cls]: next });
+  // A student has one place, so the old one becomes free.
+  const seat = (pk: string, id: string) => {
+    const others = Object.entries(seats).filter(([key, value]) => key !== pk && value !== id);
+    change(Object.fromEntries(id === "" ? others : [...others, [pk, id]]));
+  };
+  const save = async () => {
+    if (await run(() => api.seatsSet(roomId, edited))) onClose();
+  };
+  const left = students.length - Object.keys(seats).length;
+
+  return (
+    <ConfirmModal
+      title={t("seats.title")}
+      action={t("common.save")}
+      disabled={Object.keys(edited).length === 0}
+      onConfirm={() => void save()}
+      onClose={onClose}
+    >
+      {cls === undefined ? (
+        <p className="text-muted">{t("seats.no_students")}</p>
+      ) : (
+        <>
+          <div className="mb-3 flex items-end gap-3">
+            <div className="w-40">
+              <SelectField
+                label={t("students.class")}
+                value={cls}
+                onChange={setChosen}
+                options={classes.map((name) => ({ value: name, text: name }))}
+              />
+            </div>
+            <Button kind="secondary" onClick={() => change(alphabetical(pcs, students))}>
+              {t("seats.alphabetical")}
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {pcs.map((pc) => (
+              <SelectField
+                key={pc.agent_pk}
+                label={pc.pc_name}
+                value={seats[pc.agent_pk] ?? ""}
+                onChange={(id) => seat(pc.agent_pk, id)}
+                options={[
+                  { value: "", text: t("seats.empty") },
+                  ...students.map((s) => ({ value: s.student_id, text: s.name })),
+                ]}
+              />
+            ))}
+          </div>
+          {left > 0 && <p className="mt-3 text-muted">{t("seats.left", { count: left })}</p>}
+        </>
+      )}
+    </ConfirmModal>
+  );
+}

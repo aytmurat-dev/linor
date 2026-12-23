@@ -165,6 +165,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.1.2–7.1.4 | nom chegaralari yozilmagan | ism 80, sinf 20 belgigacha; zaxira eskirgani belgisi yoqilmaydi | bo'sh yoki juda uzun nom kirmasin; zaxiraga o'quvchilar faqat 8.7 da qo'shiladi |
 | 7.1.7 | `roster.put` natijasi yozilmagan | `policy.put`dagi kabi `serial` | ikkala hujjatning serial qoidasi bir xil (D.8) |
 | 7.2.1 | sichqoncha bilan suriladi | strelka tugmalari bilan ham; joyi saqlanmagan kartochkalar 5 tadan qatorga teriladi | sichqonchasiz foydalanish; birinchi ochilganda bo'sh ko'rinmasin |
+| 7.2.2 | joylashtirish kimga ochiqligi aytilmagan | Boshqaruv paroli so'ralmaydi; faol o'quvchilarning ismi va sinfi xona sahifasida ko'rinadi (PIN haqida ma'lumot yo'q); joy bitta sinf va bitta xona ichida bitta o'quvchiga bitta | sinfni o'qituvchi joylashtiradi; ro'yxatni tahrirlash va nashr qilish admin ishi bo'lib qoladi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

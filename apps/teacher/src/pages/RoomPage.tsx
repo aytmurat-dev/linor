@@ -9,6 +9,7 @@ import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { RoomLayout } from "../components/RoomLayout";
+import { SeatingModal } from "../components/SeatingModal";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -24,7 +25,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -248,6 +249,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </button>
           ))}
         </div>
+        <Button kind="secondary" disabled={pcs.length === 0} onClick={() => show({ kind: "seating" })}>
+          {t("seats.button")}
+        </Button>
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
@@ -302,6 +306,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {dialog?.kind === "seating" && (
+        <SeatingModal roomId={roomId} pcs={pcs} onClose={() => setDialog(undefined)} />
+      )}
       {dialog?.kind === "demo" && (
         <DemoModal
           selected={selected.length}

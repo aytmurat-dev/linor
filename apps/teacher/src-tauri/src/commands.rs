@@ -1,7 +1,7 @@
 //! Commands of the pages (1.8.13, 1.9.10).
 
 use crate::app::App;
-use crate::db::{M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
+use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
@@ -11,7 +11,7 @@ use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, roster,
-    scan, screens, students, templates, update, view,
+    scan, screens, seats, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -196,6 +196,16 @@ pub fn pc_seat_set(app: AppState, agent_pk: Pk, seat: (i64, i64)) -> Result<()> 
     app.db.set_agent_seat(&agent_pk, seat)?;
     app.engine.changed.send_replace(());
     Ok(())
+}
+
+#[tauri::command]
+pub fn seats_get(app: AppState, room_id: Uuid) -> Result<seats::Seating> {
+    seats::get(&app, room_id)
+}
+
+#[tauri::command]
+pub fn seats_set(app: AppState, room_id: Uuid, seats: Seats) -> Result<()> {
+    crate::seats::set(&app, room_id, &seats)
 }
 
 // ---- students ----

@@ -141,6 +141,9 @@ pub struct AgentRow {
     pub seat: Option<(i64, i64)>,
 }
 
+/// Class, then computer, then the student who sits there.
+pub type Seats = BTreeMap<String, BTreeMap<Pk, Uuid>>;
+
 /// A student of the organization (7.1.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StudentRow {
@@ -983,10 +986,13 @@ impl Db {
         )
     }
 
-    /// `(class, agent_pk, student_id)` rows.
-    pub fn seats(&self) -> Result<Vec<(String, Pk, Uuid)>> {
+    /// Seats of the active students. One who left the class has none in it any more.
+    pub fn seats(&self) -> Result<Seats> {
         let conn = self.conn();
-        let mut stmt = conn.prepare("SELECT class, agent_pk, student_id FROM seats")?;
+        let mut stmt = conn.prepare(
+            "SELECT class, agent_pk, student_id FROM seats
+             JOIN students USING (class, student_id) WHERE active",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get(0)?,
@@ -994,7 +1000,34 @@ impl Db {
                 text(row, 2, Uuid::parse_str)?,
             ))
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut seats = Seats::new();
+        for row in rows {
+            let (class, pk, id) = row?;
+            seats.entry(class).or_default().insert(pk, id);
+        }
+        Ok(seats)
+    }
+
+    /// Replaces the seats of these classes on these computers.
+    pub fn set_seats(&self, pcs: &HashSet<Pk>, seats: &Seats) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (class, seats) in seats {
+            for pk in pcs {
+                tx.execute(
+                    "DELETE FROM seats WHERE class = ?1 AND agent_pk = ?2",
+                    params![class, pk.as_str()],
+                )?;
+            }
+            for (pk, id) in seats {
+                tx.execute(
+                    "INSERT INTO seats (class, agent_pk, student_id) VALUES (?1, ?2, ?3)",
+                    params![class, pk.as_str(), id.to_string()],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ---- logs of the computers ----
