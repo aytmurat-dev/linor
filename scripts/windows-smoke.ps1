@@ -235,7 +235,10 @@ function Talk-Nmh {
     param([string]$Exe, [string[]]$Messages, [int]$Answers)
     $info = New-Object Diagnostics.ProcessStartInfo $Exe
     $info.UseShellExecute = $false; $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true
-    $process = [Diagnostics.Process]::Start($info)
+    # With UTF-8 as the encoding of the console .NET would first send a byte order mark.
+    $encoding = [Console]::InputEncoding
+    [Console]::InputEncoding = New-Object Text.UTF8Encoding $false
+    try { $process = [Diagnostics.Process]::Start($info) } finally { [Console]::InputEncoding = $encoding }
     $in = $process.StandardInput.BaseStream; $out = $process.StandardOutput.BaseStream
     try {
         foreach ($message in $Messages) {

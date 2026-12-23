@@ -17,7 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 90
+    # Nothing is cached after a change of Cargo.lock; then it takes more than 90 minutes.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +56,7 @@ jobs:
         with:
           path: target/release
           key: &release release-${{ hashFiles('Cargo.lock', '.cargo/**') }}
+          restore-keys: release-
       - name: Packages
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
         run: |
