@@ -8,6 +8,7 @@ mod app;
 mod attendance;
 #[cfg(test)]
 mod attendance_tests;
+mod backup;
 mod commands;
 mod db;
 mod demo;

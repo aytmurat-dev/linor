@@ -78,3 +78,21 @@ test("joining with a permit goes on after a restart", async () => {
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(invoke).toHaveBeenCalledWith("permit_join", { path: "E:\\k.lnrpermit" });
 });
+
+test("a restored organization forgets the lost computer", async () => {
+  useStore.setState({ status: status({ configured: false, access: "none" }) });
+  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockImplementation((cmd) => Promise.resolve(cmd === "org_restore" ? "p1" : undefined));
+  const done = vi.fn();
+  render(<Wizard onDone={done} />);
+  fireEvent.click(screen.getByRole("button", { name: /Zaxiradan tiklash/ }));
+  vi.mocked(open).mockResolvedValueOnce("E:\\b.lnrkey");
+  fireEvent.click(screen.getByRole("button", { name: "Faylni tanlash" }));
+  await screen.findByDisplayValue("E:\\b.lnrkey");
+  type("Boshqaruv paroli", "password1");
+  type("Ismingiz", "Ustoz");
+  fireEvent.click(screen.getByRole("button", { name: "Zaxiradan tiklash" }));
+  fireEvent.click(await screen.findByRole("button", { name: /yo'qolgan/ }));
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(invoke).toHaveBeenCalledWith("permit_revoke", { serial: "p1" });
+});

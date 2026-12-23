@@ -100,7 +100,7 @@ pub async fn org_restore(
     path: PathBuf,
     password: String,
     my_name: String,
-) -> Result<()> {
+) -> Result<Option<Uuid>> {
     blocking(&app, move |app| {
         org::restore(app, &path, &password, &my_name)
     })

@@ -1,7 +1,8 @@
 //! Organization: creation, backup, restoration (1.8.4–1.8.8).
 
 use crate::app::App;
-use crate::db::{AgentRow, NewOrg, NewPermit, ACTIVE, M_ADMIN_PW, M_ORG_NAME, M_ORG_PK};
+use crate::backup::{self, More};
+use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_ADMIN_PW, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::keys::{OrgKeyFile, PasswordHash};
 use crate::templates;
@@ -11,6 +12,7 @@ use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc
 use linor_core::state::{atomic_write, read_json_opt};
 use linor_core::time::now_ms;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 use uuid::Uuid;
@@ -64,6 +66,8 @@ struct Backup {
     rooms: Vec<SignedDoc>,
     #[serde(default)]
     agents: Vec<BackupAgent>,
+    #[serde(flatten)]
+    more: More,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -72,6 +76,9 @@ struct BackupAgent {
     room_id: Uuid,
     pc_name: String,
     membership_doc: Option<SignedDoc>,
+    /// Place of the card (7.2.1).
+    #[serde(default)]
+    seat: Option<(i64, i64)>,
 }
 
 fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc, SignedDoc)> {
@@ -142,6 +149,7 @@ pub fn create(app: &App, org_name: &str, teacher: &str, password: &str) -> Resul
         permit: (&permit, &doc),
         rooms: vec![],
         agents: vec![],
+        extra: Extra::default(),
     })?;
     app.db.mark_changed()?;
     app.admin.unlock(Some(org));
@@ -165,15 +173,19 @@ pub fn export_backup(app: &App, path: &Path) -> Result<()> {
                 room_id: a.room_id,
                 pc_name: a.pc_name,
                 membership_doc: a.membership_doc,
+                seat: a.seat,
             })
             .collect(),
+        more: backup::collect(app)?,
     };
     let bytes = serde_json::to_vec_pretty(&backup)?;
     atomic_write(path, &bytes).map_err(AppError::file)?;
     app.db.mark_backup()
 }
 
-pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<()> {
+/// Returns the permit of the application that wrote the file: it is revoked when that computer
+/// is lost (8.7.2).
+pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<Option<Uuid>> {
     check_new(app)?;
     let teacher = my_name(teacher)?;
     let bytes = std::fs::read(path).map_err(AppError::file)?;
@@ -217,11 +229,14 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
             first_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
-            seat: None,
+            seat: a.seat,
         });
     }
 
     let (permit, doc) = my_permit(app.teacher.public(), &teacher, &org)?;
+    let known: HashSet<Uuid> = rooms.iter().map(|(r, _)| r.room_id).collect();
+    let former = backup.more.former_permit();
+    let extra = backup.more.check(app, &org_pk, &known, &doc)?;
     write_key_file(app, &backup.org_key)?;
     app.db.create_org(&NewOrg {
         org_pk: &org_pk,
@@ -230,11 +245,12 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
         permit: (&permit, &doc),
         rooms,
         agents,
+        extra,
     })?;
     // The file just read is a complete backup.
     app.db.mark_backup()?;
     app.admin.unlock(Some(org));
-    Ok(())
+    Ok(former)
 }
 
 /// What this application may do in the administration section.

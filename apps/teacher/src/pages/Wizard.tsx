@@ -6,7 +6,7 @@ import { MIN_PASSWORD } from "../components/PasswordModal";
 import { RoomPackage } from "../components/RoomPackage";
 import { useStore } from "../store";
 
-type Step = "choose" | "create" | "ask" | "join" | "restore" | "backup" | "room" | "package";
+type Step = "choose" | "create" | "ask" | "join" | "restore" | "former" | "backup" | "room" | "package";
 
 function Form({ title, action, disabled, onSubmit, onBack, children }: {
   title: string;
@@ -76,7 +76,7 @@ export function CreateForm({ onDone, onBack }: { onDone: () => void; onBack: () 
   );
 }
 
-function RestoreForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
+function RestoreForm({ onDone, onBack }: { onDone: (former: string | null) => void; onBack: () => void }) {
   const run = useStore((s) => s.run);
   const [path, setPath] = useState("");
   const [password, setPassword] = useState("");
@@ -87,7 +87,11 @@ function RestoreForm({ onDone, onBack }: { onDone: () => void; onBack: () => voi
       if (chosen !== null) setPath(chosen);
     });
   const restore = async () => {
-    if (await run(() => api.orgRestore(path, password, name))) onDone();
+    let former: string | null = null;
+    const ok = await run(async () => {
+      former = await api.orgRestore(path, password, name);
+    });
+    if (ok) onDone(former);
   };
   return (
     <Form
@@ -106,6 +110,30 @@ function RestoreForm({ onDone, onBack }: { onDone: () => void; onBack: () => voi
       <TextField label={t("admin.password")} type="password" value={password} onChange={setPassword} />
       <TextField label={t("wizard.my_name")} value={name} onChange={setName} maxLength={60} />
     </Form>
+  );
+}
+
+/** The permit of a lost computer must not work any more (8.7.2). */
+function FormerStep({ permit, onDone }: { permit: string; onDone: () => void }) {
+  const run = useStore((s) => s.run);
+  const [working, setWorking] = useState(false);
+  const revoke = async () => {
+    setWorking(true);
+    if (await run(() => api.permitRevoke(permit))) onDone();
+    setWorking(false);
+  };
+  return (
+    <Card title={t("wizard.former_title")}>
+      <p>{t("wizard.former_text")}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button kind="secondary" disabled={working} onClick={onDone}>
+          {t("wizard.former_no")}
+        </Button>
+        <Button disabled={working} onClick={() => void revoke()}>
+          {t("wizard.former_yes")}
+        </Button>
+      </div>
+    </Card>
   );
 }
 
@@ -201,6 +229,7 @@ export function Wizard({ onDone }: { onDone: () => void }) {
   // The request was written at an earlier start: now the answer is awaited.
   const [step, setStep] = useState<Step>(() => (useStore.getState().status?.joining ? "join" : "choose"));
   const [room, setRoom] = useState<{ id: string; name: string }>();
+  const [former, setFormer] = useState("");
   const back = () => setStep("choose");
   return (
     <div className="h-full overflow-y-auto">
@@ -214,7 +243,17 @@ export function Wizard({ onDone }: { onDone: () => void }) {
           </div>
         )}
         {step === "create" && <CreateForm onDone={() => setStep("backup")} onBack={back} />}
-        {step === "restore" && <RestoreForm onDone={onDone} onBack={back} />}
+        {step === "restore" && (
+          <RestoreForm
+            onBack={back}
+            onDone={(permit) => {
+              if (permit === null) return onDone();
+              setFormer(permit);
+              setStep("former");
+            }}
+          />
+        )}
+        {step === "former" && <FormerStep permit={former} onDone={onDone} />}
         {step === "ask" && <AskForm onDone={() => setStep("join")} onBack={back} />}
         {step === "join" && <JoinForm onDone={onDone} onBack={() => setStep("ask")} />}
         {step === "backup" && <BackupStep onDone={() => setStep("room")} />}

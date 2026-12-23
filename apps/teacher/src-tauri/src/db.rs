@@ -90,6 +90,8 @@ ALTER TABLE attendance ADD COLUMN present INTEGER NOT NULL DEFAULT 1;
 ",
 ];
 
+const BACKUP_DAYS: i64 = 30;
+
 pub const M_ORG_PK: &str = "org_pk";
 pub const M_ORG_NAME: &str = "org_name";
 pub const M_MY_NAME: &str = "my_name";
@@ -300,6 +302,31 @@ fn insert_permit(c: &Connection, permit: &PermitDoc, doc: &SignedDoc, mine: bool
     Ok(())
 }
 
+fn insert_student(c: &Connection, s: &StudentRow) -> Result<()> {
+    let (salt, hash) = s.pin.clone().unzip();
+    c.execute(
+        "INSERT INTO students (student_id, name, class, pin_salt, pin_hash, active)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            s.student_id.to_string(),
+            s.name,
+            s.class,
+            salt,
+            hash,
+            s.active
+        ],
+    )?;
+    Ok(())
+}
+
+fn insert_seat(c: &Connection, class: &str, pk: &Pk, student: Uuid) -> Result<()> {
+    c.execute(
+        "INSERT INTO seats (class, agent_pk, student_id) VALUES (?1, ?2, ?3)",
+        params![class, pk.as_str(), student.to_string()],
+    )?;
+    Ok(())
+}
+
 fn meta(c: &Connection, key: &str) -> Result<Option<String>> {
     Ok(
         c.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
@@ -333,6 +360,71 @@ pub struct NewOrg<'a> {
     pub permit: (&'a PermitDoc, &'a SignedDoc),
     pub rooms: Vec<(RoomDoc, SignedDoc)>,
     pub agents: Vec<AgentRow>,
+    pub extra: Extra,
+}
+
+/// The rest of a backup (8.7). The rooms have their policies already.
+#[derive(Default)]
+pub struct Extra {
+    /// The last value: revoked.
+    pub permits: Vec<(PermitDoc, SignedDoc, bool)>,
+    pub policies: Vec<(Uuid, PolicyRow)>,
+    pub templates: Vec<TemplateRow>,
+    pub students: Vec<StudentRow>,
+    pub seats: Seats,
+    pub meta: Vec<(String, String)>,
+}
+
+impl Extra {
+    fn insert(&self, tx: &Connection) -> Result<()> {
+        for (permit, doc, revoked) in &self.permits {
+            insert_permit(tx, permit, doc, false)?;
+            tx.execute(
+                "UPDATE permits SET revoked = ?2 WHERE serial = ?1",
+                params![permit.serial.to_string(), revoked],
+            )?;
+        }
+        for (room_id, row) in &self.policies {
+            let published = row.published.as_ref();
+            tx.execute(
+                "UPDATE policies SET draft = ?2, published_serial = ?3, published_doc = ?4
+                 WHERE room_id = ?1",
+                params![
+                    room_id.to_string(),
+                    serde_json::to_string(&row.draft)?,
+                    sql_serial(published.map_or(0, |p| p.serial))?,
+                    published
+                        .map(|p| serde_json::to_string(&p.doc))
+                        .transpose()?
+                ],
+            )?;
+        }
+        for t in &self.templates {
+            tx.execute(
+                "INSERT INTO templates (template_id, name, layer, doc, updated_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    t.template_id.to_string(),
+                    t.name,
+                    serde_json::to_string(&t.layer)?,
+                    serde_json::to_string(&t.doc)?,
+                    t.updated_ms
+                ],
+            )?;
+        }
+        for student in &self.students {
+            insert_student(tx, student)?;
+        }
+        for (class, pcs) in &self.seats {
+            for (pk, id) in pcs {
+                insert_seat(tx, class, pk, *id)?;
+            }
+        }
+        for (key, value) in &self.meta {
+            set_meta(tx, key, value)?;
+        }
+        Ok(())
+    }
 }
 
 /// What a new permit of this application brings, in one transaction.
@@ -345,6 +437,7 @@ pub struct NewPermit<'a> {
 }
 
 pub struct PermitRow {
+    pub doc: SignedDoc,
     pub permit: PermitDoc,
     pub mine: bool,
     pub revoked: bool,
@@ -430,8 +523,11 @@ impl Db {
         self.set_meta(M_BACKUP_MS, &now.to_string())
     }
 
+    /// Also a backup older than 30 days (8.7.3).
     pub fn backup_stale(&self) -> Result<bool> {
-        Ok(self.meta_ms(M_CHANGED_MS)? > self.meta_ms(M_BACKUP_MS)?)
+        let saved = self.meta_ms(M_BACKUP_MS)?;
+        let old = saved > 0 && now_ms() - saved > BACKUP_DAYS * 86_400_000;
+        Ok(old || self.meta_ms(M_CHANGED_MS)? > saved)
     }
 
     pub fn audit(&self, action: &str, target: Option<&str>, detail: Option<&str>) -> Result<()> {
@@ -486,17 +582,20 @@ impl Db {
         for a in &org.agents {
             let doc = a.membership_doc.as_ref().map(serde_json::to_string);
             tx.execute(
-                "INSERT INTO agents (agent_pk, room_id, pc_name, state, membership_doc)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO agents (agent_pk, room_id, pc_name, state, membership_doc,
+                 seat_x, seat_y) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     a.agent_pk.as_str(),
                     a.room_id.to_string(),
                     a.pc_name,
                     a.state,
-                    doc.transpose()?
+                    doc.transpose()?,
+                    a.seat.map(|(x, _)| x),
+                    a.seat.map(|(_, y)| y)
                 ],
             )?;
         }
+        org.extra.insert(&tx)?;
         set_meta(&tx, M_ORG_NAME, org.org_name)?;
         set_meta(&tx, M_MY_NAME, org.my_name)?;
         set_meta(&tx, M_ORG_PK, org.org_pk.as_str())?;
@@ -594,6 +693,7 @@ impl Db {
             let (doc, mine, revoked) = row?;
             Ok(PermitRow {
                 permit: doc.payload()?,
+                doc,
                 mine,
                 revoked,
             })
@@ -1078,20 +1178,7 @@ impl Db {
     }
 
     pub fn insert_student(&self, s: &StudentRow) -> Result<()> {
-        let (salt, hash) = s.pin.clone().unzip();
-        self.conn().execute(
-            "INSERT INTO students (student_id, name, class, pin_salt, pin_hash, active)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                s.student_id.to_string(),
-                s.name,
-                s.class,
-                salt,
-                hash,
-                s.active
-            ],
-        )?;
-        Ok(())
+        insert_student(&self.conn(), s)
     }
 
     fn change_student(&self, sql: &str, id: Uuid, values: &[&dyn rusqlite::ToSql]) -> Result<()> {
@@ -1162,10 +1249,7 @@ impl Db {
                 )?;
             }
             for (pk, id) in seats {
-                tx.execute(
-                    "INSERT INTO seats (class, agent_pk, student_id) VALUES (?1, ?2, ?3)",
-                    params![class, pk.as_str(), id.to_string()],
-                )?;
+                insert_seat(&tx, class, pk, *id)?;
             }
         }
         tx.commit()?;
@@ -1324,7 +1408,7 @@ impl Db {
     }
 }
 
-fn scan_key(room_id: Uuid) -> String {
+pub fn scan_key(room_id: Uuid) -> String {
     format!("scan_ranges_{room_id}")
 }
 
@@ -1428,6 +1512,12 @@ mod tests {
             assert!(db.backup_stale().unwrap());
             db.mark_backup().unwrap();
             assert!(!db.backup_stale().unwrap());
+        }
+        for (days, stale) in [(29, false), (31, true)] {
+            let then = now_ms() - days * 86_400_000;
+            db.set_meta(M_CHANGED_MS, "1").unwrap();
+            db.set_meta(M_BACKUP_MS, &then.to_string()).unwrap();
+            assert_eq!(db.backup_stale().unwrap(), stale, "{days}");
         }
     }
 }

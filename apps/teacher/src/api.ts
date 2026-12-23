@@ -375,8 +375,9 @@ export function toAppError(e: unknown): AppError {
 export const appStatus = () => invoke<Status>("app_status");
 export const orgCreate = (orgName: string, myName: string, password: string) =>
   invoke<void>("org_create", { orgName, myName, password });
+/** Returns the permit of the computer that made the backup. */
 export const orgRestore = (path: string, password: string, myName: string) =>
-  invoke<void>("org_restore", { path, password, myName });
+  invoke<string | null>("org_restore", { path, password, myName });
 export const backupExport = (path: string) => invoke<void>("backup_export", { path });
 export const adminUnlock = (password: string) => invoke<void>("admin_unlock", { password });
 export const adminLock = () => invoke<void>("admin_lock");

@@ -1,7 +1,7 @@
 //! Teachers of the organization and their permits (8.1, F.10).
 
 use crate::app::App;
-use crate::db::{AgentRow, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_PK};
+use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::org::{check_new, my_name};
 use crate::templates;
@@ -151,6 +151,7 @@ pub fn join(app: &App, path: &Path) -> Result<()> {
         permit: (&file.permit, &file.doc),
         rooms: file.rooms,
         agents: file.agents,
+        extra: Extra::default(),
     })
 }
 

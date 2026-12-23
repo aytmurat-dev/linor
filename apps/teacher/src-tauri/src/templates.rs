@@ -23,7 +23,13 @@ use uuid::Uuid;
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 
-fn sign(app: &App, id: Uuid, name: &str, layer: &Layer, permit: SignedDoc) -> Result<SignedDoc> {
+pub fn sign(
+    app: &App,
+    id: Uuid,
+    name: &str,
+    layer: &Layer,
+    permit: SignedDoc,
+) -> Result<SignedDoc> {
     let payload = TemplateDoc {
         template_id: id,
         name: name.to_owned(),

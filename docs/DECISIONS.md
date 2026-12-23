@@ -188,6 +188,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.5.4 | `prepare-image` ro'yxatdagi fayllarni o'chiradi | qo'shimcha: DNS sozlamasi tiklanadi va `upstream_dns.json` o'chiriladi | siyosatsiz agent DNS proksini yuritmaydi, tarmoq kartalari esa boshqa kompyuterda boshqacha |
 | 8.6.2 | `LINOR_SIGN_CERT` — sertifikat | sertifikatning Windows omboridagi SHA-1 izi (40 belgi), fayl emas | fayl parolni buyruq qatorida ochiq ko'rsatishni talab qilardi, yangi sertifikatlar esa ko'chirib bo'lmaydigan kalit bilan beriladi |
 | 8.6.6 | `diag` zip fayl yaratadi | yo'l berilmasa `C:\ProgramData\Linor\linor-diag.zip` | administrator nomidan ochilgan oynaning joriy papkasi `System32` bo'ladi |
+| 8.7.1 | zaxirada `templates` | andozaning nomi va qoidalari saqlanadi, imzosi emas: tiklashda ular yangi ilovaning kaliti bilan qayta imzolanadi | eski ilovaning ruxsatnomasi bekor qilinsa, u imzolagan andozalarni kompyuterlar rad etadi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |
