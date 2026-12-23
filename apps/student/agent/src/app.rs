@@ -1,13 +1,15 @@
 //! Shared state of the agent.
 
+use crate::activity::Activity;
 use crate::dns::Dns;
+use crate::events::Event;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::state::{agent_state, Loaded};
 use linor_core::consts::{
-    DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN,
-    REVOKED_CHECK_MS,
+    DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS, LESSON_TTL_MS, MAX_EVENT_STREAMS,
+    PORT_DISCOVERY, PORT_LAN, REVOKED_CHECK_MS,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
@@ -22,10 +24,12 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch, Notify};
+use tokio::sync::{broadcast, mpsc, watch, Notify, Semaphore};
 use uuid::Uuid;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Events a slow reader may be behind before it loses some.
+const EVENT_QUEUE: usize = 256;
 const META_PC_NAME: &str = "pc_name";
 
 /// Addresses and times that tests change.
@@ -115,11 +119,29 @@ pub struct App {
     pub dns: Dns,
     /// Asks for an early `ensure_state`.
     pub ensure: Notify,
+    /// Asks for an empty DNS cache of Windows.
+    pub flush: Notify,
+    pub activity: Activity,
+    pub events: broadcast::Sender<Event>,
+    /// Free places for `events.sub`.
+    pub streams: Arc<Semaphore>,
+    /// Held while the stored templates change.
+    pub templates: Mutex<()>,
     inner: Mutex<Inner>,
 }
 
 impl App {
     pub fn new(cfg: Config, loaded: Loaded, db: Db, platform: Arc<dyn Platform>) -> Arc<Self> {
+        Self::with_clock(cfg, loaded, db, platform, Arc::new(SystemClock))
+    }
+
+    pub fn with_clock(
+        cfg: Config,
+        loaded: Loaded,
+        db: Db,
+        platform: Arc<dyn Platform>,
+        clock: Arc<dyn Clock>,
+    ) -> Arc<Self> {
         let stored = db.meta_get(META_PC_NAME).unwrap_or_else(|e| {
             tracing::error!("pc_name: {e}");
             None
@@ -142,11 +164,16 @@ impl App {
             focus_keys: watch::Sender::new(false),
             shutdown: watch::Sender::new(false),
             started: Instant::now(),
-            clock: Arc::new(SystemClock),
+            clock,
             revocations: watch::Sender::new(Arc::new(loaded.revocations)),
-            guard: Guard::new(loaded.policy, relay_host),
+            guard: Guard::new(loaded.policy, loaded.layer, relay_host),
             dns: Dns::default(),
             ensure: Notify::new(),
+            flush: Notify::new(),
+            activity: Activity::default(),
+            events: broadcast::Sender::new(EVENT_QUEUE),
+            streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),
+            templates: Mutex::new(()),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,
@@ -202,6 +229,7 @@ impl App {
     pub fn set_pc_name(&self, name: &str) -> linor_store::Result<()> {
         self.db.meta_set(META_PC_NAME, name)?;
         self.inner().pc_name = name.to_owned();
+        self.changed();
         self.resend_ui_state();
         Ok(())
     }
@@ -236,6 +264,7 @@ impl App {
         let detail = json!({"lesson_id": lesson_id, "owner_pk": owner_pk, "owner_name": name});
         self.db.log_event("lesson_start", None, Some(&detail));
         self.send_tray(inner);
+        self.changed();
     }
 
     pub fn new_deadline(&self) -> Instant {
@@ -248,14 +277,20 @@ impl App {
             return;
         };
         self.set_lock(inner, false, "", &lesson.owner_name);
+        self.layer_after_lesson(inner, &lesson.owner_name);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
+        self.changed();
     }
 
     /// Called once a second.
     pub fn tick(&self) {
-        self.current_lesson(&mut self.inner());
+        let mut inner = self.inner();
+        self.current_lesson(&mut inner);
+        self.expire_layer(&mut inner);
+        drop(inner);
+        self.log_window();
     }
 
     // ---- lock ----
@@ -272,6 +307,7 @@ impl App {
         if changed {
             let kind = if on { "lock" } else { "unlock" };
             self.db.log_event(kind, None, Some(&json!({"by": by})));
+            self.changed();
         }
     }
 

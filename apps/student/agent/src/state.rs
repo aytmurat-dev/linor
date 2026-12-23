@@ -1,11 +1,13 @@
 //! State files of the agent and the state derived from them (D.5).
 
+use crate::layer::load_layer;
 use crate::policy::{self, ActivePolicy, Revocations};
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, SignedDoc};
 use linor_core::permit::{check_admin_signed, PermitError};
+use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, mark_bad, read_json_opt};
 use std::io::ErrorKind;
@@ -17,6 +19,7 @@ pub struct Loaded {
     pub room: Option<RoomDoc>,
     pub membership: Option<MembershipDoc>,
     pub policy: Option<ActivePolicy>,
+    pub layer: Option<StoredLayer>,
     pub revocations: Revocations,
 }
 
@@ -48,11 +51,13 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
         .as_ref()
         .map(|room| policy::load_revocations(data_dir, &room.org_pk))
         .unwrap_or_default();
+    let layer = load_layer(data_dir, now_ms);
     Ok(Loaded {
         identity,
         room,
         membership,
         policy,
+        layer,
         revocations,
     })
 }

@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 //! Agent database (F.5): metadata and the event log.
 
+use linor_core::proto::EventRow;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
@@ -43,17 +43,6 @@ pub enum StoreError {
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
-
-/// One row of `events`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EventRow {
-    pub id: i64,
-    pub ts_ms: i64,
-    pub kind: String,
-    pub host: Option<String>,
-    pub detail: Option<String>,
-    pub student_id: Option<String>,
-}
 
 struct NewEvent {
     ts_ms: i64,

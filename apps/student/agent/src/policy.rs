@@ -9,7 +9,7 @@ use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKE
 use linor_core::crypto::Pk;
 use linor_core::doc::{check_serial, DocKind, RevocationsDoc, RoomDoc, SerialError, SignedDoc};
 use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
-use linor_core::policy::{BasePolicy, Engine};
+use linor_core::policy::{BasePolicy, Engine, StoredLayer};
 use linor_core::proto::{
     DocArgs, ErrCode, PolicyGetData, RevocationsGetArgs, RevocationsGetData, SerialData,
 };
@@ -17,7 +17,7 @@ use linor_core::state::{atomic_write, read_json_opt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -27,14 +27,16 @@ pub struct ActivePolicy {
     pub base: BasePolicy,
 }
 
+#[derive(Default)]
 struct Current {
-    policy: Arc<ActivePolicy>,
-    engine: Arc<Engine>,
+    policy: Option<Arc<ActivePolicy>>,
+    layer: Option<Arc<StoredLayer>>,
+    engine: Option<Arc<Engine>>,
 }
 
-/// The policy in force. Readers copy an `Arc`, so a change never waits for them.
+/// The rules in force. Readers copy an `Arc`, so a change hardly ever waits for them.
 pub struct Guard {
-    current: RwLock<Option<Current>>,
+    current: RwLock<Current>,
     relay_host: Option<String>,
     /// Serial of the policy, for those who wait for a change.
     serials: watch::Sender<Option<u64>>,
@@ -43,16 +45,22 @@ pub struct Guard {
 }
 
 impl Guard {
-    pub fn new(policy: Option<ActivePolicy>, relay_host: Option<String>) -> Self {
+    pub fn new(
+        policy: Option<ActivePolicy>,
+        layer: Option<StoredLayer>,
+        relay_host: Option<String>,
+    ) -> Self {
+        let serial = policy.as_ref().map(|p| p.base.serial);
         let guard = Self {
-            current: RwLock::new(None),
+            current: RwLock::default(),
             relay_host,
-            serials: watch::Sender::new(None),
+            serials: watch::Sender::new(serial),
             write: Mutex::new(()),
         };
-        if let Some(policy) = policy {
-            guard.replace(policy);
-        }
+        guard.change(|c| {
+            c.policy = policy.map(Arc::new);
+            c.layer = layer.map(Arc::new);
+        });
         guard
     }
 
@@ -60,33 +68,47 @@ impl Guard {
         self.serials.subscribe()
     }
 
+    /// Changes the inputs and builds the engine again in one step.
+    fn change(&self, set: impl FnOnce(&mut Current)) {
+        let mut current = self.current.write().unwrap_or_else(PoisonError::into_inner);
+        set(&mut current);
+        let layer = current.layer.as_ref().map(|l| &l.layer);
+        let build = |p: &Arc<ActivePolicy>| {
+            Arc::new(Engine::build(&p.base, layer, self.relay_host.as_deref()))
+        };
+        let engine = current.policy.as_ref().map(build);
+        current.engine = engine;
+    }
+
     fn replace(&self, policy: ActivePolicy) {
         let serial = policy.base.serial;
-        let engine = Engine::build(&policy.base, None, self.relay_host.as_deref());
-        let current = Current {
-            policy: Arc::new(policy),
-            engine: Arc::new(engine),
-        };
-        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(current);
+        self.change(|c| c.policy = Some(Arc::new(policy)));
         self.serials.send_replace(Some(serial));
     }
 
-    fn read<T>(&self, get: impl FnOnce(&Current) -> T) -> Option<T> {
-        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
-        current.as_ref().map(get)
+    pub(crate) fn set_layer(&self, layer: Option<StoredLayer>) {
+        self.change(|c| c.layer = layer.map(Arc::new));
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, Current> {
+        self.current.read().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn policy(&self) -> Option<Arc<ActivePolicy>> {
-        self.read(|c| c.policy.clone())
+        self.read().policy.clone()
+    }
+
+    pub fn layer(&self) -> Option<Arc<StoredLayer>> {
+        self.read().layer.clone()
     }
 
     /// `None` until the first policy arrives.
     pub fn engine(&self) -> Option<Arc<Engine>> {
-        self.read(|c| c.engine.clone())
+        self.read().engine.clone()
     }
 
     pub fn serial(&self) -> Option<u64> {
-        self.read(|c| c.policy.base.serial)
+        self.read().policy.as_ref().map(|p| p.base.serial)
     }
 }
 
@@ -171,26 +193,19 @@ fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), Cm
         tracing::error!("fail_mode: {e}");
     }
     guard.replace(policy);
-    app.flush_dns();
+    // Old answers must not outlive a change of the rules.
+    app.flush.notify_one();
     app.db
         .log_event("policy", None, Some(&json!({ "serial": serial })));
     tracing::info!(serial, "policy accepted");
     app.resend_ui_state();
+    app.changed();
     Ok(())
 }
 
 pub fn policy_get(app: &App) -> PolicyGetData {
     PolicyGetData {
         doc: app.guard.policy().map(|p| p.doc.clone()),
-    }
-}
-
-impl App {
-    /// Old answers must not outlive a change of the rules. Blocks.
-    pub(crate) fn flush_dns(&self) {
-        if let Err(e) = self.platform.flush_dns() {
-            tracing::error!("flush the DNS cache: {e:#}");
-        }
     }
 }
 
@@ -291,6 +306,7 @@ fn accept_revocations(
         revoked: file.revoked,
         doc: file.doc,
     }));
+    app.changed();
     Ok(())
 }
 

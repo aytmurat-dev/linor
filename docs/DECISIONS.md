@@ -67,6 +67,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.4.3 | DNS `127.0.0.1` va `::1` bo'lmasa almashtiriladi | DNS'i umuman yo'q protokol almashtirishni talab qilmaydi | IPv6 o'chirilgan adapterda buyruq har 30 soniyada qayta bajarilardi |
 | 2.4.6 | `upstream_dns.json`dagi har adapter | ayni paytda proksiga yo'naltirilgan adapterlar; faylda yozuvi bo'lmasa DHCP | administrator keyin qo'ygan sozlama saqlanadi, fayl buzilsa ham internet tiklanadi |
 | 2.4.10 | service to'xtagach vazifa o'chiriladi | service to'xtatilishidan oldin ham o'chiriladi | aks holda `LinorWatchdog` o'rnatish yoki o'chirish o'rtasida service'ni yoqib yuborishi mumkin |
+| 2.5.1 | — | asosiy siyosat hali yo'q bo'lsa `guard.lesson.apply` `not_found` (`msg` = `no_policy`) qaytaradi | siyosatsiz DNS proksi ishlamaydi, qatlam "qo'llandi" deyish yolg'on bo'lardi |
+| 2.5.4 | — | boshqa o'qituvchining `template_id`si bilan kelgan shablon `forbidden` | aks holda birovning shablonini almashtirib yuborish mumkin bo'lardi |
+| 2.6.3 | — | helper uzilsa `status.active` `null` bo'ladi | foydalanuvchi chiqib ketgach eski oyna ko'rinib turmasligi uchun |
+| 2.6.7 | `limit` 5000 gacha | sahifa `MAX_JSON_FRAME`ga sig'adigan qatorlarda to'xtaydi; log bo'sh sahifa bilan tugaydi | 5000 ta uzun qator 1 MB dan oshib, ulanishni yopardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

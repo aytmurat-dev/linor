@@ -1,0 +1,298 @@
+//! What the student does now, and which of it goes to the log (2.6, F.5).
+
+use crate::app::{lock, App};
+use crate::events::Event;
+use linor_core::consts::{
+    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_OK_LOG_MS, RECENT_HOSTS,
+};
+use linor_core::policy::base::LogsPolicy;
+use linor_core::policy::{Action, Decision};
+use linor_core::proto::{ActiveApp, ActiveNow, BlockedEvent, GuardNowData, RecentHost};
+use serde_json::json;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+
+/// `now` is still inside the window that began at `last`. A clock set back ends the window.
+fn within(last: i64, now: i64, window: i64) -> bool {
+    (0..window).contains(&now.saturating_sub(last))
+}
+
+/// Times of the last rows of one host.
+#[derive(Default)]
+struct Logged {
+    ok: Option<i64>,
+    block: Option<i64>,
+}
+
+/// Leaves out repeated DNS rows.
+#[derive(Default)]
+struct DnsLog(HashMap<String, Logged>);
+
+impl DnsLog {
+    /// The row has to be written now.
+    fn due(&mut self, host: &str, action: Action, now: i64) -> bool {
+        if !self.0.contains_key(host) && self.0.len() >= DNS_LOG_HOSTS {
+            let newest = |l: &Logged| l.ok.max(l.block);
+            let oldest = self.0.iter().min_by_key(|(_, l)| newest(l));
+            if let Some(oldest) = oldest.map(|(host, _)| host.clone()) {
+                self.0.remove(&oldest);
+            }
+        }
+        let logged = self.0.entry(host.to_owned()).or_default();
+        let (last, window) = match action {
+            Action::Allow => (&mut logged.ok, DNS_OK_LOG_MS),
+            Action::Block => (&mut logged.block, DNS_BLOCK_LOG_MS),
+        };
+        if last.is_some_and(|last| within(last, now, window)) {
+            return false;
+        }
+        *last = Some(now);
+        true
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Window {
+    exe: String,
+    title: String,
+}
+
+/// Writes a changed window at most once in five seconds; of several changes the last one.
+#[derive(Default)]
+struct AppLog {
+    last: Option<(i64, Window)>,
+    pending: Option<Window>,
+}
+
+impl AppLog {
+    fn due(&mut self, now: i64) -> Option<Window> {
+        if let Some((at, _)) = &self.last {
+            if within(*at, now, APP_LOG_MS) {
+                return None;
+            }
+        }
+        let window = self.pending.take()?;
+        if self.last.as_ref().is_some_and(|(_, last)| *last == window) {
+            return None;
+        }
+        self.last = Some((now, window.clone()));
+        Some(window)
+    }
+}
+
+/// The last hosts, newest at the end. The same host in a row stays one entry.
+fn remember(recent: &mut VecDeque<RecentHost>, entry: RecentHost) {
+    if recent.back().is_some_and(|last| last.host == entry.host) {
+        recent.pop_back();
+    }
+    recent.push_back(entry);
+    if recent.len() > RECENT_HOSTS {
+        recent.pop_front();
+    }
+}
+
+#[derive(Default)]
+struct State {
+    active: Option<(i64, Window)>,
+    idle: bool,
+    recent: VecDeque<RecentHost>,
+    dns: DnsLog,
+    apps: AppLog,
+}
+
+#[derive(Default)]
+pub struct Activity(Mutex<State>);
+
+impl App {
+    fn log_settings(&self) -> LogsPolicy {
+        let policy = self.guard.policy();
+        policy
+            .map(|p| p.base.settings.logs.clone())
+            .unwrap_or_default()
+    }
+
+    /// A host was decided by the policy.
+    pub(crate) fn host_seen(&self, host: &str, decision: &Decision) {
+        let now = self.clock.now_ms();
+        let action = decision.action;
+        let logged = action == Action::Block || self.log_settings().sites;
+        let due = {
+            let mut state = lock(&self.activity.0);
+            let entry = RecentHost {
+                ts_ms: now,
+                host: host.to_owned(),
+                action,
+            };
+            remember(&mut state.recent, entry);
+            logged && state.dns.due(host, action, now)
+        };
+        if !due {
+            return;
+        }
+        if action == Action::Allow {
+            return self.db.log_event("dns_ok", Some(host), None);
+        }
+        let rule = decision.reason.as_deref().unwrap_or_default().to_owned();
+        self.db
+            .log_event("dns_block", Some(host), Some(&json!({"rule": rule})));
+        self.send_event(Event::Blocked(BlockedEvent {
+            ts_ms: now,
+            host: host.to_owned(),
+            rule,
+        }));
+    }
+
+    pub fn window_changed(&self, exe: String, title: String) {
+        let window = Window { exe, title };
+        {
+            let mut state = lock(&self.activity.0);
+            if state.active.as_ref().is_some_and(|(_, w)| *w == window) {
+                return;
+            }
+            state.active = Some((self.clock.now_ms(), window.clone()));
+            state.apps.pending = Some(window);
+        }
+        self.log_window();
+        self.changed();
+    }
+
+    /// Writes a waiting window change when its time has come.
+    pub(crate) fn log_window(&self) {
+        let logs = self.log_settings();
+        let due = {
+            let mut state = lock(&self.activity.0);
+            if !logs.apps {
+                state.apps.pending = None;
+            }
+            state.apps.due(self.clock.now_ms())
+        };
+        if let Some(window) = due {
+            let title = if logs.titles { &window.title } else { "" };
+            let title: String = title.chars().take(APP_TITLE_MAX).collect();
+            let detail = json!({"exe": window.exe, "title": title});
+            self.db.log_event("app", None, Some(&detail));
+        }
+    }
+
+    pub fn idle_changed(&self, idle: bool) {
+        lock(&self.activity.0).idle = idle;
+    }
+
+    /// Nobody uses the computer for two minutes.
+    pub fn idle(&self) -> bool {
+        lock(&self.activity.0).idle
+    }
+
+    /// The helper ended, for example because the user logged off.
+    pub fn helper_gone(&self) {
+        let had = {
+            let mut state = lock(&self.activity.0);
+            state.idle = false;
+            state.active.take().is_some()
+        };
+        if had {
+            self.changed();
+        }
+    }
+
+    pub fn active_now(&self) -> Option<ActiveNow> {
+        let titles = self.log_settings().titles;
+        let state = lock(&self.activity.0);
+        state.active.as_ref().map(|(since_ms, w)| ActiveNow {
+            exe: w.exe.clone(),
+            title: if titles {
+                w.title.clone()
+            } else {
+                String::new()
+            },
+            since_ms: *since_ms,
+        })
+    }
+
+    pub fn active_app(&self) -> Option<ActiveApp> {
+        self.active_now().map(|a| ActiveApp {
+            exe: a.exe,
+            title: a.title,
+        })
+    }
+
+    pub fn guard_now(&self) -> GuardNowData {
+        GuardNowData {
+            active: self.active_now(),
+            hosts: lock(&self.activity.0).recent.iter().cloned().collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dns_rows_are_not_repeated() {
+        let mut log = DnsLog::default();
+        assert!(log.due("a.com", Action::Allow, 1_000));
+        assert!(!log.due("a.com", Action::Allow, 300_999));
+        assert!(log.due("a.com", Action::Allow, 301_000));
+        assert!(log.due("b.com", Action::Allow, 301_000));
+        // A block of the same host has its own, shorter window.
+        assert!(log.due("a.com", Action::Block, 301_000));
+        assert!(!log.due("a.com", Action::Block, 310_999));
+        assert!(log.due("a.com", Action::Block, 311_000));
+        // The clock was set back.
+        assert!(log.due("a.com", Action::Allow, 5));
+    }
+
+    #[test]
+    fn the_oldest_host_leaves_a_full_list() {
+        let mut log = DnsLog::default();
+        for i in 0..DNS_LOG_HOSTS {
+            let now = i64::try_from(i).unwrap();
+            assert!(log.due(&format!("h{i}.com"), Action::Allow, now));
+        }
+        assert!(log.due("new.com", Action::Allow, 6_000));
+        assert_eq!(log.0.len(), DNS_LOG_HOSTS);
+        assert!(!log.0.contains_key("h0.com") && log.0.contains_key("h1.com"));
+    }
+
+    #[test]
+    fn windows_are_written_every_five_seconds() {
+        let window = |exe: &str| Window {
+            exe: exe.into(),
+            title: String::new(),
+        };
+        let mut log = AppLog::default();
+        let push = |log: &mut AppLog, exe: &str, now| {
+            log.pending = Some(window(exe));
+            log.due(now)
+        };
+        assert_eq!(push(&mut log, "a", 0), Some(window("a")));
+        assert_eq!(push(&mut log, "b", 1_000), None);
+        assert_eq!(push(&mut log, "c", 2_000), None);
+        assert_eq!(log.due(4_999), None);
+        assert_eq!(log.due(5_000), Some(window("c")));
+        assert_eq!(log.due(20_000), None);
+        // There and back again within the window changes nothing.
+        assert_eq!(push(&mut log, "d", 20_000), Some(window("d")));
+        assert_eq!(push(&mut log, "e", 21_000), None);
+        assert_eq!(push(&mut log, "d", 22_000), None);
+        assert_eq!(log.due(25_000), None);
+    }
+
+    #[test]
+    fn twenty_last_hosts() {
+        let mut recent = VecDeque::new();
+        let entry = |host: String, ts_ms| RecentHost {
+            ts_ms,
+            host,
+            action: Action::Allow,
+        };
+        for i in 0..25 {
+            remember(&mut recent, entry(format!("h{i}"), i));
+            remember(&mut recent, entry(format!("h{i}"), i + 100));
+        }
+        assert_eq!(recent.len(), RECENT_HOSTS);
+        assert_eq!((recent[0].host.as_str(), recent[0].ts_ms), ("h5", 105));
+        assert_eq!(recent[19].host, "h24");
+    }
+}

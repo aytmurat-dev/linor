@@ -2,6 +2,7 @@
 
 use crate::crypto::Pk;
 use crate::doc::SignedDoc;
+use crate::policy::{Action, Effective, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -291,6 +292,111 @@ pub struct RevocationsGetData {
     pub doc: Option<SignedDoc>,
 }
 
+/// Exactly one of the two fields is given.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct LayerApplyArgs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Layer>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(type = "string | null")]
+    pub template_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LayerApplyData {
+    #[ts(type = "number")]
+    pub until_ms: i64,
+    pub effective: Effective,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TemplateInfo {
+    #[ts(type = "string")]
+    pub template_id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TemplateListData {
+    pub templates: Vec<TemplateInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TemplateIdArgs {
+    #[ts(type = "string")]
+    pub template_id: Uuid,
+}
+
+/// The window in use, as `guard.now` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ActiveNow {
+    pub exe: String,
+    pub title: String,
+    #[ts(type = "number")]
+    pub since_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RecentHost {
+    #[ts(type = "number")]
+    pub ts_ms: i64,
+    pub host: String,
+    pub action: Action,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GuardNowData {
+    pub active: Option<ActiveNow>,
+    pub hosts: Vec<RecentHost>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LogPullArgs {
+    #[ts(type = "number")]
+    pub after_id: i64,
+    pub limit: u32,
+}
+
+/// One row of the agent's `events` table (F.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct EventRow {
+    #[ts(type = "number")]
+    pub id: i64,
+    #[ts(type = "number")]
+    pub ts_ms: i64,
+    pub kind: String,
+    pub host: Option<String>,
+    /// JSON text.
+    pub detail: Option<String>,
+    pub student_id: Option<String>,
+}
+
+/// A page may hold fewer rows than asked; the log ends with an empty page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LogPullData {
+    pub events: Vec<EventRow>,
+    #[ts(type = "number")]
+    pub last_id: i64,
+}
+
+/// A refused host, sent at the moment it is written to the log.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct BlockedEvent {
+    #[ts(type = "number")]
+    pub ts_ms: i64,
+    pub host: String,
+    pub rule: String,
+}
+
+/// Frames of `events.sub`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "ev", content = "data", rename_all = "snake_case")]
+pub enum AgentEvent {
+    Status(Box<StatusData>),
+    Blocked(BlockedEvent),
+}
+
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.
 pub type ArgCheck = Result<(), &'static str>;
 
@@ -383,6 +489,20 @@ pub enum HelperMsg {
         /// Shown in small letters at the bottom of the lock screen (1.5.8).
         #[serde(default)]
         pc_name: String,
+    },
+    #[serde(rename = "active_window")]
+    ActiveWindow {
+        exe: String,
+        title: String,
+        pid: u32,
+        #[ts(type = "number")]
+        ts_ms: i64,
+    },
+    #[serde(rename = "idle")]
+    Idle {
+        idle: bool,
+        #[ts(type = "number")]
+        ts_ms: i64,
     },
     #[serde(other)]
     Unknown,

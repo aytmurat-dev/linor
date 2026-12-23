@@ -17,7 +17,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::{JoinHandle, JoinSet};
 
-const RETENTION_DAYS: u32 = 30;
 const STOP_LIMIT: Duration = Duration::from_secs(5);
 const BIND_RETRY_MAX: Duration = Duration::from_secs(30);
 /// Every attempt starts PowerShell, so a Windows without Keyboard Filter is asked rarely.
@@ -117,6 +116,7 @@ impl Local {
         let mut tasks = JoinSet::new();
         tasks.spawn(tick_loop(app.clone()));
         tasks.spawn(prune_loop(app.clone()));
+        tasks.spawn(flush_loop(app.clone()));
         tasks.spawn(dns_loop(app.clone()));
         tasks.spawn(dns_guard_loop(app.clone()));
         Self {
@@ -247,12 +247,27 @@ async fn focus_keys_loop(app: Arc<App>) {
     }
 }
 
+async fn flush_loop(app: Arc<App>) {
+    loop {
+        app.flush.notified().await;
+        let platform = app.platform.clone();
+        match tokio::task::spawn_blocking(move || platform.flush_dns()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::error!("flush the DNS cache: {e:#}"),
+            Err(e) => tracing::error!("flush the DNS cache: {e}"),
+        }
+    }
+}
+
 async fn prune_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_secs(24 * 3600));
     loop {
         every.tick().await;
         let app = app.clone();
-        let done = tokio::task::spawn_blocking(move || app.db.prune(RETENTION_DAYS)).await;
+        let policy = app.guard.policy();
+        let settings = policy.map(|p| p.base.settings.logs.clone());
+        let retention = settings.unwrap_or_default().retention_days;
+        let done = tokio::task::spawn_blocking(move || app.db.prune(retention.into())).await;
         if let Ok(Err(e)) = done {
             tracing::error!("prune: {e}");
         }

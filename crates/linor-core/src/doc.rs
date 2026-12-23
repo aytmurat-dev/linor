@@ -3,6 +3,7 @@
 use crate::consts::{DOC_CONTEXT, SERIAL_FIRST_MAX, SERIAL_JUMP_MAX, SERIAL_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::error::{Error, Result};
+use crate::policy::Layer;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -169,6 +170,16 @@ pub struct MembershipDoc {
     pub pc_name: String,
     #[ts(type = "number")]
     pub approved_ms: i64,
+}
+
+/// Saved lesson layer of a teacher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TemplateDoc {
+    #[ts(type = "string")]
+    pub template_id: Uuid,
+    pub name: String,
+    pub owner_pk: Pk,
+    pub layer: Layer,
 }
 
 /// List of revoked permits (D.8), signed by the organization key only.

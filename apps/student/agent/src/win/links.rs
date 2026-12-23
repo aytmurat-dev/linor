@@ -53,12 +53,16 @@ impl Pipes {
             Role::Helper,
             check.clone(),
             |app| &app.helper,
-            |app, msg| {
-                if let HelperMsg::Ready { session_id, .. } = msg {
+            |app, msg| match msg {
+                HelperMsg::Ready { session_id, .. } => {
                     tracing::info!(session_id, "helper is ready");
                     app.helper_ready();
                 }
+                HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
+                HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
+                HelperMsg::Lock { .. } | HelperMsg::Unknown => {}
             },
+            App::helper_gone,
         );
         let ui = accept_loop(
             self.ui,
@@ -72,6 +76,7 @@ impl Pipes {
                     app.resend_ui_state();
                 }
             },
+            |_| {},
         );
         async {
             tokio::join!(helper, ui);
@@ -86,6 +91,7 @@ async fn accept_loop<T>(
     check: Check,
     link: fn(&App) -> &Link<T>,
     on_msg: fn(&App, T),
+    on_lost: fn(&App),
 ) where
     T: Serialize + DeserializeOwned + Send + Sync + 'static,
 {
@@ -120,7 +126,9 @@ async fn accept_loop<T>(
         let app = app.clone();
         tokio::spawn(async move {
             if let Err(e) = serve_client(pipe, rx, |msg| on_msg(&app, msg)).await {
+                // A client that was replaced by a newer one ends without an error.
                 tracing::info!(?role, "pipe closed: {e}");
+                on_lost(&app);
             }
         });
     }

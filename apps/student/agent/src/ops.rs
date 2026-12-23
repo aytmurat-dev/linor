@@ -44,6 +44,10 @@ const fn admin(op: &'static str, min_state: AgentState) -> Op {
     }
 }
 
+const fn lan(op: Op) -> Op {
+    Op { net: false, ..op }
+}
+
 /// Any application may carry the list: only its signature matters (D.8).
 const fn revocations(op: &'static str) -> Op {
     Op {
@@ -65,6 +69,14 @@ pub static OPS: &[Op] = &[
     session("lock.set", true, AgentState::Active),
     session("msg.show", true, AgentState::Active),
     session("power", true, AgentState::Active),
+    session("events.sub", false, AgentState::Active),
+    session("guard.lesson.apply", true, AgentState::Active),
+    session("guard.lesson.clear", true, AgentState::Active),
+    session("guard.now", false, AgentState::Active),
+    lan(session("template.put", false, AgentState::Active)),
+    session("template.list", false, AgentState::Active),
+    lan(session("template.delete", false, AgentState::Active)),
+    session("log.pull", false, AgentState::Active),
     revocations("revocations.get"),
     revocations("revocations.put"),
     admin("hello", AgentState::Pending),

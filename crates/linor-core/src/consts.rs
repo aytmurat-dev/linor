@@ -152,6 +152,21 @@ pub const KEEP_ALIVE_MS: u64 = 3_000;
 pub const MAX_DATAGRAM: usize = 1200;
 pub const DISCOVERY_REPLIES_PER_SEC: usize = 5;
 
+// F.5, 2.6 logs and the live state
+pub const DNS_OK_LOG_MS: i64 = 300_000;
+pub const DNS_BLOCK_LOG_MS: i64 = 10_000;
+pub const DNS_LOG_HOSTS: usize = 5_000;
+pub const APP_LOG_MS: i64 = 5_000;
+pub const APP_TITLE_MAX: usize = 120;
+pub const ACTIVE_WINDOW_MS: u64 = 1_000;
+pub const IDLE_AFTER_MS: u32 = 120_000;
+pub const RECENT_HOSTS: usize = 20;
+pub const STATUS_DEBOUNCE_MS: u64 = 250;
+pub const STATUS_EVERY_MS: u64 = 5_000;
+pub const MAX_EVENT_STREAMS: usize = 4;
+pub const LOG_PULL_MAX: u32 = 5_000;
+pub const LOG_PULL_NET_MAX: u32 = 500;
+
 // D.8 serial rules
 pub const REVOKED_FILE: &str = "revoked.json";
 pub const REVOKED_DOC_MAX: usize = 2_000;
@@ -164,6 +179,8 @@ pub const SERIAL_FIRST_MAX: u64 = 1_000_000;
 pub const POLICY_MAX_RULES: usize = 5_000;
 pub const LAYER_MAX_RULES: usize = 500;
 pub const LAYER_MIN_MS: i64 = 60_000;
+/// Templates of one teacher on one computer (E.5).
+pub const TEMPLATES_PER_OWNER: usize = 50;
 pub const MAX_UPSTREAMS: usize = 4;
 pub const MAX_LAUNCHERS: usize = 50;
 /// Always open: Windows uses them to detect the internet connection (F.4).

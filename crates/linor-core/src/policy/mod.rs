@@ -2,6 +2,7 @@
 
 pub mod base;
 pub mod decide;
+pub mod effective;
 pub mod layer;
 pub mod matcher;
 pub mod rule;
@@ -9,6 +10,7 @@ pub mod safesearch;
 
 pub use base::BasePolicy;
 pub use decide::{Action, Decision, Engine};
+pub use effective::{effective, Effective};
 pub use layer::{Layer, StoredLayer};
 pub use matcher::DomainSet;
 pub use rule::{normalize_rule, Rule, RuleError};

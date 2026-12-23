@@ -1,11 +1,11 @@
-//! Command handlers of Phase 1 (E.5).
+//! Command dispatch and the handlers of Phase 1 (E.5).
 
 use crate::app::{App, Inner, VERSION};
 use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
-use crate::policy;
 use crate::state::{check_membership, state_file};
+use crate::{events, layer, policy, templates};
 use linor_core::consts::MEMBERSHIP_FILE;
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -67,7 +67,7 @@ pub(crate) fn data(value: &impl Serialize) -> Reply {
     serde_json::to_value(value).map_err(CmdError::internal)
 }
 
-fn empty() -> Reply {
+pub(crate) fn empty() -> Reply {
     Ok(json!({}))
 }
 
@@ -83,8 +83,8 @@ where
     }
 }
 
-/// Runs every check of 1.4.4 and then the handler.
-pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> Reply {
+/// The checks of 1.4.4 that do not need the arguments.
+pub fn check_caller(app: &App, ctx: &ConnCtx, op: &str) -> Result<(), CmdError> {
     let caller = Caller {
         alpn: ctx.alpn,
         roles: &ctx.roles,
@@ -95,15 +95,28 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         // Handlers that act on the lesson check again under the lock they act with.
         owned_lesson(app, &mut app.inner(), ctx, op)?;
     }
+    Ok(())
+}
+
+/// Runs every check of 1.4.4 and then the handler.
+pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> Reply {
+    check_caller(app, ctx, op)?;
     match op {
         "hello" => data(&hello_data(app)),
-        "status.get" => status_get(app).await,
+        "status.get" => data(&status_data(app).await?),
         "lesson.claim" => lesson_claim(app, ctx, args),
         "lesson.renew" => lesson_renew(app, ctx, args),
         "lesson.release" => lesson_release(app, ctx, args),
         "lock.set" => lock_set(app, ctx, args),
         "msg.show" => msg_show(app, args),
         "power" => power(app, ctx, args).await,
+        "guard.lesson.apply" => layer::apply(app, ctx, args).await,
+        "guard.lesson.clear" => layer::clear(app, ctx),
+        "guard.now" => data(&app.guard_now()),
+        "template.put" => templates::put(app, ctx, args).await,
+        "template.list" => templates::list(app, ctx).await,
+        "template.delete" => templates::delete(app, ctx, args).await,
+        "log.pull" => events::log_pull(app, ctx, args).await,
         "membership.put" => membership_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
         "policy.put" => policy::policy_put(app, args).await,
@@ -128,12 +141,12 @@ pub fn hello_data(app: &App) -> HelloData {
     }
 }
 
-async fn status_get(app: &Arc<App>) -> Reply {
+pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> {
     let platform = app.platform.clone();
     let user = blocking(move || Ok::<_, String>(platform.active_user())).await?;
     let mut inner = app.inner();
     let uptime = app.started.elapsed().as_millis();
-    data(&StatusData {
+    Ok(StatusData {
         pc_name: inner.pc_name.clone(),
         agent_ver: VERSION.into(),
         uptime_ms: i64::try_from(uptime).unwrap_or(i64::MAX),
@@ -142,11 +155,11 @@ async fn status_get(app: &Arc<App>) -> Reply {
         locked: inner.locked,
         guard: GuardStatus {
             base_serial: app.guard.serial().unwrap_or(0),
-            lesson_active: false,
+            lesson_active: app.guard.layer().is_some(),
         },
         freeze: FreezeStatus::default(),
         student: None,
-        active: None,
+        active: app.active_app(),
         revocations_serial: app.revoked().serial,
     })
 }
@@ -154,7 +167,7 @@ async fn status_get(app: &Arc<App>) -> Reply {
 // ---- lesson ----
 
 /// The running lesson if the caller owns it.
-fn owned_lesson<'a>(
+pub(crate) fn owned_lesson<'a>(
     app: &App,
     inner: &'a mut Inner,
     ctx: &ConnCtx,

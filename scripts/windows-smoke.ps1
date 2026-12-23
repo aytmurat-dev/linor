@@ -301,6 +301,24 @@ Check 'another site has its address' { $r = Resolve 'github.com'; Write-Host "  
 Check 'Google answers with the address of the safe search' {
     $g = Resolve 'www.google.com'; $f = Resolve 'forcesafesearch.google.com'; Write-Host "      $g, $f"; $g.Count -gt 0 -and "$g" -eq "$f"
 }
+$r = Call 'lesson.claim' $lesson
+$r = Call 'guard.lesson.apply' '{"layer":{"block":["wikipedia.org"]}}'
+Write-Host $r
+$t = Wait-For { "$(Resolve 'www.wikipedia.org')" -eq '0.0.0.0' } 10
+Check "a lesson layer closes a site ($t s)" { $null -ne $t }
+$r = Call 'guard.lesson.clear'
+$t = Wait-For { "$(Resolve 'www.wikipedia.org')" -ne '0.0.0.0' } 15
+Check "clearing the layer opens it ($t s)" { $null -ne $t }
+$note = Start-Process notepad.exe -PassThru
+$t = Wait-For { (Call 'guard.now') -match 'notepad' } 10
+Write-Host (Call 'guard.now')
+Check "the active program is reported ($t s)" { $null -ne $t }
+Stop-Process -Id $note.Id -Force -ErrorAction SilentlyContinue
+Check 'the log holds the refused site with its reason' {
+    $r = Call 'log.pull' '{"after_id":0,"limit":5000}'
+    $r -match 'dns_block' -and $r -match 'www\.example\.com' -and $r -match 'layer_on'
+}
+
 $index = [int](($script:dnsBefore -split ':')[0])
 Set-DnsClientServerAddress -InterfaceIndex $index -ServerAddresses '8.8.8.8'
 $t = Wait-For { Test-Proxied } 40

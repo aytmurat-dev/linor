@@ -1,7 +1,8 @@
 //! Accepting connections (D.6).
 
 use crate::app::{lock, App};
-use crate::commands::{dispatch, hello_data, CmdError};
+use crate::commands::{check_caller, dispatch, hello_data, CmdError};
+use crate::events;
 use crate::ops::Via;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
@@ -243,6 +244,9 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
 }
 
 async fn answer(app: Arc<App>, ctx: Arc<ConnCtx>, req: Request, mut send: SendStream) {
+    if req.op == "events.sub" {
+        return subscribe(&app, &ctx, req.id, send).await;
+    }
     match dispatch(&app, &ctx, &req.op, req.args).await {
         Ok(data) => {
             if let Err(e) = reply_ok(&mut send, req.id, &data).await {
@@ -253,6 +257,19 @@ async fn answer(app: Arc<App>, ctx: Arc<ConnCtx>, req: Request, mut send: SendSt
             tracing::info!(op = req.op, code = e.code.as_str(), "rejected: {}", e.msg);
             send_error(&mut send, req.id, e).await;
         }
+    }
+    let _ = send.finish();
+}
+
+async fn subscribe(app: &Arc<App>, ctx: &ConnCtx, id: Uuid, mut send: SendStream) {
+    let slot = check_caller(app, ctx, "events.sub").and_then(|()| events::slot(app));
+    match slot {
+        Ok(slot) => {
+            if let Err(e) = events::stream(app, id, &mut send, slot).await {
+                tracing::debug!("events: {e}");
+            }
+        }
+        Err(e) => send_error(&mut send, id, e).await,
     }
     let _ = send.finish();
 }

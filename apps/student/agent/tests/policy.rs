@@ -1,7 +1,7 @@
 //! Base policy and revoked permits (2.2).
 mod common;
 
-use common::{code, ok, Teacher, TestAgent};
+use common::{code, ok, wait_for, Teacher, TestAgent};
 use linor_agent::commands::dispatch;
 use linor_agent::conn::ConnCtx;
 use linor_agent::ops::Via;
@@ -76,7 +76,8 @@ async fn policy_is_accepted_stored_and_used() {
     assert_eq!(ok(&admin, "policy.get", json!({})).await, args);
     let engine = a.app.guard.engine().unwrap();
     assert_eq!(engine.decide("uz.wikipedia.org").action, Action::Block);
-    assert_eq!(a.platform.flushes.load(Ordering::SeqCst), 1);
+    let flushes = || a.platform.flushes.load(Ordering::SeqCst);
+    wait_for("the DNS cache is not emptied", || flushes() == 1).await;
     assert!(a
         .events()
         .contains(&("policy".into(), json!({"serial": 5}))));

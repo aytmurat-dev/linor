@@ -47,7 +47,9 @@ impl Rules for App {
         &self.dns.stats
     }
 
-    fn seen(&self, _host: &str, _decision: &Decision) {}
+    fn seen(&self, host: &str, decision: &Decision) {
+        self.host_seen(host, decision);
+    }
 }
 
 impl Resolver for Upstream {

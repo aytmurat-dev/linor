@@ -6,13 +6,14 @@ use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TMP_DIR,
+    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TEMPLATES_DIR,
+    TMP_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
-use linor_core::time::now_ms;
+use linor_core::time::{now_ms, FakeClock};
 use linor_net::endpoint::{bind_endpoint, lan_addr};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
@@ -84,6 +85,8 @@ pub struct TestAgent {
     pub room: RoomDoc,
     pub app: Arc<App>,
     pub platform: Arc<FakePlatform>,
+    /// Stands still until a test moves it.
+    pub clock: Arc<FakeClock>,
     pub addr: std::net::SocketAddr,
     pub discovery: std::net::SocketAddr,
     pub task: JoinHandle<()>,
@@ -95,6 +98,7 @@ impl TestAgent {
         let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
         std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
+        std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         let org = KeyPair::generate().unwrap();
         let room = RoomDoc {
             org_pk: org.public(),
@@ -129,7 +133,8 @@ impl TestAgent {
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
         };
-        let app = App::new(cfg, loaded, db, platform.clone());
+        let clock = Arc::new(FakeClock::new(now_ms()));
+        let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());
         let agent = Agent::start(app.clone()).await.unwrap();
         Self {
             addr: agent.lan_addr().unwrap(),
@@ -140,6 +145,7 @@ impl TestAgent {
             room,
             app,
             platform,
+            clock,
         }
     }
 
@@ -200,6 +206,19 @@ impl TestAgent {
         self.hello(t, ALPN_ADMIN).await.unwrap().0
     }
 
+    /// Publishes a policy signed by the organization; `settings` are the parts of F.1.
+    pub async fn put_policy(&self, serial: u64, settings: Value) {
+        let mut payload = json!({
+            "serial": serial, "room_id": self.room.room_id, "issued_ms": now_ms()
+        });
+        for (name, value) in settings.as_object().unwrap() {
+            payload[name] = value.clone();
+        }
+        let doc = sign_doc(DocKind::PolicyBase, &payload, &self.org, None).unwrap();
+        let t = self.teacher("Admin", &[Role::Admin]).await;
+        ok(&self.admin(&t).await, "policy.put", json!({ "doc": doc })).await;
+    }
+
     pub fn events(&self) -> Vec<(String, Value)> {
         self.app.db.flush().unwrap();
         let rows = self.app.db.events_after(0, 1000).unwrap();
@@ -228,6 +247,16 @@ pub fn membership(org: &KeyPair, room_id: Uuid, agent_pk: &Pk, name: &str) -> Si
         approved_ms: now_ms(),
     };
     sign_doc(DocKind::Membership, &payload, org, None).unwrap()
+}
+
+pub async fn wait_for(what: &str, ready: impl Fn() -> bool) {
+    for _ in 0..200 {
+        if ready() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{what}");
 }
 
 pub async fn code(rpc: &RpcClient, op: &str, args: Value) -> ErrCode {

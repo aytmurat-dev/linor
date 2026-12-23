@@ -4,4 +4,4 @@ export type HelperMsg = { "t": "ready", session_id: number, user: string, } | { 
 /**
  * Shown in small letters at the bottom of the lock screen (1.5.8).
  */
-pc_name: string, } | { "t": "Unknown" };
+pc_name: string, } | { "t": "active_window", exe: string, title: string, pid: number, ts_ms: number, } | { "t": "idle", idle: boolean, ts_ms: number, } | { "t": "Unknown" };
