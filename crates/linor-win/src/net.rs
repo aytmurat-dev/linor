@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-    GET_ADAPTERS_ADDRESSES_FLAGS, IP_ADAPTER_ADDRESSES_LH,
+    GET_ADAPTERS_ADDRESSES_FLAGS, IF_TYPE_IEEE80211, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Networking::WinSock::{ADDRESS_FAMILY, AF_INET, SOCKADDR_IN};
@@ -17,11 +17,23 @@ pub struct Ipv4Interface {
     pub addr: Ipv4Addr,
     /// Directed broadcast address of its network.
     pub broadcast: Ipv4Addr,
+    pub prefix: u8,
+    /// Speed of sending; 0: not known.
+    pub link_mbps: u32,
+    pub wireless: bool,
 }
 
 fn broadcast(addr: Ipv4Addr, prefix: u8) -> Ipv4Addr {
     let host_bits = u32::MAX.checked_shr(prefix.into()).unwrap_or(0);
     Ipv4Addr::from(u32::from(addr) | host_bits)
+}
+
+/// The system reports an unknown speed as the largest number.
+fn mbps(bits_per_s: u64) -> u32 {
+    if bits_per_s == u64::MAX {
+        return 0;
+    }
+    u32::try_from(bits_per_s / 1_000_000).unwrap_or(u32::MAX)
 }
 
 /// Addresses of every interface that is up, without loopback.
@@ -79,6 +91,9 @@ unsafe fn collect(mut adapter: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Ipv4Interf
                         out.push(Ipv4Interface {
                             addr,
                             broadcast: broadcast(addr, u.OnLinkPrefixLength),
+                            prefix: u.OnLinkPrefixLength,
+                            link_mbps: mbps(a.TransmitLinkSpeed),
+                            wireless: a.IfType == IF_TYPE_IEEE80211,
                         });
                     }
                 }
@@ -101,6 +116,13 @@ mod tests {
         assert_eq!(broadcast(ip("10.1.5.20"), 22), ip("10.1.7.255"));
         assert_eq!(broadcast(ip("10.0.0.1"), 32), ip("10.0.0.1"));
         assert_eq!(broadcast(ip("10.0.0.1"), 0), ip("255.255.255.255"));
+    }
+
+    #[test]
+    fn link_speed() {
+        assert_eq!(mbps(1_000_000_000), 1000);
+        assert_eq!(mbps(54_500_000), 54);
+        assert_eq!(mbps(u64::MAX), 0);
     }
 
     #[test]
