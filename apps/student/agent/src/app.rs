@@ -1,11 +1,13 @@
 //! Shared state of the agent.
 
+use crate::dns::Dns;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::state::{agent_state, Loaded};
 use linor_core::consts::{
-    DEFAULT_LANG, LANGS, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN, REVOKED_CHECK_MS,
+    DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN,
+    REVOKED_CHECK_MS,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
@@ -16,7 +18,7 @@ use linor_core::time::{Clock, SystemClock};
 use linor_net::discovery::HereInfo;
 use linor_store::Db;
 use serde_json::json;
-use std::net::{Ipv4Addr, SocketAddrV4};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -32,6 +34,7 @@ pub struct Config {
     pub data_dir: PathBuf,
     pub lan_addr: SocketAddrV4,
     pub discovery_addr: SocketAddrV4,
+    pub dns_addrs: Vec<SocketAddr>,
     pub lesson_ttl: Duration,
     /// How often open connections are compared with the revoked permits (D.6).
     pub revoked_check: Duration,
@@ -43,6 +46,10 @@ impl Config {
             data_dir,
             lan_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_LAN),
             discovery_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_DISCOVERY),
+            dns_addrs: [DNS_PROXY_V4, DNS_PROXY_V6]
+                .iter()
+                .filter_map(|addr| addr.parse().ok())
+                .collect(),
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
         }
@@ -105,6 +112,7 @@ pub struct App {
     pub revocations: watch::Sender<Arc<Revocations>>,
     /// Base policy and the rules built from it.
     pub guard: Guard,
+    pub dns: Dns,
     /// Asks for an early `ensure_state`.
     pub ensure: Notify,
     inner: Mutex<Inner>,
@@ -137,6 +145,7 @@ impl App {
             clock: Arc::new(SystemClock),
             revocations: watch::Sender::new(Arc::new(loaded.revocations)),
             guard: Guard::new(loaded.policy, relay_host),
+            dns: Dns::default(),
             ensure: Notify::new(),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,

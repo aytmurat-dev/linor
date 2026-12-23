@@ -61,6 +61,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.1.7 | faylni odam yuklaydi | `google_domains.txt`ni model yukladi (187 domen) | manzilga ruxsatni loyiha egasi berdi |
 | 2.2.5 | `check_admin_signed` `issued_ms` bilan | `check_stored_admin_signed`: `BUILD_TIME_MS` ham hisobga olinmaydi | aks holda agent yangilangach, ruxsatnomasi tugagan yordamchi admin imzolagan siyosat yo'qolib, blok ochilib qolardi |
 | E.5 | `policy.get`: data `doc` yoki `null` | `{ "doc": ... }`, qiymati `null` bo'lishi mumkin | `revocations.get` bilan bir xil shakl |
+| 2.3.2 | tinglovchilar `127.0.0.1` va `[::1]` | Windows'da IPv6 o'chirilgan bo'lsa, faqat `127.0.0.1` | aks holda bunday kompyuterda siyosat umuman ishlamasdi |
+| 2.3.5 | — | TCP so'rov RST bilan yopiladi | aks holda 16 ta manba port `TIME_WAIT`da bir necha daqiqa band qoladi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

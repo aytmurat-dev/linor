@@ -112,6 +112,7 @@ impl TestAgent {
             data_dir: dir.clone(),
             lan_addr: LOOPBACK,
             discovery_addr: LOOPBACK,
+            dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
         };

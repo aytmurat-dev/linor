@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 /// An accepted policy together with its signed document.
@@ -34,6 +35,8 @@ struct Current {
 pub struct Guard {
     current: RwLock<Option<Current>>,
     relay_host: Option<String>,
+    /// Serial of the policy, for those who wait for a change.
+    serials: watch::Sender<Option<u64>>,
     /// Held from the serial check to the end of the change.
     write: Mutex<()>,
 }
@@ -43,6 +46,7 @@ impl Guard {
         let guard = Self {
             current: RwLock::new(None),
             relay_host,
+            serials: watch::Sender::new(None),
             write: Mutex::new(()),
         };
         if let Some(policy) = policy {
@@ -51,13 +55,19 @@ impl Guard {
         guard
     }
 
+    pub fn serials(&self) -> watch::Receiver<Option<u64>> {
+        self.serials.subscribe()
+    }
+
     fn replace(&self, policy: ActivePolicy) {
+        let serial = policy.base.serial;
         let engine = Engine::build(&policy.base, None, self.relay_host.as_deref());
         let current = Current {
             policy: Arc::new(policy),
             engine: Arc::new(engine),
         };
         *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(current);
+        self.serials.send_replace(Some(serial));
     }
 
     fn read<T>(&self, get: impl FnOnce(&Current) -> T) -> Option<T> {

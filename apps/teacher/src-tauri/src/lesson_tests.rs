@@ -64,6 +64,7 @@ impl Pc {
             data_dir: dir.to_owned(),
             lan_addr: LOOPBACK,
             discovery_addr: LOOPBACK,
+            dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
         };

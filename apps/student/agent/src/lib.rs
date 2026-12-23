@@ -5,6 +5,7 @@
 pub mod app;
 pub mod commands;
 pub mod conn;
+pub mod dns;
 pub mod lesson;
 pub mod ops;
 pub mod platform;

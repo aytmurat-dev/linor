@@ -94,8 +94,11 @@ pub const FW_BLOCK_DNS: &str = "Linor Block DNS";
 /// Addresses of the DNS proxy, UDP and TCP (Phase 2).
 pub const DNS_PROXY_V4: &str = "127.0.0.1:53";
 pub const DNS_PROXY_V6: &str = "[::1]:53";
-/// First and last source port of upstream DNS queries (Phase 5).
+pub const DNS_PORT: u16 = 53;
+/// First and last source port of upstream DNS queries.
 pub const DNS_SOURCE_PORTS: (u16, u16) = (53000, 53015);
+/// Upstream servers when none can be found (2.4.5).
+pub const DNS_FALLBACK: &[&str] = &["1.1.1.1", "8.8.8.8"];
 /// Remote networks allowed by the LAN firewall rules (1.5.13).
 pub const LAN_RANGES: &[&str] = &[
     "10.0.0.0/8",
@@ -157,6 +160,16 @@ pub const MAX_UPSTREAMS: usize = 4;
 pub const MAX_LAUNCHERS: usize = 50;
 /// Always open: Windows uses them to detect the internet connection (F.4).
 pub const SYSTEM_ALLOW: &[&str] = &["msftconnecttest.com", "msftncsi.com"];
+
+// F.4 DNS answers
+/// Lifetime of a block answer and the longest lifetime of any other answer, in seconds.
+pub const DNS_BLOCK_TTL: u32 = 10;
+pub const DNS_MAX_TTL: u32 = 60;
+/// Firefox turns its own encrypted DNS off when this name does not exist.
+pub const DNS_CANARY: &str = "use-application-dns.net";
+/// Names of the local network; they are resolved without the policy.
+pub const DNS_LOCAL_SUFFIXES: &[&str] =
+    &[".local", ".lan", ".home.arpa", ".in-addr.arpa", ".ip6.arpa"];
 
 // B.6 cryptography
 pub const PASSWORD_M_KIB: u32 = 65_536;
