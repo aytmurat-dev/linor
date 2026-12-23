@@ -50,3 +50,16 @@ test("a teacher with a permit loads the next one", async () => {
   await waitFor(() => expect(close).toHaveBeenCalled());
   expect(invoke).toHaveBeenCalledWith("permit_renew", { path: "C:\\a.lnrpermit" });
 });
+
+test("the diagnostics go to the chosen file", async () => {
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  render(<SettingsModal onClose={vi.fn()} />);
+  const button = screen.getByRole("button", { name: "Diagnostika faylini saqlash" });
+  vi.mocked(save).mockResolvedValueOnce(null);
+  fireEvent.click(button);
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+  expect(invoke).not.toHaveBeenCalled();
+  vi.mocked(save).mockResolvedValueOnce("C:\\d.zip");
+  fireEvent.click(button);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("diag_save", { path: "C:\\d.zip" }));
+});

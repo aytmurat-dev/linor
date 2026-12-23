@@ -5,6 +5,7 @@ mod dev;
 mod gen_ts;
 mod package;
 mod screen;
+mod sign;
 mod update;
 mod version;
 
@@ -50,6 +51,11 @@ enum Cmd {
     },
     /// Set the version everywhere.
     SetVersion { version: String },
+    /// Sign programs with the certificate named by LINOR_SIGN_CERT.
+    Sign {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
     /// Generate uz-Cyrl.json from uz-Latn.json.
     Translit,
     /// Development-only commands.
@@ -87,6 +93,7 @@ fn main() -> Result<()> {
             crash_on_start,
         } => update::package(&root, &key, crash_on_start),
         Cmd::ReleaseKeygen { out } => update::keygen(&root, &out),
+        Cmd::Sign { files } => sign::sign(&root, &files),
         Cmd::SetVersion { version } => version::set(&root, &version),
         Cmd::BuildLists { input, out } => build_list(&input, &out),
         Cmd::Translit => bail!("not implemented yet"),

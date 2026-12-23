@@ -1,5 +1,6 @@
 //! `cargo xtask package-student` and `package-teacher`.
 
+use crate::sign::{certificate, sign_package, tauri_config};
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{
@@ -62,7 +63,7 @@ pub fn warn_gnu(program: &str) {
     }
 }
 
-/// Builds the release programs of the student computer.
+/// Builds and signs the release programs of the student computer.
 pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     require_windows_target()?;
     run(
@@ -96,7 +97,9 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
         "custom-protocol",
     ];
     run(root, "cargo", &ui, &[])?;
-    Ok(release_dir(root))
+    let release = release_dir(root);
+    sign_package(root, &PROGRAMS.map(|name| release.join(name)))?;
+    Ok(release)
 }
 
 pub fn student(root: &Path) -> Result<()> {
@@ -109,6 +112,7 @@ pub fn student(root: &Path) -> Result<()> {
     run(root, "cargo", &setup, &[("LINOR_PAYLOAD", &payload)])?;
     let target = dist.join(SETUP_EXE);
     std::fs::copy(release.join(SETUP_EXE), &target).context(SETUP_EXE)?;
+    sign_package(root, std::slice::from_ref(&target))?;
     println!("{}", target.display());
     warn_gnu(STUDENT_UI_EXE);
     Ok(())
@@ -127,6 +131,14 @@ pub fn teacher(root: &Path) -> Result<()> {
     let triple = std::env::var("CARGO_BUILD_TARGET").unwrap_or_default();
     if !triple.is_empty() {
         args.extend(["--target", &triple]);
+    }
+    let config = root.join("target").join("sign.json");
+    let config_arg = config.display().to_string();
+    if let Some(cert) = certificate()? {
+        std::fs::write(&config, tauri_config(&cert).to_string())?;
+        args.extend(["--config", &config_arg]);
+    } else {
+        eprintln!("warning: the installer is not signed");
     }
     run(root, "pnpm", &args, &[])?;
 

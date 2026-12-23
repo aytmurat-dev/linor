@@ -108,6 +108,11 @@ pub async fn org_restore(
 }
 
 #[tauri::command]
+pub async fn diag_save(app: AppState<'_>, path: PathBuf) -> Result<()> {
+    blocking(&app, move |app| app.save_diag(&path)).await
+}
+
+#[tauri::command]
 pub fn backup_export(app: AppState, path: PathBuf) -> Result<()> {
     app.admin.key()?;
     org::export_backup(&app, &path)

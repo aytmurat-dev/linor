@@ -2872,6 +2872,7 @@ dependencies = [
  "linor-win",
  "semver",
  "serde_json",
+ "tracing",
  "uuid",
  "zip 8.6.0",
 ]

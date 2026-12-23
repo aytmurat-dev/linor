@@ -7,12 +7,15 @@ use crate::fail::{
 use crate::room::{self, RoomFile};
 use crate::{pair, payload, Cmd, InstallArgs};
 use linor_core::consts::{
-    AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
-    FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PORT_DISCOVERY,
-    PREVIOUS_FILE, PRODUCT, REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY,
-    REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE,
-    STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG, UPSTREAM_DNS_FILE,
+    AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, DIAG_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT,
+    FW_DISCOVERY, FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, LOGS_DIR, NMH_EXE,
+    PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR,
+    REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE,
+    SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG,
+    UPSTREAM_DNS_FILE,
 };
+use linor_core::diag::{self, log_files};
+use linor_core::logging;
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
 use linor_core::state::atomic_write;
@@ -49,7 +52,12 @@ pub fn run(cmd: Option<Cmd>) -> Result<()> {
     if !is_elevated().or_fail("token")? {
         return Err(Fail::new(NEED_ADMIN, "setup.need_admin", &[]));
     }
+    open_log();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), ?cmd, "setup starts");
     match cmd {
+        // Printed without administrator rights.
+        Some(Cmd::Help) => Ok(()),
+        Some(Cmd::Diag { file }) => diag(file),
         None => install(&InstallArgs {
             room: room_beside_setup(),
             ..InstallArgs::default()
@@ -68,7 +76,28 @@ pub fn run(cmd: Option<Cmd>) -> Result<()> {
 }
 
 fn say(key: &str, params: &[(&str, &str)]) {
-    println!("{}", text(key, params));
+    let line = text(key, params);
+    tracing::info!("{line}");
+    println!("{line}");
+}
+
+/// A step failed, but the work goes on.
+fn warn(line: &str) {
+    tracing::warn!("{line}");
+    eprintln!("{line}");
+}
+
+/// `setup.log` lies in a directory that ordinary users cannot change. Without it the work
+/// goes on.
+fn open_log() {
+    let dir = Path::new(DATA_PARENT_DIR);
+    let opened = create_private_dir(dir)
+        .or_fail(DATA_PARENT_DIR)
+        .and_then(|_| check_dir(dir))
+        .and_then(|()| logging::append(&dir.join(SETUP_LOG_FILE)).or_fail(SETUP_LOG_FILE));
+    if let Err(e) = opened {
+        eprintln!("{}", e.text);
+    }
 }
 
 /// The only room file in the directory of this program.
@@ -158,7 +187,9 @@ fn check_ranges(ranges: &[String]) -> Result<()> {
 
 fn install(args: &InstallArgs) -> Result<()> {
     let say = |key: &str, params: &[(&str, &str)]| {
-        if !args.quiet {
+        if args.quiet {
+            tracing::info!("{}", text(key, params));
+        } else {
             say(key, params);
         }
     };
@@ -319,7 +350,7 @@ fn install_steps(
 fn stop_old_programs(data: &Path) {
     let names = [AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE, NMH_EXE];
     if let Err(e) = stop_programs_in(&data.join(BIN_DIR), &names) {
-        eprintln!("{e}");
+        warn(&format!("{e}"));
     }
 }
 
@@ -415,12 +446,47 @@ fn status() -> Result<()> {
     Ok(())
 }
 
+/// Works also after a failed installation, so nothing here is required.
+fn diag(file: Option<PathBuf>) -> Result<()> {
+    let data = data_dir();
+    check_product_dirs(&data)?;
+    let file = file.unwrap_or_else(|| Path::new(DATA_PARENT_DIR).join(DIAG_FILE));
+    let read = |key: &str, name: &str| registry::get_string(key, name).ok().flatten();
+    let state_dir = data.join(STATE_DIR);
+    let lines = [
+        ("setup", Some(env!("CARGO_PKG_VERSION").to_owned())),
+        ("installed", current_version(&data)),
+        ("launcher", read(REG_KEY, REG_LAUNCHER_VERSION)),
+        ("windows", read(WINDOWS_KEY, "EditionID")),
+        ("build", read(WINDOWS_KEY, "CurrentBuildNumber")),
+        (
+            "service",
+            service::state().ok().flatten().map(str::to_owned),
+        ),
+        (
+            "agent",
+            Some(room::agent_state(&state_dir).as_str().to_owned()),
+        ),
+        ("code", room::agent_pk(&state_dir).map(|pk| pk.pc_code())),
+        ("uwf", uwf::status().ok().map(|s| format!("{s:?}"))),
+    ];
+    let summary: String = lines
+        .iter()
+        .map(|(name, value)| format!("{name}: {}\n", value.as_deref().unwrap_or("-")))
+        .collect();
+    let mut logs = log_files(&data.join(LOGS_DIR));
+    logs.push(Path::new(DATA_PARENT_DIR).join(SETUP_LOG_FILE));
+    diag::write(&file, &summary, &logs).or_fail("zip")?;
+    say("setup.diag_saved", &[("path", &file.display().to_string())]);
+    Ok(())
+}
+
 /// Stops the service. Returns false when it is not installed.
 fn stop_service() -> Result<bool> {
     // Otherwise the task may start the service again in the middle of the work. The agent
     // creates it anew.
     if let Err(e) = tasks::delete(TASK_WATCHDOG) {
-        eprintln!("{TASK_WATCHDOG}: {e}");
+        warn(&format!("{TASK_WATCHDOG}: {e}"));
     }
     stop_or_restore(service::stop, service::start).or_fail("service")
 }
@@ -540,7 +606,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     let removed = stop_service().and_then(|_| service::remove(STOP_WAIT).or_fail("service"));
     if from_temp {
         if let Err(e) = delete_on_reboot(&own) {
-            eprintln!("temporary copy: {e}");
+            warn(&format!("temporary copy: {e}"));
         }
     }
     removed?;
@@ -550,7 +616,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     let mut clean = true;
     let mut step = |name: &str, result: linor_win::error::Result<()>| {
         if let Err(e) = result {
-            eprintln!("{name}: {e}");
+            warn(&format!("{name}: {e}"));
             clean = false;
         }
     };
@@ -575,7 +641,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     // The feature may be off (no restart yet): then there is nothing to turn off.
     for keys in [KF_STATIC, KF_FOCUS] {
         if let Err(e) = kf::set_many(keys, false) {
-            eprintln!("Keyboard Filter: {e}");
+            warn(&format!("Keyboard Filter: {e}"));
         }
     }
     step("registry", registry::delete_tree(REG_KEY));

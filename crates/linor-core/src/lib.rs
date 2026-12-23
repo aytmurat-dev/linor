@@ -4,6 +4,7 @@
 pub mod applocker;
 pub mod consts;
 pub mod crypto;
+pub mod diag;
 pub mod dnscfg;
 pub mod doc;
 pub mod error;

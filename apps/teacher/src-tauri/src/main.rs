@@ -145,6 +145,7 @@ fn main() -> anyhow::Result<()> {
             commands::org_create,
             commands::org_restore,
             commands::backup_export,
+            commands::diag_save,
             commands::admin_unlock,
             commands::admin_set_password,
             commands::permit_ask,

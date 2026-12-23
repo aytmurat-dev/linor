@@ -54,3 +54,12 @@
   (`docs/spikes/relay.md`), manzilni `consts.rs`dagi `DEFAULT_RELAY_URL`ga yozish.
 - **Ungacha:** Phase 6 kodi soxta endpoint va bitta mashinadagi rasmiy rele bilan sinaladi. Xonada rele manzili
   yozilmasa, internet yo'li o'chiq turadi va LAN'dagi ish o'zgarmaydi.
+
+## B-8. Kod imzolash sertifikati va ilova belgisi yo'q (Stage 8.6 ning 1 va 5-pointlari)
+
+- **Sabab:** sertifikatni faqat dastur egasi (yuridik yoki jismoniy shaxs) oladi; belgi rasmini ham odam beradi.
+- **Kerak:** sertifikat Windows'ning joriy foydalanuvchi omboriga o'rnatiladi va uning SHA-1 izi `LINOR_SIGN_CERT` muhit
+  o'zgaruvchisiga yoziladi: shundan keyin `package-*` buyruqlari o'zi imzolaydi. Belgi uchun 1024x1024 PNG:
+  `apps/teacher` va `apps/student/ui` papkalarida `pnpm exec tauri icon <fayl>`.
+- **Ungacha:** paketlar imzosiz chiqadi va Windows "noma'lum nashriyotchi" ogohlantirishini ko'rsatadi; belgi vaqtinchalik
+  (256x256).

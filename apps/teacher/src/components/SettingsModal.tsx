@@ -38,6 +38,14 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     });
   };
 
+  const saveDiag = () =>
+    run(async () => {
+      const path = await api.chooseDiagTarget();
+      if (path === null) return;
+      await api.diagSave(path);
+      notify(t("settings.diag_saved"));
+    });
+
   const renew = () =>
     run(async () => {
       const path = await api.choosePermitFile();
@@ -101,6 +109,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         hint={t("settings.net_mbps_hint")}
         error={wrong(netSpeed) ? t("settings.demo_mbps_wrong") : undefined}
       />
+      <div className="mt-4">
+        <Button kind="secondary" onClick={() => void saveDiag()}>
+          {t("settings.diag")}
+        </Button>
+        <p className="mt-1 text-muted">{t("settings.diag_hint")}</p>
+      </div>
     </ConfirmModal>
   );
 }

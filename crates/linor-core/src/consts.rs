@@ -34,6 +34,9 @@ pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
 pub const INSTALL_DIR: &str = r"C:\Program Files\Linor\Student";
 pub const DATA_DIR: &str = r"C:\ProgramData\Linor\Student";
 pub const DATA_PARENT_DIR: &str = r"C:\ProgramData\Linor";
+/// In `DATA_PARENT_DIR`.
+pub const SETUP_LOG_FILE: &str = "setup.log";
+pub const DIAG_FILE: &str = "linor-diag.zip";
 /// Development override for [`DATA_DIR`].
 pub const DATA_DIR_ENV: &str = "LINOR_DATA_DIR";
 pub const BIN_DIR: &str = "bin";

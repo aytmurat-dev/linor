@@ -825,6 +825,9 @@ export const chooseBackupTarget = () =>
 export const chooseBackupSource = () =>
   open({ filters: [{ name: BACKUP.ext, extensions: [BACKUP.ext] }] });
 
+export const chooseDiagTarget = () => saveAs("linor-teacher-diag", "zip");
+export const diagSave = (path: string) => invoke<void>("diag_save", { path });
+
 /** Characters that Windows forbids in a file name are replaced. */
 const fileName = (name: string, ext: string) =>
   `${name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").replace(/[. ]+$/, "")}.${ext}`;

@@ -4,7 +4,7 @@ use crate::admin::Admin;
 use crate::db::{Db, M_ORG_PK};
 use crate::demo::Demo;
 use crate::engine::Engine;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::exam::Exams;
 use crate::input::Inputs;
 use crate::internet::Internet;
@@ -18,8 +18,9 @@ use crate::roster::Roster;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
-use linor_core::consts::{RELEASE_PK, TEACHER_DB_FILE};
+use linor_core::consts::{LOGS_DIR, RELEASE_PK, TEACHER_DB_FILE};
 use linor_core::crypto::{KeyPair, Pk};
+use linor_core::diag;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -50,8 +51,34 @@ pub struct App {
 }
 
 impl App {
+    /// Logs, versions and the state of the computers for the support (8.6.6).
+    pub fn save_diag(&self, path: &Path) -> Result<()> {
+        let agents = self.db.agents()?;
+        let mut summary = format!(
+            "app: {}\nrooms: {}\ncomputers: {}\n",
+            env!("CARGO_PKG_VERSION"),
+            self.db.rooms()?.len(),
+            agents.len()
+        );
+        let state = self.engine.state();
+        for agent in &agents {
+            let link = state.links.get(&agent.agent_pk);
+            summary += &format!(
+                "{}: {}, version {}, connected {}, error {}\n",
+                agent.pc_name,
+                agent.state,
+                agent.agent_ver.as_deref().unwrap_or("-"),
+                link.is_some_and(|l| l.rpc.is_some()),
+                link.and_then(|l| l.error.as_deref()).unwrap_or("-")
+            );
+        }
+        drop(state);
+        let logs = diag::log_files(&self.dir.join(LOGS_DIR));
+        diag::write(path, &summary, &logs).map_err(AppError::file)
+    }
+
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(crate::error::AppError::internal)?;
+        std::fs::create_dir_all(dir).map_err(AppError::internal)?;
         Ok(Self {
             dir: dir.to_owned(),
             db: Db::open(&dir.join(TEACHER_DB_FILE))?,
