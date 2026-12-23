@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Linor Teacher",
   "mainBinaryName": "linor-teacher",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "identifier": "uz.linor.teacher",
   "build": {
     "beforeDevCommand": "pnpm dev",
