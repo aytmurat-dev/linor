@@ -9,6 +9,7 @@ import type {
   MayAllow,
   PowerAction,
   TemplateInfo,
+  UpdateManifest,
 } from "@linor/proto";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -166,6 +167,37 @@ export interface PolicyStatus {
   pcs: PcPolicyInfo[];
 }
 
+export type PcUpdateState =
+  | "unknown"
+  | "current"
+  | "outdated"
+  | "sending"
+  | "waiting"
+  | "offline"
+  | "rolled_back"
+  | "error";
+
+export interface PcUpdate {
+  agent_pk: string;
+  room_id: string;
+  pc_name: string;
+  version: string | null;
+  online: boolean;
+  state: PcUpdateState;
+  percent: number;
+  error: string | null;
+}
+
+export interface UpdateStatus {
+  package: UpdateManifest | null;
+  auto: boolean;
+  /** A computer took the package back: it is broken. */
+  rolled_back: boolean;
+  /** The package may go to all computers. */
+  tested: boolean;
+  pcs: PcUpdate[];
+}
+
 export type Targets = "all" | string[];
 
 export interface ActionResult {
@@ -252,6 +284,11 @@ export const templateApply = (templateId: string) =>
 export const guardNow = (agentPk: string) => invoke<GuardNowData>("guard_now", { agentPk });
 export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query", { filter });
 
+export const updateLoadPackage = (path: string) => invoke<void>("update_load_package", { path });
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+export const updatePush = (targets: Targets) => invoke<void>("update_push", { targets });
+export const updateAutoSet = (on: boolean) => invoke<void>("update_auto_set", { on });
+
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
@@ -273,3 +310,5 @@ export const chooseRoomTarget = (room: string) =>
   save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });
 
 export const chooseRuleFile = () => open({});
+export const choosePackage = () =>
+  open({ filters: [{ name: "lnrpkg", extensions: ["lnrpkg"] }] });

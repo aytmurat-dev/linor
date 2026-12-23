@@ -29,6 +29,9 @@ mod scan;
 mod templates;
 #[cfg(test)]
 mod testing;
+mod update;
+#[cfg(test)]
+mod update_tests;
 
 use anyhow::Context;
 use app::App;
@@ -67,6 +70,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(update::watch_loop(app.clone()));
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = journal::prune(&app) {
             tracing::error!("old events: {e}");
@@ -131,6 +135,10 @@ fn main() -> anyhow::Result<()> {
             commands::template_apply,
             commands::guard_now,
             commands::logs_query,
+            commands::update_load_package,
+            commands::update_status,
+            commands::update_push,
+            commands::update_auto_set,
         ])
         .setup(|app| Ok(setup(app)?))
         .on_window_event(|window, event| {

@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcInfo, PolicyDraft, PolicyStatus, RoomSnapshot } from "./api";
+import type { AgentInfo, PcInfo, PolicyDraft, PcUpdate, PolicyStatus, RoomSnapshot, UpdateStatus } from "./api";
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",
@@ -78,5 +78,32 @@ export const policyStatus = (over: Partial<PolicyStatus> = {}): PolicyStatus => 
   serial_jump: false,
   has_org_key: true,
   pcs: [],
+  ...over,
+});
+
+export const pcUpdate = (over: Partial<PcUpdate> = {}): PcUpdate => ({
+  agent_pk: "a1",
+  room_id: "r1",
+  pc_name: "PC-01",
+  version: "0.2.0",
+  online: true,
+  state: "outdated",
+  percent: 0,
+  error: null,
+  ...over,
+});
+
+export const updateStatus = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
+  package: {
+    product: "linor-student",
+    version: "0.3.1",
+    created_ms: 0,
+    min_launcher: "0.1.0",
+    files: [{ name: "linor-agent.exe", size: 12_582_912, sha256: "00" }],
+  },
+  auto: false,
+  rolled_back: false,
+  tested: false,
+  pcs: [pcUpdate()],
   ...over,
 });

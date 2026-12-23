@@ -9,7 +9,9 @@ use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
-use linor_core::consts::{AGENT_DB_FILE, ALPN_SESSION, ROOM_FILE, STATE_DIR, TEMPLATES_DIR};
+use linor_core::consts::{
+    AGENT_DB_FILE, ALPN_SESSION, BIN_DIR, ROOM_FILE, STATE_DIR, TEMPLATES_DIR, UPDATES_DIR,
+};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction};
@@ -27,6 +29,11 @@ use uuid::Uuid;
 
 const LOOPBACK: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
 pub const ALL: Targets = Targets::All(AllWord::All);
+
+/// Signs the update packages of the tests.
+pub fn release_key() -> KeyPair {
+    KeyPair::from_seed(&[7; 32])
+}
 
 #[derive(Default)]
 struct FakePlatform(Mutex<Vec<PowerAction>>);
@@ -61,7 +68,7 @@ impl Platform for FakePlatform {
 
 /// One student computer; it can be stopped and started again.
 pub struct Pc {
-    dir: PathBuf,
+    pub dir: PathBuf,
     pub pk: Pk,
     pub app: Arc<AgentApp>,
     platform: Arc<FakePlatform>,
@@ -79,7 +86,7 @@ impl Pc {
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
-            release_pk: String::new(),
+            release_pk: release_key().public().to_string(),
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
@@ -103,7 +110,7 @@ impl Pc {
 }
 
 pub struct Room {
-    dir: TempDir,
+    pub dir: TempDir,
     pub app: Arc<App>,
     pub room_id: Uuid,
 }
@@ -118,6 +125,8 @@ impl Room {
             retry: Duration::from_millis(100),
             logs: Duration::from_millis(100),
         };
+        app.update.prove = Duration::from_millis(300);
+        app.release_pk = release_key().public().to_string();
         org::create(&app, "O", "Ustoz", "password1").unwrap();
         let room_id = rooms::create(&app, "R").unwrap();
         let endpoint = bind_endpoint(&app.teacher.seed(), LOOPBACK).await.unwrap();
@@ -138,6 +147,9 @@ impl Room {
     pub async fn add(&self, name: &str) -> Pc {
         let dir = self.dir.path().join(name);
         std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
+        for name in [BIN_DIR, UPDATES_DIR] {
+            std::fs::create_dir(dir.join(name)).unwrap();
+        }
         rooms::export(&self.app, self.room_id, &state_file(&dir, ROOM_FILE)).unwrap();
         let pc = Pc::start(&dir).await;
         self.app

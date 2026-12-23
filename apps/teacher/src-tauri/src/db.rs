@@ -74,6 +74,10 @@ pub const M_MY_NAME: &str = "my_name";
 pub const M_LANG: &str = "lang";
 pub const M_BACKUP_MS: &str = "backup_ms";
 pub const M_CHANGED_MS: &str = "changed_ms";
+/// `true` while the stored package goes to every computer by itself (3.3.5).
+pub const M_UPDATE_AUTO: &str = "update_auto";
+/// JSON: the broken package and the computers that took it back (3.3.6).
+pub const M_UPDATE_BAD: &str = "update_rolled_back";
 const M_SCHEMA: &str = "schema_version";
 
 pub const PENDING: &str = "pending";

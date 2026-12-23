@@ -6,7 +6,7 @@ use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
-use crate::{agents, journal, layer, lesson, link, org, policy, rooms, scan, templates};
+use crate::{agents, journal, layer, lesson, link, org, policy, rooms, scan, templates, update};
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
@@ -367,4 +367,30 @@ pub async fn logs_query(
     filter: journal::LogFilter,
 ) -> Result<journal::JournalPage> {
     blocking(&app, move |app| journal::query(app, &filter)).await
+}
+
+// ---- updates of the student programs ----
+
+#[tauri::command]
+pub async fn update_load_package(app: AppState<'_>, path: PathBuf) -> Result<()> {
+    blocking(&app, move |app| update::load(app, &path)).await
+}
+
+#[tauri::command]
+pub fn update_status(app: AppState) -> Result<update::UpdateStatus> {
+    update::status(&app)
+}
+
+/// Returns at once; `update_status` shows the progress.
+#[tauri::command]
+pub async fn update_push(app: AppState<'_>, targets: Targets) -> Result<()> {
+    let jobs = update::push(&app, &targets)?;
+    let app = Arc::clone(&app);
+    tokio::spawn(async move { update::deliver(&app, jobs).await });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn update_auto_set(app: AppState, on: bool) -> Result<()> {
+    update::set_auto(&app, on)
 }

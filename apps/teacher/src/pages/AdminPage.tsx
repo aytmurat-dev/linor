@@ -7,8 +7,9 @@ import { useStore } from "../store";
 import { PcsTab } from "./PcsTab";
 import { PolicyTab } from "./PolicyTab";
 import { RoomsTab } from "./RoomsTab";
+import { UpdateTab } from "./UpdateTab";
 
-const TABS = ["rooms", "pcs", "policy", "backup"] as const;
+const TABS = ["rooms", "pcs", "policy", "update", "backup"] as const;
 
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
@@ -58,6 +59,7 @@ export function AdminPage() {
         {tab === "rooms" && <RoomsTab />}
         {tab === "pcs" && <PcsTab />}
         {tab === "policy" && <PolicyTab />}
+        {tab === "update" && <UpdateTab />}
         {tab === "backup" && <BackupTab />}
       </div>
     </main>
