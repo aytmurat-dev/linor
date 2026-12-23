@@ -965,6 +965,8 @@ pub enum HelperMsg {
     CapViewStop,
     #[serde(rename = "sound.mute")]
     SoundMute { on: bool },
+    #[serde(rename = "clipboard.guard")]
+    ClipboardGuard { on: bool },
     /// File name of the program in small letters.
     #[serde(rename = "app.close")]
     AppClose { exe: String },

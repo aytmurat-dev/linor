@@ -3,12 +3,14 @@
 use crate::screen::{self, Job};
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{
-    ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, IDLE_AFTER_MS, INPUT_SILENCE_MS, MUTE_INTERVAL_MS,
+    ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, CLIPBOARD_INTERVAL_MS, IDLE_AFTER_MS,
+    INPUT_SILENCE_MS, MUTE_INTERVAL_MS,
 };
 use linor_core::proto::{HelperMsg, InputEvent, InputMode};
 use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_bin, write_json};
 use linor_net::tiles::{write_tile_frame, TileFrame};
+use linor_win::clipboard;
 use linor_win::input::Control;
 use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText};
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
@@ -43,7 +45,12 @@ pub fn run(pipe: &str) -> Result<()> {
     let (mute, wanted) = jobs::channel();
     let sound = std::thread::Builder::new()
         .name("sound".into())
-        .spawn(move || keep_muted(&wanted))?;
+        .spawn(move || {
+            // Without a sound device there is nothing to do; the next turn tries again.
+            keep(&wanted, Duration::from_millis(MUTE_INTERVAL_MS), |on| {
+                let _ = set_mute(on);
+            });
+        })?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -124,10 +131,8 @@ fn control(work: &jobs::Receiver<Input>) {
     }
 }
 
-/// Keeps the sound off while it is wanted (7.5.4). The state outlives the connection, and the
-/// sound comes back when the agent is gone for good.
-fn keep_muted(wanted: &jobs::Receiver<bool>) {
-    let every = Duration::from_millis(MUTE_INTERVAL_MS);
+/// Repeats `set(true)` while it is wanted (7.5.4, 7.9.4); the end of the channel means `false`.
+fn keep(wanted: &jobs::Receiver<bool>, every: Duration, set: impl Fn(bool)) {
     let mut on = false;
     loop {
         let next = if on {
@@ -140,9 +145,8 @@ fn keep_muted(wanted: &jobs::Receiver<bool>) {
             Err(jobs::RecvTimeoutError::Timeout) => on,
             Err(jobs::RecvTimeoutError::Disconnected) => false,
         };
-        // Without a sound device there is nothing to do; the next turn tries again.
         if now || on {
-            let _ = set_mute(now);
+            set(now);
         }
         on = now;
         if matches!(next, Err(jobs::RecvTimeoutError::Disconnected)) {
@@ -176,9 +180,20 @@ async fn serve(
     std::thread::Builder::new()
         .name("input".into())
         .spawn(move || control(&work))?;
+    let (guard, exam) = jobs::channel();
+    std::thread::Builder::new()
+        .name("clipboard".into())
+        .spawn(move || {
+            keep(&exam, Duration::from_millis(CLIPBOARD_INTERVAL_MS), |on| {
+                // Another program may use it now; the next turn tries again.
+                if on {
+                    let _ = clipboard::clear();
+                }
+            });
+        })?;
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
-        result = obey(reader, screen, &locked, &jobs, mute, &input) => result,
+        result = obey(reader, screen, &locked, &jobs, mute, &input, &guard) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -210,6 +225,7 @@ async fn obey(
     jobs: &jobs::Sender<Job>,
     mute: &jobs::Sender<bool>,
     input: &jobs::Sender<Input>,
+    guard: &jobs::Sender<bool>,
 ) -> Result<()> {
     loop {
         let job = match read_json(&mut pipe).await? {
@@ -246,6 +262,13 @@ async fn obey(
                     .send(work)
                     .ok()
                     .context("the input thread has ended")?;
+                continue;
+            }
+            HelperMsg::ClipboardGuard { on } => {
+                guard
+                    .send(on)
+                    .ok()
+                    .context("the clipboard thread has ended")?;
                 continue;
             }
             HelperMsg::AppClose { exe } => {

@@ -10,7 +10,7 @@ use linor_core::consts::{
 use linor_core::crypto::{org_hash, KeyPair};
 use linor_core::doc::Role::{Admin, Teacher};
 use linor_core::proto::{
-    AgentState, ErrCode, HelperMsg, PollAnswer, PowerAction, TrayState, UiMsg,
+    AgentState, ErrCode, HelperMsg, InputMode, PollAnswer, PowerAction, TrayState, UiMsg,
 };
 use linor_core::time::now_ms;
 use linor_net::discovery::DiscoveryClient;
@@ -265,6 +265,22 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
     let keys = a.platform.keys.lock().unwrap().clone();
     assert_eq!((keys.first(), keys.last()), (Some(&false), Some(&false)));
     assert!(keys.contains(&true));
+}
+
+#[tokio::test]
+async fn control_ends_after_ten_silent_seconds() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let mut helper = a.app.helper.attach();
+    let began = std::time::Instant::now();
+    ok(&rpc, "input.start", json!({"mode": "exclusive"})).await;
+    let mode = |mode| Some(HelperMsg::InputMode { mode });
+    assert_eq!(helper.recv().await, mode(InputMode::Exclusive));
+    let end = tokio::time::timeout(Duration::from_secs(15), helper.recv());
+    assert_eq!(end.await.unwrap(), mode(InputMode::None));
+    assert!(began.elapsed() >= Duration::from_secs(10));
 }
 
 #[tokio::test]

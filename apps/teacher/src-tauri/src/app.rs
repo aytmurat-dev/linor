@@ -5,6 +5,7 @@ use crate::db::{Db, M_ORG_PK};
 use crate::demo::Demo;
 use crate::engine::Engine;
 use crate::error::Result;
+use crate::exam::Exams;
 use crate::input::Inputs;
 use crate::internet::Internet;
 use crate::keys::load_teacher_key;
@@ -33,6 +34,7 @@ pub struct App {
     pub screens: Screens,
     pub views: Views,
     pub inputs: Inputs,
+    pub exams: Exams,
     pub demo: Demo,
     pub traffic: Traffic,
     pub lists: Lists,
@@ -57,6 +59,7 @@ impl App {
             screens: Screens::default(),
             views: Views::default(),
             inputs: Inputs::default(),
+            exams: Exams::default(),
             demo: Demo::default(),
             traffic: Traffic::default(),
             lists: Lists::open(dir)?,

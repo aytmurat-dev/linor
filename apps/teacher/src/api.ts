@@ -144,6 +144,8 @@ export interface RoomSnapshot {
   demo: DemoInfo | null;
   /** The question or the test, also when it is over. */
   quiz: QuizInfo | null;
+  /** The exam, also when it is over. */
+  exam: ExamInfo | null;
   /** Speed of all pictures. */
   kbps: number;
   /** The relay of the room answers; null while the internet is off here. */
@@ -490,6 +492,42 @@ export const quizList = () => invoke<QuizFile[]>("quiz_list");
 export const quizLoad = (name: string) => invoke<Quiz>("quiz_load", { name });
 /** Returns the new name of the file. */
 export const quizSave = (name: string | null, quiz: Quiz) => invoke<string>("quiz_save", { name, quiz });
+
+/** Rules of an exam; `apps` are the programs that are no violation. */
+export interface Exam {
+  allow: string[];
+  apps: string[];
+  block_exe: string[];
+  minutes: number;
+  mute: boolean;
+}
+
+export interface ExamTemplate {
+  template_id: string;
+  name: string;
+  allow: string[];
+  block_exe: string[];
+  minutes: number;
+}
+
+export interface ExamInfo {
+  started_ms: number;
+  ends_ms: number;
+  ended_ms: number | null;
+  /** Computers with a forbidden program in front. */
+  wrong: string[];
+  /** All violations; the list has only the newest ones. */
+  count: number;
+  violations: { ts_ms: number; name: string; exe: string; title: string }[];
+}
+
+export const examStart = (exam: Exam) => invoke<ActionResult[]>("exam_start", { exam });
+export const examEnd = () => invoke<ActionResult[]>("exam_end");
+export const examClose = () => invoke<void>("exam_close");
+export const examExport = (path: string) =>
+  invoke<void>("exam_export", { tzOffsetMin: -new Date().getTimezoneOffset(), path });
+export const examSaved = () => invoke<ExamTemplate[]>("exam_saved");
+export const examSave = (name: string, exam: Exam) => invoke<string>("exam_save", { name, exam });
 
 export const siteOpen = (targets: Targets, url: string) => invoke<ActionResult[]>("site_open", { targets, url });
 export const launchersGet = (roomId: string) => invoke<LauncherInfo[]>("launchers_get", { roomId });

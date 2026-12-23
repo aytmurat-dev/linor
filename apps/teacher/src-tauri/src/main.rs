@@ -15,6 +15,9 @@ mod discovery;
 mod engine;
 mod error;
 mod events;
+mod exam;
+#[cfg(test)]
+mod exam_tests;
 mod files;
 #[cfg(test)]
 mod files_tests;
@@ -213,6 +216,12 @@ fn main() -> anyhow::Result<()> {
             commands::attendance_list,
             commands::attendance_set,
             commands::attendance_export,
+            commands::exam_start,
+            commands::exam_end,
+            commands::exam_close,
+            commands::exam_export,
+            commands::exam_saved,
+            commands::exam_save,
             commands::quiz_start,
             commands::quiz_next,
             commands::quiz_stop,

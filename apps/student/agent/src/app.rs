@@ -429,10 +429,16 @@ impl App {
     /// told the current state whatever it is.
     pub fn helper_ready(&self) {
         self.screen_lost();
-        let inner = self.inner();
+        let mut inner = self.inner();
+        // The mouse and the keyboard were given back with the old connection.
+        inner.control = None;
         self.send_lock(&inner);
         // Also `false`: the helper may remember the state of an agent that was restarted.
         self.helper.send(HelperMsg::SoundMute { on: inner.muted });
+        // The guard of the clipboard ends with its connection.
+        if self.guard.layer().is_some_and(|l| l.layer.sticky) {
+            self.helper.send(HelperMsg::ClipboardGuard { on: true });
+        }
     }
 
     // ---- student UI ----

@@ -214,7 +214,7 @@ async fn send(
 /// Brings the layer of one computer to the wanted one. The caller holds `lock_gate` of the
 /// link. Refusals are remembered for the panel.
 pub async fn apply(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
-    let (want, rev, serial) = {
+    let (mut want, rev, serial) = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref().filter(|l| l.lesson_id == lesson_id);
         let Some((lesson, link)) = lesson.zip(state.links.get(pk)) else {
@@ -223,6 +223,11 @@ pub async fn apply(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Resu
         let desired = &lesson.desired;
         (desired.layer.clone(), desired.layer_rev, link.base_serial)
     };
+    if let WantedLayer::Inline(layer) = &mut want {
+        if let Some(left) = app.exams.left_ms(lesson_id) {
+            layer.duration_ms = left;
+        }
+    }
     let result = send(app, pk, rpc, &want).await;
     if result.as_ref().is_err_and(AppError::is_network) {
         return result.map(|_| ());
@@ -280,7 +285,7 @@ pub async fn keep(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Resul
 // ---- commands ----
 
 /// Changes the wanted layer and sends it to every computer of the lesson.
-async fn change(
+pub async fn change(
     app: &App,
     next: impl FnOnce(&WantedLayer) -> Result<WantedLayer>,
 ) -> Result<Vec<ActionResult>> {
@@ -306,6 +311,9 @@ async fn change(
 }
 
 pub async fn set(app: &App, edit: LayerChange) -> Result<Vec<ActionResult>> {
+    if matches!(edit, LayerChange::Mode { .. }) {
+        app.exams.check_free()?;
+    }
     change(app, |want| {
         let next = changed(want.layer().cloned().unwrap_or_default(), edit)?;
         Ok(if want.layer() == Some(&next) {
@@ -320,10 +328,12 @@ pub async fn set(app: &App, edit: LayerChange) -> Result<Vec<ActionResult>> {
 }
 
 pub async fn clear(app: &App) -> Result<Vec<ActionResult>> {
+    app.exams.check_free()?;
     change(app, |_| Ok(WantedLayer::None)).await
 }
 
 pub async fn use_template(app: &App, id: Uuid) -> Result<Vec<ActionResult>> {
+    app.exams.check_free()?;
     let layer = app.db.template(id)?.layer;
     change(app, |_| Ok(WantedLayer::Template(id, layer))).await
 }

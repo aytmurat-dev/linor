@@ -6,6 +6,7 @@ use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
+use crate::exam::{self, ExamArgs, ExamTemplate};
 use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
 use crate::quiz::{self, Quiz};
@@ -388,6 +389,38 @@ pub fn quiz_load(handle: AppHandle, name: String) -> Result<Quiz> {
 #[tauri::command]
 pub fn quiz_save(handle: AppHandle, name: Option<String>, quiz: Quiz) -> Result<String> {
     quiz::save(&tests(&handle)?, name.as_deref(), &quiz)
+}
+
+// ---- exam ----
+
+#[tauri::command]
+pub async fn exam_start(app: AppState<'_>, exam: ExamArgs) -> Result<Vec<ActionResult>> {
+    exam::start(&app, exam).await
+}
+
+#[tauri::command]
+pub async fn exam_end(app: AppState<'_>) -> Result<Vec<ActionResult>> {
+    exam::end(&app).await
+}
+
+#[tauri::command]
+pub fn exam_close(app: AppState) {
+    exam::close(&app);
+}
+
+#[tauri::command]
+pub fn exam_export(app: AppState, tz_offset_min: i32, path: PathBuf) -> Result<()> {
+    exam::export(&app, &path, tz_offset_min)
+}
+
+#[tauri::command]
+pub fn exam_saved(app: AppState) -> Result<Vec<ExamTemplate>> {
+    exam::saved(&app)
+}
+
+#[tauri::command]
+pub fn exam_save(app: AppState, name: String, exam: ExamArgs) -> Result<Uuid> {
+    exam::save(&app, &name, &exam)
 }
 
 // ---- students ----

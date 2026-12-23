@@ -1,6 +1,6 @@
 import { errorText, t } from "@linor/ui-kit";
 import type { MouseEvent } from "react";
-import type { PcInfo, QuizInfo } from "../api";
+import type { ExamInfo, PcInfo, QuizInfo } from "../api";
 import { usePictures } from "../pictures";
 import { busyText, letter } from "../text";
 
@@ -64,9 +64,17 @@ function Answer({ quiz, pk }: { quiz: QuizInfo; pk: string }) {
   return <span className={`mt-1 self-start text-xs ${BADGE} ${color}`}>{t("quiz.card", { option: letter(answer) })}</span>;
 }
 
-export function PcCard({ pc, quiz = null, selected, picture = false, onClick, onOpen, onMenu }: {
+/** What is wrong with this computer during an exam (7.9.3, 7.9.5). */
+function examProblem(exam: ExamInfo | null, pc: PcInfo) {
+  if (!exam || exam.ended_ms !== null) return undefined;
+  if (pc.connected && (pc.layer_error !== null || pc.partial.includes("mode"))) return "exam.not_enforced";
+  return exam.wrong.includes(pc.agent_pk) ? "exam.wrong" : undefined;
+}
+
+export function PcCard({ pc, quiz = null, exam = null, selected, picture = false, onClick, onOpen, onMenu }: {
   pc: PcInfo;
   quiz?: QuizInfo | null;
+  exam?: ExamInfo | null;
   selected: boolean;
   /** Shows the screen. */
   picture?: boolean;
@@ -75,6 +83,7 @@ export function PcCard({ pc, quiz = null, selected, picture = false, onClick, on
   onMenu: (e: MouseEvent) => void;
 }) {
   const state = cardState(pc);
+  const problem = examProblem(exam, pc);
   return (
     <button
       type="button"
@@ -84,7 +93,7 @@ export function PcCard({ pc, quiz = null, selected, picture = false, onClick, on
       onClick={onClick}
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
-      className={`flex min-h-28 flex-col rounded-lg border border-line p-3 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent ${LOOK[state].card}`}
+      className={`flex min-h-28 flex-col rounded-lg border p-3 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent ${problem ? "border-danger bg-danger/10" : `border-line ${LOOK[state].card}`}`}
     >
       {picture && <Picture pc={pc} />}
       <span className="w-full truncate text-base font-semibold" title={pc.pc_name}>
@@ -95,6 +104,7 @@ export function PcCard({ pc, quiz = null, selected, picture = false, onClick, on
           {pc.student.name}
         </span>
       )}
+      {problem && <span className={`mt-1 self-start text-xs ${BADGE} bg-danger text-white`}>{t(problem)}</span>}
       {pc.hand_ms !== null && (
         <span className={`mt-1 self-start text-xs ${BADGE} bg-warn/10 text-warn`}>✋ {t("hand.up")}</span>
       )}

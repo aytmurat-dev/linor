@@ -8,7 +8,7 @@ use crate::state::{load_or_mark_bad, state_file};
 use crate::templates;
 use linor_core::consts::POLICY_LESSON_FILE;
 use linor_core::policy::{effective, StoredLayer};
-use linor_core::proto::{ErrCode, LayerApplyArgs, LayerApplyData};
+use linor_core::proto::{ErrCode, HelperMsg, LayerApplyArgs, LayerApplyData};
 use linor_core::state::{atomic_write, read_json_opt};
 use serde_json::{json, Value};
 use std::io::ErrorKind;
@@ -84,7 +84,12 @@ fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyDat
     let bytes = serde_json::to_vec(&stored).map_err(CmdError::internal)?;
     atomic_write(&state_file(&app.cfg.data_dir, POLICY_LESSON_FILE), &bytes)
         .map_err(CmdError::internal)?;
+    let sticky = stored.layer.sticky;
+    let before = app.guard.layer().is_some_and(|l| l.layer.sticky);
     app.guard.set_layer(Some(stored));
+    if sticky != before {
+        app.helper.send(HelperMsg::ClipboardGuard { on: sticky });
+    }
     let detail = json!({"template_id": args.template_id, "by": ctx.holder_name});
     app.db.log_event("layer_on", None, Some(&detail));
     app.flush.notify_one();
@@ -110,6 +115,9 @@ impl App {
         };
         remove_file(&state_file(&self.cfg.data_dir, POLICY_LESSON_FILE));
         self.guard.set_layer(None);
+        if layer.layer.sticky {
+            self.helper.send(HelperMsg::ClipboardGuard { on: false });
+        }
         let detail = json!({"template_id": layer.template_id, "by": by});
         self.db.log_event("layer_off", None, Some(&detail));
         self.flush.notify_one();

@@ -179,6 +179,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.7.2 | `attendance` jadvalida faqat qatnashganlar | `lessons`ga `class`, `attendance`ga `present` ustuni qo'shildi | oyna dars tugagandan keyin ham sinfni bilishi va o'qituvchi qo'ygan "yo'q" belgisi avtomatik yozuvdan ustun turishi kerak |
 | 7.7.3 | `hand` faqat ui → agent | agent joriy holatni `hand` bilan UI'ga ham qaytaradi va yangi `events.sub` oqimi boshida yuboradi | dars tugaganda, agent yoki UI qayta ishga tushganda tray belgisi haqiqiy holatdan farq qilmasin |
 | 7.8.4 | ilova har 3 soniyada `move` yuboradi | `dy = 0` bo'lgan `wheel` yuboradi | takror `move` birgalikda boshqarishda sichqonchani o'quvchidan tortib oladi |
+| 7.9.2 | imtihon shabloni internet orqali `template_id` bilan yoqiladi | imtihon oynasidagi sozlama saqlangan andoza bilan bir xil bo'lsa, ilova uni o'zi `template_id` bilan yuboradi; ruxsat etilgan dasturlar va ovoz belgisi andozaga kirmaydi | `Layer`da bu ikki maydon yo'q, tanlash uchun alohida tugma ham kerak emas |
+| 7.9.2 | `duration_ms` = tanlangan davomiylik | kompyuter qayta ulanganda faqat qolgan vaqt yuboriladi | aks holda qayta ulangan kompyuterda cheklov imtihondan uzoqroq qoladi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

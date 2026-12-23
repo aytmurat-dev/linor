@@ -6,6 +6,7 @@ use crate::app::App;
 use crate::db::{AgentRow, ACTIVE};
 use crate::demo::{DemoInfo, WantedDemo};
 use crate::error::{AppError, Result};
+use crate::exam::{self, ExamInfo};
 use crate::internet::relay_of;
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
@@ -574,6 +575,8 @@ pub struct RoomSnapshot {
     pub demo: Option<DemoInfo>,
     /// The question or the test, also when it is over (7.6).
     pub quiz: Option<QuizInfo>,
+    /// The exam, also when it is over (7.9).
+    pub exam: Option<ExamInfo>,
     /// Speed of all pictures (4.6.2).
     pub kbps: u64,
     /// The relay of the room answers; `None` while the internet is off here.
@@ -621,7 +624,7 @@ pub fn active_rows(app: &App, room_id: Uuid) -> Result<Vec<AgentRow>> {
 }
 
 /// Rights of the room. The policy is large, so it is read only after a publication.
-fn rights(app: &App, room_id: Uuid) -> Result<Option<Rights>> {
+pub fn rights(app: &App, room_id: Uuid) -> Result<Option<Rights>> {
     let serial = app.db.published_serial(room_id)?;
     let known = |rules: &RoomRules| (rules.room_id, rules.serial) == (room_id, serial);
     if let Some(rules) = app.engine.state().rules.as_ref().filter(|r| known(r)) {
@@ -812,6 +815,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
         quiz: quiz::info(app),
+        exam: exam::info(app),
         kbps: app.traffic.shown_kbps(),
         relay,
     }))

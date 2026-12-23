@@ -12,7 +12,7 @@ use linor_core::consts::{
 };
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, Role::Teacher as TeacherRole};
 use linor_core::policy::Action;
-use linor_core::proto::ErrCode;
+use linor_core::proto::{ErrCode, HelperMsg};
 use linor_net::rpc::RpcClient;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -209,6 +209,34 @@ async fn only_a_sticky_layer_survives_a_restart() {
     assert!(stored(&a));
     assert!(load(&a.dir, now).unwrap().layer.is_none());
     assert!(!stored(&a));
+}
+
+#[tokio::test]
+async fn an_exam_guards_the_clipboard() {
+    let (a, _t, rpc, id) = lesson(LONG).await;
+    let mut helper = a.app.helper.attach();
+    let apply = |sticky: bool| json!({"layer": {"sticky": sticky, "duration_ms": 60_000}});
+    let guard = |on| Some(HelperMsg::ClipboardGuard { on });
+    ok(&rpc, "guard.lesson.apply", apply(false)).await;
+    ok(&rpc, "guard.lesson.apply", apply(true)).await;
+    assert_eq!(helper.recv().await, guard(true));
+    ok(&rpc, "guard.lesson.apply", apply(false)).await;
+    assert_eq!(helper.recv().await, guard(false));
+
+    ok(&rpc, "guard.lesson.apply", apply(true)).await;
+    assert_eq!(helper.recv().await, guard(true));
+    ok(&rpc, "lesson.release", json!({"lesson_id": id})).await;
+    // A new helper learns about the exam.
+    let mut helper = a.app.helper.attach();
+    a.app.helper_ready();
+    let mut last = None;
+    while let Ok(msg) = helper.try_recv() {
+        last = Some(msg);
+    }
+    assert_eq!(last, guard(true));
+    a.clock.advance(60_000);
+    a.app.tick();
+    assert_eq!(helper.recv().await, guard(false));
 }
 
 #[tokio::test]

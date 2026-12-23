@@ -56,7 +56,6 @@ pub fn list(app: &App) -> Result<Vec<TemplateInfo>> {
 
 /// Saves the layer of the running lesson. A known name replaces that template.
 pub fn save(app: &App, name: &str) -> Result<Uuid> {
-    let name = template_name(name)?;
     let layer = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref();
@@ -65,6 +64,12 @@ pub fn save(app: &App, name: &str) -> Result<Uuid> {
     };
     // There is nothing to save yet.
     let layer = layer.ok_or_else(|| AppError::new("bad_request"))?;
+    store(app, name, &layer)
+}
+
+/// Saves a layer. A known name replaces that template.
+pub fn store(app: &App, name: &str, layer: &Layer) -> Result<Uuid> {
+    let name = template_name(name)?;
     let rows = app.db.templates()?;
     let id = match rows.iter().find(|t| t.name == name) {
         Some(row) => row.template_id,
@@ -76,8 +81,8 @@ pub fn save(app: &App, name: &str) -> Result<Uuid> {
     };
     let permit = app.db.my_permit()?;
     let permit = permit.ok_or_else(|| AppError::new("not_configured"))?;
-    let doc = sign(app, id, &name, &layer, permit)?;
-    app.db.save_template(id, &name, &layer, &doc)?;
+    let doc = sign(app, id, &name, layer, permit)?;
+    app.db.save_template(id, &name, layer, &doc)?;
     Ok(id)
 }
 

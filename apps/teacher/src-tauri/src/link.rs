@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, Claimed};
 use crate::way::{Action, Event, Path};
-use crate::{attendance, demo, journal, layer, quiz, rooms, screens, way};
+use crate::{attendance, demo, exam, journal, layer, quiz, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -446,6 +446,7 @@ impl LinkTask {
         let me = self.app.teacher.public();
         self.with(|link| link.status(status, &me));
         attendance::seen(&self.app, &self.pk);
+        exam::watch(&self.app, &self.pk);
         self.wake.notify_one();
     }
 
