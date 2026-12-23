@@ -1,7 +1,7 @@
 //! The lesson and the actions on computers (1.9.6–1.9.10).
 
 use crate::app::App;
-use crate::engine::{DesiredState, Lesson, LinkLayer};
+use crate::engine::{DesiredState, Lesson, LinkLayer, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
 use linor_core::crypto::Pk;
@@ -149,9 +149,14 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
     let calls = targets.iter().map(|(_, rpc)| claim_fresh(rpc, lesson_id));
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), None, None);
+    let mut waiting = Vec::new();
     for ((pk, rpc), result) in targets.into_iter().zip(claims) {
         match result {
             Ok(Claimed::Yes) => taken.push((pk, rpc)),
+            // Lasts for hours, so the others begin without it. It joins when it is ready.
+            Ok(Claimed::Busy(foreign)) if foreign.owner_name == MAINTENANCE => {
+                waiting.push((pk, foreign));
+            }
             Ok(Claimed::Busy(foreign)) => busy = Some(foreign.owner_name),
             // The connection task finds the reason and tries again.
             Err(e) => failed = Some(e),
@@ -163,6 +168,9 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
         return Err(AppError::new("busy").with("owner_name", owner));
     }
     if taken.is_empty() {
+        if let Some((_, foreign)) = waiting.pop() {
+            return Err(AppError::new("busy").with("owner_name", foreign.owner_name));
+        }
         return Err(failed.map_or_else(|| AppError::new("no_agents"), AppError::from));
     }
     let started_ms = now_ms();
@@ -181,6 +189,11 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
             link.claimed = Some((lesson_id, Instant::now()));
             link.busy = None;
             link.locked = false;
+        }
+    }
+    for (pk, foreign) in waiting {
+        if let Some(link) = state.links.get_mut(&pk) {
+            link.refused_lesson(foreign);
         }
     }
     // Computers that connected meanwhile join by themselves.

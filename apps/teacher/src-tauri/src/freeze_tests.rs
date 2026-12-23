@@ -3,9 +3,9 @@
 use crate::engine::{Link, PcInfo};
 use crate::freeze::{set, status, PcFreeze};
 use crate::lesson_tests::{Pc, Room, ALL};
-use crate::{app::App, lesson::Targets};
+use crate::{app::App, lesson, lesson::Targets};
 use linor_agent::events::Event;
-use linor_core::consts::DISK_LOW_MB;
+use linor_core::consts::{DISK_LOW_MB, MAINT_REQUEST_FILE, TMP_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::freeze::{Level, UwfStatus};
 use linor_core::proto::{
@@ -14,6 +14,7 @@ use linor_core::proto::{
 };
 use linor_core::time::now_ms;
 use serde_json::{json, Value};
+use std::time::Duration;
 use uuid::Uuid;
 
 const FREEZE: FreezeSetArgs = FreezeSetArgs {
@@ -255,4 +256,31 @@ async fn maintenance_is_not_a_foreign_lesson() {
     let shown = room.snapshot();
     assert_eq!(shown.pcs[0].busy_owner.as_deref(), Some("maintenance"));
     assert!(shown.lesson.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lesson_begins_without_a_computer_in_maintenance() {
+    let room = Room::new().await;
+    let pc1 = room.add("PC-01").await;
+    let pc2 = room.add("PC-02").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    simulate(&pc2, Some(uwf(true, 0)));
+    std::fs::create_dir_all(pc2.dir.join(TMP_DIR)).unwrap();
+    std::fs::write(pc2.dir.join(TMP_DIR).join(MAINT_REQUEST_FILE), "").unwrap();
+    // Wakes the loop of the computer.
+    assert_eq!(set_error(&room, &pc2, &FREEZE).await, None);
+    for _ in 0..200 {
+        if pc2.app.in_maintenance() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(pc2.app.in_maintenance());
+
+    lesson::start(&room.app, room.room_id).await.unwrap();
+    let locks = room.snapshot().pcs;
+    assert_eq!(locks[0].busy_owner, None);
+    assert_eq!(locks[1].busy_owner.as_deref(), Some("maintenance"));
+    assert!(pc1.app.inner().lesson.is_some() && pc2.app.inner().lesson.is_none());
+    lesson::end(&room.app).await.unwrap();
 }

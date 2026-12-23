@@ -104,6 +104,20 @@ impl App {
         self.tell_frozen();
     }
 
+    /// Warnings about the overlay and the disk that still hold.
+    pub fn overlay_now(&self) -> Vec<OverlayEvent> {
+        let cache = lock(&self.freeze.cache);
+        let (used_mb, max_mb) = overlay_use(&cache);
+        let low = cache.disk_low.then_some("disk_low");
+        let levels = [level_name(cache.level), low].into_iter().flatten();
+        let event = |level: &str| OverlayEvent {
+            used_mb,
+            max_mb,
+            level: level.into(),
+        };
+        levels.map(event).collect()
+    }
+
     /// Tells every user once where files survive (3.5.7).
     fn tell_frozen(&self) {
         let mut cache = lock(&self.freeze.cache);
@@ -128,6 +142,21 @@ fn next(cache: &Cache) -> FreezeState {
         .uwf
         .as_ref()
         .map_or_else(Default::default, UwfStatus::next)
+}
+
+/// Use and size of the overlay; zeros while the computer is not frozen.
+fn overlay_use(cache: &Cache) -> (u64, u64) {
+    let frozen = current(cache) == FreezeState::Frozen;
+    let uwf = cache.uwf.as_ref().filter(|_| frozen);
+    uwf.map_or((0, 0), |u| (u.used_mb, u.max_mb))
+}
+
+fn level_name(level: Level) -> Option<&'static str> {
+    match level {
+        Level::Normal => None,
+        Level::Warning => Some("warning"),
+        Level::Critical => Some("critical"),
+    }
 }
 
 fn counters(app: &App) -> Value {
@@ -455,13 +484,8 @@ fn check_overlay(app: &App) -> Result<()> {
         cache.level = old.next(pct, policy.warn_pct, policy.crit_pct);
         (old, cache.level)
     };
-    if new <= old {
+    let (true, Some(level)) = (new > old, level_name(new)) else {
         return Ok(());
-    }
-    let level = if new == Level::Critical {
-        "critical"
-    } else {
-        "warning"
     };
     overlay_event(app, level, uwf.used_mb, uwf.max_mb);
     if new == Level::Warning {
@@ -504,9 +528,7 @@ fn check_disk(app: &App) -> Result<()> {
             return Ok(());
         }
         cache.disk_low = true;
-        let frozen = current(&cache) == FreezeState::Frozen;
-        let uwf = cache.uwf.as_ref().filter(|_| frozen);
-        uwf.map_or((0, 0), |u| (u.used_mb, u.max_mb))
+        overlay_use(&cache)
     };
     overlay_event(app, "disk_low", used_mb, max_mb);
     app.notice("disk_low", &[]);

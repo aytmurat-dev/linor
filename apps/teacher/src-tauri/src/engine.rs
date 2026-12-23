@@ -37,7 +37,7 @@ const BLOCKED_ROWS: usize = 100;
 /// A status sent before the layer was applied may come after it.
 const STALE_STATUS: Duration = Duration::from_secs(2);
 /// `owner_name` of a computer that installs the updates of Windows (3.8.5).
-const MAINTENANCE: &str = "maintenance";
+pub const MAINTENANCE: &str = "maintenance";
 /// Such a computer is asked again after this time.
 const MAINTENANCE_RETRY: Duration = Duration::from_secs(60);
 /// The time of the last start is computed from two clocks.

@@ -224,6 +224,9 @@ async fn full_overlay_and_disk_are_reported() {
     wait_for("nothing is reported", || overlay().len() == 2).await;
     let row = |level: &str| json!({"level": level, "used_mb": 6000});
     assert_eq!(overlay(), [row("warning"), row("disk_low")]);
+    // A teacher who connects later still learns it.
+    let levels = a.app.overlay_now().into_iter().map(|e| e.level);
+    assert_eq!(levels.collect::<Vec<_>>(), ["warning", "disk_low"]);
 }
 
 #[tokio::test]

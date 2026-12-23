@@ -66,6 +66,10 @@ pub async fn stream(
     let debounce = Duration::from_millis(STATUS_DEBOUNCE_MS);
     let every = Duration::from_millis(STATUS_EVERY_MS);
     send_status(app, send).await?;
+    // These events come only once, so a new listener gets the ones that still hold.
+    for overlay in app.overlay_now() {
+        write_json(send, &AgentEvent::Overlay(overlay)).await?;
+    }
     let mut due = Instant::now() + every;
     loop {
         let stopped = send.stopped();

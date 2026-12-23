@@ -102,7 +102,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 3.5.1 | yorliqni `WScript.Shell` yaratadi | `DATA_DIR\tmp`da lotin nom bilan yaratilib, keyin ko'chiriladi | `WScript.Shell` tizim kod sahifasida yo'q harfli nomni yoza olmaydi |
 | 3.5.5 | holat o'qilgach hisoblanadi | UWF holati o'qilmasa yuklash hisoblanmaydi va 30 soniyadan keyin qayta uriniladi | xato bitta eritilgan yuklashni yo'qotmasin |
 | 3.6.4 | 120 soniyalik sanoq | xabar matnida soniya soni bor, jonli sanoq yo'q | `power` xabari ham shunday ishlaydi (1.6) |
+| 3.6 | hodisa daraja o'zgarganda yuboriladi | kuchda qolgan ogohlantirishlar `events.sub` ochilganda ham yuboriladi | aks holda ilova qayta ochilsa kartochkadagi belgi yo'qoladi |
+| 3.7.2 | "Qayta yuklash" | mavjud `power` buyrug'i bilan, faqat shu xonada o'z darsi ochiq o'qituvchida ishlaydi; aks holda tugma o'chiq va sababi yozilgan | E.5 da darssiz qayta yuklash buyrug'i yo'q |
+| 3.7.3 | "birinchi muzlatishdan oldin" | har kompyuter uchun alohida: shu ilovada hali muzlatilmagan kompyuter bo'lsa ro'yxat chiqadi | bitta sinov kompyuteri butun xona uchun ro'yxatni o'chirib qo'ymasin |
+| 3.7.5–6 | belgi | kompyuter qayta yuklanganda, eritilganda yoki `freeze.get` chegaradan past qiymat ko'rsatganda yo'qoladi | agent pasayish haqida hodisa yubormaydi |
 | 3.8.3–5 | dars xizmat sessiyasida rad etiladi | so'rov qabul qilingan paytdan boshlab | qayta yuklanishgacha qolgan 60 soniyada dars boshlanmasin |
+| 3.8.5 | `lesson.claim` → `busy` | bunday kompyuter xonadagi darsni to'xtatmaydi: qolganlarida dars boshlanadi, u tayyor bo'lgach o'zi qo'shiladi | yangilanish soatlab davom etishi mumkin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
