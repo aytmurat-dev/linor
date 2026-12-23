@@ -351,3 +351,45 @@ test("parsers", () => {
     1, 365, undefined, undefined, undefined, undefined, undefined,
   ]);
 });
+
+test("login of the students and the programs of the teacher", async () => {
+  await open();
+  fireEvent.change(screen.getByLabelText("Kirish usuli"), { target: { value: "pin" } });
+  const minutes = screen.getByLabelText("Harakatsizlikdan keyin chiqarish, daqiqa");
+  fireEvent.change(minutes, { target: { value: "241" } });
+  expect(screen.getByText("0 dan 240 gacha butun son kiriting.")).toBeInTheDocument();
+  fireEvent.change(minutes, { target: { value: "15" } });
+  fireEvent.blur(minutes);
+
+  const list = within(screen.getByRole("region", { name: "O'qituvchi ishga tushiradigan dasturlar" }));
+  fireEvent.change(list.getByLabelText("Nomi"), { target: { value: " Scratch " } });
+  fireEvent.change(list.getByLabelText("Dastur faylining to'liq manzili"), {
+    target: { value: "scratch.exe" },
+  });
+  fireEvent.click(list.getByRole("button", { name: "Qo'shish" }));
+  expect(list.getByText(/To'liq manzil kiriting/)).toBeInTheDocument();
+  fireEvent.change(list.getByLabelText("Dastur faylining to'liq manzili"), {
+    target: { value: "C:\\Scratch\\Scratch.exe" },
+  });
+  fireEvent.change(list.getByLabelText("Parametrlar (ixtiyoriy)"), { target: { value: "-f" } });
+  fireEvent.click(list.getByRole("button", { name: "Qo'shish" }));
+  expect(list.getByText("C:\\Scratch\\Scratch.exe -f")).toBeInTheDocument();
+  await wait(1_000);
+  expect(saved.login).toEqual({ mode: "pin", auto_logout_min: 15 });
+  expect(saved.apps.launchers).toEqual([
+    { id: expect.any(String), name: "Scratch", path: "C:\\Scratch\\Scratch.exe", args: "-f" },
+  ]);
+  fireEvent.click(list.getByRole("button", { name: "O'chirish: Scratch" }));
+  await wait(1_000);
+  expect(saved.apps.launchers).toEqual([]);
+});
+
+test("paths of the programs", async () => {
+  const { launcherPath } = await import("../components/ProgramsCard");
+  for (const ok of ["C:\\a.exe", "d:\\Dasturlar\\Scratch 3\\Scratch 3.EXE"]) {
+    expect(launcherPath(ok)).toBe(true);
+  }
+  for (const bad of ["a.exe", "C:a.exe", "C:\\a.cmd", "C:\\..\\a.exe", "C:\\a?.exe", "\\\\srv\\a.exe"]) {
+    expect(launcherPath(bad)).toBe(false);
+  }
+});

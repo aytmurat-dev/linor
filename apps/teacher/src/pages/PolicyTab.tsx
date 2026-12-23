@@ -1,4 +1,4 @@
-import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
+import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
 import { Button, Card, errorText, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
@@ -284,6 +284,8 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     change({ ...draft, browser: { ...draft.browser, ...part } });
   const setApps = (part: Partial<AppsPolicy>) =>
     change({ ...draft, apps: { ...draft.apps, ...part } });
+  const setLogin = (part: Partial<LoginPolicy>) =>
+    change({ ...draft, login: { ...draft.login, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
   const unpublished = dirty || status.unpublished;
   const republish = working ? undefined : () => void publish();
@@ -424,6 +426,30 @@ export function PolicySheet({ roomId }: { roomId: string }) {
               format={String}
               parse={parseDays}
               onChange={(retention_days) => setLogs({ retention_days })}
+              className="max-w-48"
+            />
+          </div>
+        </Card>
+        <Card title={t("policy.login")}>
+          <div className="space-y-3">
+            <SelectField
+              label={t("policy.login_mode")}
+              value={draft.login.mode}
+              onChange={(mode) => setLogin({ mode: mode as LoginMode })}
+              options={[
+                { value: "off", text: t("policy.login_off") },
+                { value: "seat", text: t("policy.login_seat") },
+                { value: "pin", text: t("policy.login_pin") },
+              ]}
+            />
+            <CheckedField
+              label={t("policy.auto_logout")}
+              hint={t("policy.auto_logout_help")}
+              error={t("policy.bad_auto_logout")}
+              value={draft.login.auto_logout_min}
+              format={String}
+              parse={(text) => parseNumber(text, 0, 240)}
+              onChange={(auto_logout_min) => setLogin({ auto_logout_min })}
               className="max-w-48"
             />
           </div>
