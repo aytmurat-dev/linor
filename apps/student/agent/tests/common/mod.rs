@@ -6,8 +6,8 @@ use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TEMPLATES_DIR,
-    TMP_DIR,
+    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, BIN_DIR, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR,
+    TEMPLATES_DIR, TMP_DIR, UPDATES_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::dnscfg::Adapter;
@@ -20,8 +20,8 @@ use linor_net::rpc::{RpcClient, RpcError};
 use linor_store::Db;
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -30,14 +30,28 @@ use uuid::Uuid;
 const LOOPBACK: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
 const DAY: i64 = 86_400_000;
 
-#[derive(Default)]
 pub struct FakePlatform {
+    /// Free disk space in bytes.
+    pub free: AtomicU64,
     pub powers: Mutex<Vec<(PowerAction, u32)>>,
     pub keys: Mutex<Vec<bool>>,
     pub flushes: AtomicU32,
     pub adapters: Mutex<Vec<Adapter>>,
     /// How many of the next key changes fail.
     pub key_failures: AtomicU32,
+}
+
+impl Default for FakePlatform {
+    fn default() -> Self {
+        Self {
+            free: AtomicU64::new(1 << 40),
+            powers: Mutex::default(),
+            keys: Mutex::default(),
+            flushes: AtomicU32::default(),
+            adapters: Mutex::default(),
+            key_failures: AtomicU32::default(),
+        }
+    }
 }
 
 impl Platform for FakePlatform {
@@ -61,6 +75,12 @@ impl Platform for FakePlatform {
     fn flush_dns(&self) -> anyhow::Result<()> {
         self.flushes.fetch_add(1, Ordering::SeqCst);
         Ok(())
+    }
+    fn free_space(&self, _dir: &Path) -> anyhow::Result<u64> {
+        Ok(self.free.load(Ordering::SeqCst))
+    }
+    fn launcher_version(&self) -> String {
+        "0.1.0".into()
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);
@@ -98,6 +118,9 @@ impl TestAgent {
         let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
         std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
+        for name in [BIN_DIR, UPDATES_DIR] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
         std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         let org = KeyPair::generate().unwrap();
         let room = RoomDoc {
@@ -132,6 +155,7 @@ impl TestAgent {
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
+            release_pk: org.public().to_string(),
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());

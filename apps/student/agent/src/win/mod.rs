@@ -7,11 +7,12 @@ pub mod service;
 
 use crate::platform::Platform;
 use anyhow::{Context, Result};
-use linor_core::consts::KF_FOCUS;
+use linor_core::consts::{KF_FOCUS, REG_KEY, REG_LAUNCHER_VERSION};
 use linor_core::dnscfg::Adapter;
 use linor_core::proto::PowerAction;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{kf, netcfg, session};
+use linor_win::{fs, kf, netcfg, registry, session};
+use std::path::Path;
 use std::time::Duration;
 
 pub struct WindowsPlatform;
@@ -52,6 +53,19 @@ impl Platform for WindowsPlatform {
         )?
         .check("ipconfig.exe")?;
         Ok(())
+    }
+
+    fn free_space(&self, dir: &Path) -> Result<u64> {
+        Ok(fs::free_space(dir)?)
+    }
+
+    fn launcher_version(&self) -> String {
+        match registry::get_string(REG_KEY, REG_LAUNCHER_VERSION) {
+            Ok(Some(version)) => return version,
+            Ok(None) => tracing::error!("{REG_LAUNCHER_VERSION} is missing"),
+            Err(e) => tracing::error!("{REG_LAUNCHER_VERSION}: {e}"),
+        }
+        "0.0.0".into()
     }
 
     fn set_focus_keys(&self, on: bool) -> Result<()> {

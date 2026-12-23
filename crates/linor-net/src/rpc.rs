@@ -1,6 +1,6 @@
 //! Request and response layer over iroh streams (E.3).
 
-use crate::frame::{read_json, write_json, FrameError};
+use crate::frame::{read_json, write_bin, write_json, FrameError};
 use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use iroh::{Endpoint, EndpointAddr};
 use linor_core::consts::RPC_TIMEOUT_MS;
@@ -114,6 +114,20 @@ impl RpcClient {
             .map_err(|_| RpcError::Timeout)?
     }
 
+    /// Upload command: the caller sends the frames and then asks for the response.
+    pub async fn upload(&self, op: &str, args: &impl Serialize) -> Result<Upload, RpcError> {
+        let run = self.send_request(op, args);
+        let (id, send, recv) = tokio::time::timeout(self.timeout, run)
+            .await
+            .map_err(|_| RpcError::Timeout)??;
+        Ok(Upload {
+            client: self.clone(),
+            id,
+            send,
+            recv,
+        })
+    }
+
     async fn send_request(
         &self,
         op: &str,
@@ -144,6 +158,38 @@ impl RpcClient {
             RpcError::transport(e)
         })?;
         parse_response(res, id)
+    }
+}
+
+/// A running upload (E.3.9).
+pub struct Upload {
+    client: RpcClient,
+    id: Uuid,
+    send: SendStream,
+    recv: RecvStream,
+}
+
+impl Upload {
+    /// Sends one frame. Returns false when the other side wants no more: it has answered
+    /// already, usually with an error, and `finish` returns that answer.
+    pub async fn send(&mut self, frame: &[u8]) -> Result<bool, RpcError> {
+        let run = write_bin(&mut self.send, frame);
+        match tokio::time::timeout(self.client.timeout, run).await {
+            Ok(Ok(())) => Ok(true),
+            Ok(Err(FrameError::TooLarge)) => Err(RpcError::transport(FrameError::TooLarge)),
+            Ok(Err(_)) => Ok(false),
+            Err(_) => Err(RpcError::Timeout),
+        }
+    }
+
+    /// Ends the upload and waits for the response, which may take a while.
+    pub async fn finish<D: DeserializeOwned>(mut self, wait: Duration) -> Result<D, RpcError> {
+        // Fails only when the other side has stopped the stream.
+        let _ = self.send.finish();
+        let run = self.client.read_response(&mut self.recv, self.id);
+        tokio::time::timeout(wait, run)
+            .await
+            .map_err(|_| RpcError::Timeout)?
     }
 }
 

@@ -3,6 +3,7 @@
 use anyhow::Result;
 use linor_core::dnscfg::Adapter;
 use linor_core::proto::PowerAction;
+use std::path::Path;
 
 /// Calls may block; the agent runs them outside the async workers.
 pub trait Platform: Send + Sync + 'static {
@@ -16,6 +17,10 @@ pub trait Platform: Send + Sync + 'static {
     fn use_dns_proxy(&self, index: u32) -> Result<()>;
     /// Empties the DNS cache of Windows.
     fn flush_dns(&self) -> Result<()>;
+    /// Free bytes on the disk of `dir`.
+    fn free_space(&self, dir: &Path) -> Result<u64>;
+    /// Version of the installed launcher; an unknown one is older than any other.
+    fn launcher_version(&self) -> String;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

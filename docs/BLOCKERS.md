@@ -20,3 +20,11 @@
 - **Sabab:** ikkita Windows 11 VM, haqiqiy sinf va odam kerak (A.3). `docs/TESTLOG.md` bo'sh.
 - **Kerak:** B-2 dagi paketlar bilan 1.10 jadvalidagi sinovlar. `v0.1.0` tegi va `p1-ok` snapshot shundan
   keyin qo'yiladi.
+
+## B-4. Reliz kaliti yo'q (Stage 3.1 ning 2-pointi)
+
+- **Sabab:** maxfiy kalitni faqat dastur egasi yaratadi va saqlaydi. U chat, repozitoriy va CI'ga tushmasligi kerak.
+- **Kerak:** `cargo xtask release-keygen --out <repozitoriydan tashqaridagi fayl>`; fayl ikki joyga
+  zaxiralanadi; chop etilgan **ochiq** kalit `crates/linor-core/src/consts.rs`dagi `RELEASE_PK`ga yoziladi.
+- **Ungacha:** kompyuterlar `.lnrpkg` paketlarini rad etadi, yangilash o'rnatuvchi bilan bo'ladi. Kalitli
+  versiya har kompyuterga bir marta o'rnatuvchi bilan qo'yiladi.

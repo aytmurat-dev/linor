@@ -32,6 +32,12 @@ pub const ALL: Targets = Targets::All(AllWord::All);
 struct FakePlatform(Mutex<Vec<PowerAction>>);
 
 impl Platform for FakePlatform {
+    fn free_space(&self, _dir: &Path) -> anyhow::Result<u64> {
+        Ok(1 << 40)
+    }
+    fn launcher_version(&self) -> String {
+        "0.1.0".into()
+    }
     fn active_user(&self) -> Option<String> {
         Some("Student".into())
     }
@@ -73,6 +79,7 @@ impl Pc {
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
+            release_pk: String::new(),
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();

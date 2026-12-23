@@ -17,7 +17,8 @@ struct Cli {
 #[cfg(windows)]
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    linor_agent::win::service::run(cli.console, &cli.stop_event)
+    let code = linor_agent::win::service::run(cli.console, &cli.stop_event)?;
+    std::process::exit(code);
 }
 
 #[cfg(not(windows))]

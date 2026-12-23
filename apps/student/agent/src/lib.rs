@@ -17,5 +17,6 @@ pub mod run;
 pub mod state;
 pub mod supervisor;
 pub mod templates;
+pub mod update;
 #[cfg(windows)]
 pub mod win;

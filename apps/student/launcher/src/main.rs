@@ -5,6 +5,8 @@
 mod backoff;
 #[cfg(windows)]
 mod service;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod versions;
 #[cfg(windows)]
 mod watchdog;
 

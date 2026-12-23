@@ -84,6 +84,7 @@ pub static OPS: &[Op] = &[
     admin("agent.rename", AgentState::Active),
     admin("policy.put", AgentState::Active),
     admin("policy.get", AgentState::Active),
+    admin("update.put", AgentState::Active),
 ];
 
 /// Caller data needed for the checks.

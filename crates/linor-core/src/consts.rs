@@ -211,6 +211,21 @@ pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
 /// Public key of update packages; generated in Stage 3.1, empty until then.
 pub const RELEASE_PK: &str = "";
 
+// F.8, 3.1, 3.2 updates
+pub const UPDATE_PRODUCT: &str = "linor-student";
+pub const UPDATE_EXTENSION: &str = "lnrpkg";
+/// Oldest launcher that works with the programs of this version.
+pub const MIN_LAUNCHER: &str = "0.1.0";
+/// Limit of a package and of its unpacked files.
+pub const UPDATE_MAX_BYTES: u64 = 200 * 1024 * 1024;
+/// Exit code of an agent that asks for an immediate restart.
+pub const EXIT_RESTART: i32 = 75;
+/// An agent that ends within this time after its start has failed early.
+pub const EARLY_FAILURE_MS: u64 = 120_000;
+/// Key in `counters.json`: versions that the launcher has replaced by the previous one.
+pub const COUNTER_BAD_VERSIONS: &str = "bad_versions";
+pub const BAD_VERSIONS_MAX: usize = 10;
+
 // B.8 languages
 pub const LANGS: &[&str] = &["uz-Latn", "uz-Cyrl", "kaa", "ru"];
 pub const DEFAULT_LANG: &str = "uz-Latn";

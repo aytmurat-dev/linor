@@ -4,6 +4,7 @@
 mod dev;
 mod gen_ts;
 mod package;
+mod update;
 mod version;
 
 use anyhow::{bail, Context, Result};
@@ -29,6 +30,14 @@ enum Cmd {
     PackageUpdate {
         #[arg(long)]
         key: PathBuf,
+        /// Only for the rollback test: the agent ends two seconds after its start.
+        #[arg(long)]
+        crash_on_start: bool,
+    },
+    /// Create the key that signs update packages.
+    ReleaseKeygen {
+        #[arg(long)]
+        out: PathBuf,
     },
     /// Build .fst files from domain lists.
     BuildLists,
@@ -56,6 +65,11 @@ fn main() -> Result<()> {
         Cmd::Dev(cmd) => dev::run(cmd),
         Cmd::PackageStudent => package::student(&root),
         Cmd::PackageTeacher => package::teacher(&root),
+        Cmd::PackageUpdate {
+            key,
+            crash_on_start,
+        } => update::package(&root, &key, crash_on_start),
+        Cmd::ReleaseKeygen { out } => update::keygen(&root, &out),
         Cmd::SetVersion { version } => version::set(&root, &version),
         _ => bail!("not implemented yet"),
     }

@@ -4,6 +4,7 @@ use crate::app::{lock, App};
 use crate::commands::{check_caller, dispatch, hello_data, CmdError};
 use crate::events;
 use crate::ops::Via;
+use crate::update;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
     HELLO_TIMEOUT_MS, MAX_CONNECTIONS,
@@ -13,7 +14,7 @@ use linor_core::doc::Role;
 use linor_core::permit::verify_permit;
 use linor_core::proto::{ErrCode, HelloArgs, Request};
 use linor_net::endpoint::peer_pk;
-use linor_net::iroh::endpoint::{Connection, SendStream};
+use linor_net::iroh::endpoint::{Connection, RecvStream, SendStream};
 use linor_net::iroh::TransportAddr;
 use linor_net::rpc::{finish_and_flush, next_request, reply_err_extra, reply_ok};
 use std::collections::{hash_map, HashMap, VecDeque};
@@ -236,14 +237,23 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
 
     let ctx = Arc::new(ctx);
     // Anything but a clean request ends the connection.
-    while let Ok((req, send, _recv)) = next_request(&conn).await {
-        tokio::spawn(answer(app.clone(), ctx.clone(), req, send));
+    while let Ok((req, send, recv)) = next_request(&conn).await {
+        tokio::spawn(answer(app.clone(), ctx.clone(), req, send, recv));
     }
     close(&conn, "end");
     tracing::info!(peer = %ctx.peer_pk, "disconnected");
 }
 
-async fn answer(app: Arc<App>, ctx: Arc<ConnCtx>, req: Request, mut send: SendStream) {
+async fn answer(
+    app: Arc<App>,
+    ctx: Arc<ConnCtx>,
+    req: Request,
+    mut send: SendStream,
+    recv: RecvStream,
+) {
+    if req.op == "update.put" {
+        return receive_update(&app, &ctx, req, send, recv).await;
+    }
     if req.op == "events.sub" {
         return subscribe(&app, &ctx, req.id, send).await;
     }
@@ -259,6 +269,32 @@ async fn answer(app: Arc<App>, ctx: Arc<ConnCtx>, req: Request, mut send: SendSt
         }
     }
     let _ = send.finish();
+}
+
+async fn receive_update(
+    app: &Arc<App>,
+    ctx: &ConnCtx,
+    req: Request,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) {
+    let result = update::put(app, ctx, req.args, &mut recv).await;
+    // After an early answer the rest of the package is not wanted.
+    let _ = recv.stop(0u32.into());
+    match result {
+        Ok(data) => {
+            if let Err(e) = reply_ok(&mut send, req.id, &data).await {
+                tracing::debug!("reply: {e}");
+            }
+            finish_and_flush(&mut send).await;
+            app.update.wake.notify_one();
+        }
+        Err(e) => {
+            tracing::info!(code = e.code.as_str(), "update rejected: {}", e.msg);
+            send_error(&mut send, req.id, e).await;
+            let _ = send.finish();
+        }
+    }
 }
 
 async fn subscribe(app: &Arc<App>, ctx: &ConnCtx, id: Uuid, mut send: SendStream) {

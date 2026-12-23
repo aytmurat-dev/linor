@@ -7,9 +7,10 @@ use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::state::{agent_state, Loaded};
+use crate::update::Update;
 use linor_core::consts::{
     DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS, LESSON_TTL_MS, MAX_EVENT_STREAMS,
-    PORT_DISCOVERY, PORT_LAN, REVOKED_CHECK_MS,
+    PORT_DISCOVERY, PORT_LAN, RELEASE_PK, REVOKED_CHECK_MS,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
@@ -42,6 +43,8 @@ pub struct Config {
     pub lesson_ttl: Duration,
     /// How often open connections are compared with the revoked permits (D.6).
     pub revoked_check: Duration,
+    /// Key that signs the update packages.
+    pub release_pk: String,
 }
 
 impl Config {
@@ -56,6 +59,7 @@ impl Config {
                 .collect(),
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
+            release_pk: RELEASE_PK.into(),
         }
     }
 }
@@ -127,6 +131,7 @@ pub struct App {
     pub streams: Arc<Semaphore>,
     /// Held while the stored templates change.
     pub templates: Mutex<()>,
+    pub update: Update,
     inner: Mutex<Inner>,
 }
 
@@ -174,6 +179,7 @@ impl App {
             events: broadcast::Sender::new(EVENT_QUEUE),
             streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),
             templates: Mutex::new(()),
+            update: Update::default(),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,
@@ -281,6 +287,7 @@ impl App {
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
+        self.update.wake.notify_one();
         self.changed();
     }
 

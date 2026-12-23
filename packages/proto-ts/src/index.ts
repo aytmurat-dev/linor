@@ -76,4 +76,8 @@ export type { TemplateListData } from "./generated/TemplateListData";
 export type { TrayState } from "./generated/TrayState";
 export type { UiConfig } from "./generated/UiConfig";
 export type { UiMsg } from "./generated/UiMsg";
+export type { UpdateFile } from "./generated/UpdateFile";
+export type { UpdateManifest } from "./generated/UpdateManifest";
+export type { UpdatePutArgs } from "./generated/UpdatePutArgs";
+export type { UpdatePutData } from "./generated/UpdatePutData";
 export type { YoutubeMode } from "./generated/YoutubeMode";

@@ -1,7 +1,8 @@
 //! Service body: starts the agent, restarts it when it ends, stops it on request.
 
-use crate::backoff::{next_delay, CrashLoop};
-use anyhow::{bail, ensure, Context, Result};
+use crate::backoff::{next_delay, CrashLoop, Rollback};
+use crate::versions;
+use anyhow::{ensure, Context, Result};
 use linor_core::consts::{AGENT_EXE, BIN_DIR, CURRENT_FILE, LOGS_DIR, STOP_EVENT};
 use linor_core::crypto::random_bytes;
 use linor_win::event::{NamedEvent, SYSTEM_ONLY};
@@ -100,17 +101,7 @@ fn random_name() -> Result<String> {
 }
 
 fn agent_path(data: &Path) -> Result<PathBuf> {
-    let file = data.join(CURRENT_FILE);
-    let text = std::fs::read_to_string(&file).with_context(|| file.display().to_string())?;
-    let version = text.trim();
-    let valid = !version.is_empty()
-        && !version.starts_with('.')
-        && version
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b));
-    if !valid {
-        bail!("{} holds an invalid version", file.display());
-    }
+    let version = versions::read(data, CURRENT_FILE)?;
     Ok(data.join(BIN_DIR).join(version).join(AGENT_EXE))
 }
 
@@ -133,6 +124,7 @@ fn stop_requested(stop: &Receiver<()>, wait: Duration) -> bool {
 fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
     let mut failures = 0;
     let mut crash_loop = CrashLoop::default();
+    let mut rollback = Rollback::default();
     loop {
         let started = Instant::now();
         let code = match start_agent(data, &event.name) {
@@ -152,6 +144,17 @@ fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
                 None
             }
         };
+        if rollback.due(started.elapsed(), code) {
+            match versions::roll_back(data) {
+                Ok(Some((bad, good))) => {
+                    tracing::error!(bad, good, "rollback");
+                    failures = 0;
+                    continue;
+                }
+                Ok(None) => {}
+                Err(e) => tracing::error!("rollback failed: {e:#}"),
+            }
+        }
         let delay = next_delay(&mut failures, started.elapsed(), code);
         tracing::warn!(?code, ?delay, "agent is not running, restart");
         if crash_loop.report(failures, Instant::now()) {

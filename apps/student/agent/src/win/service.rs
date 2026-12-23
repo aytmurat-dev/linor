@@ -3,33 +3,43 @@
 use crate::app::{App, Config, VERSION};
 use crate::run::Agent;
 use crate::state;
+use crate::update::report_version;
 use crate::win::children::{supervise, Children};
 use crate::win::ensure::ensure_loop;
 use crate::win::links::{Check, Pipes};
 use crate::win::WindowsPlatform;
 use anyhow::{Context, Result};
-use linor_core::consts::{AGENT_DB_FILE, BIN_DIR, DB_DIR, HELPER_EXE, LOGS_DIR, STUDENT_UI_EXE};
+use linor_core::consts::{
+    AGENT_DB_FILE, BIN_DIR, DB_DIR, EXIT_RESTART, HELPER_EXE, LOGS_DIR, STUDENT_UI_EXE,
+};
 use linor_core::time::now_ms;
 use linor_store::Db;
 use linor_win::event::NamedEvent;
 use linor_win::paths::{data_dir, ensure_data_dirs};
 use linor_win::process::{process_exe_path, stop_programs_in};
 use serde_json::json;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub fn run(console: bool, stop_event: &str) -> Result<()> {
+/// Returns the exit code.
+pub fn run(console: bool, stop_event: &str) -> Result<i32> {
+    #[cfg(feature = "crash_on_start")]
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(2));
+        std::process::exit(1);
+    });
     let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "agent.log", console)?;
     tracing::info!("agent {VERSION} starts");
     let result = start(stop_event);
     match &result {
-        Ok(()) => tracing::info!("agent stopped"),
+        Ok(code) => tracing::info!(code, "agent stopped"),
         Err(e) => tracing::error!("agent failed: {e:#}"),
     }
     result
 }
 
-fn start(stop_event: &str) -> Result<()> {
+fn start(stop_event: &str) -> Result<i32> {
     let data = ensure_data_dirs().context("data directories")?;
     let db = Db::open(&data.join(DB_DIR).join(AGENT_DB_FILE)).context("database")?;
     let loaded = state::load(&data, now_ms())?;
@@ -38,6 +48,9 @@ fn start(stop_event: &str) -> Result<()> {
     tracing::info!(state = state.as_str(), "state");
     let detail = json!({"ver": VERSION, "state": state});
     app.db.log_event("boot", None, Some(&detail));
+    if let Err(e) = report_version(&app) {
+        tracing::error!("last version: {e:#}");
+    }
     watch_stop_event(&app, stop_event)?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -47,7 +60,9 @@ fn start(stop_event: &str) -> Result<()> {
     // A blocking call (PowerShell) must not hold the exit back.
     runtime.shutdown_timeout(Duration::from_secs(1));
     app.db.flush()?;
-    result
+    result?;
+    let restart = app.update.restart.load(Ordering::SeqCst);
+    Ok(if restart { EXIT_RESTART } else { 0 })
 }
 
 async fn serve(app: Arc<App>) -> Result<()> {

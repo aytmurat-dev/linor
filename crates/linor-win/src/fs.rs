@@ -13,8 +13,19 @@ use windows::Win32::Security::{
     PSECURITY_DESCRIPTOR, PSID,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateDirectoryW, MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT,
+    CreateDirectoryW, GetDiskFreeSpaceExW, MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT,
+    MOVEFILE_DELAY_UNTIL_REBOOT,
 };
+
+/// Free bytes on the disk that holds the directory.
+pub fn free_space(dir: &Path) -> Result<u64> {
+    let dir = wide(dir);
+    let mut free = 0u64;
+    // SAFETY: `dir` is zero-terminated and `free` receives the result.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(dir.as_ptr()), Some(&mut free), None, None) }
+        .ctx("GetDiskFreeSpaceExW")?;
+    Ok(free)
+}
 
 /// The owner is SYSTEM or the Administrators group.
 pub fn dir_owner_is_admin(path: &Path) -> Result<bool> {
@@ -79,6 +90,12 @@ pub fn delete_on_reboot(path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disk_has_free_space() {
+        assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
+        assert!(free_space(Path::new(r"C:\no\such\directory")).is_err());
+    }
 
     #[test]
     fn plain_dir_and_owner() {

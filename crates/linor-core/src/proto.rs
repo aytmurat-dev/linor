@@ -272,6 +272,20 @@ pub struct SerialData {
     pub serial: u64,
 }
 
+/// `update.put`; the bytes of the package follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct UpdatePutArgs {
+    pub manifest: SignedDoc,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct UpdatePutData {
+    pub version: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct PolicyGetData {
     pub doc: Option<SignedDoc>,

@@ -53,7 +53,7 @@ pub fn require_windows_target() -> Result<()> {
     Ok(())
 }
 
-fn warn_gnu(program: &str) {
+pub fn warn_gnu(program: &str) {
     if std::env::var("CARGO_BUILD_TARGET").is_ok_and(|t| t.ends_with("-gnu")) {
         eprintln!(
             "warning: test build. With the GNU toolchain {program} needs WebView2Loader.dll, \
@@ -62,7 +62,8 @@ fn warn_gnu(program: &str) {
     }
 }
 
-pub fn student(root: &Path) -> Result<()> {
+/// Builds the release programs of the student computer.
+pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     require_windows_target()?;
     run(
         root,
@@ -80,6 +81,9 @@ pub fn student(root: &Path) -> Result<()> {
     ];
     let mut args = vec!["build", "--release"];
     args.extend(packages);
+    if crash_on_start {
+        args.extend(["--features", "linor-agent/crash_on_start"]);
+    }
     run(root, "cargo", &args, &[])?;
     let ui = [
         "build",
@@ -90,8 +94,11 @@ pub fn student(root: &Path) -> Result<()> {
         "custom-protocol",
     ];
     run(root, "cargo", &ui, &[])?;
+    Ok(release_dir(root))
+}
 
-    let release = release_dir(root);
+pub fn student(root: &Path) -> Result<()> {
+    let release = build_student(root, false)?;
     let dist = root.join("dist").join("student");
     std::fs::create_dir_all(&dist)?;
     let payload = dist.join("payload.zip");

@@ -56,6 +56,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.9.18 | soxta agent | haqiqiy agent yadrosi (`linor-agent` kutubxonasi) loopback'da | protokolning ikki tomoni birga tekshiriladi |
 | 1.10.1 | — | `.github/workflows/windows.yml` | paketlar va testlar haqiqiy Windows'da, MSVC bilan yuradi (loyiha egasi roziligi bilan) |
 | Phase 2 | kirish sharti: Phase 1 dars sinovi o'tgan | Phase 2 sinovlardan oldin boshlandi | loyiha egasining qarori (2026-12-23); Phase 1 sinovlari B-3 da ochiq qoladi |
+| Phase 3 | kirish sharti: Phase 2 dars sinovi o'tgan; `uwf_ok` = `yes` bo'lmasa faqat 3.1–3.3 | 3.1–3.3 sinovlardan oldin boshlandi; `uwf_ok` hali o'lchanmagan (B-1), shuning uchun 3.4–3.8 kutadi | loyiha egasining sinovlarni keyinga qoldirish qarori (2026-12-23) |
 | F.1 | sakkizta tekshiruv qoidasi | jadvaldagi oraliqlar ham tekshiriladi (`logs.retention_days`, `freeze.maintenance`, `login.auto_logout_min`) va `lesson.may_open_categories` 3-qoida bo'yicha | jadvaldagi tur shuni bildiradi; `apps.launchers.args` satr deb olindi |
 | 2.1.6 | `Engine::build(base, layer, relay_host)` | qo'shimcha `Engine::with_categories` | F.4 ning 1, 3 va 5-qadamlari kategoriyalar bo'sh bo'lganda ham sinalsin; mahsulot `build`ni ishlatadi |
 | 2.1.7 | faylni odam yuklaydi | `google_domains.txt`ni model yukladi (187 domen) | manzilga ruxsatni loyiha egasi berdi |
@@ -81,6 +82,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.8.5 | — | mavjud nom bilan saqlash o'sha shablonni almashtiradi; nom 40 belgigacha | bir xil nomli shablonlarni ajratib bo'lmaydi |
 | 2.8.6 | `template.delete` onlayn kompyuterlarga | oflayn kompyuterdagi nusxa unga keyingi shablon yuborilganda o'chadi | u faqat egasiga ko'rinadi va o'zi kuchga kirmaydi |
 | 2.8.10 | — | xona doim tanlangan; so'rov sahifa ochilganda, xona almashganda, "Ko'rsatish" bosilganda va sahifalashda yuboriladi | har so'rov bitta `audit` qatori, har harf uchun emas |
+| 3.1.2 | odam `RELEASE_PK`ni yozadi | kalit hali yaratilmagan: `RELEASE_PK` bo'sh va agent har qanday paketni rad etadi (B-4) | maxfiy kalit faqat dastur egasida bo'lishi kerak |
+| 3.1.4 | `verify_package(…, launcher_version)` | launcher versiyasi ham `Option` | o'qituvchi paketni ko'rayotganda kompyuter hali tanlanmagan |
+| 3.1.4 | 3-shart: imzo | versiya matni ham shu shartda tekshiriladi | u papka nomiga aylanadi |
+| 3.2.2 | — | bir vaqtda bitta yuklash (`busy`); dars tugashini kutayotgan paket qayta yuborilsa, darhol qabul qilingan deb javob beriladi | ikki admin bir faylga yozmaydi; ilova qayta ochilganda ortiqcha yuklash bo'lmaydi |
+| 3.2.5 | `result` = `ok` | launcher qaytargan bo'lsa `rolled_back` | aks holda qaytarish jurnalda muvaffaqiyatli yangilanishga o'xshardi |
+| 3.2.6 | 0 va 75 dan boshqa kod | umuman ishga tushmagan agent erta nosozlik hisoblanmaydi | 2.9 dagi fayl nomini o'zgartirish sinovi versiyani qaytarmasligi kerak |
+| 3.2.9 | — | `package-update --crash-on-start` | sinov paketini yig'adigan buyruq kerak |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

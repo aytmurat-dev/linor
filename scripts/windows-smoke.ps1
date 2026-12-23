@@ -349,6 +349,22 @@ Set-Service LinorAgent -StartupType Automatic
 Start-Service LinorAgent
 $t = Wait-For { Test-Proxied } 40
 Check "the proxy is used again ($t s)" { $null -ne $t }
+
+# ---- rollback: a version whose agent ends at once gives way to the previous one ----
+$good = (Get-Content "$data\current.txt" -Raw).Trim()
+Stop-Service LinorAgent
+New-Item -ItemType Directory "$data\bin\99.0.0" | Out-Null
+Copy-Item "$env:SystemRoot\System32\whoami.exe" "$data\bin\99.0.0\linor-agent.exe"
+[IO.File]::WriteAllText("$data\previous.txt", $good)
+[IO.File]::WriteAllText("$data\current.txt", '99.0.0')
+Start-Service LinorAgent
+$t = Wait-For { (Get-Content "$data\current.txt" -Raw).Trim() -eq $good -and (Get-Program 'linor-agent.exe').Count -eq 1 } 60
+Check "a crashing version is replaced by the previous one ($t s, limit 60)" { $null -ne $t }
+Check 'the crashing version is remembered' {
+    (Get-Content "$data\state\counters.json" -Raw) -match '"bad_versions":\["99\.0\.0"\]' -and
+    (& $logs) -match 'rollback' -and -not (Test-Path "$data\previous.txt")
+}
+Check 'the agent answers after the rollback' { (Call 'status.get') -match '"active"' }
 } catch {
     $script:failed++
     Write-Host "FAIL  script stopped: $($_ | Out-String)"

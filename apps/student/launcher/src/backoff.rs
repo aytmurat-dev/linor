@@ -1,13 +1,11 @@
 //! Restart delays of the agent (1.3.7).
 
-use linor_core::consts::HEARTBEAT_STALE_MS;
+use linor_core::consts::{EARLY_FAILURE_MS, EXIT_RESTART, HEARTBEAT_STALE_MS};
 use std::time::{Duration, Instant};
 
 const DELAYS_S: [u64; 5] = [1, 2, 5, 10, 30];
 /// A run longer than this starts the delays from the beginning.
 const STABLE_AFTER: Duration = Duration::from_secs(60);
-/// The agent asks for an immediate restart (for example after an update).
-pub const EXIT_RESTART: i32 = 75;
 
 /// Delay before the next start. `failures` counts short runs in a row.
 pub fn next_delay(failures: &mut usize, ran: Duration, code: Option<i32>) -> Duration {
@@ -39,6 +37,30 @@ impl CrashLoop {
             return false;
         }
         self.0 = Some(now);
+        true
+    }
+}
+
+/// Decides when a new version has to give way to the previous one (3.2.6).
+#[derive(Default)]
+pub struct Rollback(u32);
+
+impl Rollback {
+    const FAILURES: u32 = 3;
+
+    /// One run of the agent has ended. `code`: how it ended; `None` when it did not start.
+    /// Returns true after three early failures in a row.
+    pub fn due(&mut self, ran: Duration, code: Option<i32>) -> bool {
+        let early = ran < Duration::from_millis(EARLY_FAILURE_MS);
+        if !early || matches!(code, Some(0 | EXIT_RESTART)) {
+            self.0 = 0;
+        } else if code.is_some() {
+            self.0 += 1;
+        }
+        if self.0 < Self::FAILURES {
+            return false;
+        }
+        self.0 = 0;
         true
     }
 }
@@ -78,6 +100,29 @@ mod tests {
         assert!(!log.report(11, t0 + Duration::from_secs(3599)));
         assert!(log.report(130, t0 + Duration::from_secs(3600)));
         assert!(!log.report(0, t0 + Duration::from_secs(8000)));
+    }
+
+    #[test]
+    fn rollback_after_three_early_failures() {
+        let run = |runs: &[(u64, Option<i32>)]| {
+            let mut rollback = Rollback::default();
+            runs.iter()
+                .map(|(s, code)| rollback.due(Duration::from_secs(*s), *code))
+                .collect::<Vec<_>>()
+        };
+        let crash = (2, Some(1));
+        assert_eq!(run(&[crash; 4]), [false, false, true, false]);
+        // A long run, a normal end and a wanted restart start the count again.
+        for other in [(120, Some(1)), (1, Some(0)), (1, Some(EXIT_RESTART))] {
+            assert_eq!(
+                run(&[crash, crash, other, crash, crash]),
+                [false; 5],
+                "{other:?}"
+            );
+        }
+        // A program that cannot be started is not a crash of its version.
+        assert_eq!(run(&[(0, None); 5]), [false; 5]);
+        assert_eq!(run(&[crash, crash, (0, None), crash]).pop(), Some(true));
     }
 
     #[test]
