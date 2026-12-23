@@ -94,7 +94,7 @@ async fn a_lesson_moves_between_the_networks() {
     let pc = room.add("PC-01").await;
     on_path(&room, Path::Lan).await;
     internet_on(&room).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     lesson::lock_set(app, &ALL, true, String::new())
         .await
         .unwrap();
@@ -182,7 +182,7 @@ async fn one_stream_for_the_whole_room() {
     on_path(&room, Path::Lan).await;
     pcs.iter().for_each(|pc| leave(&room, pc));
     on_path(&room, Path::Net).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
 
     crate::demo::start(app, &ALL, DemoMode::Window)
         .await

@@ -100,6 +100,8 @@ pub struct DesiredState {
     /// Small live pictures.
     pub thumbs: bool,
     pub demo: Option<WantedDemo>,
+    /// The class of the lesson, when the teacher named one (7.2.4).
+    pub class: Option<String>,
 }
 
 impl DesiredState {
@@ -475,6 +477,7 @@ pub struct LessonInfo {
     pub owner_name: Option<String>,
     /// Unknown for the lesson of another teacher.
     pub started_ms: Option<i64>,
+    pub class: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -719,12 +722,14 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             mine: true,
             owner_name: None,
             started_ms: Some(l.started_ms),
+            class: l.desired.class.clone(),
         }),
         (None, Some(l)) => Some(LessonInfo {
             lesson_id: l.lesson_id,
             mine: false,
             owner_name: Some(l.owner_name.clone()),
             started_ms: None,
+            class: None,
         }),
         (None, None) => None,
     };

@@ -277,7 +277,7 @@ async fn lesson_begins_without_a_computer_in_maintenance() {
     }
     assert!(pc2.app.in_maintenance());
 
-    lesson::start(&room.app, room.room_id).await.unwrap();
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
     let locks = room.snapshot().pcs;
     assert_eq!(locks[0].busy_owner, None);
     assert_eq!(locks[1].busy_owner.as_deref(), Some("maintenance"));

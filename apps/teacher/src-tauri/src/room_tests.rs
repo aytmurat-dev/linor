@@ -70,7 +70,7 @@ async fn lesson_room() -> (Room, Pc) {
         link.is_some_and(|l| l.rpc.is_some() && l.base_serial == Some(1))
     })
     .await;
-    lesson::start(&room.app, room.room_id).await.unwrap();
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
     (room, pc)
 }
 
@@ -254,7 +254,7 @@ async fn background_task_sends_and_deletes_templates() {
         .unwrap();
     room.see(&pc);
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     set(app, block("b.uz")).await.unwrap();
     let new = save(app, "Yangi").unwrap();
     sync(app).await.unwrap();

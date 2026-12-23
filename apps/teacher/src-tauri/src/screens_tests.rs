@@ -119,7 +119,7 @@ async fn small_pictures() {
     let early = screens::thumbs_set(app, true).unwrap_err();
     assert_eq!(early.code, "no_lesson");
 
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert!(room.snapshot().thumbs);
     picture(&mut helper, &mut from, b"one").await;
     picture(&mut helper, &mut from, b"two").await;
@@ -177,7 +177,7 @@ async fn view_of_one_screen() {
     let open = |preset, page| view::open(app, &pc.pk, preset, page, ended().0);
     let error = open(Preset::Fast, page().0).await.unwrap_err();
     assert_eq!(error.code, "no_lesson");
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     app.views.add_window(&pc.pk).unwrap();
     let error = open(Preset::Fast, page().0).await.unwrap_err();
     assert_eq!(error.code, "view_no_user");
@@ -238,7 +238,7 @@ async fn closing_the_window_ends_the_view() {
     let pc = room.add("PC-01").await;
     let mut helper = helper(&pc).await;
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     app.views.add_window(&pc.pk).unwrap();
     view::open(app, &pc.pk, Preset::Fast, page().0, ended().0)
         .await
@@ -329,7 +329,7 @@ async fn demonstration() {
         async move { demo::start(&app, &targets, DemoMode::Window).await }
     };
     assert_eq!(start(ALL).await.unwrap_err().code, "no_lesson");
-    lesson::start(&app, room.room_id).await.unwrap();
+    lesson::start(&app, room.room_id, None).await.unwrap();
     lesson::lock_set(&app, &ALL, true, "Diqqat".into())
         .await
         .unwrap();

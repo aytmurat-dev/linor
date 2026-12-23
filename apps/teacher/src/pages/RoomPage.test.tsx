@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { LessonInfo } from "../api";
+import type { LessonInfo, Seating } from "../api";
 import { useStore } from "../store";
 import { pc, snapshot } from "../testing";
 import { elapsed, RoomPage } from "./RoomPage";
@@ -8,7 +8,7 @@ import { elapsed, RoomPage } from "./RoomPage";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started_ms: Date.now() };
+const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started_ms: Date.now(), class: null };
 
 function show(lesson: LessonInfo | null) {
   useStore.setState({
@@ -36,9 +36,29 @@ test("tools need a lesson", () => {
 });
 
 test("a busy room cannot be taken", () => {
-  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null });
+  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null });
   expect(screen.getByText(/Karimov/)).toBeInTheDocument();
   expect(button("Darsni boshlash")).toBeDisabled();
+});
+
+test("a lesson begins with a class, or without the question when there are no students", async () => {
+  const student = { student_id: "s1", name: "Ali", class: "5-A" };
+  let seating: Seating = { students: [student], seats: {}, last_class: "5-A" };
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === "seats_get" ? seating : command === "guard_now" ? { active: null, hosts: [] } : []),
+  );
+  show(null);
+  fireEvent.click(button("Darsni boshlash"));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-A");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Darsni boshlash" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: "5-A" }));
+  await waitFor(() => expect(button("Darsni boshlash")).toBeEnabled());
+
+  seating = { students: [], seats: {}, last_class: null };
+  fireEvent.click(button("Darsni boshlash"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 test("locking all, then a selection", async () => {

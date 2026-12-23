@@ -22,6 +22,7 @@ test("a class is seated and saved", async () => {
   const seating: Seating = {
     students: [pupil("v", "Vali"), pupil("a", "Ali"), pupil("b", "Bek"), pupil("g", "Guli", "5-B")],
     seats: { "5-A": { a1: "v" } },
+    last_class: null,
   };
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(command === "seats_get" ? seating : undefined),

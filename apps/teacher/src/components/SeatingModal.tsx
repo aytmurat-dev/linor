@@ -16,6 +16,38 @@ export function alphabetical(
   return Object.fromEntries(places.map((pc, i) => [pc.agent_pk, names[i]!.student_id]));
 }
 
+const classesOf = (seating: api.Seating) => [...new Set(seating.students.map((s) => s.class))];
+/** The class of the last lesson, unless it is gone. */
+const lastOf = (seating: api.Seating) =>
+  classesOf(seating).find((name) => name === seating.last_class);
+
+/** The class is not needed for a lesson (7.2.4). */
+export function StartModal({ seating, onStart, onClose }: {
+  seating: api.Seating;
+  onStart: (cls: string | null) => void;
+  onClose: () => void;
+}) {
+  const [cls, setCls] = useState(lastOf(seating) ?? "");
+  return (
+    <ConfirmModal
+      title={t("lesson.start")}
+      action={t("lesson.start")}
+      onConfirm={() => onStart(cls || null)}
+      onClose={onClose}
+    >
+      <SelectField
+        label={t("students.class")}
+        value={cls}
+        onChange={setCls}
+        options={[
+          { value: "", text: t("lesson.no_class") },
+          ...classesOf(seating).map((name) => ({ value: name, text: name })),
+        ]}
+      />
+    </ConfirmModal>
+  );
+}
+
 /** Who of the class sits where (7.2.2). */
 export function SeatingModal({ roomId, pcs, onClose }: {
   roomId: string;
@@ -32,8 +64,8 @@ export function SeatingModal({ roomId, pcs, onClose }: {
   }, [run, roomId]);
   if (!seating) return null;
 
-  const classes = [...new Set(seating.students.map((s) => s.class))];
-  const cls = chosen ?? classes[0];
+  const classes = classesOf(seating);
+  const cls = chosen ?? lastOf(seating) ?? classes[0];
   const students = seating.students.filter((s) => s.class === cls);
   const seats = (cls !== undefined && (edited[cls] ?? seating.seats[cls])) || {};
   const change = (next: Record<string, string>) =>

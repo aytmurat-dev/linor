@@ -255,7 +255,7 @@ async fn rights_and_programs_of_the_room() {
 
     room.see(&pc);
     sync(&room.app).await.unwrap();
-    lesson::start(&room.app, room.room_id).await.unwrap();
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
     assert!(blocked(&pc, "poki.com"));
     let open = LayerChange::Category {
         name: "games".into(),
@@ -285,7 +285,7 @@ async fn requests_of_the_students() {
     };
     // Without a lesson there is nothing to allow.
     ask("early.uz");
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert!(room.snapshot().requests.is_empty());
 
     // The real event of the computer; the stream of events may not be open yet.
@@ -326,6 +326,6 @@ async fn requests_of_the_students() {
     assert_eq!(room.snapshot().rights.unwrap().may_allow, MayAllow::Soft);
     lesson::end(app).await.unwrap();
     assert!(room.snapshot().requests.is_empty());
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert!(room.snapshot().requests.is_empty());
 }

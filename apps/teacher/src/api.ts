@@ -55,6 +55,8 @@ export interface LessonInfo {
   mine: boolean;
   owner_name: string | null;
   started_ms: number | null;
+  /** Chosen at the start of the lesson. */
+  class: string | null;
 }
 
 /** Part of the lesson rules that the policy of the room does not let through. */
@@ -390,6 +392,8 @@ export type Seats = Record<string, Record<string, string>>;
 export interface Seating {
   students: Pupil[];
   seats: Seats;
+  /** The class of the last lesson in the room. */
+  last_class: string | null;
 }
 
 export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
@@ -440,7 +444,8 @@ export const studentsImport = (path: string) => invoke<ImportResult>("students_i
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
-export const lessonStart = (roomId: string) => invoke<void>("lesson_start", { roomId });
+export const lessonStart = (roomId: string, cls: string | null) =>
+  invoke<void>("lesson_start", { roomId, class: cls });
 export const lessonEnd = () => invoke<void>("lesson_end");
 export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
   invoke<ActionResult[]>("lock_set", { targets, on, text });

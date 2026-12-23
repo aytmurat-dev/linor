@@ -264,8 +264,8 @@ pub fn room_state(app: AppState) -> Result<Option<RoomSnapshot>> {
 }
 
 #[tauri::command]
-pub async fn lesson_start(app: AppState<'_>, room_id: Uuid) -> Result<()> {
-    lesson::start(&app, room_id).await
+pub async fn lesson_start(app: AppState<'_>, room_id: Uuid, class: Option<String>) -> Result<()> {
+    lesson::start(&app, room_id, class).await
 }
 
 #[tauri::command]

@@ -228,7 +228,7 @@ async fn a_lesson_delays_the_update() {
     let (room, pcs) = setup(1, false).await;
     let (app, pc) = (&room.app, &pcs[0]);
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     push_now(app, &one(pc)).await;
     assert_eq!(state(app, pc), PcState::Waiting);
     assert!(!pc.app.update.restart.load(Ordering::SeqCst));

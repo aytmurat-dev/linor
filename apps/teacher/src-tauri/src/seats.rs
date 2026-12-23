@@ -1,7 +1,7 @@
 //! Who sits at which computer (7.2.2).
 
 use crate::app::App;
-use crate::db::Seats;
+use crate::db::{last_class_key, Seats};
 use crate::engine::active_rows;
 use crate::error::{AppError, Result};
 use linor_core::crypto::Pk;
@@ -21,6 +21,8 @@ pub struct Pupil {
 pub struct Seating {
     pub students: Vec<Pupil>,
     pub seats: Seats,
+    /// The class of the last lesson here (7.2.4).
+    pub last_class: Option<String>,
 }
 
 fn computers(app: &App, room_id: Uuid) -> Result<HashSet<Pk>> {
@@ -49,6 +51,10 @@ pub fn get(app: &App, room_id: Uuid) -> Result<Seating> {
     Ok(Seating {
         students: pupils(app)?,
         seats,
+        last_class: app
+            .db
+            .meta(&last_class_key(room_id))?
+            .filter(|class| !class.is_empty()),
     })
 }
 

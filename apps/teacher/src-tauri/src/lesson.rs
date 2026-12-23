@@ -1,6 +1,7 @@
 //! The lesson and the actions on computers (1.9.6–1.9.10).
 
 use crate::app::App;
+use crate::db::last_class_key;
 use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
@@ -128,7 +129,7 @@ async fn claim_fresh(rpc: &RpcClient, lesson_id: Uuid) -> std::result::Result<Cl
     Ok(claimed)
 }
 
-pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
+pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()> {
     let _gate = app.engine.lesson_gate.lock().await;
     let targets: Vec<(Pk, RpcClient)> = {
         let state = app.engine.state();
@@ -146,6 +147,15 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
     if targets.is_empty() {
         return Err(AppError::new("no_agents"));
     }
+    if let Some(class) = &class {
+        // The list on the screen may be older than the last change.
+        let mut students = app.db.students()?.into_iter();
+        if !students.any(|s| s.active && s.class == *class) {
+            return Err(AppError::new("not_found"));
+        }
+    }
+    let last = class.as_deref().unwrap_or("");
+    app.db.set_meta(&last_class_key(room_id), last)?;
     let lesson_id = Uuid::new_v4();
     let calls = targets.iter().map(|(_, rpc)| claim_fresh(rpc, lesson_id));
     let claims = futures_util::future::join_all(calls).await;
@@ -185,6 +195,7 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
         started_ms,
         desired: DesiredState {
             thumbs: true,
+            class,
             ..DesiredState::default()
         },
         requests: VecDeque::new(),

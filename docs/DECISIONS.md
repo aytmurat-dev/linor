@@ -167,6 +167,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.2.1 | sichqoncha bilan suriladi | strelka tugmalari bilan ham; joyi saqlanmagan kartochkalar 5 tadan qatorga teriladi | sichqonchasiz foydalanish; birinchi ochilganda bo'sh ko'rinmasin |
 | 7.2.2 | joylashtirish kimga ochiqligi aytilmagan | Boshqaruv paroli so'ralmaydi; faol o'quvchilarning ismi va sinfi xona sahifasida ko'rinadi (PIN haqida ma'lumot yo'q); joy bitta sinf va bitta xona ichida bitta o'quvchiga bitta | sinfni o'qituvchi joylashtiradi; ro'yxatni tahrirlash va nashr qilish admin ishi bo'lib qoladi |
 | 7.2.3 | belgi `seats` o'zgarganda chiqadi | o'quvchilar yoki PIN o'zgarganda ham chiqadi | ular ham shu hujjatda; aks holda admin yangi o'quvchi kompyuterlarga yetmaganini bilmay qoladi |
+| 7.2.4 | dars boshlash oynasiga "Sinf" tanlovi qo'shiladi | bunday oyna yo'q edi: faol o'quvchi bo'lsa kichik oyna ochiladi, bo'lmasa dars avvalgidek darhol boshlanadi | ro'yxat yuritmaydigan xonada ortiqcha bosish bo'lmasin |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

@@ -9,7 +9,7 @@ import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { RoomLayout } from "../components/RoomLayout";
-import { SeatingModal } from "../components/SeatingModal";
+import { SeatingModal, StartModal } from "../components/SeatingModal";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -25,7 +25,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -94,7 +94,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   const toggleLesson = async () => {
     setWorking(true);
-    await run(() => (mine ? api.lessonEnd() : api.lessonStart(roomId)));
+    await run(async () => {
+      if (mine) return api.lessonEnd();
+      const seating = await api.seatsGet(roomId);
+      if (seating.students.length === 0) return api.lessonStart(roomId, null);
+      show({ kind: "start", seating });
+    });
+    setWorking(false);
+  };
+  const startLesson = async (cls: string | null) => {
+    setDialog(undefined);
+    setWorking(true);
+    await run(() => api.lessonStart(roomId, cls));
     setWorking(false);
   };
   const openView = (pk: string) => {
@@ -152,6 +163,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {t("room.count", { online: pcs.filter((pc) => pc.online).length, total: pcs.length })}
         </span>
         <div className="ml-auto flex items-center gap-3">
+          {mine && lesson.class !== null && <span className="font-medium">{lesson.class}</span>}
           {mine && lesson.started_ms !== null && <Elapsed from={lesson.started_ms} />}
           <Button
             kind={mine ? "danger" : "primary"}
@@ -306,6 +318,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {dialog?.kind === "start" && (
+        <StartModal
+          seating={dialog.seating}
+          onStart={(cls) => void startLesson(cls)}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
       {dialog?.kind === "seating" && (
         <SeatingModal roomId={roomId} pcs={pcs} onClose={() => setDialog(undefined)} />
       )}

@@ -5,7 +5,7 @@ use crate::engine::{snapshot, PcInfo, RoomSnapshot, Seen, Timing};
 use crate::internet::{self, Relays};
 use crate::lesson::{AllWord, Targets};
 use crate::testing::TempDir;
-use crate::{agents, lesson, link, org, rooms, share};
+use crate::{agents, lesson, link, org, rooms, seats, share, students};
 use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
@@ -329,7 +329,7 @@ async fn owner(pc: &Pc, room: &Room) -> Option<String> {
 async fn lesson_life() {
     let room = Room::new().await;
     let app = &room.app;
-    let none = lesson::start(app, room.room_id).await.unwrap_err();
+    let none = lesson::start(app, room.room_id, None).await.unwrap_err();
     assert_eq!(none.code, "no_agents");
     let pc1 = room.add("PC-01").await;
     let pc2 = room.add("PC-02").await;
@@ -340,8 +340,15 @@ async fn lesson_life() {
     let early = lesson::lock_set(app, &ALL, true, String::new()).await;
     assert_eq!(early.unwrap_err().code, "no_lesson");
 
-    lesson::start(app, room.room_id).await.unwrap();
+    let class = || Some("5-A".to_owned());
+    let unknown = lesson::start(app, room.room_id, class()).await;
+    assert_eq!(unknown.unwrap_err().code, "not_found");
+    students::add(app, "Ali", "5-A").unwrap();
+    lesson::start(app, room.room_id, class()).await.unwrap();
     let info = room.snapshot().lesson.unwrap();
+    assert_eq!(info.class, class());
+    let last = || seats::get(app, room.room_id).unwrap().last_class;
+    assert_eq!(last(), class());
     assert!(info.mine && info.started_ms.is_some());
     assert_eq!(owner(&pc1, &room).await.as_deref(), Some("Ustoz"));
     let other = link::select_room(app, None).await.unwrap_err();
@@ -390,7 +397,9 @@ async fn busy_room_is_left_alone() {
     let id = Uuid::new_v4();
     let _: Value = rpc.call("lesson.claim", &claim(id)).await.unwrap();
 
-    let error = lesson::start(&room.app, room.room_id).await.unwrap_err();
+    let error = lesson::start(&room.app, room.room_id, None)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, "busy");
     assert_eq!(error.params["owner_name"], "Hamkasb");
     // The computer taken first was given back.
@@ -412,7 +421,7 @@ async fn busy_room_is_left_alone() {
     room.wait("gone", |s| !s.pcs[1].connected).await;
     room.app.engine.state().seen.clear();
     room.see(&pc1);
-    lesson::start(&room.app, room.room_id).await.unwrap();
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
     let pc2 = Pc::start(&taken).await;
     let (_endpoint, rpc) = room.colleague(&pc2).await;
     let _: Value = rpc.call("lesson.claim", &claim(id)).await.unwrap();
@@ -438,7 +447,7 @@ async fn lost_lesson_is_claimed_again() {
     let room = Room::new().await;
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(&room.app, room.room_id).await.unwrap();
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
     lesson::lock_set(&room.app, &ALL, true, String::new())
         .await
         .unwrap();
@@ -491,7 +500,7 @@ async fn unlock_reaches_a_computer_that_was_away() {
     let app = &room.app;
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
     lock(true).await.unwrap();
     assert!(lock_now(&room, &pc));
@@ -509,7 +518,7 @@ async fn unlock_reaches_a_computer_that_was_away() {
     // The same after an application that died: its lesson is replaced by a new one.
     lock(true).await.unwrap();
     app.engine.state().lesson = None;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert!(!pc.app.inner().locked);
 }
 
@@ -520,7 +529,7 @@ async fn lock_state_is_never_reversed() {
     let pc1 = room.add("PC-01").await;
     let pc2 = room.add("PC-02").await;
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
     for round in 0..20u64 {
         let last = round % 2 == 0;
@@ -557,7 +566,7 @@ async fn removed_computer_is_released() {
     let app = &room.app;
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     lesson::lock_set(app, &ALL, true, String::new())
         .await
         .unwrap();
@@ -583,7 +592,7 @@ async fn new_name_is_used_by_the_next_lesson() {
     };
     rename("Birinchi").await;
     room.wait_pcs("connected again", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert_eq!(owner(&pc, &room).await.as_deref(), Some("Birinchi"));
 
     // A running lesson is not disturbed.
@@ -592,7 +601,7 @@ async fn new_name_is_used_by_the_next_lesson() {
     lesson::end(app).await.unwrap();
     room.see(&pc);
     room.wait_pcs("connected again", |p| p.connected).await;
-    lesson::start(app, room.room_id).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
     assert_eq!(owner(&pc, &room).await.as_deref(), Some("Ikkinchi"));
 }
 

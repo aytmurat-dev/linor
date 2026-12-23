@@ -99,6 +99,10 @@ const M_ROOM_SYNC: &str = "room_sync";
 pub const M_RELAY_URL: &str = "relay_url";
 /// Limit of the pictures over the internet in Mbit/s (6.5.3).
 pub const M_NET_MBPS: &str = "net_mbps";
+/// The class chosen for the last lesson in the room, may be empty (7.2.4).
+pub fn last_class_key(room_id: Uuid) -> String {
+    format!("last_class_{room_id}")
+}
 /// `true` while the stored package goes to every computer by itself (3.3.5).
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
