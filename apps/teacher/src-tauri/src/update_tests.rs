@@ -142,7 +142,10 @@ async fn loading_a_package() {
     load(app, &good(&room, NEXT)).unwrap();
     assert_eq!(stored(app), [format!("{NEXT}.lnrpkg")]);
     let shown = status(app).unwrap().package.unwrap();
-    assert_eq!((shown.version.as_str(), shown.files.len()), (NEXT, 3));
+    assert_eq!(
+        (shown.version.as_str(), shown.files.len()),
+        (NEXT, REQUIRED.len())
+    );
 
     // After a restart.
     let mut again = App::open(&app.dir).unwrap();

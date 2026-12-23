@@ -220,6 +220,63 @@ Check 'the small picture shows the desktop' {
 }
 $r = Call 'lesson.claim' $lesson
 
+# ---- native messaging host of the browser extension (Phase 5) ----
+$bin = Split-Path (Get-Program 'linor-agent.exe')[0].ExecutablePath
+$nmh = Join-Path $bin 'linor-nmh.exe'
+Check 'browsers know the native messaging host' {
+    foreach ($name in 'Google\Chrome', 'Microsoft\Edge') {
+        $file = (Get-Item "HKLM:\SOFTWARE\$name\NativeMessagingHosts\uz.linor.guard").GetValue('')
+        if ((Get-Content -Raw $file | ConvertFrom-Json).path -ne $nmh) { return $false }
+    }
+    $true
+}
+# Sends messages like a browser and returns the answers.
+function Talk-Nmh {
+    param([string]$Exe, [string[]]$Messages, [int]$Answers)
+    $info = New-Object Diagnostics.ProcessStartInfo $Exe
+    $info.UseShellExecute = $false; $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true
+    $process = [Diagnostics.Process]::Start($info)
+    $in = $process.StandardInput.BaseStream; $out = $process.StandardOutput.BaseStream
+    try {
+        foreach ($message in $Messages) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($message)
+            $in.Write([BitConverter]::GetBytes($bytes.Length), 0, 4); $in.Write($bytes, 0, $bytes.Length); $in.Flush()
+        }
+        $read = {
+            param([int]$Count)
+            $buffer = New-Object byte[] $Count; $done = 0
+            while ($done -lt $Count) {
+                $task = $out.ReadAsync($buffer, $done, $Count - $done)
+                if (-not $task.Wait(10000)) { throw 'no answer' }
+                if ($task.Result -eq 0) { throw 'closed' }
+                $done += $task.Result
+            }
+            , $buffer
+        }
+        for ($i = 0; $i -lt $Answers; $i++) {
+            $length = [BitConverter]::ToInt32((& $read 4), 0)
+            [Text.Encoding]::UTF8.GetString((& $read $length))
+        }
+        $in.Close()
+        if (-not $process.WaitForExit(5000)) { 'still running' }
+    } finally { if (-not $process.HasExited) { $process.Kill() } }
+}
+Check 'extension gets the rules and a decision' {
+    $r = Talk-Nmh $nmh @('{"t":"hello","ext_ver":"1"}', "{`"t`":`"check`",`"rid`":`"$([Guid]::NewGuid())`",`"host`":`"example.com`",`"path`":`"/`"}") 2
+    Write-Host ($r -join "`n")
+    @($r).Count -eq 2 -and $r[0] -match '"t":"rules"' -and $r[1] -match '"action":"allow"'
+}
+Check 'a copy of the host outside its directory finds no agent' {
+    Copy-Item $nmh "$work\linor-nmh.exe"
+    (Talk-Nmh "$work\linor-nmh.exe" @() 1) -match 'agent_down'
+}
+Check 'agent refuses a copy of the host' {
+    Copy-Item "$bin\nmh-pipe.txt" $work
+    $r = try { Talk-Nmh "$work\linor-nmh.exe" @('{"t":"hello","ext_ver":"1"}') 1 } catch { "refused: $($_.Exception.Message)" }
+    Write-Host $r
+    $r -match 'refused'
+}
+
 # ---- an ordinary user (table of Stage 1.10) ----
 $password = 'Aa1!' + [Guid]::NewGuid().ToString('N')
 $secure = ConvertTo-SecureString $password -AsPlainText -Force

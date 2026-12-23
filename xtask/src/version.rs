@@ -4,11 +4,10 @@ use anyhow::{ensure, Context, Result};
 use std::path::Path;
 use std::process::Command;
 
-/// Files with a JSON `version` field. Missing ones belong to later phases.
-const JSON_FILES: [&str; 3] = [
+/// Files with a JSON `version` field. The extension takes its version from Cargo.toml.
+const JSON_FILES: [&str; 2] = [
     "apps/student/ui/src-tauri/tauri.conf.json",
     "apps/teacher/src-tauri/tauri.conf.json",
-    "extension/manifest.json",
 ];
 
 pub fn valid(version: &str) -> bool {
@@ -63,10 +62,7 @@ pub fn set(root: &Path, version: &str) -> Result<()> {
     ensure!(valid(version), "the version must look like 1.2.3");
     change(&root.join("Cargo.toml"), "version =", version)?;
     for file in JSON_FILES {
-        let path = root.join(file);
-        if path.exists() {
-            change(&path, "\"version\":", version)?;
-        }
+        change(&root.join(file), "\"version\":", version)?;
     }
     let status = Command::new("cargo")
         .args(["check", "--workspace"])
