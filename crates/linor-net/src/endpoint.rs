@@ -1,12 +1,15 @@
 //! LAN endpoint configuration (E.1).
 
-use iroh::endpoint::{presets, QuicTransportConfig};
+use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, SecretKey};
 use linor_core::consts::{IDLE_TIMEOUT_MS, KEEP_ALIVE_MS};
 use linor_core::crypto::Pk;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
 use thiserror::Error;
+
+/// Unread data that one connection may keep in memory, also before `hello`.
+const RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum EndpointError {
@@ -27,6 +30,9 @@ fn transport() -> Result<QuicTransportConfig, EndpointError> {
         .keep_alive_interval(keep_alive)
         .default_path_max_idle_timeout(idle)
         .default_path_keep_alive_interval(keep_alive)
+        // The protocol has no unidirectional streams (E.3).
+        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .receive_window(VarInt::from_u32(RECEIVE_WINDOW))
         .build())
 }
 

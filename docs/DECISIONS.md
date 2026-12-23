@@ -27,6 +27,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.1.4 | `rand::rngs::OsRng` | `rand::rngs::SysRng` | rand 0.10 da nomi o'zgargan, xulqi bir xil |
 | 1.1.8 | `lock`: `on`, `title`, `text` | qo'shimcha `pc_name` maydoni | 1.5.8 qulf ekranida `pc_name`ni talab qiladi (A.3.4) |
 | 1.1.11 | eng yangi `typescript` (7.x) | `typescript` 6.0.x | `typescript-eslint` TypeScript 7 ni qo'llamaydi |
+| 1.2.3, E.3.9 | `open_stream` avval javobni kutadi | yuklash buyruqlari (`update.put`, `demo.frames`) uchun alohida `open_upload` Phase 3 da qo'shiladi | E.3.9 da server yuklash tugagach javob beradi; 1.2.3 bilan zid, E bo'lim ustun (A.3.4) |
 | 1.2.2 | iroh 1.x | `=1.7.0`, `default-features = false`, `tls-ring` | Stage 0.2 o'tkazilmagan; `clear_ip_transports`, `bind_addr`, `RelayMode::Disabled` loopback testlarida tekshirildi |
 | 1.3.2, B.7 | eng yangi `windows` | `windows` 0.62.2 | iroh ishlatadigan versiya bilan bir xil, ikki nusxa yig'ilmaydi |
 | 1.3.6 | hodisa yaratiladi | hodisa allaqachon bo'lsa, avval eski agentga to'xtash signali beriladi | yiqilgan launcher'dan qolgan agent portlarni band qilib turmasin |

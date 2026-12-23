@@ -18,6 +18,11 @@ const RATE_SOURCES: usize = 1024;
 /// Nonces accepted in replies.
 const NONCES: usize = 3;
 
+/// Any datagram fits: Windows reports a truncated one as an error instead of its length.
+const RECEIVE_BUFFER: usize = 65_535;
+/// Replies waiting for the application. A flood beyond that is dropped.
+const REPLY_QUEUE: usize = 1024;
+
 /// Current data of the agent, asked for on every probe.
 #[derive(Debug, Clone)]
 pub struct HereInfo {
@@ -41,8 +46,12 @@ impl RateLimit {
         let fresh = |t: &Instant| now.duration_since(*t) < window;
         if self.0.len() >= RATE_SOURCES && !self.0.contains_key(&ip) {
             self.0.retain(|_, times| times.back().is_some_and(fresh));
-            if self.0.len() >= RATE_SOURCES {
-                return false;
+            // Many forged sources must not silence the replies to a real teacher.
+            let oldest = self.0.iter().min_by_key(|(_, times)| times.back().copied());
+            if let Some(ip) = oldest.map(|(ip, _)| *ip) {
+                if self.0.len() >= RATE_SOURCES {
+                    self.0.remove(&ip);
+                }
             }
         }
         let times = self.0.entry(ip).or_default();
@@ -111,8 +120,7 @@ fn answer(info: HereInfo, probe: &Probe) -> Option<Here> {
 
 async fn respond<F: Fn() -> HereInfo + Send>(socket: UdpSocket, state_fn: F) {
     let mut rate = RateLimit::default();
-    // One spare byte makes oversized datagrams detectable.
-    let mut buf = vec![0u8; MAX_DATAGRAM + 1];
+    let mut buf = vec![0u8; RECEIVE_BUFFER];
     loop {
         let Some((len, from)) = receive(&socket, &mut buf).await else {
             continue;
@@ -143,6 +151,8 @@ async fn receive(socket: &UdpSocket, buf: &mut [u8]) -> Option<(usize, SocketAdd
     match socket.recv_from(buf).await {
         Ok((len, from)) if len <= MAX_DATAGRAM => Some((len, from)),
         Ok(_) => None,
+        // An answer to an earlier send, not a fault of the socket: no pause.
+        Err(e) if e.kind() == io::ErrorKind::ConnectionReset => None,
         Err(e) => {
             tracing::debug!("discovery receive: {e}");
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -160,13 +170,11 @@ pub struct DiscoveryClient {
 
 impl DiscoveryClient {
     /// Replies arrive in the returned channel as `(Here, source IP)`.
-    pub async fn bind(
-        addr: SocketAddr,
-    ) -> io::Result<(Self, mpsc::UnboundedReceiver<(Here, IpAddr)>)> {
+    pub async fn bind(addr: SocketAddr) -> io::Result<(Self, mpsc::Receiver<(Here, IpAddr)>)> {
         let socket = Arc::new(UdpSocket::bind(addr).await?);
         socket.set_broadcast(true)?;
         let nonces = Arc::new(Mutex::new(VecDeque::new()));
-        let (tx, rx) = mpsc::unbounded_channel();
+        let (tx, rx) = mpsc::channel(REPLY_QUEUE);
         let task = tokio::spawn(collect(socket.clone(), nonces.clone(), tx));
         let client = Self {
             socket,
@@ -226,9 +234,9 @@ impl Drop for DiscoveryClient {
 async fn collect(
     socket: Arc<UdpSocket>,
     nonces: Arc<Mutex<VecDeque<String>>>,
-    tx: mpsc::UnboundedSender<(Here, IpAddr)>,
+    tx: mpsc::Sender<(Here, IpAddr)>,
 ) {
-    let mut buf = vec![0u8; MAX_DATAGRAM + 1];
+    let mut buf = vec![0u8; RECEIVE_BUFFER];
     loop {
         let Some((len, from)) = receive(&socket, &mut buf).await else {
             continue;
@@ -240,7 +248,10 @@ async fn collect(
             let nonces = nonces.lock().unwrap_or_else(PoisonError::into_inner);
             nonces.contains(&here.nonce)
         };
-        if here.v == 1 && known && tx.send((here, from.ip())).is_err() {
+        if here.v != 1 || !known {
+            continue;
+        }
+        if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send((here, from.ip())) {
             return;
         }
     }
@@ -261,5 +272,16 @@ mod tests {
         assert!(!r.allow(ip, t0));
         assert!(r.allow("10.0.0.2".parse().unwrap(), t0));
         assert!(r.allow(ip, t0 + Duration::from_millis(1001)));
+    }
+
+    #[test]
+    fn many_sources_do_not_silence_a_new_one() {
+        let mut r = RateLimit::default();
+        let t0 = Instant::now();
+        for i in 0..2 * RATE_SOURCES as u32 {
+            let ip = IpAddr::from((0x0a00_0000 + i).to_be_bytes());
+            assert!(r.allow(ip, t0));
+        }
+        assert!(r.0.len() <= RATE_SOURCES);
     }
 }

@@ -4,7 +4,7 @@ use linor_core::proto::{AgentState, Here};
 use linor_net::discovery::{DiscoveryClient, DiscoveryResponder, HereInfo};
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
 
 fn loopback() -> SocketAddr {
     "127.0.0.1:0".parse().unwrap()
@@ -25,7 +25,7 @@ async fn responder(state: AgentState, org_pk: Option<Pk>) -> DiscoveryResponder 
     .unwrap()
 }
 
-async fn count(rx: &mut UnboundedReceiver<(Here, IpAddr)>) -> usize {
+async fn count(rx: &mut Receiver<(Here, IpAddr)>) -> usize {
     let mut n = 0;
     while let Ok(Some((here, ip))) =
         tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
@@ -96,4 +96,23 @@ async fn reply_with_an_old_nonce_is_dropped() {
     );
     socket.send_to(reply.as_bytes(), from).await.unwrap();
     assert_eq!(count(&mut rx).await, 0);
+}
+
+#[tokio::test]
+async fn oversized_datagrams_do_not_delay_probes() {
+    let r = responder(AgentState::Unpaired, None).await;
+    let (client, mut rx) = DiscoveryClient::bind(loopback()).await.unwrap();
+    let noise = tokio::net::UdpSocket::bind(loopback()).await.unwrap();
+    for _ in 0..100 {
+        noise.send_to(&[b'x'; 1400], r.local_addr()).await.unwrap();
+    }
+    let sent = std::time::Instant::now();
+    client
+        .probe("0011223344556677", &[r.local_addr()])
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+    assert!(reply.unwrap().is_some());
+    // A pause after each of them would take two seconds.
+    assert!(sent.elapsed() < Duration::from_secs(1));
 }

@@ -44,6 +44,11 @@ pub const PREVIOUS_FILE: &str = "previous.txt";
 pub const IDENTITY_FILE: &str = "identity.key";
 pub const ROOM_FILE: &str = "room.json";
 pub const MEMBERSHIP_FILE: &str = "membership.json";
+pub const POLICY_BASE_FILE: &str = "policy_base.json";
+pub const POLICY_LESSON_FILE: &str = "policy_lesson.json";
+pub const ROSTER_FILE: &str = "roster.json";
+pub const UPSTREAM_DNS_FILE: &str = "upstream_dns.json";
+pub const COUNTERS_FILE: &str = "counters.json";
 pub const AGENT_DB_FILE: &str = "linor.sqlite";
 pub const NMH_PIPE_FILE: &str = "nmh-pipe.txt";
 /// Teacher data directory below `%APPDATA%`.
@@ -86,6 +91,9 @@ pub const FW_DISCOVERY: &str = "Linor Discovery";
 pub const FW_NET: &str = "Linor Net";
 pub const FW_BLOCK_DOT: &str = "Linor Block DoT";
 pub const FW_BLOCK_DNS: &str = "Linor Block DNS";
+/// Addresses of the DNS proxy, UDP and TCP (Phase 2).
+pub const DNS_PROXY_V4: &str = "127.0.0.1:53";
+pub const DNS_PROXY_V6: &str = "[::1]:53";
 /// First and last source port of upstream DNS queries (Phase 5).
 pub const DNS_SOURCE_PORTS: (u16, u16) = (53000, 53015);
 /// Remote networks allowed by the LAN firewall rules (1.5.13).

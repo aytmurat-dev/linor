@@ -91,7 +91,7 @@ impl RpcClient {
         let run = async {
             let (id, mut send, mut recv) = self.send_request(op, args).await?;
             send.finish().map_err(RpcError::transport)?;
-            read_response(&mut recv, id).await
+            self.read_response(&mut recv, id).await
         };
         tokio::time::timeout(self.timeout, run)
             .await
@@ -106,7 +106,7 @@ impl RpcClient {
     ) -> Result<(D, SendStream, RecvStream), RpcError> {
         let run = async {
             let (id, send, mut recv) = self.send_request(op, args).await?;
-            let data = read_response(&mut recv, id).await?;
+            let data = self.read_response(&mut recv, id).await?;
             Ok((data, send, recv))
         };
         tokio::time::timeout(self.timeout, run)
@@ -130,13 +130,24 @@ impl RpcClient {
             .map_err(RpcError::transport)?;
         Ok((req.id, send, recv))
     }
+
+    /// A frame over the limit ends the connection (E.3.2).
+    async fn read_response<D: DeserializeOwned>(
+        &self,
+        recv: &mut RecvStream,
+        id: Uuid,
+    ) -> Result<D, RpcError> {
+        let res: Response = read_json(recv).await.map_err(|e| {
+            if matches!(e, FrameError::TooLarge) {
+                self.close();
+            }
+            RpcError::transport(e)
+        })?;
+        parse_response(res, id)
+    }
 }
 
-async fn read_response<D: DeserializeOwned>(
-    recv: &mut RecvStream,
-    id: Uuid,
-) -> Result<D, RpcError> {
-    let res: Response = read_json(recv).await.map_err(RpcError::transport)?;
+fn parse_response<D: DeserializeOwned>(res: Response, id: Uuid) -> Result<D, RpcError> {
     if res.id != id {
         return Err(RpcError::Transport("response id does not match".into()));
     }

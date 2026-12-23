@@ -25,6 +25,11 @@ pub fn run(root: &Path) -> Result<()> {
         doc::RoomDoc,
         doc::PermitDoc,
         doc::MembershipDoc,
+        proto::Request,
+        proto::Response,
+        proto::Discovery,
+        proto::HelperMsg,
+        proto::UiMsg,
         proto::ErrCode,
         proto::AgentState,
         proto::HelloArgs,
@@ -46,6 +51,10 @@ pub fn run(root: &Path) -> Result<()> {
     let mut names = Vec::new();
     for entry in fs::read_dir(&out)? {
         let path = entry?.path();
+        // Types of other crates are in subdirectories; only our own types use them.
+        if path.is_dir() {
+            continue;
+        }
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
             names.push(stem.to_owned());
         }

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Request {
     pub id: Uuid,
     pub op: String,
@@ -15,7 +15,7 @@ pub struct Request {
     pub args: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Response {
     pub id: Uuid,
     pub ok: bool,
@@ -25,7 +25,7 @@ pub struct Response {
     pub err: Option<ErrBody>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ErrBody {
     pub code: ErrCode,
     pub msg: String,
@@ -304,7 +304,7 @@ pub fn valid_pc_name(name: &str) -> bool {
 
 // ---- Discovery (E.2) ----
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
 pub enum Discovery {
     #[serde(rename = "linor-probe")]
@@ -313,14 +313,14 @@ pub enum Discovery {
     Here(Here),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Probe {
     pub v: u32,
     pub nonce: String,
     pub org: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Here {
     pub v: u32,
     pub nonce: String,
@@ -335,7 +335,7 @@ pub struct Here {
 
 // ---- Local pipes (E.7) ----
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
 pub enum HelperMsg {
     #[serde(rename = "ready")]
@@ -372,7 +372,7 @@ pub struct UiConfig {
     pub state: AgentState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
 pub enum UiMsg {
     #[serde(rename = "ready")]

@@ -25,6 +25,10 @@ async fn echo(conn: Connection, _alpn: Vec<u8>) {
                 reply_ok(&mut send, req.id, &json!({})).await.unwrap();
                 write_json(&mut send, &json!({"ev": "x"})).await.unwrap();
             }
+            "huge" => {
+                let len = u32::try_from(MAX_JSON_FRAME + 1).unwrap();
+                send.write_all(&len.to_be_bytes()).await.unwrap();
+            }
             "silent" => {
                 tokio::spawn(async move {
                     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -86,6 +90,22 @@ async fn oversized_frame_closes_the_connection() {
         .await
         .expect("connection must be closed");
     assert!(rpc.call::<Value>("echo", &json!({})).await.is_err());
+}
+
+#[tokio::test]
+async fn oversized_response_closes_the_connection() {
+    let (_server, _client, rpc, _) = setup().await;
+    assert!(rpc.call::<Value>("huge", &json!({})).await.is_err());
+    assert!(rpc.connection().close_reason().is_some());
+}
+
+#[tokio::test]
+async fn unidirectional_streams_are_refused() {
+    let (_server, _client, rpc, _) = setup().await;
+    let open = rpc.connection().open_uni();
+    assert!(tokio::time::timeout(Duration::from_millis(300), open)
+        .await
+        .is_err());
 }
 
 #[tokio::test]
