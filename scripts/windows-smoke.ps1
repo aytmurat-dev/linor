@@ -95,9 +95,11 @@ function As-Student {
     $id = [Guid]::NewGuid().ToString('N')
     $result = "C:\Users\Public\linor-$id.txt"
     $full = "try { `$r = & { $Code } } catch { `$r = 'ERROR ' + `$_.Exception.Message }; [IO.File]::WriteAllText('$result', [string]`$r)"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($full))
+    # The command line of a process of another user may have only 1024 characters.
+    $file = "C:\Users\Public\linor-$id.ps1"
+    [IO.File]::WriteAllText($file, $full)
     $process = Start-Process powershell.exe -Credential $script:student -LoadUserProfile -PassThru `
-        -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-EncodedCommand', $encoded
+        -WorkingDirectory 'C:\Users\Public' -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $file
     if (-not $process.WaitForExit(60000)) { throw 'the user process did not end' }
     if (-not (Test-Path $result)) { throw 'the user process left no result' }
     $text = [IO.File]::ReadAllText($result)
@@ -136,6 +138,7 @@ if (-not (Get-Service LinorAgent -ErrorAction SilentlyContinue)) {
     Start-Service LinorAgent
 }
 
+$logs = { '' }
 try {
 # ---- service and its programs ----
 $bin = Join-Path $data "bin\$((Get-Content "$data\current.txt" -Raw).Trim())"
@@ -187,11 +190,11 @@ foreach ($round in 1..3) {
     $t = Wait-For { [Desk]::Input() -eq 'Default' } 10
     Check "unlock $round ($t s after the reply)" { $null -ne $t -and $t -le 1 }
 }
-$words = ('xabar ' * 83).Trim() + ' OXR'
-$r = Call 'msg.show' "{`"text`":`"$words`",`"duration_s`":20}"
+$words = ('xabar ' * 83).Trim() + 'OXR'
+$message = Call 'msg.show' "{`"text`":`"$words`",`"duration_s`":20}"
 Start-Sleep 4
 Save-Screen 'message'
-Check "message of $($words.Length) characters is accepted" { $r -notmatch 'error' }
+Check "message of $($words.Length) characters is accepted" { $message -match 'msg.show:' -and $message -notmatch 'error' }
 
 # ---- an ordinary user (table of Stage 1.10) ----
 $password = 'Aa1!' + [Guid]::NewGuid().ToString('N')
@@ -265,13 +268,15 @@ Check "opens by itself without the teacher ($([Math]::Round($t0.Elapsed.TotalSec
     $script:failed++
     Write-Host "FAIL  script stopped: $($_ | Out-String)"
 } finally {
+    & $logs | ForEach-Object { $_ -split "`n" } | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -First 60 | Write-Host
     Copy-Item "$data\logs" (Join-Path $out 'logs') -Recurse -ErrorAction Continue
 }
 
 # ---- removal ----
 $names = 'linor-launcher', 'linor-agent', 'linor-helper', 'linor-student-ui'
 Run $setup @('uninstall') | Write-Host
-Write-Host "uninstall exit code $LASTEXITCODE"
+$code = $LASTEXITCODE
+Check "removal reports success (exit code $code)" { $code -eq 0 }
 Check 'removal leaves no service, program, data or rule' {
     -not (Get-Service LinorAgent -ErrorAction SilentlyContinue) -and -not (Test-Path $install) -and
     -not (Test-Path $data) -and -not (Get-Process $names -ErrorAction SilentlyContinue) -and

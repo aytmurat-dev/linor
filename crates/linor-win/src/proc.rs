@@ -92,10 +92,12 @@ pub fn run_hidden(exe: &Path, args: &[&str], timeout: Duration) -> Result<CmdOut
 }
 
 /// Runs a PowerShell script. The script is passed encoded, so no quoting is needed.
+/// Only an error that stops the script is a failure: without the last line PowerShell also
+/// returns 1 when an ignored error happens to come last.
 pub fn run_powershell(script: &str, timeout: Duration) -> Result<CmdOutput> {
     let full = format!(
         "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; \
-         [Console]::OutputEncoding=[Text.Encoding]::UTF8\n{script}"
+         [Console]::OutputEncoding=[Text.Encoding]::UTF8\n{script}\nexit 0"
     );
     let bytes: Vec<u8> = full.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let encoded = STANDARD.encode(bytes);
@@ -144,6 +146,18 @@ mod tests {
             Duration::from_millis(300),
         );
         assert!(matches!(slow, Err(WinError::Timeout(_))));
+    }
+
+    #[test]
+    fn powershell_fails_only_when_the_script_stops() {
+        if system_exe("wineboot.exe").exists() {
+            eprintln!("skipped: Wine has no PowerShell");
+            return;
+        }
+        let run = |script| run_powershell(script, Duration::from_secs(60));
+        assert!(run("Get-Item C:\\linor-missing -ErrorAction SilentlyContinue").is_ok());
+        assert!(run("Get-Item C:\\linor-missing").is_err());
+        assert!(run("throw 'x'").is_err());
     }
 
     #[test]
