@@ -17,10 +17,17 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [lang, setLang] = useState(settings.lang);
   const [name, setName] = useState(settings.my_name);
 
+  const [speed, setSpeed] = useState(settings.demo_mbps?.toString() ?? "");
+  const wrongSpeed = speed !== "" && !(/^\d{1,4}$/.test(speed) && +speed >= 1 && +speed <= 1000);
+
   const save = async () => {
     onClose();
     await run(async () => {
-      await api.settingsSet({ lang, my_name: name });
+      await api.settingsSet({
+        lang,
+        my_name: name,
+        demo_mbps: speed === "" ? null : Number(speed),
+      });
       await refresh();
     });
   };
@@ -29,7 +36,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     <ConfirmModal
       title={t("settings.title")}
       action={t("common.save")}
-      disabled={name.trim() === ""}
+      disabled={name.trim() === "" || wrongSpeed}
       onConfirm={() => void save()}
       onClose={onClose}
     >
@@ -46,6 +53,15 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         onChange={setName}
         maxLength={60}
         hint={t("settings.my_name_locked")}
+      />
+      <TextField
+        className="mt-3"
+        label={t("settings.demo_mbps")}
+        value={speed}
+        onChange={(text) => setSpeed(text.trim())}
+        inputMode="numeric"
+        hint={t("settings.demo_mbps_hint")}
+        error={wrongSpeed ? t("settings.demo_mbps_wrong") : undefined}
       />
     </ConfirmModal>
   );

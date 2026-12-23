@@ -1,7 +1,7 @@
 //! The lesson and the actions on computers (1.9.6–1.9.10).
 
 use crate::app::App;
-use crate::engine::{DesiredState, Lesson, LinkLayer, MAINTENANCE};
+use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
 use linor_core::crypto::Pk;
@@ -182,7 +182,10 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
     state.lesson = Some(Lesson {
         lesson_id,
         started_ms,
-        desired: DesiredState::default(),
+        desired: DesiredState {
+            thumbs: true,
+            ..DesiredState::default()
+        },
     });
     for (pk, _) in taken {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {
@@ -200,6 +203,8 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
     for link in state.links.values() {
         link.wake.notify_one();
     }
+    drop(state);
+    app.engine.changed.send_replace(());
     Ok(())
 }
 
@@ -218,8 +223,11 @@ pub async fn end(app: &App) -> Result<()> {
                 rpcs.extend(link.rpc.clone());
             }
         }
+        app.demo.end();
         (lesson.lesson_id, rpcs)
     };
+    app.screens.clear();
+    app.engine.changed.send_replace(());
     release_all(rpcs, lesson_id).await;
     let mut state = app.engine.state();
     if state.reopen {
@@ -250,6 +258,25 @@ pub struct ActionResult {
     pub error: Option<String>,
 }
 
+/// Connection to a computer that takes commands of this lesson.
+fn commanded(state: &State, pk: &Pk) -> std::result::Result<RpcClient, &'static str> {
+    let link = state.links.get(pk).ok_or("offline")?;
+    let rpc = link.rpc.clone().ok_or("offline")?;
+    match (&link.claimed, &link.busy) {
+        (Some(_), _) => Ok(rpc),
+        (None, Some(_)) => Err("busy"),
+        (None, None) => Err("not_owner"),
+    }
+}
+
+pub fn rpc_of(app: &App, pk: &Pk) -> Result<RpcClient> {
+    let state = app.engine.state();
+    if state.lesson.is_none() {
+        return Err(AppError::new("no_lesson"));
+    }
+    commanded(&state, pk).map_err(AppError::new)
+}
+
 /// Runs one action for every target in parallel.
 pub async fn each<F: Future<Output = Result<()>>>(
     app: &App,
@@ -261,15 +288,7 @@ pub async fn each<F: Future<Output = Result<()>>>(
         if state.lesson.is_none() {
             return Err(AppError::new("no_lesson"));
         }
-        let find = |pk: &Pk| {
-            let link = state.links.get(pk).ok_or("offline")?;
-            let rpc = link.rpc.clone().ok_or("offline")?;
-            match (&link.claimed, &link.busy) {
-                (Some(_), _) => Ok(rpc),
-                (None, Some(_)) => Err("busy"),
-                (None, None) => Err("not_owner"),
-            }
-        };
+        let find = |pk: &Pk| commanded(&state, pk);
         match targets {
             Targets::Some(pks) => pks.iter().map(|pk| (pk.clone(), find(pk))).collect(),
             // Only the computers of the lesson; the others are not a failure.

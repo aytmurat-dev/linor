@@ -1,6 +1,7 @@
 import { errorText, t } from "@linor/ui-kit";
 import type { MouseEvent } from "react";
 import type { PcInfo } from "../api";
+import { usePictures } from "../pictures";
 import { busyText } from "../text";
 
 export type CardState = "offline" | "error" | "busy" | "locked" | "online";
@@ -29,10 +30,38 @@ function stateText(pc: PcInfo, state: CardState): string {
   return t(`pc.${state}`);
 }
 
-export function PcCard({ pc, selected, onClick, onMenu }: {
+/** The last small picture of the screen (4.2.7, 4.2.8). */
+function Picture({ pc }: { pc: PcInfo }) {
+  const url = usePictures((pictures) => pictures[pc.agent_pk]);
+  return (
+    <span className="relative mb-2 flex aspect-video w-full items-center justify-center overflow-hidden rounded bg-ground">
+      {url !== undefined && (
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          className={`h-full w-full object-contain ${pc.picture_old || !pc.connected ? "opacity-35" : ""}`}
+        />
+      )}
+      {pc.locked && (
+        <span className="absolute inset-0 flex items-center justify-center bg-ink/55 text-white">
+          <svg aria-hidden viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="2">
+            <rect x="5" y="11" width="14" height="9" rx="1.5" fill="currentColor" />
+            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+          </svg>
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function PcCard({ pc, selected, picture = false, onClick, onOpen, onMenu }: {
   pc: PcInfo;
   selected: boolean;
+  /** Shows the screen. */
+  picture?: boolean;
   onClick: (e: MouseEvent) => void;
+  onOpen?: () => void;
   onMenu: (e: MouseEvent) => void;
 }) {
   const state = cardState(pc);
@@ -42,9 +71,11 @@ export function PcCard({ pc, selected, onClick, onMenu }: {
       aria-pressed={selected}
       data-state={state}
       onClick={onClick}
+      onDoubleClick={onOpen}
       onContextMenu={onMenu}
       className={`flex min-h-28 flex-col rounded-lg border border-line p-3 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent ${LOOK[state].card}`}
     >
+      {picture && <Picture pc={pc} />}
       <span className="w-full truncate text-base font-semibold" title={pc.pc_name}>
         {pc.pc_name}
       </span>

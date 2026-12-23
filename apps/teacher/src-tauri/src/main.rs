@@ -7,6 +7,7 @@ mod agents;
 mod app;
 mod commands;
 mod db;
+mod demo;
 mod discovery;
 mod engine;
 mod error;
@@ -22,6 +23,7 @@ mod lesson;
 mod lesson_tests;
 mod link;
 mod org;
+mod pace;
 mod policy;
 #[cfg(test)]
 mod policy_tests;
@@ -29,12 +31,16 @@ mod policy_tests;
 mod room_tests;
 mod rooms;
 mod scan;
+mod screens;
+#[cfg(test)]
+mod screens_tests;
 mod templates;
 #[cfg(test)]
 mod testing;
 mod update;
 #[cfg(test)]
 mod update_tests;
+mod view;
 
 use anyhow::Context;
 use app::App;
@@ -74,6 +80,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
+    tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = journal::prune(&app) {
             tracing::error!("old events: {e}");
@@ -113,6 +120,13 @@ fn main() -> anyhow::Result<()> {
             commands::msg_send,
             commands::power_send,
             commands::app_quit,
+            commands::thumbs_open,
+            commands::thumbs_set,
+            commands::view_window,
+            commands::view_open,
+            commands::view_refresh,
+            commands::demo_start,
+            commands::demo_stop,
             commands::agent_list,
             commands::agent_approve,
             commands::agent_approve_all,
@@ -147,11 +161,21 @@ fn main() -> anyhow::Result<()> {
         ])
         .setup(|app| Ok(setup(app)?))
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.state::<Arc<App>>().engine.lesson_active() {
+            let app = window.state::<Arc<App>>();
+            let view = view::shown_in(window.label());
+            match event {
+                WindowEvent::CloseRequested { api, .. }
+                    if view.is_none() && app.engine.lesson_active() =>
+                {
                     api.prevent_close();
                     events::ask_close(window.app_handle());
                 }
+                WindowEvent::Destroyed => match view {
+                    Some(pk) => app.views.close(&pk),
+                    // The windows of the students' screens do not stay alone.
+                    None => window.app_handle().exit(0),
+                },
+                _ => {}
             }
         })
         .run(tauri::generate_context!())?;

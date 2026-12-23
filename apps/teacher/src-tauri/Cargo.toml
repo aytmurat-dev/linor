@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 anyhow = "1"
+base64 = "0.23.1"
 futures-util = "0.3"
 hex = "0.4"
 linor-core = { path = "../../../crates/linor-core" }
@@ -34,4 +35,4 @@ linor-win = { path = "../../../crates/linor-win" }
 [dev-dependencies]
 linor-agent = { path = "../../student/agent" }
 linor-store = { path = "../../../crates/linor-store" }
-tokio = { version = "1.55.0", features = ["rt-multi-thread"] }
+tokio = { version = "1.55.0", features = ["io-util", "rt-multi-thread"] }

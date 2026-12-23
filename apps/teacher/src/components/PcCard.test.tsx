@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { usePictures } from "../pictures";
 import { pc } from "../testing";
 import { PcCard } from "./PcCard";
 
@@ -44,4 +45,21 @@ test("marks of the freezing", () => {
   expect(card).toHaveTextContent("Diskda joy kam");
   rerender(show({ frozen: true, overlay: "critical" }));
   expect(card).toHaveTextContent("Vaqtinchalik xotira to'ldi");
+});
+
+test("the picture of the screen", () => {
+  usePictures.setState({ a1: "blob:1" }, true);
+  const show = (data: Parameters<typeof pc>[0], picture = true) => (
+    <PcCard pc={pc(data)} selected={false} picture={picture} onClick={vi.fn()} onMenu={vi.fn()} />
+  );
+  const { container, rerender } = render(show({}));
+  const image = () => container.querySelector("img");
+  expect(image()).toHaveAttribute("src", "blob:1");
+  expect(image()).not.toHaveClass("opacity-35");
+  expect(container.querySelector("svg")).toBeNull();
+  rerender(show({ picture_old: true, locked: true }));
+  expect(image()).toHaveClass("opacity-35");
+  expect(container.querySelector("svg")).not.toBeNull();
+  rerender(show({}, false));
+  expect(image()).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LessonInfo } from "../api";
 import { useStore } from "../store";
@@ -87,4 +87,53 @@ test("elapsed time", () => {
   expect(elapsed(0, 65_000)).toBe("01:05");
   expect(elapsed(0, 3_725_000)).toBe("1:02:05");
   expect(elapsed(1000, 0)).toBe("00:00");
+});
+
+test("screens are switched and opened", async () => {
+  show(mine);
+  const screens = button("Ekranlar");
+  expect(screens).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByRole("group", { name: "Rasm o'lchami" })).toBeNull();
+  fireEvent.click(screens);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("thumbs_set", { on: true }));
+  act(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot!, thumbs: true, kbps: 3200 } })));
+  expect(screens).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("Rasmlar tezligi: 3.2 Mbit/s")).toBeInTheDocument();
+  fireEvent.click(button("Katta"));
+  const grid = button(/PC-01/).parentElement!;
+  expect(grid.style.gridTemplateColumns).toContain("320px");
+  fireEvent.doubleClick(button(/PC-01/));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("view_window", { agentPk: "a1" }));
+});
+
+test("nothing opens without a lesson", () => {
+  show(null);
+  fireEvent.doubleClick(button(/PC-01/));
+  expect(invoke).not.toHaveBeenCalledWith("view_window", expect.anything());
+  expect(button("Ekranlar")).toBeDisabled();
+  expect(button("Ekranni ko'rsatish")).toBeDisabled();
+});
+
+test("the demonstration", async () => {
+  show(mine);
+  fireEvent.click(button("Ekranni ko'rsatish"));
+  expect(screen.queryByRole("option", { name: /Tanlanganlarga/ })).toBeNull();
+  fireEvent.click(button("Ko'rsatishni boshlash"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("demo_start", { targets: "all", mode: "full" }),
+  );
+  fireEvent.click(button(/PC-01/));
+  fireEvent.click(button("Ekranni ko'rsatish"));
+  fireEvent.change(screen.getByLabelText("Ko'rinishi"), { target: { value: "window" } });
+  fireEvent.click(button("Ko'rsatishni boshlash"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("demo_start", { targets: ["a1"], mode: "window" }),
+  );
+  const demo = { mode: "full" as const, shown: 1, targets: 2, level: 1, kbps: 12_340 };
+  act(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot!, demo } })));
+  expect(screen.getByText("Ekraningiz ko'rsatilmoqda: 1/2 kompyuter")).toBeInTheDocument();
+  expect(screen.getByText("Daraja: 1/4, 12.3 Mbit/s")).toBeInTheDocument();
+  expect(button("Ekranni ko'rsatish")).toBeDisabled();
+  fireEvent.click(button("To'xtatish"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_stop"));
 });

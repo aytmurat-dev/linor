@@ -2,18 +2,22 @@ import type { PowerAction } from "@linor/proto";
 import { Button, t } from "@linor/ui-kit";
 import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
-import { LockModal, MessageModal, PowerModal } from "../components/ActionModals";
+import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { Menu, type MenuItem } from "../components/Menu";
 import { InternetPanel } from "../components/InternetPanel";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { reportResults, useStore } from "../store";
+import { mbps } from "../text";
 
 const POWER: PowerAction[] = ["shutdown", "restart", "logoff"];
 /** Time for students to save their work after the notice on their screen. */
 const POWER_DELAY_S = 30;
 
-type Dialog = { kind: "lock" } | { kind: "message" } | { kind: "power"; action: PowerAction };
+/** Width of a card with a picture in pixels (4.2.8). */
+const SIZES = [["small", 160], ["medium", 240], ["large", 320]] as const;
+
+type Dialog = { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -39,12 +43,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [working, setWorking] = useState(false);
+  const [cardWidth, setCardWidth] = useState<number>(SIZES[0][1]);
 
   const room = rooms.find((r) => r.room_id === roomId);
   const current = snapshot?.room_id === roomId ? snapshot : null;
   const pcs = current?.pcs ?? [];
   const lesson = current?.lesson ?? null;
   const mine = lesson?.mine === true;
+  const thumbs = mine && current?.thumbs === true;
+  const demo = current?.demo ?? null;
   const busyRoom = lesson !== null && !mine;
 
   // A computer may leave the room while it is selected.
@@ -78,6 +85,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
     await run(() => (mine ? api.lessonEnd() : api.lessonStart(roomId)));
     setWorking(false);
   };
+  const openView = (pk: string) => {
+    setMenu(undefined);
+    void run(() => api.viewWindow(pk));
+  };
 
   const select = (e: MouseEvent, pk: string) => {
     e.stopPropagation();
@@ -94,6 +105,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       x: e.clientX,
       y: e.clientY,
       items: [
+        { text: t("view.open"), disabled: !mine, onClick: () => openView(pc.agent_pk) },
         pc.locked
           ? { text: t("room.unlock"), disabled: !mine, onClick: () => void unlockMenu(pc) }
           : { text: t("room.lock"), disabled: !mine, onClick: () => show({ kind: "lock" }) },
@@ -132,6 +144,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {t("room.busy", { owner: lesson.owner_name ?? "" })}
         </p>
       )}
+      {demo && (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-accent px-6 py-2 text-white">
+          <span className="font-medium">
+            {t("demo.running", { shown: demo.shown, total: demo.targets })}
+          </span>
+          <span className="tabular-nums">
+            {t("demo.speed", { level: demo.level, speed: mbps(demo.kbps) })}
+          </span>
+          <Button kind="secondary" className="ml-auto text-ink" onClick={() => void run(api.demoStop)}>
+            {t("demo.stop")}
+          </Button>
+        </div>
+      )}
       <div role="toolbar" className="flex flex-wrap items-center gap-2 px-6 py-3">
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "lock" })}>
           {some ? t("room.lock") : t("room.lock_all")}
@@ -153,6 +178,37 @@ export function RoomPage({ roomId }: { roomId: string }) {
         >
           {t("power.menu")}
         </Button>
+        <Button
+          kind="secondary"
+          disabled={!mine || demo !== null}
+          onClick={() => show({ kind: "demo" })}
+        >
+          {t("demo.button")}
+        </Button>
+        <Button
+          kind="secondary"
+          disabled={!mine}
+          aria-pressed={thumbs}
+          className="aria-pressed:border-accent aria-pressed:bg-accent/10"
+          onClick={() => void run(() => api.thumbsSet(!thumbs))}
+        >
+          {t("room.screens")}
+        </Button>
+        {thumbs && (
+          <div role="group" aria-label={t("room.card_size")} className="flex">
+            {SIZES.map(([name, width]) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={cardWidth === width}
+                onClick={() => setCardWidth(width)}
+                className="border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium"
+              >
+                {t(`room.size_${name}`)}
+              </button>
+            ))}
+          </div>
+        )}
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
@@ -166,13 +222,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {pcs.length === 0 ? (
             <p className="max-w-prose pt-4 text-muted">{t("room.empty")}</p>
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
+            <div
+              className="grid gap-3"
+              style={{
+                gridTemplateColumns: `repeat(auto-fill, ${thumbs ? `${cardWidth}px` : "minmax(170px, 1fr)"})`,
+              }}
+            >
               {pcs.map((pc) => (
                 <PcCard
                   key={pc.agent_pk}
                   pc={pc}
                   selected={selected.includes(pc.agent_pk)}
+                  picture={thumbs}
                   onClick={(e) => select(e, pc.agent_pk)}
+                  onOpen={mine ? () => openView(pc.agent_pk) : undefined}
                   onMenu={(e) => openMenu(e, pc)}
                 />
               ))}
@@ -191,8 +254,20 @@ export function RoomPage({ roomId }: { roomId: string }) {
           )}
         </aside>
       </div>
+      {mine && (
+        <footer className="border-t border-line bg-white px-6 py-1.5 text-xs text-muted tabular-nums">
+          {t("room.speed", { speed: mbps(current?.kbps ?? 0) })}
+        </footer>
+      )}
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {dialog?.kind === "demo" && (
+        <DemoModal
+          selected={selected.length}
+          onStart={(all, mode) => void act(() => api.demoStart(all ? "all" : selected, mode))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
       {dialog?.kind === "lock" && (
         <LockModal
           onSend={(text) => void act(() => api.lockSet(targets, { on: true, text }))}

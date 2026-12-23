@@ -2,6 +2,7 @@
 import type {
   ActiveApp,
   BasePolicy,
+  DemoMode,
   FreezeGetData,
   FreezeSetArgs,
   GuardNowData,
@@ -13,11 +14,13 @@ import type {
   TemplateInfo,
   UpdateManifest,
 } from "@linor/proto";
-import { invoke } from "@tauri-apps/api/core";
+import { toBytes, type TileBuffer } from "@linor/ui-kit";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
-export type { FreezeSetArgs };
+export type { DemoMode, FreezeSetArgs };
 
 export interface AppError {
   code: string;
@@ -41,6 +44,8 @@ export interface Room {
 export interface Settings {
   lang: string;
   my_name: string;
+  /** Limit of the demonstration in Mbit/s; null is the usual one. */
+  demo_mbps: number | null;
 }
 
 export interface LessonInfo {
@@ -72,6 +77,8 @@ export interface PcInfo {
   /** Use of the overlay. */
   overlay: "normal" | "warning" | "critical";
   disk_low: boolean;
+  /** No news of the screen for some time. */
+  picture_old: boolean;
 }
 
 export interface LayerInfo {
@@ -99,7 +106,23 @@ export interface RoomSnapshot {
   /** Null until a policy is published for the room. */
   rights: Rights | null;
   blocked: BlockedInfo[];
+  /** Small pictures are switched on. */
+  thumbs: boolean;
+  demo: DemoInfo | null;
+  /** Speed of all pictures. */
+  kbps: number;
 }
+
+export interface DemoInfo {
+  mode: DemoMode;
+  /** Computers that get the pictures now, and all wanted ones. */
+  shown: number;
+  targets: number;
+  level: number;
+  kbps: number;
+}
+
+export type Preset = "fast" | "sharp";
 
 export type LayerList = "allow" | "block";
 export type LayerChange =
@@ -248,8 +271,8 @@ export const roomDelete = (roomId: string) => invoke<void>("room_delete", { room
 export const roomExport = (roomId: string, path: string) =>
   invoke<void>("room_export", { roomId, path });
 export const settingsGet = () => invoke<Settings>("settings_get");
-export const settingsSet = ({ lang, my_name }: Settings) =>
-  invoke<void>("settings_set", { lang, myName: my_name });
+export const settingsSet = ({ lang, my_name, demo_mbps }: Settings) =>
+  invoke<void>("settings_set", { lang, myName: my_name, demoMbps: demo_mbps });
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
@@ -262,6 +285,44 @@ export const msgSend = (targets: Targets, text: string, durationS: number) =>
 export const powerSend = (targets: Targets, action: PowerAction, delayS: number) =>
   invoke<ActionResult[]>("power_send", { targets, action, delayS });
 export const appQuit = () => invoke<void>("app_quit");
+
+/** 32 bytes of the key and the JPEG, or both as text when `channel_mode` is `base64`. */
+type PictureMessage = ArrayBuffer | { agent_pk: string; jpeg_b64: string };
+const PK_BYTES = 32;
+
+/** Small pictures; an empty one removes the last picture. The newest caller gets them. */
+export const thumbsOpen = (put: (agentPk: string, jpeg: Uint8Array<ArrayBuffer>) => void) => {
+  const channel = new Channel<PictureMessage>((message) => {
+    if (!(message instanceof ArrayBuffer)) return put(message.agent_pk, toBytes(message.jpeg_b64));
+    const bytes = new Uint8Array(message);
+    const hex = Array.from(bytes.subarray(0, PK_BYTES), (b) => b.toString(16).padStart(2, "0"));
+    put(hex.join(""), bytes.subarray(PK_BYTES));
+  });
+  return invoke<void>("thumbs_open", { channel });
+};
+export const thumbsSet = (on: boolean) => invoke<void>("thumbs_set", { on });
+export const viewWindow = (agentPk: string) => invoke<void>("view_window", { agentPk });
+/** Resolves when the stream is open. `onEnd` gets an error code. */
+export const viewOpen = (
+  agentPk: string,
+  preset: Preset,
+  push: (buffer: TileBuffer) => void,
+  onEnd: (code: string) => void,
+) =>
+  invoke<void>("view_open", {
+    agentPk,
+    preset,
+    channel: new Channel(push),
+    ended: new Channel(onEnd),
+  });
+export const viewRefresh = (agentPk: string) => invoke<void>("view_refresh", { agentPk });
+export const demoStart = (targets: Targets, mode: DemoMode) =>
+  invoke<ActionResult[]>("demo_start", { targets, mode });
+export const demoStop = () => invoke<void>("demo_stop");
+
+/** Computer whose screen this window shows; undefined in the main window. */
+export const viewedPc = (): string | undefined =>
+  /^view-(.+)$/.exec(getCurrentWindow().label)?.[1];
 
 export const agentList = () => invoke<AgentInfo[]>("agent_list");
 export const agentApprove = (agentPk: string, pcName: string, codeTail: string | null) =>

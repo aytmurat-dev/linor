@@ -1,21 +1,23 @@
 //! Commands of the pages (1.8.13, 1.9.10).
 
 use crate::app::App;
-use crate::db::{M_LANG, M_MY_NAME, M_ORG_NAME};
+use crate::db::{M_DEMO_MBPS, M_LANG, M_MY_NAME, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
 use crate::{
-    agents, freeze, journal, layer, lesson, link, org, policy, rooms, scan, templates, update,
+    agents, demo, freeze, journal, layer, lesson, link, org, policy, rooms, scan, screens,
+    templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
-use linor_core::proto::{FreezeSetArgs, GuardNowData, PowerAction, TemplateInfo};
+use linor_core::proto::{DemoMode, FreezeSetArgs, GuardNowData, PowerAction, TemplateInfo};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use uuid::Uuid;
 
@@ -123,6 +125,8 @@ pub fn room_export(app: AppState, room_id: Uuid, path: PathBuf) -> Result<()> {
 pub struct Settings {
     lang: String,
     my_name: String,
+    /// Mbit/s; `None` is the usual limit.
+    demo_mbps: Option<u32>,
 }
 
 #[tauri::command]
@@ -130,18 +134,27 @@ pub fn settings_get(app: AppState) -> Result<Settings> {
     Ok(Settings {
         lang: app.db.meta(M_LANG)?.unwrap_or_else(|| DEFAULT_LANG.into()),
         my_name: app.db.meta(M_MY_NAME)?.unwrap_or_default(),
+        demo_mbps: app.db.meta(M_DEMO_MBPS)?.and_then(|v| v.parse().ok()),
     })
 }
 
 #[tauri::command]
-pub async fn settings_set(app: AppState<'_>, lang: String, my_name: String) -> Result<()> {
-    if !LANGS.contains(&lang.as_str()) {
+pub async fn settings_set(
+    app: AppState<'_>,
+    lang: String,
+    my_name: String,
+    demo_mbps: Option<u32>,
+) -> Result<()> {
+    let limits = 1..=1000;
+    if !LANGS.contains(&lang.as_str()) || demo_mbps.is_some_and(|v| !limits.contains(&v)) {
         return Err(AppError::new("bad_request"));
     }
     if app.db.meta(M_MY_NAME)?.is_some_and(|n| n != my_name.trim()) {
         org::rename_me(&app, &my_name)?;
         link::reopen(&app).await;
     }
+    let demo_mbps = demo_mbps.map(|v| v.to_string()).unwrap_or_default();
+    app.db.set_meta(M_DEMO_MBPS, &demo_mbps)?;
     app.db.set_meta(M_LANG, &lang)
 }
 
@@ -410,4 +423,54 @@ pub async fn freeze_set(
     args: FreezeSetArgs,
 ) -> Result<Vec<ActionResult>> {
     freeze::set(&app, room_id, &targets, &args).await
+}
+
+// ---- screens ----
+
+/// The page gets the small pictures through this channel.
+#[tauri::command]
+pub fn thumbs_open(app: AppState, channel: Channel) {
+    app.screens.open(channel);
+}
+
+#[tauri::command]
+pub fn thumbs_set(app: AppState, on: bool) -> Result<()> {
+    screens::thumbs_set(&app, on)
+}
+
+/// Not blocking for the main thread: a window cannot be made inside its own events.
+#[tauri::command]
+pub async fn view_window(app: AppState<'_>, handle: AppHandle, agent_pk: Pk) -> Result<()> {
+    view::window(&app, &handle, &agent_pk)
+}
+
+#[tauri::command]
+pub async fn view_open(
+    app: AppState<'_>,
+    agent_pk: Pk,
+    preset: view::Preset,
+    channel: Channel,
+    ended: Channel<&'static str>,
+) -> Result<()> {
+    view::open(&app, &agent_pk, preset, channel, ended).await
+}
+
+#[tauri::command]
+pub fn view_refresh(app: AppState, agent_pk: Pk) {
+    app.views.refresh(&agent_pk);
+}
+
+#[tauri::command]
+pub async fn demo_start(
+    app: AppState<'_>,
+    targets: Targets,
+    mode: DemoMode,
+) -> Result<Vec<ActionResult>> {
+    demo::start(&app, &targets, mode).await
+}
+
+#[tauri::command]
+pub async fn demo_stop(app: AppState<'_>) -> Result<()> {
+    demo::stop(&app).await;
+    Ok(())
 }

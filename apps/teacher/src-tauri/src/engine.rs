@@ -4,6 +4,7 @@
 
 use crate::app::App;
 use crate::db::{AgentRow, ACTIVE};
+use crate::demo::{DemoInfo, WantedDemo};
 use crate::error::{AppError, Result};
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
@@ -28,7 +29,7 @@ use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 use tokio::task::AbortHandle;
 use uuid::Uuid;
 
@@ -76,8 +77,7 @@ impl Seen {
     }
 }
 
-/// What every computer of the lesson must look like (1.9.8, 2.8.2). Later phases
-/// add fields.
+/// What every computer of the lesson must look like (1.9.8, 2.8.2, 4.5.9).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesiredState {
     pub locked: bool,
@@ -85,6 +85,9 @@ pub struct DesiredState {
     pub layer: WantedLayer,
     /// Grows with every change of `layer`.
     pub layer_rev: u64,
+    /// Small live pictures.
+    pub thumbs: bool,
+    pub demo: Option<WantedDemo>,
 }
 
 impl DesiredState {
@@ -136,6 +139,8 @@ pub struct Link {
     /// Serial of the base policy; unknown before the first status.
     pub base_serial: Option<u64>,
     pub layer: LinkLayer,
+    /// Gets the pictures of the demonstration.
+    pub demo: bool,
     pub clock_bad: bool,
     pub frozen: bool,
     /// Marks of the `overlay` events (3.7.5). The computer sends every event once, so they
@@ -168,6 +173,7 @@ impl Link {
         self.active = None;
         self.base_serial = None;
         self.layer = LinkLayer::default();
+        self.demo = false;
     }
 
     pub fn status(&mut self, status: StatusData, me: &Pk) {
@@ -289,6 +295,12 @@ impl State {
         self.reopen = false;
     }
 
+    /// The computer has accepted this lesson.
+    pub fn owns(&self, pk: &Pk, lesson_id: Uuid) -> bool {
+        let claimed = self.links.get(pk).and_then(|l| l.claimed);
+        claimed.is_some_and(|(id, _)| id == lesson_id)
+    }
+
     pub fn add_blocked(&mut self, pk: &Pk, event: BlockedEvent) {
         self.blocked.truncate(BLOCKED_ROWS - 1);
         self.blocked.push_front((pk.clone(), event));
@@ -304,6 +316,8 @@ pub struct Engine {
     pub lesson_gate: tokio::sync::Mutex<()>,
     /// Two publications never take the same serial.
     pub publish_gate: Mutex<()>,
+    /// The lesson, its computers or the wanted pictures have changed.
+    pub changed: watch::Sender<()>,
 }
 
 impl Engine {
@@ -317,6 +331,15 @@ impl Engine {
 
     pub fn lesson_active(&self) -> bool {
         self.state().lesson.is_some()
+    }
+
+    /// Returns when `done` is true; looks at it after every change.
+    pub async fn until(&self, done: impl Fn() -> bool) {
+        let mut changed = self.changed.subscribe();
+        while !done() {
+            // The sender lives as long as `self`.
+            let _ = changed.changed().await;
+        }
     }
 
     /// Address of a computer that answered lately.
@@ -365,6 +388,8 @@ pub struct PcInfo {
     /// Use of the overlay.
     pub overlay: Level,
     pub disk_low: bool,
+    /// No news of the screen for some time (4.2.8).
+    pub picture_old: bool,
 }
 
 /// The wanted rules of the lesson.
@@ -391,6 +416,11 @@ pub struct RoomSnapshot {
     /// `None` until a policy is published here.
     pub rights: Option<Rights>,
     pub blocked: Vec<BlockedInfo>,
+    /// Small pictures are switched on.
+    pub thumbs: bool,
+    pub demo: Option<DemoInfo>,
+    /// Speed of all pictures (4.6.2).
+    pub kbps: u64,
 }
 
 /// `PC-2` comes before `PC-10`; letter case does not matter.
@@ -463,7 +493,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
     let state = app.engine.state();
     let none = Link::default();
     let mut foreign = None;
-    let pcs = rows
+    let pcs: Vec<PcInfo> = rows
         .into_iter()
         .map(|row| {
             let link = state.links.get(&row.agent_pk).unwrap_or(&none);
@@ -492,6 +522,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                     Level::Normal
                 },
                 disk_low: connected && link.disk_low,
+                picture_old: app.screens.is_old(&row.agent_pk),
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,
                 state: row.state,
@@ -521,6 +552,17 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             template_id: want.template_id(),
         })
     });
+    let wanted = state.lesson.as_ref().map(|l| &l.desired);
+    let demo = wanted.and_then(|d| d.demo.as_ref()).map(|demo| {
+        let (level, kbps) = app.demo.speed();
+        DemoInfo {
+            mode: demo.mode,
+            shown: state.links.values().filter(|l| l.demo).count(),
+            targets: pcs.iter().filter(|p| demo.is_for(&p.agent_pk)).count(),
+            level,
+            kbps,
+        }
+    });
     let blocked = state
         .blocked
         .iter()
@@ -540,6 +582,9 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         layer,
         rights,
         blocked,
+        thumbs: wanted.is_some_and(|d| d.thumbs),
+        demo,
+        kbps: app.traffic.shown_kbps(),
     }))
 }
 

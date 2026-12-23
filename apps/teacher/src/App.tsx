@@ -8,6 +8,7 @@ import { AdminPage } from "./pages/AdminPage";
 import { JournalPage } from "./pages/JournalPage";
 import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
+import { putPicture } from "./pictures";
 import { useStore } from "./store";
 
 function Main() {
@@ -56,6 +57,7 @@ export function App() {
       ),
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];
+    void run(() => api.thumbsOpen(putPicture));
     void run(async () => {
       await refresh();
       setWizard(useStore.getState().status?.configured === false);

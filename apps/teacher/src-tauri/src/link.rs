@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::engine::{active_rows, Lesson, Link};
 use crate::error::{AppError, Result};
 use crate::lesson::{apply_desired, claim, release, Claimed};
-use crate::{journal, layer, rooms};
+use crate::{demo, journal, layer, rooms, screens};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -23,6 +23,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+use tokio::task::JoinSet;
 use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
@@ -146,6 +147,7 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
                 });
             }
             link.stop();
+            app.screens.forget(pk);
         }
         keep
     });
@@ -235,6 +237,14 @@ impl LinkTask {
         if stored.is_none() {
             rpc.close();
             return Ok(());
+        }
+        // Tasks of their own, because they wait for the gate that this one also takes. They
+        // end with the connection.
+        let mut pictures = JoinSet::new();
+        if hello.caps.iter().any(|c| c == "screen") {
+            let (app, pk) = (&self.app, &self.pk);
+            pictures.spawn(screens::run(app.clone(), pk.clone(), rpc.clone()));
+            pictures.spawn(demo::run(app.clone(), pk.clone(), rpc.clone()));
         }
         // These two run beside the lesson; their frames must not be cut by another branch.
         let mut live = pin!(self.follow(&rpc));
@@ -357,6 +367,7 @@ impl LinkTask {
                 Err(RpcError::Remote { code, .. }) => {
                     tracing::info!(agent = %self.pk, code = code.as_str(), "lesson lost");
                     self.with(|link| link.claimed = None);
+                    self.app.engine.changed.send_replace(());
                 }
                 Err(e) => return Err(e.into()),
             }
@@ -399,6 +410,7 @@ impl LinkTask {
             release(rpc, id).await;
             return Ok(());
         }
+        self.app.engine.changed.send_replace(());
         apply_desired(&self.app, &self.pk, rpc, id).await
     }
 }

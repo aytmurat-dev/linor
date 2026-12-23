@@ -72,6 +72,8 @@ pub const M_ORG_PK: &str = "org_pk";
 pub const M_ORG_NAME: &str = "org_name";
 pub const M_MY_NAME: &str = "my_name";
 pub const M_LANG: &str = "lang";
+/// Largest speed of the demonstration in Mbit/s; without it the usual one.
+pub const M_DEMO_MBPS: &str = "demo_mbps";
 pub const M_BACKUP_MS: &str = "backup_ms";
 pub const M_CHANGED_MS: &str = "changed_ms";
 /// `true` while the stored package goes to every computer by itself (3.3.5).

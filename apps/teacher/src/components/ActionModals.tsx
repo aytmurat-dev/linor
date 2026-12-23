@@ -1,6 +1,7 @@
 import type { PowerAction } from "@linor/proto";
 import { t } from "@linor/ui-kit";
 import { useId, useState } from "react";
+import type { DemoMode } from "../api";
 import { ConfirmModal } from "./ConfirmModal";
 import { SelectField } from "./SelectField";
 
@@ -73,6 +74,44 @@ export function MessageModal({ onSend, onClose }: {
           text: s === 0 ? t("msg.until_closed") : t("msg.seconds", { seconds: s }),
         }))}
       />
+    </ConfirmModal>
+  );
+}
+
+/** Choice of the computers and the form of the demonstration (4.5.8). */
+export function DemoModal({ selected, onStart, onClose }: {
+  selected: number;
+  onStart: (all: boolean, mode: DemoMode) => void;
+  onClose: () => void;
+}) {
+  const [to, setTo] = useState(selected > 0 ? "selected" : "all");
+  const [mode, setMode] = useState<string>("full");
+  const some = { value: "selected", text: t("demo.selected", { count: selected }) };
+  return (
+    <ConfirmModal
+      title={t("demo.dialog_title")}
+      action={t("demo.start")}
+      onConfirm={() => onStart(to === "all", mode === "full" ? "full" : "window")}
+      onClose={onClose}
+    >
+      <SelectField
+        label={t("demo.targets")}
+        value={to}
+        onChange={setTo}
+        options={[{ value: "all", text: t("demo.all") }, ...(selected > 0 ? [some] : [])]}
+      />
+      <div className="mt-3">
+        <SelectField
+          label={t("demo.mode")}
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "full", text: t("demo.mode_full") },
+            { value: "window", text: t("demo.mode_window") },
+          ]}
+        />
+      </div>
+      <p className="mt-3 text-muted">{t("demo.unlocks")}</p>
     </ConfirmModal>
   );
 }

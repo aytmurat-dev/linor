@@ -19,6 +19,7 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   frozen: false,
   overlay: "normal",
   disk_low: false,
+  picture_old: false,
   ...over,
 });
 
@@ -29,6 +30,9 @@ export const snapshot = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
   layer: null,
   rights: { may_allow: "soft", may_allowlist: true },
   blocked: [],
+  thumbs: false,
+  demo: null,
+  kbps: 0,
   ...over,
 });
 

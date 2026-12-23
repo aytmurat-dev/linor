@@ -36,7 +36,7 @@ interface Store {
 
 export const useStore = create<Store>()((set, get) => ({
   status: null,
-  settings: { lang: "uz-Latn", my_name: "" },
+  settings: { lang: "uz-Latn", my_name: "", demo_mbps: null },
   rooms: [],
   adminUnlocked: false,
   snapshot: null,

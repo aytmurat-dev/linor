@@ -16,6 +16,9 @@ export function busyText(owner: string, place: "pc" | "room"): string {
   return owner === "maintenance" ? t(`${place}.maintenance`) : t(`${place}.busy`, { owner });
 }
 
+/** Mbit/s with one digit after the point. */
+export const mbps = (kbps: number): string => (kbps / 1000).toFixed(1);
+
 const two = (n: number) => String(n).padStart(2, "0");
 
 export function clock(ms: number): string {

@@ -2892,6 +2892,7 @@ name = "linor-teacher"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "futures-util",
  "hex",
  "linor-agent",

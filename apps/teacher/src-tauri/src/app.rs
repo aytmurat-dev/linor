@@ -2,10 +2,13 @@
 
 use crate::admin::Admin;
 use crate::db::{Db, M_ORG_PK};
+use crate::demo::Demo;
 use crate::engine::Engine;
 use crate::error::Result;
 use crate::keys::load_teacher_key;
+use crate::screens::{Screens, Traffic};
 use crate::update::Update;
+use crate::view::Views;
 use linor_core::consts::{RELEASE_PK, TEACHER_DB_FILE};
 use linor_core::crypto::{KeyPair, Pk};
 use std::path::{Path, PathBuf};
@@ -20,6 +23,10 @@ pub struct App {
     /// Key of the update packages; tests use their own.
     pub release_pk: String,
     pub update: Update,
+    pub screens: Screens,
+    pub views: Views,
+    pub demo: Demo,
+    pub traffic: Traffic,
 }
 
 impl App {
@@ -33,6 +40,10 @@ impl App {
             engine: Engine::default(),
             release_pk: RELEASE_PK.into(),
             update: Update::default(),
+            screens: Screens::default(),
+            views: Views::default(),
+            demo: Demo::default(),
+            traffic: Traffic::default(),
         })
     }
 

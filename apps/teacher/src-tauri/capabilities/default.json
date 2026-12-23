@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["main"],
+  "windows": ["main", "view-*"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
