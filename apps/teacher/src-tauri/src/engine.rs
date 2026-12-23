@@ -9,6 +9,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
+use crate::quiz::{self, QuizInfo};
 use crate::screens::lock;
 use crate::way::{Path, Sight, Way};
 use linor_core::consts::{
@@ -560,6 +561,8 @@ pub struct RoomSnapshot {
     /// Small pictures are switched on.
     pub thumbs: bool,
     pub demo: Option<DemoInfo>,
+    /// The question or the test, also when it is over (7.6).
+    pub quiz: Option<QuizInfo>,
     /// Speed of all pictures (4.6.2).
     pub kbps: u64,
     /// The relay of the room answers; `None` while the internet is off here.
@@ -796,6 +799,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         programs,
         thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
+        quiz: quiz::info(app),
         kbps: app.traffic.shown_kbps(),
         relay,
     }))

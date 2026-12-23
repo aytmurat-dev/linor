@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{demo, events, freeze, layer, login, policy, relay, roster, templates, tools};
+use crate::{demo, events, freeze, layer, login, policy, poll, relay, roster, templates, tools};
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -129,6 +129,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "app.run" => tools::app_run(app, args),
         "app.close" => tools::app_close(app, args),
         "sound.mute" => tools::sound_mute(app, ctx, args),
+        "poll.start" => poll::start(app, ctx, args),
+        "poll.stop" => poll::stop(app, ctx, args),
         "membership.put" => membership_put(app, args).await,
         "room.put" => room_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
@@ -219,6 +221,7 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
             if current.is_some_and(|l| l.lesson_id != args.lesson_id) {
                 // Left by an interrupted lesson; nobody would turn the sound on again.
                 app.set_mute(&mut inner, false);
+                app.poll_after_lesson(&mut inner);
             }
             let until = app.new_deadline();
             if let Some(lesson) = inner.lesson.as_mut() {

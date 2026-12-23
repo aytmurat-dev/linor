@@ -19,14 +19,23 @@ export type Asked =
   | { kind: "login"; classes: string[]; students: LoginStudent[] }
   | { kind: "confirm"; student_id: string; name: string };
 
+/** A question of the teacher. */
+export interface Poll {
+  poll_id: string;
+  question: string;
+  options: string[];
+  ends_ms: number;
+}
+
 export interface UiInfo {
   version: string;
   config: UiConfig | null;
   message: Message | null;
   asked: Asked | null;
+  poll: Poll | null;
 }
 
-/** Name of the window this page runs in: `about`, `msg`, `pending`, `demo`, `login` or `assign`. */
+/** Name of the window this page runs in: `about`, `msg`, `pending`, `demo`, `login`, `assign` or `poll`. */
 export const windowLabel = (): string => getCurrentWindow().label;
 export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
 /** Closes the message window, unless a newer message has replaced this one. */
@@ -37,6 +46,7 @@ export const openFolder = (): void => void invoke("open_folder");
 export const loginTry = (studentId: string, pin: string): Promise<void> =>
   invoke("login_try", { studentId, pin });
 export const loginConfirm = (ok: boolean): void => void invoke("login_confirm", { ok });
+export const pollAnswer = (pollId: string, option: number): void => void invoke("poll_answer", { pollId, option });
 /** Called after every change of the configuration or the message. */
 export const onChanged = (handler: () => void): Promise<UnlistenFn> => listen("changed", handler);
 /** Pictures of the demonstration. The newest caller gets them. */

@@ -30,3 +30,6 @@ export function dateTime(ms: number): string {
   const d = new Date(ms);
   return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()} ${clock(ms)}`;
 }
+
+/** `A`, `B` and so on. */
+export const letter = (option: number): string => String.fromCharCode(65 + option);

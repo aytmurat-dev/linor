@@ -7,6 +7,7 @@ import { DemoView } from "./views/DemoView";
 import { LoginView } from "./views/LoginView";
 import { MessageView } from "./views/MessageView";
 import { PendingView } from "./views/PendingView";
+import { PollView } from "./views/PollView";
 
 const close = (seq: number) => void closeMessage(seq);
 
@@ -41,6 +42,8 @@ export function App() {
       return info.asked?.kind === "login" && <LoginView {...info.asked} />;
     case "assign":
       return info.asked?.kind === "confirm" && <AssignView key={info.asked.student_id} name={info.asked.name} />;
+    case "poll":
+      return info.poll && <PollView key={info.poll.poll_id} poll={info.poll} />;
     default:
       return <AboutView info={info} />;
   }

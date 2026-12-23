@@ -337,7 +337,7 @@ impl From<XlsxError> for AppError {
     }
 }
 
-enum Cell {
+pub enum Cell {
     Text(String),
     Number(f64),
     /// Local time as Excel counts it: days since the end of 1899.
@@ -346,7 +346,7 @@ enum Cell {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn number(n: i64) -> Cell {
+pub fn number(n: i64) -> Cell {
     Cell::Number(n as f64)
 }
 
@@ -355,12 +355,13 @@ fn minutes(ms: i64) -> Cell {
     Cell::Number((ms as f64 / MINUTE_MS as f64 * 10.0).round() / 10.0)
 }
 
-fn sheet<const N: usize>(
+/// `head`, `widths` and every row have the same length.
+pub fn sheet(
     book: &mut Workbook,
     name: &str,
-    head: [String; N],
-    widths: [f64; N],
-    rows: impl IntoIterator<Item = [Cell; N]>,
+    head: impl IntoIterator<Item = String>,
+    widths: impl IntoIterator<Item = f64>,
+    rows: impl IntoIterator<Item = impl IntoIterator<Item = Cell>>,
 ) -> Result<()> {
     let bold = Format::new().set_bold();
     let time = Format::new().set_num_format("dd.mm.yyyy hh:mm");

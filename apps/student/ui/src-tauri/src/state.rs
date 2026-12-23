@@ -3,7 +3,10 @@
 use crate::demo::Demo;
 use crate::login::Asked;
 use linor_core::consts::DEFAULT_LANG;
-use linor_core::proto::{AgentState, DemoMode, StudentState, TrayState, UiConfig, UiMsg};
+use linor_core::proto::{
+    AgentState, DemoMode, PollStartArgs, StudentState, TrayState, UiConfig, UiMsg,
+};
+use linor_core::time::now_ms;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,12 +23,33 @@ pub struct Message {
     pub folder: Option<PathBuf>,
 }
 
+/// The open question.
+#[derive(Debug, Clone, Serialize)]
+pub struct Poll {
+    pub poll_id: Uuid,
+    question: String,
+    options: Vec<String>,
+    ends_ms: i64,
+}
+
+impl From<PollStartArgs> for Poll {
+    fn from(args: PollStartArgs) -> Self {
+        Self {
+            poll_id: args.poll_id,
+            question: args.question,
+            options: args.options,
+            ends_ms: now_ms() + i64::from(args.duration_s) * 1000,
+        }
+    }
+}
+
 pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
     pub demo: Option<Demo>,
     pub asked: Option<Asked>,
     pub student: Option<StudentState>,
+    pub poll: Option<Poll>,
     /// The connection to the agent.
     pub agent: Option<UnboundedSender<UiMsg>>,
     /// Requests without an answer.
@@ -45,6 +69,7 @@ impl Default for UiState {
             demo: None,
             asked: None,
             student: None,
+            poll: None,
             agent: None,
             waiting: HashMap::new(),
             message: None,
@@ -60,6 +85,7 @@ pub struct UiInfo {
     config: Option<UiConfig>,
     message: Option<Message>,
     asked: Option<Asked>,
+    poll: Option<Poll>,
 }
 
 impl Inner {
@@ -98,6 +124,7 @@ impl Inner {
     /// The agent is gone.
     pub fn disconnected(&mut self) {
         self.agent = None;
+        self.poll = None;
         self.waiting.clear();
     }
 
@@ -154,6 +181,7 @@ impl UiState {
             config: inner.config.clone(),
             message: inner.message.clone(),
             asked: inner.asked.clone(),
+            poll: inner.poll.clone(),
         }
     }
 }

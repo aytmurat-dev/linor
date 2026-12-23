@@ -22,6 +22,7 @@ pub mod ops;
 pub mod pipes;
 pub mod platform;
 pub mod policy;
+pub mod poll;
 pub mod relay;
 pub mod roster;
 pub mod run;

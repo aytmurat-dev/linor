@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, Claimed};
 use crate::way::{Action, Event, Path};
-use crate::{demo, journal, layer, rooms, screens, way};
+use crate::{demo, journal, layer, quiz, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -505,6 +505,7 @@ impl LinkTask {
                     let mut state = self.app.engine.state();
                     state.add_request(&self.pk, &request.host);
                 }
+                Ok(AgentEvent::PollAnswer(answer)) => quiz::answer(&self.app, &self.pk, &answer),
                 // An event of a later version.
                 Err(e) => tracing::debug!("unknown event: {e}"),
             }

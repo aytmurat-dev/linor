@@ -41,6 +41,7 @@ pub async fn run(app: AppHandle, pipe: String) {
             demo::stop(&app);
             // Nobody could answer a login now. The agent asks again when it is back.
             login::ask(&app, None);
+            windows::update_poll(&app);
             update_tray(&app);
         }
         tokio::time::sleep(RETRY).await;
@@ -198,6 +199,14 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             files.collect(student(), rid, folder);
             return;
         }
+        UiMsg::PollShow(poll) => {
+            state.lock().poll = Some(poll.into());
+            windows::update_poll(app);
+        }
+        UiMsg::PollStop { poll_id } => {
+            state.lock().poll.take_if(|p| p.poll_id == poll_id);
+            windows::update_poll(app);
+        }
         UiMsg::Open { url } => {
             #[cfg(windows)]
             start(move || linor_win::shell::open_url(&url));
@@ -221,6 +230,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         UiMsg::Ready { .. }
         | UiMsg::LoginTry { .. }
         | UiMsg::LoginConfirm { .. }
+        | UiMsg::PollAnswer(_)
         | UiMsg::FileChunk { .. }
         | UiMsg::FileData { .. }
         | UiMsg::Unknown => return,

@@ -9,6 +9,7 @@ import { InternetPanel } from "../components/InternetPanel";
 import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
+import { QuizModal, QuizProgress, QuizResults } from "../components/QuizModals";
 import { RoomLayout } from "../components/RoomLayout";
 import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModal";
 import { CloseModal, RunModal, SiteModal } from "../components/ToolModals";
@@ -27,7 +28,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -63,6 +64,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const mine = lesson?.mine === true;
   const thumbs = mine && current?.thumbs === true;
   const demo = current?.demo ?? null;
+  const quiz = current?.quiz ?? null;
   const busyRoom = lesson !== null && !mine;
   const cards = useVisibleCards(pcs.map((pc) => pc.agent_pk), view);
   const overInternet = pcs.some((pc) => pc.path === "net");
@@ -82,6 +84,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
       reportResults(results, (pk) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
     });
   };
+  // The dialog stays and shows the answers.
+  const startQuiz = (test: api.Quiz) =>
+    run(async () => {
+      const results = await api.quizStart(targets, test);
+      reportResults(results, (pk) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
+    });
   const unlock = () => act(() => api.lockSet(targets, { on: false, text: "" }));
   const show = (next: Dialog) => {
     setMenu(undefined);
@@ -173,6 +181,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
     <PcCard
       key={pc.agent_pk}
       pc={pc}
+      quiz={quiz}
       selected={selected.includes(pc.agent_pk)}
       picture={thumbs}
       onClick={(e) => select(e, pc.agent_pk)}
@@ -227,6 +236,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </Button>
         </div>
       )}
+      {quiz && (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-accent/10 px-6 py-2">
+          <span className="font-medium">
+            {quiz.running ? t("quiz.running", { at: quiz.at + 1, count: quiz.count }) : t("quiz.finished")}
+          </span>
+          <span className="tabular-nums">
+            {quiz.running && t("quiz.answered", { count: Object.keys(quiz.answers).length, total: quiz.sent })}
+          </span>
+          <Button kind="secondary" className="ml-auto" onClick={() => show({ kind: "quiz" })}>
+            {t(quiz.running ? "quiz.show" : "quiz.results")}
+          </Button>
+        </div>
+      )}
       <div role="toolbar" className="flex flex-wrap items-center gap-2 px-6 py-3">
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "lock" })}>
           {some ? t("room.lock") : t("room.lock_all")}
@@ -259,6 +281,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           onClick={() => show({ kind: "demo" })}
         >
           {t("demo.button")}
+        </Button>
+        <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "quiz" })}>
+          {t("quiz.title")}
         </Button>
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "files", collect: false })}>
           {t("files.push")}
@@ -370,6 +395,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
           onClose={() => setDialog(undefined)}
         />
       )}
+      {dialog?.kind === "quiz" &&
+        (quiz === null ? (
+          <QuizModal onStart={(test) => void startQuiz(test)} onClose={() => setDialog(undefined)} />
+        ) : quiz.running ? (
+          <QuizProgress quiz={quiz} onClose={() => setDialog(undefined)} />
+        ) : (
+          <QuizResults onClose={() => setDialog(undefined)} />
+        ))}
       {dialog?.kind === "site" && (
         <SiteModal
           onOpen={(url) => void act(() => api.siteOpen(targets, url))}

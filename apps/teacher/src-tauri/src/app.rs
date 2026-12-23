@@ -9,6 +9,7 @@ use crate::internet::Internet;
 use crate::keys::load_teacher_key;
 use crate::lists::Lists;
 use crate::pace::NetPace;
+use crate::quiz::Quizzes;
 use crate::roster::Roster;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
@@ -35,6 +36,7 @@ pub struct App {
     pub lists: Lists,
     pub internet: Internet,
     pub roster: Roster,
+    pub quizzes: Quizzes,
     /// Speed of the pictures over the internet.
     pub net_pace: Mutex<NetPace>,
 }
@@ -57,6 +59,7 @@ impl App {
             lists: Lists::open(dir)?,
             internet: Internet::default(),
             roster: Roster::default(),
+            quizzes: Quizzes::default(),
             net_pace: Mutex::default(),
         })
     }

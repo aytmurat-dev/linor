@@ -10,7 +10,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Assign, Demo, Login, Msg, Pending};
+pub use Kind::{About, Assign, Demo, Login, Msg, Pending, Poll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -22,6 +22,8 @@ pub enum Kind {
     Login,
     /// Is it you? (7.3.4)
     Assign,
+    /// A question of the teacher (7.6.1).
+    Poll,
 }
 
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 130.0);
@@ -37,6 +39,7 @@ impl Kind {
             Demo => "demo",
             Login => "login",
             Assign => "assign",
+            Poll => "poll",
         }
     }
 }
@@ -105,6 +108,14 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .build()?;
             move_to_corner(&window, true)?;
             window.show()?;
+        }
+        Poll => {
+            base.title(t(&lang, "poll.title", &[]))
+                .inner_size(480.0, 360.0)
+                .center()
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .build()?;
         }
         Login => cover_screen(base.title(t(&lang, "login.title", &[])))?,
         Demo => create_demo(app, base, &t(&lang, "tray.demo", &[]))?,
@@ -202,9 +213,18 @@ pub fn update_login(app: &AppHandle) {
     }
 }
 
+/// The question is on the screen exactly while it waits for an answer.
+pub fn update_poll(app: &AppHandle) {
+    if app.state::<UiState>().lock().poll.is_some() {
+        open(app, Poll);
+    } else if let Some(window) = app.get_webview_window(Poll.label()) {
+        let _ = window.destroy();
+    }
+}
+
 pub fn on_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
-        if [Pending, Login, Assign]
+        if [Pending, Login, Assign, Poll]
             .iter()
             .any(|k| k.label() == window.label())
         {
@@ -239,6 +259,7 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             (Demo, state.demo_mode().is_some()),
             (Login, asked == Some(Login)),
             (Assign, asked == Some(Assign)),
+            (Poll, state.poll.is_some()),
         ];
         list.into_iter()
             .find(|(kind, wanted)| *wanted && kind.label() == label)

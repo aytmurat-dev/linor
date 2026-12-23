@@ -9,7 +9,7 @@ use linor_core::consts::{
 };
 use linor_core::proto::{
     AccessRequest, AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData,
-    OverlayEvent,
+    OverlayEvent, PollAnswer,
 };
 use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
@@ -30,6 +30,7 @@ pub enum Event {
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
     Access(AccessRequest),
+    PollAnswer(PollAnswer),
 }
 
 impl App {
@@ -72,6 +73,9 @@ pub async fn stream(
     for overlay in app.overlay_now() {
         write_json(send, &AgentEvent::Overlay(overlay)).await?;
     }
+    if let Some(answer) = app.poll_answered() {
+        write_json(send, &AgentEvent::PollAnswer(answer)).await?;
+    }
     let mut due = Instant::now() + every;
     loop {
         let stopped = send.stopped();
@@ -90,6 +94,9 @@ pub async fn stream(
                 }
                 Ok(Event::Access(request)) => {
                     write_json(send, &AgentEvent::AccessRequest(request)).await?;
+                }
+                Ok(Event::PollAnswer(answer)) => {
+                    write_json(send, &AgentEvent::PollAnswer(answer)).await?;
                 }
                 // A slow reader lost some events; the state is what matters.
                 Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {

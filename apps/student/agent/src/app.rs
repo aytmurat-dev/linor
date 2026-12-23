@@ -12,6 +12,7 @@ use crate::net::{NetEndpoints, RelayEndpoints};
 use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
+use crate::poll::Poll;
 use crate::relay::Relay;
 use crate::roster::Roster;
 use crate::screen::Screen;
@@ -91,6 +92,8 @@ pub struct Inner {
     pub locked: bool,
     pub lock_text: String,
     pub muted: bool,
+    /// The last question of the teacher.
+    pub poll: Option<Poll>,
     /// Open streams that show the screen to the teacher.
     pub watchers: u32,
     pub login: Login,
@@ -347,6 +350,7 @@ impl App {
         };
         self.set_lock(inner, false, "", &lesson.owner_name);
         self.set_mute(inner, false);
+        self.poll_after_lesson(inner);
         self.layer_after_lesson(inner, &lesson.owner_name);
         self.screen.lesson_over();
         self.stop_demo(inner);
@@ -366,6 +370,7 @@ impl App {
         self.expire_layer(&mut inner);
         self.expire_demo(&inner);
         self.tick_login(&mut inner);
+        self.tick_poll(&mut inner);
         drop(inner);
         self.log_window();
     }
@@ -450,5 +455,6 @@ impl App {
             state: self.state_of(&inner),
         }));
         self.send_tray(&inner);
+        self.resend_poll(&inner);
     }
 }

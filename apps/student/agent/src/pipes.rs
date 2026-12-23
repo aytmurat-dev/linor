@@ -123,6 +123,7 @@ pub async fn serve_ui(
                     }
                 }
                 UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
+                UiMsg::PollAnswer(answer) => app.poll_answer(answer),
                 _ => {}
             }
         }

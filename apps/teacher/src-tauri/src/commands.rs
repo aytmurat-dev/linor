@@ -7,6 +7,7 @@ use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
+use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
@@ -297,6 +298,61 @@ pub async fn files_collect(
 #[tauri::command]
 pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
     files::open(&documents(&handle)?, &dir)
+}
+
+// ---- questions ----
+
+fn tests(handle: &AppHandle) -> Result<PathBuf> {
+    Ok(documents(handle)?.join("Tests"))
+}
+
+#[tauri::command]
+pub async fn quiz_start(
+    app: AppState<'_>,
+    targets: Targets,
+    quiz: Quiz,
+) -> Result<Vec<ActionResult>> {
+    quiz::start(&app, targets, quiz).await
+}
+
+#[tauri::command]
+pub fn quiz_next(app: AppState) {
+    quiz::next(&app);
+}
+
+#[tauri::command]
+pub fn quiz_stop(app: AppState) {
+    quiz::stop(&app);
+}
+
+#[tauri::command]
+pub fn quiz_close(app: AppState) {
+    quiz::close(&app);
+}
+
+#[tauri::command]
+pub fn quiz_results(app: AppState) -> Result<quiz::Results> {
+    quiz::results(&app)
+}
+
+#[tauri::command]
+pub fn quiz_export(app: AppState, path: PathBuf) -> Result<()> {
+    quiz::export(&app, &path)
+}
+
+#[tauri::command]
+pub fn quiz_list(handle: AppHandle) -> Result<Vec<quiz::QuizFile>> {
+    Ok(quiz::list(&tests(&handle)?))
+}
+
+#[tauri::command]
+pub fn quiz_load(handle: AppHandle, name: String) -> Result<Quiz> {
+    quiz::load(&tests(&handle)?, &name)
+}
+
+#[tauri::command]
+pub fn quiz_save(handle: AppHandle, name: Option<String>, quiz: Quiz) -> Result<String> {
+    quiz::save(&tests(&handle)?, name.as_deref(), &quiz)
 }
 
 // ---- students ----

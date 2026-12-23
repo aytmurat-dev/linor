@@ -269,6 +269,27 @@ pub struct SoundMuteArgs {
     pub on: bool,
 }
 
+/// A question for the class (7.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PollStartArgs {
+    pub poll_id: Uuid,
+    pub question: String,
+    pub options: Vec<String>,
+    pub duration_s: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PollStopArgs {
+    pub poll_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PollAnswer {
+    pub poll_id: Uuid,
+    /// Number of the option, from 0.
+    pub option: u32,
+}
+
 /// The bytes of the file follow in binary frames (7.4.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilesPushArgs {
@@ -528,6 +549,7 @@ pub enum AgentEvent {
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
     AccessRequest(AccessRequest),
+    PollAnswer(PollAnswer),
 }
 
 /// A student asks the teacher to open a site.
@@ -673,6 +695,21 @@ impl SiteOpenArgs {
             return Err("url is too long");
         }
         Ok(())
+    }
+}
+
+impl PollStartArgs {
+    pub fn check(&self) -> ArgCheck {
+        let text = |text: &str, max: usize, name: &'static str| {
+            let blank = text.trim().is_empty();
+            within(&text.chars().count(), 1..=max, name).and(if blank { Err(name) } else { Ok(()) })
+        };
+        text(&self.question, 300, "question")?;
+        within(&self.options.len(), 2..=6, "options")?;
+        self.options
+            .iter()
+            .try_for_each(|o| text(o, 100, "option"))?;
+        within(&self.duration_s, 10..=DURATION_MAX_S, "duration_s")
     }
 }
 
@@ -1012,6 +1049,13 @@ pub enum UiMsg {
     /// An address for the default browser.
     #[serde(rename = "open")]
     Open { url: String },
+    /// Opens the question; `duration_s` is what is left (7.6.1).
+    #[serde(rename = "poll.show")]
+    PollShow(PollStartArgs),
+    #[serde(rename = "poll.stop")]
+    PollStop { poll_id: Uuid },
+    #[serde(rename = "poll.answer")]
+    PollAnswer(PollAnswer),
     /// A program of the policy.
     #[serde(rename = "run")]
     Run { path: String, args: String },
@@ -1062,7 +1106,7 @@ mod tests {
         });
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v, json!({"t":"linor-probe","v":1,"nonce":"00","org":"11"}));
-        let m: UiMsg = serde_json::from_value(json!({"t":"poll.show","x":1})).unwrap();
+        let m: UiMsg = serde_json::from_value(json!({"t":"later","x":1})).unwrap();
         assert_eq!(m, UiMsg::Unknown);
         let v = serde_json::to_value(UiMsg::Tray {
             state: TrayState::Lesson,
@@ -1140,6 +1184,24 @@ mod tests {
         ] {
             assert!(!exe(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn questions() {
+        let poll = |question: usize, options: &[usize], duration_s| {
+            let args = PollStartArgs {
+                poll_id: Uuid::nil(),
+                question: "ў".repeat(question),
+                options: options.iter().map(|n| "ў".repeat(*n)).collect(),
+                duration_s,
+            };
+            args.check().is_ok()
+        };
+        assert!(poll(1, &[1, 1], 10) && poll(300, &[100; 6], 600));
+        assert!(!poll(0, &[1, 1], 10) && !poll(301, &[1, 1], 10));
+        assert!(!poll(1, &[1], 10) && !poll(1, &[1; 7], 10));
+        assert!(!poll(1, &[1, 0], 10) && !poll(1, &[1, 101], 10));
+        assert!(!poll(1, &[1, 1], 9) && !poll(1, &[1, 1], 601));
     }
 
     #[test]

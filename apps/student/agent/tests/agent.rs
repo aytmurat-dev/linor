@@ -2,13 +2,16 @@ mod common;
 
 use common::{claim, code, membership, ok, FakePlatform, TestAgent};
 use linor_agent::app::App;
+use linor_agent::events::Event;
 use linor_agent::run::Agent;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_FAIL_LIMIT, MAX_CONNECTIONS, MEMBERSHIP_FILE,
 };
 use linor_core::crypto::{org_hash, KeyPair};
 use linor_core::doc::Role::{Admin, Teacher};
-use linor_core::proto::{AgentState, ErrCode, HelperMsg, PowerAction, TrayState, UiMsg};
+use linor_core::proto::{
+    AgentState, ErrCode, HelperMsg, PollAnswer, PowerAction, TrayState, UiMsg,
+};
 use linor_core::time::now_ms;
 use linor_net::discovery::DiscoveryClient;
 use linor_net::rpc::RpcError;
@@ -313,6 +316,57 @@ async fn sites_programs_and_the_sound() {
     ok(&rpc, "sound.mute", json!({"on": true})).await;
     drop((helper.recv().await, t));
     a.app.shutdown.send_replace(true);
+}
+
+#[tokio::test]
+async fn one_answer_to_a_question() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    let id = Uuid::new_v4();
+    let ask =
+        |id: Uuid| json!({"poll_id": id, "question": "?", "options": ["a", "b"], "duration_s": 10});
+    assert_eq!(code(&rpc, "poll.start", ask(id)).await, ErrCode::NotOwner);
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    assert_eq!(code(&rpc, "poll.start", ask(id)).await, ErrCode::NotFound);
+    let mut ui = a.app.ui.attach();
+    let mut events = a.app.events.subscribe();
+    let mut bad = ask(id);
+    bad["duration_s"] = json!(5);
+    assert_eq!(code(&rpc, "poll.start", bad).await, ErrCode::BadRequest);
+    ok(&rpc, "poll.start", ask(id)).await;
+    assert!(matches!(ui.recv().await, Some(UiMsg::PollShow(p)) if p.poll_id == id));
+    // A new student UI gets the question with the rest of the time.
+    a.app.resend_ui_state();
+    let again = std::iter::from_fn(|| ui.try_recv().ok()).last();
+    assert!(matches!(again, Some(UiMsg::PollShow(p)) if p.duration_s < 10));
+
+    let answer = |poll_id, option| a.app.poll_answer(PollAnswer { poll_id, option });
+    answer(Uuid::new_v4(), 0);
+    answer(id, 2);
+    answer(id, 1);
+    answer(id, 0);
+    let mut got = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let Event::PollAnswer(answer) = event {
+            got.push(answer.option);
+        }
+    }
+    assert_eq!(got, [1]);
+    a.app.resend_ui_state();
+    let mut rest = std::iter::from_fn(|| ui.try_recv().ok());
+    assert!(!rest.any(|m| matches!(m, UiMsg::PollShow(_))));
+
+    // The end of the lesson closes an open question.
+    let id = Uuid::new_v4();
+    ok(&rpc, "poll.start", ask(id)).await;
+    ok(&rpc, "poll.stop", json!({"poll_id": Uuid::new_v4()})).await;
+    assert!(matches!(ui.recv().await, Some(UiMsg::PollShow(_))));
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    assert_eq!(ui.recv().await, Some(UiMsg::PollStop { poll_id: id }));
+    answer(id, 1);
+    assert!(!matches!(events.try_recv(), Ok(Event::PollAnswer(_))));
+    drop(t);
 }
 
 /// Waits up to `seconds` until the condition holds.

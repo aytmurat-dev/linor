@@ -99,6 +99,8 @@ pub static OPS: &[Op] = &[
     session("app.run", true, AgentState::Active),
     session("app.close", true, AgentState::Active),
     session("sound.mute", true, AgentState::Active),
+    session("poll.start", true, AgentState::Active),
+    session("poll.stop", true, AgentState::Active),
     lan(session("files.push", true, AgentState::Active)),
     lan(session("files.collect", true, AgentState::Active)),
     peer("hello"),

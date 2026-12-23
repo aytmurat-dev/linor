@@ -138,6 +138,8 @@ export interface RoomSnapshot {
   /** Small pictures are switched on. */
   thumbs: boolean;
   demo: DemoInfo | null;
+  /** The question or the test, also when it is over. */
+  quiz: QuizInfo | null;
   /** Speed of all pictures. */
   kbps: number;
   /** The relay of the room answers; null while the internet is off here. */
@@ -409,6 +411,58 @@ export interface LauncherInfo {
   name: string;
 }
 
+/** `correct`: number of the right option, from 0. */
+export interface Question {
+  text: string;
+  options: string[];
+  correct: number | null;
+  duration_s: number;
+}
+
+/** A single question is a test without a title. */
+export interface Quiz {
+  title: string;
+  questions: Question[];
+}
+
+export interface QuizFile {
+  name: string;
+  title: string;
+  count: number;
+}
+
+/** The present question of a test, or the last one when the test is over. */
+export interface QuizInfo {
+  title: string;
+  at: number;
+  count: number;
+  question: Question;
+  ends_ms: number;
+  running: boolean;
+  /** Computers that show the question. */
+  sent: number;
+  /** By the key of the computer. */
+  answers: Partial<Record<string, number>>;
+}
+
+export interface QuizResults {
+  title: string;
+  questions: Question[];
+  rows: { name: string; answers: (number | null)[]; score: number }[];
+}
+
+export const quizStart = (targets: Targets, quiz: Quiz) => invoke<ActionResult[]>("quiz_start", { targets, quiz });
+export const quizNext = () => invoke<void>("quiz_next");
+export const quizStop = () => invoke<void>("quiz_stop");
+/** Forgets the results. */
+export const quizClose = () => invoke<void>("quiz_close");
+export const quizResults = () => invoke<QuizResults>("quiz_results");
+export const quizExport = (path: string) => invoke<void>("quiz_export", { path });
+export const quizList = () => invoke<QuizFile[]>("quiz_list");
+export const quizLoad = (name: string) => invoke<Quiz>("quiz_load", { name });
+/** Returns the new name of the file. */
+export const quizSave = (name: string | null, quiz: Quiz) => invoke<string>("quiz_save", { name, quiz });
+
 export const siteOpen = (targets: Targets, url: string) => invoke<ActionResult[]>("site_open", { targets, url });
 export const launchersGet = (roomId: string) => invoke<LauncherInfo[]>("launchers_get", { roomId });
 export const appRun = (targets: Targets, launcherId: string) =>
@@ -609,7 +663,7 @@ export const chooseRoomTarget = (room: string) =>
   save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });
 
 export const chooseReportTarget = (name: string) =>
-  save({ defaultPath: `${name}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
+  save({ defaultPath: `${name.replace(/[<>:"/\\|?*]/g, "_")}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
 
 export const chooseRuleFile = () => open({});
 export const chooseCsv = () => open({ filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });

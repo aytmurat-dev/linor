@@ -10,8 +10,10 @@ mod state;
 mod tray;
 mod windows;
 
+use linor_core::proto::{PollAnswer, UiMsg};
 use state::{UiInfo, UiState};
-use tauri::{RunEvent, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, WindowEvent};
+use uuid::Uuid;
 
 #[tauri::command]
 fn ui_info(state: tauri::State<UiState>) -> UiInfo {
@@ -26,6 +28,19 @@ fn close_message(window: WebviewWindow, state: tauri::State<UiState>, seq: u32) 
     if let Err(e) = window.destroy() {
         tracing::error!("close: {e}");
     }
+}
+
+/// Async: a window cannot be destroyed inside its own request on the main thread.
+#[tauri::command]
+async fn poll_answer(app: AppHandle, poll_id: Uuid, option: u32) {
+    {
+        let state = app.state::<UiState>();
+        let mut inner = state.lock();
+        if inner.poll.take_if(|p| p.poll_id == poll_id).is_some() {
+            inner.send(UiMsg::PollAnswer(PollAnswer { poll_id, option }));
+        }
+    }
+    windows::update_poll(&app);
 }
 
 fn pipe_name() -> Option<String> {
@@ -44,6 +59,7 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             ui_info,
             close_message,
+            poll_answer,
             demo::demo_open,
             demo::demo_refresh,
             login::login_try,

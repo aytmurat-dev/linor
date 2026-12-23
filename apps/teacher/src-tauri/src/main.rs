@@ -36,6 +36,9 @@ mod pace;
 mod policy;
 #[cfg(test)]
 mod policy_tests;
+mod quiz;
+#[cfg(test)]
+mod quiz_tests;
 mod reports;
 #[cfg(test)]
 mod reports_tests;
@@ -197,6 +200,15 @@ fn main() -> anyhow::Result<()> {
             commands::student_assign,
             commands::student_logout,
             commands::site_open,
+            commands::quiz_start,
+            commands::quiz_next,
+            commands::quiz_stop,
+            commands::quiz_close,
+            commands::quiz_results,
+            commands::quiz_export,
+            commands::quiz_list,
+            commands::quiz_load,
+            commands::quiz_save,
             commands::launchers_get,
             commands::app_run,
             commands::app_close,
