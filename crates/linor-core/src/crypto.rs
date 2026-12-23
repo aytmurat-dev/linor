@@ -1,6 +1,6 @@
 //! Keys, signatures, hashing and symmetric encryption (B.6).
 
-use crate::consts::NONCE_LEN;
+use crate::consts::{NONCE_LEN, PIN_M_KIB, PIN_P, PIN_T, SALT_LEN};
 use crate::error::{Error, Result};
 use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
@@ -184,6 +184,33 @@ pub fn derive_key(password: &[u8], salt: &[u8], m_kib: u32, t: u32, p: u32) -> R
     Ok(out)
 }
 
+/// A PIN is 4 to 6 digits (F.7).
+pub fn valid_pin(pin: &str) -> bool {
+    (4..=6).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Hash of a PIN with the B.6 parameters and a new salt: `(salt, hash)`, both hex.
+pub fn hash_pin(pin: &str) -> Result<(String, String)> {
+    let salt = random_bytes::<SALT_LEN>()?;
+    let hash = derive_key(pin.as_bytes(), &salt, PIN_M_KIB, PIN_T, PIN_P)?;
+    Ok((hex::encode(salt), hex::encode(hash)))
+}
+
+/// The PIN gives this hash; a broken salt or hash never matches.
+pub fn verify_pin(pin: &str, salt_hex: &str, hash_hex: &str) -> bool {
+    let (Ok(salt), Ok(want)) = (hex::decode(salt_hex), hex::decode(hash_hex)) else {
+        return false;
+    };
+    if !valid_pin(pin) || salt.len() != SALT_LEN || want.len() != 32 {
+        return false;
+    }
+    match derive_key(pin.as_bytes(), &salt, PIN_M_KIB, PIN_T, PIN_P) {
+        // Every byte is compared, so the time does not tell where they differ.
+        Ok(got) => got.iter().zip(&want).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0,
+        Err(_) => false,
+    }
+}
+
 /// XChaCha20-Poly1305 encryption with a random nonce. Returns `(nonce, ciphertext)`.
 pub fn seal(key: &[u8; 32], aad: &[u8], plaintext: &[u8]) -> Result<([u8; NONCE_LEN], Vec<u8>)> {
     let nonce = random_bytes::<NONCE_LEN>()?;
@@ -206,6 +233,23 @@ pub fn open(key: &[u8; 32], aad: &[u8], nonce: &[u8; NONCE_LEN], ct: &[u8]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pin_hash_and_check() {
+        assert!(valid_pin("0123") && valid_pin("123456"));
+        for bad in ["123", "1234567", "12a4", "١٢٣٤", ""] {
+            assert!(!valid_pin(bad), "{bad}");
+        }
+        let (salt, hash) = hash_pin("0420").unwrap();
+        assert_eq!((salt.len(), hash.len()), (SALT_LEN * 2, 64));
+        assert!(verify_pin("0420", &salt, &hash));
+        assert!(!verify_pin("0421", &salt, &hash));
+        assert!(!verify_pin("420", &salt, &hash));
+        assert!(!verify_pin("0420", "zz", &hash));
+        assert!(!verify_pin("0420", &salt, &hash[..62]));
+        // A new salt every time.
+        assert_ne!(hash_pin("0420").unwrap().0, salt);
+    }
 
     #[test]
     fn pk_accepts_only_lowercase_hex() {

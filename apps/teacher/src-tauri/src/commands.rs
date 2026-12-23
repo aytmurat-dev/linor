@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
-use crate::students::{ImportResult, StudentInfo};
+use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, scan,
     screens, students, templates, update, view,
@@ -215,6 +215,11 @@ pub fn student_set_active(app: AppState, student_id: Uuid, active: bool) -> Resu
 #[tauri::command]
 pub fn students_import(app: AppState, path: PathBuf) -> Result<ImportResult> {
     students::import_csv(&app, &path)
+}
+
+#[tauri::command]
+pub async fn students_make_pins(app: AppState<'_>, ids: Vec<Uuid>) -> Result<Vec<PinCard>> {
+    blocking(&app, move |app| students::make_pins(app, &ids)).await
 }
 
 // ---- room and lesson ----

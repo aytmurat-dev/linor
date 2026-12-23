@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { PinsModal } from "../components/PinsModal";
 import { useStore } from "../store";
 
 const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
@@ -46,6 +47,8 @@ export function StudentsTab() {
   const [students, setStudents] = useState<api.StudentInfo[]>();
   const [cls, setCls] = useState<string>();
   const [edit, setEdit] = useState<Edit>();
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [cards, setCards] = useState<api.PinCard[]>();
 
   const load = useCallback(() => run(async () => setStudents(await api.studentsList())), [run]);
   useEffect(() => void load(), [load]);
@@ -65,6 +68,21 @@ export function StudentsTab() {
     );
   };
 
+  const picked = shown.filter((s) => chosen.has(s.student_id));
+  const choose = (ids: string[], on: boolean) =>
+    setChosen((old) => {
+      const next = new Set(old);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  const makePins = () =>
+    act(async () => {
+      setCards(await api.studentsMakePins(picked.map((s) => s.student_id)));
+      setChosen(new Set());
+    });
   const importCsv = () =>
     act(async () => {
       const path = await api.chooseCsv();
@@ -98,6 +116,9 @@ export function StudentsTab() {
           <Button kind="secondary" onClick={() => void importCsv()}>
             {t("students.import")}
           </Button>
+          <Button kind="secondary" disabled={picked.length === 0} onClick={() => void makePins()}>
+            {t("students.make_pins", { count: picked.length })}
+          </Button>
           <span className="ml-auto text-muted tabular-nums">
             {t("students.count", { count: shown.length })}
           </span>
@@ -109,6 +130,14 @@ export function StudentsTab() {
           <table className="w-full">
             <thead>
               <tr>
+                <th className={HEAD}>
+                  <input
+                    type="checkbox"
+                    aria-label={t("students.choose_all")}
+                    checked={picked.length === shown.length}
+                    onChange={(e) => choose(shown.map((s) => s.student_id), e.target.checked)}
+                  />
+                </th>
                 <th className={HEAD}>{t("students.name")}</th>
                 <th className={HEAD}>{t("students.class")}</th>
                 <th className={HEAD}>{t("students.pin")}</th>
@@ -119,6 +148,14 @@ export function StudentsTab() {
             <tbody className="divide-y divide-line">
               {shown.map((s) => (
                 <tr key={s.student_id} className={s.active ? "" : "text-muted"}>
+                  <td className={CELL}>
+                    <input
+                      type="checkbox"
+                      aria-label={t("students.choose", { name: s.name })}
+                      checked={chosen.has(s.student_id)}
+                      onChange={(e) => choose([s.student_id], e.target.checked)}
+                    />
+                  </td>
                   <td className={CELL}>{s.name}</td>
                   <td className={CELL}>{s.class}</td>
                   <td className={CELL}>{t(s.has_pin ? "students.pin_yes" : "students.pin_no")}</td>
@@ -140,6 +177,7 @@ export function StudentsTab() {
           </table>
         )}
       </Card>
+      {cards && <PinsModal cards={cards} onClose={() => setCards(undefined)} />}
       {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
     </div>
   );

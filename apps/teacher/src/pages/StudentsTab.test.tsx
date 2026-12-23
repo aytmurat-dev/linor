@@ -67,3 +67,30 @@ test("imports a CSV file", async () => {
   );
   expect(invoke).toHaveBeenCalledWith("students_import", { path: "C:\\s.csv" });
 });
+
+test("PINs for the chosen students are shown once", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(
+      command === "students_make_pins"
+        ? [{ name: "Vali", class: "5-B", pin: "0420" }]
+        : command === "students_list"
+          ? [ali, vali]
+          : null,
+    ),
+  );
+  render(<StudentsTab />);
+  const make = await screen.findByRole("button", { name: "PIN yaratish (0)" });
+  expect(make).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Tanlash: Vali" }));
+  fireEvent.click(screen.getByRole("button", { name: "PIN yaratish (1)" }));
+  const dialog = await screen.findByRole("dialog", { name: "Yangi PIN'lar" });
+  expect(within(dialog).getByText("0420")).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("students_make_pins", { ids: ["s2"] });
+  // The sheet for the printer is outside of the window.
+  expect(document.querySelector(".print-only")?.textContent).toContain("0420");
+  fireEvent.click(within(dialog).getByRole("button", { name: "OK" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(document.querySelector(".print-only")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Hammasini tanlash" }));
+  expect(screen.getByRole("button", { name: "PIN yaratish (2)" })).toBeEnabled();
+});

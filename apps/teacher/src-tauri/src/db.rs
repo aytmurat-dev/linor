@@ -931,6 +931,14 @@ impl Db {
         )
     }
 
+    pub fn set_student_pin(&self, id: Uuid, salt: &str, hash: &str) -> Result<()> {
+        self.change_student(
+            "UPDATE students SET pin_salt = ?2, pin_hash = ?3 WHERE student_id = ?1",
+            id,
+            &[&salt, &hash],
+        )
+    }
+
     // ---- logs of the computers ----
 
     pub fn last_log_id(&self, pk: &Pk) -> Result<i64> {

@@ -1,1 +1,14 @@
 @import "@linor/ui-kit/styles.css";
+
+/* Only the sheet made for printing goes to paper (7.1.4). */
+.print-only {
+  display: none;
+}
+@media print {
+  body > *:not(.print-only) {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+}

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::db::StudentRow;
 use crate::error::{AppError, Result};
 use crate::org::{class_name, student_name};
+use linor_core::crypto::{hash_pin, random_bytes};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
@@ -55,6 +56,47 @@ pub fn set_active(app: &App, id: Uuid, active: bool) -> Result<()> {
     app.admin.key()?;
     app.db.set_student_active(id, active)?;
     app.db.mark_changed()
+}
+
+// ---- PIN (7.1.4) ----
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PinCard {
+    pub name: String,
+    pub class: String,
+    pub pin: String,
+}
+
+/// Four random digits, every value equally likely.
+fn new_pin() -> Result<String> {
+    loop {
+        let n = u16::from_le_bytes(random_bytes::<2>()?);
+        // 60000 is a multiple of 10000.
+        if n < 60_000 {
+            return Ok(format!("{:04}", n % 10_000));
+        }
+    }
+}
+
+/// New PINs for these students. Only their hashes are stored: the cards are shown once.
+pub fn make_pins(app: &App, ids: &[Uuid]) -> Result<Vec<PinCard>> {
+    app.admin.key()?;
+    let students = app.db.students()?;
+    let mut cards = Vec::new();
+    for s in students.into_iter().filter(|s| ids.contains(&s.student_id)) {
+        let pin = new_pin()?;
+        let (salt, hash) = hash_pin(&pin)?;
+        app.db.set_student_pin(s.student_id, &salt, &hash)?;
+        cards.push(PinCard {
+            name: s.name,
+            class: s.class,
+            pin,
+        });
+    }
+    if !cards.is_empty() {
+        app.db.mark_changed()?;
+    }
+    Ok(cards)
 }
 
 // ---- CSV import (7.1.3) ----
@@ -186,6 +228,27 @@ mod tests {
         app.admin.lock();
         assert_eq!(list(&app).unwrap_err().code, "admin_locked");
         assert_eq!(add(&app, "A", "B").unwrap_err().code, "admin_locked");
+    }
+
+    #[test]
+    fn pins_are_shown_once_and_stored_as_hashes() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "password1").unwrap();
+        let a = add(&app, "Ali", "5-A").unwrap();
+        add(&app, "Vali", "5-A").unwrap();
+        let cards = make_pins(&app, &[a, Uuid::new_v4()]).unwrap();
+        assert_eq!(cards.len(), 1);
+        let card = &cards[0];
+        assert_eq!((card.name.as_str(), card.pin.len()), ("Ali", 4));
+        assert!(card.pin.bytes().all(|b| b.is_ascii_digit()));
+        let rows = app.db.students().unwrap();
+        let (salt, hash) = rows[0].pin.clone().unwrap();
+        assert!(linor_core::crypto::verify_pin(&card.pin, &salt, &hash));
+        assert!(rows[1].pin.is_none());
+        assert!(list(&app).unwrap()[0].has_pin);
+        let pins: HashSet<String> = (0..200).map(|_| new_pin().unwrap()).collect();
+        assert!(pins.len() > 150);
     }
 
     fn v(rows: &[&[&str]]) -> Vec<Vec<String>> {
