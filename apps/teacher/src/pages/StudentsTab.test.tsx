@@ -94,3 +94,13 @@ test("PINs for the chosen students are shown once", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "Hammasini tanlash" }));
   expect(screen.getByRole("button", { name: "PIN yaratish (2)" })).toBeEnabled();
 });
+
+test("publishes the roster", async () => {
+  const { useStore } = await import("../store");
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === "roster_publish" ? 3 : command === "students_list" ? [ali] : null),
+  );
+  render(<StudentsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ro'yxatni nashr qilish" }));
+  await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/№3/));
+});

@@ -104,6 +104,10 @@ pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
 pub const M_UPDATE_BAD: &str = "update_rolled_back";
 const M_SCHEMA: &str = "schema_version";
+/// Serial of the last roster of this application (F.9).
+pub const M_ROSTER_SERIAL: &str = "roster_serial";
+/// The last signed roster, JSON (7.1.5).
+pub const M_ROSTER_DOC: &str = "roster_doc";
 
 pub const PENDING: &str = "pending";
 pub const ACTIVE: &str = "active";
@@ -937,6 +941,20 @@ impl Db {
             id,
             &[&salt, &hash],
         )
+    }
+
+    /// `(class, agent_pk, student_id)` rows.
+    pub fn seats(&self) -> Result<Vec<(String, Pk, Uuid)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT class, agent_pk, student_id FROM seats")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                text(row, 1, |s| Pk::new(s))?,
+                text(row, 2, Uuid::parse_str)?,
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     // ---- logs of the computers ----

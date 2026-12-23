@@ -529,6 +529,8 @@
   "rooms.rename": "Nomini o'zgartirish",
   "rooms.save_package": "Xona paketini saqlash",
   "rooms.title": "Xonalar",
+  "roster.publish": "Ro'yxatni nashr qilish",
+  "roster.published": "Ro'yxat nashr qilindi (№{{serial}}). U 30 soniya ichida kompyuterlarga yuboriladi.",
   "settings.demo_mbps": "Namoyish tezligi chegarasi (Mbit/s)",
   "settings.demo_mbps_hint": "Bo'sh bo'lsa: kabelda 40, simsiz tarmoqda 15. Keyingi namoyishdan boshlab ishlaydi.",
   "settings.demo_mbps_wrong": "1 dan 1000 gacha butun son kiriting.",

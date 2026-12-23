@@ -402,6 +402,7 @@ export interface PinCard {
 }
 
 export const studentsMakePins = (ids: string[]) => invoke<PinCard[]>("students_make_pins", { ids });
+export const rosterPublish = () => invoke<number>("roster_publish");
 export const studentsImport = (path: string) => invoke<ImportResult>("students_import", { path });
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });

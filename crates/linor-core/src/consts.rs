@@ -231,6 +231,8 @@ pub const REVOKED_DOC_MAX: usize = 2_000;
 pub const REVOKED_SET_MAX: usize = 5_000;
 pub const SERIAL_MAX: u64 = 9_007_199_254_740_991;
 pub const SERIAL_JUMP_MAX: u64 = 1_000;
+/// Students in one roster (F.7).
+pub const ROSTER_MAX: usize = 2000;
 pub const SERIAL_FIRST_MAX: u64 = 1_000_000;
 
 // F.1, F.2 policy limits

@@ -39,6 +39,7 @@ mod reports_tests;
 #[cfg(test)]
 mod room_tests;
 mod rooms;
+mod roster;
 mod scan;
 mod screens;
 #[cfg(test)]
@@ -191,6 +192,7 @@ fn main() -> anyhow::Result<()> {
             commands::student_set_active,
             commands::students_import,
             commands::students_make_pins,
+            commands::roster_publish,
             commands::thumbs_visible,
             commands::update_load_package,
             commands::update_status,

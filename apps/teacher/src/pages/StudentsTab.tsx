@@ -83,6 +83,11 @@ export function StudentsTab() {
       setCards(await api.studentsMakePins(picked.map((s) => s.student_id)));
       setChosen(new Set());
     });
+  const publish = () =>
+    act(async () => {
+      const serial = await api.rosterPublish();
+      notify(t("roster.published", { serial }));
+    });
   const importCsv = () =>
     act(async () => {
       const path = await api.chooseCsv();
@@ -118,6 +123,9 @@ export function StudentsTab() {
           </Button>
           <Button kind="secondary" disabled={picked.length === 0} onClick={() => void makePins()}>
             {t("students.make_pins", { count: picked.length })}
+          </Button>
+          <Button kind="secondary" onClick={() => void publish()}>
+            {t("roster.publish")}
           </Button>
           <span className="ml-auto text-muted tabular-nums">
             {t("students.count", { count: shown.length })}

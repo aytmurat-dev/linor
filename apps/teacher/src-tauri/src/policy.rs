@@ -34,7 +34,7 @@ const QUEUE_EVERY: Duration = Duration::from_secs(30);
 const IMPORT_MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Room for the other fields of the `policy.put` request.
-const REQUEST_EXTRA: usize = 1024;
+pub const REQUEST_EXTRA: usize = 1024;
 
 /// Refusal of a document signed by a deputy administrator (D.8). It comes as the text of `bad_request`.
 const SERIAL_JUMP: &str = "serial_jump";

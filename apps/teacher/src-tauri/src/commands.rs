@@ -10,8 +10,8 @@ use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, scan,
-    screens, students, templates, update, view,
+    agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, roster,
+    scan, screens, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -220,6 +220,11 @@ pub fn students_import(app: AppState, path: PathBuf) -> Result<ImportResult> {
 #[tauri::command]
 pub async fn students_make_pins(app: AppState<'_>, ids: Vec<Uuid>) -> Result<Vec<PinCard>> {
     blocking(&app, move |app| students::make_pins(app, &ids)).await
+}
+
+#[tauri::command]
+pub fn roster_publish(app: AppState) -> Result<u64> {
+    roster::publish(&app)
 }
 
 // ---- room and lesson ----

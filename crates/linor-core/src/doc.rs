@@ -8,6 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use thiserror::Error;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -203,6 +204,31 @@ pub struct RevocationsDoc {
     pub issued_ms: i64,
     #[ts(type = "Array<string>")]
     pub revoked: Vec<Uuid>,
+}
+
+/// Students of the organization (F.7), signed by an administrator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterDoc {
+    pub serial: u64,
+    pub issued_ms: i64,
+    pub students: Vec<RosterStudent>,
+    /// Class, then computer, then the student who sits there.
+    pub seats: BTreeMap<String, BTreeMap<Pk, Uuid>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterStudent {
+    pub id: Uuid,
+    pub name: String,
+    pub class: String,
+    pub pin: Option<RosterPin>,
+}
+
+/// Salt and Argon2id hash of a PIN, hex (B.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterPin {
+    pub salt: String,
+    pub hash: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
