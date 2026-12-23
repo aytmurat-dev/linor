@@ -30,6 +30,7 @@ pub fn run(root: &Path) -> Result<()> {
         proto::Discovery,
         proto::HelperMsg,
         proto::UiMsg,
+        proto::ListPutArgs,
         proto::NmhMsg,
         proto::ErrCode,
         proto::AgentState,

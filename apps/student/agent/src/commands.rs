@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard", "screen"];
+const CAPS: &[&str] = &["lock", "guard", "screen", "ext"];
 
 #[derive(Debug)]
 pub struct CmdError {

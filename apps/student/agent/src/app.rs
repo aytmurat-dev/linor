@@ -14,7 +14,8 @@ use crate::state::{agent_state, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS,
-    LESSON_TTL_MS, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK, REVOKED_CHECK_MS,
+    LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK,
+    REVOKED_CHECK_MS, STATE_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
@@ -127,6 +128,8 @@ pub struct App {
     /// Base policy and the rules built from it.
     pub guard: Guard,
     pub dns: Dns,
+    /// Held while a list is received.
+    pub(crate) lists: tokio::sync::Mutex<()>,
     /// Asks for an early `ensure_state`.
     pub ensure: Notify,
     /// Asks for an empty DNS cache of Windows.
@@ -169,6 +172,7 @@ impl App {
             .room
             .as_ref()
             .and_then(|r| url_host(r.relay_url.as_deref()?));
+        let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
             cfg,
             identity: loaded.identity,
@@ -182,7 +186,8 @@ impl App {
             started: Instant::now(),
             clock,
             revocations: watch::Sender::new(Arc::new(loaded.revocations)),
-            guard: Guard::new(loaded.policy, loaded.layer, relay_host),
+            guard: Guard::new(loaded.policy, loaded.layer, relay_host, lists_dir),
+            lists: tokio::sync::Mutex::default(),
             dns: Dns::default(),
             ensure: Notify::new(),
             flush: Notify::new(),

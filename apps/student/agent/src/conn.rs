@@ -4,6 +4,7 @@ use crate::app::{lock, App};
 use crate::commands::{check_caller, dispatch, hello_data, CmdError};
 use crate::demo;
 use crate::events;
+use crate::lists;
 use crate::ops::Via;
 use crate::screen;
 use crate::update;
@@ -280,6 +281,11 @@ async fn answer(
             return;
         }
         Some(Err(e)) => Err(e),
+        None if op == "lists.put" => {
+            let result = lists::put(&app, &ctx, req.args, &mut recv).await;
+            let _ = recv.stop(0u32.into());
+            result
+        }
         None if op == "demo.frames" => {
             let result = demo::frames(&app, &ctx, req.args, &mut recv).await;
             let _ = recv.stop(0u32.into());

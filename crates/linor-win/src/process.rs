@@ -189,6 +189,29 @@ fn kill_pid(pid: u32) -> Result<()> {
     unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
 }
 
+/// Programs of one session with their file names.
+pub fn session_programs(session: u32) -> Result<Vec<Process>> {
+    let mut list = list_processes()?;
+    list.retain(|p| session_of(p.pid).is_ok_and(|s| s == session));
+    Ok(list)
+}
+
+/// Terminates the process if its file still has this name: the number may already belong to
+/// another process.
+pub fn kill_named(pid: u32, name: &str) -> Result<()> {
+    let process = open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)?;
+    // The open handle keeps the number from being used again.
+    let path = process_exe_path(pid)?;
+    let same = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
+    if !same {
+        return Ok(());
+    }
+    // SAFETY: the handle was opened with terminate rights.
+    unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
+}
+
 /// Terminates the programs called `names` whose files are inside `dir`. Returns their count.
 pub fn stop_programs_in(dir: &Path, names: &[&str]) -> Result<usize> {
     let prefix = dir.to_string_lossy().to_lowercase() + "\\";
@@ -237,5 +260,9 @@ mod tests {
         is_elevated().unwrap();
         session_of(pid).unwrap();
         assert!(process_exe_path(0xFFFF_FFF0).is_err());
+        let session = session_programs(session_of(pid).unwrap()).unwrap();
+        assert!(session.iter().any(|p| p.pid == pid));
+        // Another name: this test goes on.
+        kill_named(pid, "other.exe").unwrap();
     }
 }

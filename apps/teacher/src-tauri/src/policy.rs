@@ -9,6 +9,7 @@ use crate::link::open;
 use linor_core::consts::{ALPN_ADMIN, MAX_JSON_FRAME, ORG_KEY_FILE, POLICY_MAX_RULES, SERIAL_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::lists::parse_rules;
 use linor_core::permit::check_stored_admin_signed;
 use linor_core::policy::base::PolicySettings;
 use linor_core::policy::{normalize_rule, BasePolicy, Rule};
@@ -77,28 +78,11 @@ pub struct Imported {
     pub bad: usize,
 }
 
-/// `0.0.0.0 <domain>` or `127.0.0.1 <domain>`, also with a comment behind it.
-fn hosts_line(line: &str) -> Option<&str> {
-    let mut words = line.split_whitespace();
-    if !["0.0.0.0", "127.0.0.1"].contains(&words.next()?) {
-        return None;
-    }
-    let domain = words.next()?;
-    words
-        .next()
-        .is_none_or(|w| w.starts_with('#'))
-        .then_some(domain)
-}
-
 fn import(text: &str, list: List, existing: &[String]) -> Result<Imported> {
     let mut known: HashSet<String> = existing.iter().cloned().collect();
     let mut done = Imported::default();
-    for line in text.trim_start_matches('\u{feff}').lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with(['#', '!']) {
-            continue;
-        }
-        match normalize_rule(hosts_line(line).unwrap_or(line)) {
+    for rule in parse_rules(text) {
+        match rule {
             // Rules of the allow list have no path (F.1).
             Ok(rule) if list != List::Allow || !rule.is_path() => {
                 let rule = Rule::to_string(&rule);

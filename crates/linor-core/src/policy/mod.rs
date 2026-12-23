@@ -8,6 +8,7 @@ pub mod matcher;
 pub mod rule;
 pub mod safesearch;
 
+use crate::consts::PROTECTED_EXE;
 pub use base::BasePolicy;
 pub use decide::{Action, Decision, Engine};
 pub use effective::{effective, effective_path_rules, Effective};
@@ -29,15 +30,18 @@ fn ensure(ok: bool, field: &'static str) -> Result<(), InvalidField> {
 }
 
 /// `^[a-z0-9_]{1,32}$`
-fn valid_category(name: &str) -> bool {
+pub fn valid_category(name: &str) -> bool {
     (1..=32).contains(&name.len())
         && name
             .bytes()
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
-/// `^[a-z0-9._-]{1,64}\.exe$`
+/// `^[a-z0-9._-]{1,64}\.exe$`, and not a program that Windows or Linor needs (5.6.3).
 fn valid_exe(name: &str) -> bool {
+    if name.starts_with("linor-") || PROTECTED_EXE.contains(&name) {
+        return false;
+    }
     name.strip_suffix(".exe").is_some_and(|stem| {
         (1..=64).contains(&stem.len())
             && stem

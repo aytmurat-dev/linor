@@ -5,6 +5,7 @@ use crate::proc::{ps_quote, run_powershell};
 use linor_core::consts::{
     FW_DISCOVERY, FW_LAN, LAN_RANGES, PORT_DISCOVERY, PORT_LAN, REG_KEY, REG_LAN_RANGES,
 };
+use linor_core::hardening::BlockRule;
 use linor_core::net::valid_cidr;
 use std::time::Duration;
 
@@ -44,6 +45,41 @@ pub fn ensure_lan_rules() -> Result<()> {
     run_powershell(&script(&lan_ranges()), TIMEOUT).map(|_| ())
 }
 
+fn block_script(rules: &[BlockRule]) -> String {
+    let mut out = String::new();
+    for rule in rules {
+        let name = ps_quote(rule.name);
+        let local: Vec<String> = rule.local_ports.iter().map(|p| ps_quote(p)).collect();
+        let local = if local.is_empty() {
+            "'Any'".into()
+        } else {
+            local.join(", ")
+        };
+        out.push_str(&format!(
+            "$p = @{{ Direction='Outbound'; Action='Block'; Protocol='{}'; RemotePort={}; \
+             LocalPort=@({local}); Profile='Any'; Enabled='True' }}\n\
+             if (Get-NetFirewallRule -Name {name} -ErrorAction SilentlyContinue) \
+             {{ Set-NetFirewallRule -Name {name} @p }} \
+             else {{ New-NetFirewallRule -Name {name} -DisplayName {name} @p | Out-Null }}\n",
+            rule.protocol, rule.remote_port
+        ));
+    }
+    out
+}
+
+/// Creates or repairs the blocking rules and deletes the others of `known` (5.7).
+pub fn ensure_block_rules(rules: &[BlockRule], known: &[&str]) -> Result<()> {
+    let wanted = |name: &&&str| rules.iter().any(|r| r.name == **name);
+    let old: Vec<&str> = known.iter().filter(|n| !wanted(n)).copied().collect();
+    if !rules.is_empty() {
+        run_powershell(&block_script(rules), TIMEOUT)?;
+    }
+    if !old.is_empty() {
+        remove_rules(&old)?;
+    }
+    Ok(())
+}
+
 /// One failed rule does not keep the others; the failure is reported at the end.
 fn remove_script(names: &[&str]) -> String {
     let names: Vec<String> = names.iter().map(|n| ps_quote(n)).collect();
@@ -66,6 +102,7 @@ pub fn remove_rules(names: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use linor_core::hardening::desired_block_rules;
 
     #[test]
     fn script_has_both_rules() {
@@ -73,6 +110,14 @@ mod tests {
         assert!(s.contains("@('10.0.0.0/8', 'fe80::/10')"));
         assert!(s.contains("'Linor LAN'") && s.contains("LocalPort=47801"));
         assert!(s.contains("'Linor Discovery'") && s.contains("LocalPort=47802"));
+    }
+
+    #[test]
+    fn blocking_rules() {
+        let s = block_script(&desired_block_rules(true, true));
+        assert_eq!(s.matches("New-NetFirewallRule").count(), 4);
+        assert!(s.contains("Protocol='UDP'; RemotePort=853; LocalPort=@('Any')"));
+        assert!(s.contains("RemotePort=53; LocalPort=@('1-52999', '53016-65535')"));
     }
 
     #[test]

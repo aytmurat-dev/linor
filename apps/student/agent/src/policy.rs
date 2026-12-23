@@ -3,12 +3,15 @@
 use crate::app::{lock, App};
 use crate::commands::{blocking, data, parse, CmdError, Reply};
 use crate::dns::system::store_fail_mode;
+use crate::lists;
 use crate::state::{load_or_mark_bad, state_file};
 use anyhow::{bail, Result};
 use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{check_serial, DocKind, RevocationsDoc, RoomDoc, SerialError, SignedDoc};
 use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
+use linor_core::policy::base::CategoryLevel;
+use linor_core::policy::decide::CategoryLists;
 use linor_core::policy::{BasePolicy, Engine, StoredLayer};
 use linor_core::proto::{
     DocArgs, ErrCode, PolicyGetData, RevocationsGetArgs, RevocationsGetData, SerialData,
@@ -16,7 +19,8 @@ use linor_core::proto::{
 use linor_core::state::{atomic_write, read_json_opt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard};
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -32,12 +36,17 @@ struct Current {
     policy: Option<Arc<ActivePolicy>>,
     layer: Option<Arc<StoredLayer>>,
     engine: Option<Arc<Engine>>,
+    /// Loaded lists of the categories that the policy uses.
+    lists: CategoryLists,
+    /// Categories without a file; each is reported once.
+    missing: BTreeSet<String>,
 }
 
 /// The rules in force. Readers copy an `Arc`, so a change hardly ever waits for them.
 pub struct Guard {
     current: RwLock<Current>,
     relay_host: Option<String>,
+    lists_dir: PathBuf,
     /// Serial of the policy, for those who wait for a change.
     serials: watch::Sender<Option<u64>>,
     /// Grows by one with every new engine.
@@ -51,11 +60,13 @@ impl Guard {
         policy: Option<ActivePolicy>,
         layer: Option<StoredLayer>,
         relay_host: Option<String>,
+        lists_dir: PathBuf,
     ) -> Self {
         let serial = policy.as_ref().map(|p| p.base.serial);
         let guard = Self {
             current: RwLock::default(),
             relay_host,
+            lists_dir,
             serials: watch::Sender::new(serial),
             versions: watch::Sender::new(0),
             write: Mutex::new(()),
@@ -73,16 +84,53 @@ impl Guard {
 
     /// Changes the inputs and builds the engine again in one step.
     fn change(&self, set: impl FnOnce(&mut Current)) {
-        let mut current = self.current.write().unwrap_or_else(PoisonError::into_inner);
-        set(&mut current);
+        let mut guard = self.current.write().unwrap_or_else(PoisonError::into_inner);
+        let current = &mut *guard;
+        set(current);
+        self.load_lists(current);
         let layer = current.layer.as_ref().map(|l| &l.layer);
         let build = |p: &Arc<ActivePolicy>| {
-            Arc::new(Engine::build(&p.base, layer, self.relay_host.as_deref()))
+            let relay = self.relay_host.as_deref();
+            let engine = Engine::with_categories(&p.base, layer, relay, &current.lists);
+            Arc::new(engine)
         };
         let engine = current.policy.as_ref().map(build);
         current.engine = engine;
-        drop(current);
+        drop(guard);
         self.versions.send_modify(|v| *v = v.wrapping_add(1));
+    }
+
+    /// Keeps the lists that the policy uses in memory, and only those. A category without a
+    /// usable file counts as empty (5.4.5).
+    fn load_lists(&self, current: &mut Current) {
+        let levels = current.policy.as_ref();
+        let levels = levels.map(|p| p.base.settings.guard.categories.clone());
+        let mut wanted = levels.unwrap_or_default();
+        wanted.retain(|_, level| *level != CategoryLevel::Off);
+        current.lists.retain(|name, _| wanted.contains_key(name));
+        for name in wanted.into_keys() {
+            if current.lists.contains_key(&name) {
+                continue;
+            }
+            match lists::load(&self.lists_dir, &name) {
+                Ok(list) => {
+                    current.missing.remove(&name);
+                    current.lists.insert(name, list);
+                }
+                Err(e) => {
+                    if current.missing.insert(name.clone()) {
+                        tracing::warn!("list of {name}: {e:#}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The file of a list is new.
+    pub(crate) fn list_changed(&self, name: &str) {
+        self.change(|c| {
+            c.lists.remove(name);
+        });
     }
 
     /// Changes together with the engine.

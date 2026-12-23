@@ -48,7 +48,7 @@ jobs:
           path: |
             dist/student/*.exe
             dist/teacher/*.exe
-          key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'xtask/src/package.rs', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
+          key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'lists/**', 'xtask/src/package.rs', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
       # Compiled libraries of the release build, which takes half an hour without them.
       - uses: actions/cache/restore@v4
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
@@ -81,6 +81,13 @@ jobs:
         run: |
           cargo build -q -p xtask
           ./scripts/windows-smoke.ps1
+      # Answers to the open questions of the plan; it does not fail the run.
+      - name: Measurements
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: powershell
+        run: ./scripts/windows-measure.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

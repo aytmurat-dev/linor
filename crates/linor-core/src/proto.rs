@@ -311,6 +311,18 @@ pub struct SerialData {
     pub serial: u64,
 }
 
+/// `lists.put`; the bytes of the `.fst` file follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ListPutArgs {
+    pub name: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub sha256: String,
+    /// Number of domains.
+    #[ts(type = "number")]
+    pub count: u64,
+}
+
 /// `update.put`; the bytes of the package follow.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct UpdatePutArgs {

@@ -1,6 +1,7 @@
 //! Starts the network part and the periodic tasks, and stops them.
 
 use crate::app::App;
+use crate::apps::guard_loop;
 use crate::conn::{handle, revoked_loop, Connections};
 use crate::dns::dns_loop;
 use crate::dns::system::dns_guard_loop;
@@ -124,6 +125,7 @@ impl Local {
         tasks.spawn(clean_later(app.clone()));
         tasks.spawn(dns_loop(app.clone()));
         tasks.spawn(dns_guard_loop(app.clone()));
+        tasks.spawn(guard_loop(app.clone()));
         Self {
             tasks,
             focus_keys: tokio::spawn(focus_keys_loop(app.clone())),

@@ -1,7 +1,8 @@
 //! Table of decisions (F.4). `categories` and `relay` are given only where a case needs them.
 
+use linor_core::lists::{build_fst, CategoryList};
 use linor_core::policy::decide::CategoryLists;
-use linor_core::policy::{Action, BasePolicy, DomainSet, Engine, Layer};
+use linor_core::policy::{Action, BasePolicy, Engine, Layer};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -42,8 +43,8 @@ fn policy_decide_cases() {
             .categories
             .iter()
             .map(|(category, hosts)| {
-                let set = DomainSet::from_names(hosts.iter().map(String::as_str));
-                (category.clone(), set)
+                let bytes = build_fst(hosts.clone()).unwrap();
+                (category.clone(), CategoryList::from_bytes(bytes).unwrap())
             })
             .collect();
         let engine =

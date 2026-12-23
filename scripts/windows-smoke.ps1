@@ -408,6 +408,45 @@ Check 'encrypted DNS of the browsers is off' {
     (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').DnsOverHttpsMode -eq 'off' -and
     (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS').Enabled -eq 0
 }
+Check 'private windows, guests and the proxy settings are closed' {
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome').IncognitoModeAvailability -eq 1 -and
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').InPrivateModeAvailability -eq 1 -and
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').BrowserGuestModeEnabled -eq 0 -and
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings').ProxySettingsPerUser -eq 0
+}
+Check 'DNS over TLS is blocked in the firewall' {
+    $t = Wait-For { @(Get-NetFirewallRule -Name 'Linor Block DoT*' -ErrorAction SilentlyContinue).Count -eq 2 } 60
+    $null -ne $t -and -not (Test-NetConnection 1.1.1.1 -Port 853 -InformationLevel Quiet -WarningAction SilentlyContinue)
+}
+# fw_dns_trick_ok (Stage 0.7, point 9); only measured here.
+foreach ($protocol in 'UDP', 'TCP') {
+    New-NetFirewallRule -Name "Linor Trial $protocol" -DisplayName "Linor Trial $protocol" -Direction Outbound -Action Block `
+        -Protocol $protocol -RemotePort 53 -LocalPort @('1-52999', '53016-65535') | Out-Null
+}
+$ask = { param([string]$Name, [hashtable]$More) try { [bool](Resolve-DnsName $Name -Type A -DnsOnly -QuickTimeout -ErrorAction Stop @More) } catch { $false } }
+$proxied = & $ask "a$(Get-Random).github.io" @{}
+$local = & $ask 'github.com' @{ Server = '127.0.0.1' }
+$direct = & $ask 'github.com' @{ Server = '8.8.8.8' }
+$directTcp = & $ask 'github.com' @{ Server = '8.8.8.8'; TcpOnly = $true }
+Remove-NetFirewallRule -Name 'Linor Trial *'
+$free = & $ask 'github.com' @{ Server = '8.8.8.8' }
+Write-Host "MEASURE fw_dns_trick: through the proxy $proxied, 127.0.0.1 $local, 8.8.8.8 udp $direct tcp $directTcp, 8.8.8.8 without the rules $free"
+Check 'a forbidden program is closed' {
+    $null = Put-Policy 2 '{"guard":{"block":["example.com"]},"apps":{"deny_exe":["notepad.exe"]}}'
+    $note = Start-Process notepad.exe -PassThru
+    $t = Wait-For { $note.HasExited } 6
+    Write-Host "      $t s"
+    $null -ne $t -and (Call 'log.pull' '{"after_id":0,"limit":5000}') -match 'app_block'
+}
+Check 'a category list blocks its sites' {
+    [IO.File]::WriteAllText("$work\list.txt", "wikipedia.org`n||poki.com^`n")
+    Run $xtask @('build-lists', '--in', "$work\list.txt", '--out', "$work\list.fst") | Write-Host
+    $r = Run $xtask @('dev', 'put-list', '--org', $org, '--addr', '127.0.0.1:47801', '--agent', $script:pk, '--name', 'trial', '--file', "$work\list.fst")
+    Write-Host $r
+    $null = Put-Policy 3 '{"guard":{"block":["example.com"],"categories":{"trial":"hard"}}}'
+    $null -ne (Wait-For { "$(Resolve 'www.wikipedia.org')" -eq '0.0.0.0' } 15)
+}
+$null = Put-Policy 4 '{"guard":{"block":["example.com"]}}'
 Check 'watchdog task exists and runs as SYSTEM' { (Get-ScheduledTask 'LinorWatchdog').Principal.UserId -eq 'SYSTEM' }
 
 $launcher = "$install\linor-launcher.exe"
@@ -417,7 +456,7 @@ Check 'fail_mode closed: the watchdog starts the service and leaves the DNS alon
     (Get-Service LinorAgent).Status -eq 'Running' -and (Test-Proxied)
 }
 $t = Wait-For { (Call 'status.get') -match 'status.get:' } 30
-Check 'policy with fail_mode open' { Put-Policy 2 '{"guard":{"block":["example.com"],"fail_mode":"open"}}' }
+Check 'policy with fail_mode open' { Put-Policy 5 '{"guard":{"block":["example.com"],"fail_mode":"open"}}' }
 Set-Service LinorAgent -StartupType Disabled
 Stop-Service LinorAgent
 Run $launcher @('watchdog') | Write-Host
@@ -482,6 +521,8 @@ Check 'removal leaves no service, program, data or rule' {
 Check "removal restores the DNS ($(Get-Dns 'IPv4'))" { (Get-Dns 'IPv4') -eq $script:dnsBefore }
 Check 'removal leaves no task and no browser policy' {
     -not (Get-ScheduledTask 'LinorWatchdog' -ErrorAction SilentlyContinue) -and
+    -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue) -and
+    -not (Test-Path 'HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts\uz.linor.guard') -and
     -not (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DnsOverHttpsMode'] })
 }
 Write-Host "failed checks: $script:failed"

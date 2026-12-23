@@ -1499,6 +1499,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fst"
+version = "0.4.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ab85b9b05e3978cc9a9cf8fea7f01b494e1a09ed3037e16ba39edc7a29eb61a"
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2775,6 +2781,7 @@ dependencies = [
  "base64 0.23.1",
  "chacha20poly1305",
  "ed25519-dalek",
+ "fst",
  "hex",
  "idna",
  "rand",

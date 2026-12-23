@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod app;
+pub mod apps;
 pub mod commands;
 pub mod conn;
 pub mod demo;
@@ -12,6 +13,7 @@ pub mod events;
 pub mod freeze;
 pub mod layer;
 pub mod lesson;
+pub mod lists;
 pub mod nmh;
 pub mod ops;
 pub mod pipes;

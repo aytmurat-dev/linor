@@ -10,6 +10,7 @@ mod version;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
+use linor_core::lists::{build_fst, parse_domain_list, CategoryList};
 use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
@@ -40,8 +41,13 @@ enum Cmd {
         #[arg(long)]
         out: PathBuf,
     },
-    /// Build .fst files from domain lists.
-    BuildLists,
+    /// Build a .fst file from a domain list.
+    BuildLists {
+        #[arg(long = "in")]
+        input: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Set the version everywhere.
     SetVersion { version: String },
     /// Generate uz-Cyrl.json from uz-Latn.json.
@@ -59,6 +65,16 @@ fn repo_root() -> Result<PathBuf> {
         .context("repository root")
 }
 
+fn build_list(input: &Path, out: &Path) -> Result<()> {
+    let text = std::fs::read(input).with_context(|| input.display().to_string())?;
+    let list = parse_domain_list(&String::from_utf8_lossy(&text));
+    let bytes = build_fst(list.domains)?;
+    std::fs::write(out, &bytes).with_context(|| out.display().to_string())?;
+    let count = CategoryList::from_bytes(bytes)?.len();
+    println!("{}: {count} domains, {} bad lines", out.display(), list.bad);
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let root = repo_root()?;
     match Cli::parse().cmd {
@@ -72,6 +88,7 @@ fn main() -> Result<()> {
         } => update::package(&root, &key, crash_on_start),
         Cmd::ReleaseKeygen { out } => update::keygen(&root, &out),
         Cmd::SetVersion { version } => version::set(&root, &version),
-        _ => bail!("not implemented yet"),
+        Cmd::BuildLists { input, out } => build_list(&input, &out),
+        Cmd::Translit => bail!("not implemented yet"),
     }
 }

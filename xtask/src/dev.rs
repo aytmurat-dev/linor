@@ -2,13 +2,15 @@
 
 use anyhow::{ensure, Context, Result};
 use clap::{Subcommand, ValueEnum};
+use linor_core::applocker::build_xml;
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
-use linor_core::crypto::{KeyPair, Pk};
+use linor_core::crypto::{sha256_hex, KeyPair, Pk};
 use linor_core::doc::{
     sign_doc, DocKind, MembershipDoc, PermitDoc, RevocationsDoc, Role, RoomDoc, SignedDoc,
 };
+use linor_core::lists::CategoryList;
 use linor_core::policy::BasePolicy;
-use linor_core::proto::{valid_pc_name, HelloArgs, HelloData};
+use linor_core::proto::{valid_pc_name, HelloArgs, HelloData, ListPutArgs};
 use linor_core::time::now_ms;
 use linor_net::endpoint::{build_lan_endpoint, lan_addr};
 use linor_net::rpc::{RpcClient, RpcError};
@@ -18,6 +20,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use uuid::Uuid;
 
 const ORG_KEY: &str = "org.key";
@@ -76,6 +79,26 @@ pub enum DevCmd {
         /// JSON text, or `@file` to read it from a file.
         #[arg(long, default_value = "{}")]
         args: String,
+    },
+    /// Send a list file to an agent (Phase 5).
+    PutList {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        addr: SocketAddr,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        file: PathBuf,
+    },
+    /// Print the AppLocker policy.
+    Applocker {
+        #[arg(long)]
+        mode: String,
+        #[arg(long)]
+        dev_mode: bool,
     },
     /// Take the lesson, get pictures of the screen and show a demonstration (Phase 4).
     Screen {
@@ -136,6 +159,20 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             op,
             args,
         } => call(&org, addr, &agent, alpn, &op, &args),
+        DevCmd::PutList {
+            org,
+            addr,
+            agent,
+            name,
+            file,
+        } => connected(&org, addr, &agent, Alpn::Admin, async |rpc, _| {
+            put_list(rpc, name, &file).await
+        }),
+        DevCmd::Applocker { mode, dev_mode } => {
+            let mode = serde_json::from_value(Value::String(mode))?;
+            print!("{}", build_xml(mode, &[], dev_mode));
+            Ok(())
+        }
         DevCmd::Screen {
             org,
             addr,
@@ -151,6 +188,25 @@ pub fn run(cmd: DevCmd) -> Result<()> {
         }
         DevCmd::CodeTwins => code_twins(),
     }
+}
+
+async fn put_list(rpc: &RpcClient, name: String, file: &Path) -> Result<()> {
+    let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let args = ListPutArgs {
+        name,
+        size: bytes.len() as u64,
+        sha256: sha256_hex(&bytes),
+        count: CategoryList::from_bytes(bytes.clone())?.len() as u64,
+    };
+    let mut upload = rpc.upload("lists.put", &args).await?;
+    for chunk in bytes.chunks(256 << 10) {
+        if !upload.send(chunk).await? {
+            break;
+        }
+    }
+    let _: Value = upload.finish(Duration::from_secs(60)).await?;
+    println!("lists.put: {} domains", args.count);
+    Ok(())
 }
 
 /// Birthday search over 32-bit codes: about a hundred thousand keys are enough.

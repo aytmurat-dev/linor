@@ -35,6 +35,8 @@ const DAY: i64 = 86_400_000;
 pub struct FakePlatform {
     /// Free disk space in bytes.
     pub free: AtomicU64,
+    /// Programs of the student.
+    pub programs: Mutex<Vec<(u32, String)>>,
     pub powers: Mutex<Vec<(PowerAction, u32)>>,
     pub keys: Mutex<Vec<bool>>,
     pub flushes: AtomicU32,
@@ -53,6 +55,7 @@ impl Default for FakePlatform {
     fn default() -> Self {
         Self {
             free: AtomicU64::new(1 << 40),
+            programs: Mutex::default(),
             powers: Mutex::default(),
             keys: Mutex::default(),
             flushes: AtomicU32::default(),
@@ -133,6 +136,14 @@ impl Platform for FakePlatform {
         Ok(())
     }
     fn update_defender(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn session_programs(&self) -> anyhow::Result<Vec<(u32, String)>> {
+        Ok(self.programs.lock().unwrap().clone())
+    }
+    fn end_program(&self, pid: u32, name: &str) -> anyhow::Result<()> {
+        let mut programs = self.programs.lock().unwrap();
+        programs.retain(|(p, n)| *p != pid || n != name);
         Ok(())
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {

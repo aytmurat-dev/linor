@@ -6,9 +6,12 @@ use crate::platform::Platform;
 use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
-    ENSURE_STATE_INTERVAL_MS, KF_STATIC, LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST,
-    REG_DISABLE_LOCK, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
+    ENSURE_STATE_INTERVAL_MS, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DNS_TRICK_OK, KF_STATIC, LAUNCHER_EXE,
+    LINOR_DATA_DIR, NMH_EXE, NMH_HOST, REG_DISABLE_LOCK, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM,
+    TASK_MAINTENANCE, TASK_WATCHDOG,
 };
+use linor_core::hardening::desired_block_rules;
+use linor_core::policy::base::BrowserPolicy;
 use linor_core::state::atomic_write;
 use linor_win::paths::install_dir;
 use linor_win::{browsers, firewall, registry, tasks};
@@ -40,8 +43,8 @@ fn native_host(bin: &Path) -> Result<()> {
 }
 
 /// The steps do not depend on each other: a failed one is logged and the rest still run.
-pub fn ensure_state(bin: &Path, has_policy: bool) {
-    let steps: [(&str, &dyn Fn() -> Result<()>); 6] = [
+pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>) {
+    let steps: [(&str, &dyn Fn() -> Result<()>); 7] = [
         ("DisableLockWorkstation", &disable_lock_workstation),
         ("firewall", &|| Ok(firewall::ensure_lan_rules()?)),
         ("Keyboard Filter", &|| super::set_keys(KF_STATIC, true)),
@@ -49,8 +52,11 @@ pub fn ensure_state(bin: &Path, has_policy: bool) {
             Ok(tasks::ensure_watchdog(&install_dir().join(LAUNCHER_EXE))?)
         }),
         (NMH_HOST, &|| native_host(bin)),
-        ("encrypted DNS", &|| {
-            Ok(browsers::forbid_encrypted_dns(has_policy)?)
+        ("browser policy", &|| Ok(browsers::set_policy(browser)?)),
+        ("blocking rules", &|| {
+            let rules = desired_block_rules(browser.is_some(), FW_DNS_TRICK_OK);
+            let known = [FW_BLOCK_DOT, FW_BLOCK_DNS].concat();
+            Ok(firewall::ensure_block_rules(&rules, &known)?)
         }),
     ];
     for (name, step) in steps {
@@ -92,7 +98,7 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
             () = app.ensure.notified() => {}
         }
         let policy = app.guard.policy();
-        let has_policy = policy.is_some();
+        let browser = policy.as_ref().map(|p| p.base.settings.browser.clone());
         let window = policy.and_then(|p| {
             let window = &p.base.settings.freeze.maintenance;
             window.enabled.then_some((window.weekday, window.hour))
@@ -105,6 +111,6 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
             }
         }
         let bin = bin.clone();
-        let _ = tokio::task::spawn_blocking(move || ensure_state(&bin, has_policy)).await;
+        let _ = tokio::task::spawn_blocking(move || ensure_state(&bin, browser.as_ref())).await;
     }
 }

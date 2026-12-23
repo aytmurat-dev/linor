@@ -132,6 +132,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.2.3 | ota jarayon | ota jarayon `cmd.exe` bo'lsa, uning otasi | Chrome'ning ba'zi versiyalari hostni `cmd.exe` orqali ishga tushiradi |
 | 5.2.9 | `decide(host)` | `localhost`, `127.*`, `[::1]` va mahalliy nomlar (`.lan` va h.k.) tekshirilmaydi | DNS ham ularni siyosatsiz o'tkazadi; dasturlash darsida mahalliy server ochiladi |
 | 5.2.10 | — | bitta brauzerdan 30 soniyada 200 tagacha turli sahifa, hamma brauzerdan 60 soniyada 30 tagacha turli host so'rovi; `logs.titles` `false` bo'lsa sarlavha yozilmaydi | pipe'dan ishonchsiz ma'lumot keladi, u jurnalni to'ldirib yuborolmasligi kerak |
+| 5.4.3 | — | `games.txt`da `chess.com` va `lichess.org` yo'q; `ai.txt`da `character.ai` kabi suhbat ilovalari bor | shaxmat maktabda foydali; ro'yxatni odam ko'rib chiqadi |
+| 5.4.5 | fayl yo'q bo'lsa kategoriya bo'sh | buzilgan fayl ham bo'sh hisoblanadi, fayl ochilganda `fst` nazorat yig'indisi tekshiriladi | buzilgan fayl dvigatelni to'xtatmasligi kerak |
+| 5.5.3 | uch qiymat yoziladi | identifikator bo'sh bo'lsa (B-6) hech biri yozilmaydi | faqat `*` yozilsa, Linor Guard ham taqiqlanib qolardi |
+| 5.5.6 | ro'yxatdagi nomlar o'chiriladi | faqat qiymati Linor yozishi mumkin bo'lganlardan biriga teng bo'lsa o'chiriladi | boshqa administrator yozgan `ExtensionInstallForcelist\\1` saqlanib qoladi |
+| 5.6.1 | odam o'lchaydi | `scripts/windows-measure.ps1` GitHub'ning Windows Server mashinasida ham o'lchaydi | 4–7-pointlar shu natijaga bog'liq; sinf kompyuteridagi o'lchov baribir kerak (B-1) |
+| 5.6.2 | — | jarayon yopilishidan oldin uning fayl nomi yana tekshiriladi | PID boshqa dasturga o'tib qolishi mumkin |
+| 5.7.1 | `Linor Block DoT` bitta qoida | `Linor Block DoT TCP` va `Linor Block DoT UDP` (DNS uchun ham shunday) | bitta firewall qoidasi bitta protokol uchun bo'ladi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

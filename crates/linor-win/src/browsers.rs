@@ -1,28 +1,38 @@
 //! Browser policies in the registry.
 
-use crate::error::Result;
+use crate::error::{Result, WinError};
 use crate::registry::{delete_value, get_dword, get_string, set_dword, set_string};
-use linor_core::consts::{REG_CHROME, REG_EDGE, REG_FIREFOX_DOH};
+use linor_core::hardening::{apply_browser_policy, RegData, RegValue, Registry};
+use linor_core::policy::base::BrowserPolicy;
 
-const DOH_MODE: &str = "DnsOverHttpsMode";
-const DOH_OFF: &str = "off";
-const FIREFOX: [(&str, u32); 2] = [("Enabled", 0), ("Locked", 1)];
+struct Windows;
 
-/// Turns the encrypted DNS of the browsers off, or gives the choice back (2.4.11).
-pub fn forbid_encrypted_dns(on: bool) -> Result<()> {
-    for key in [REG_CHROME, REG_EDGE] {
-        if !on {
-            delete_value(key, DOH_MODE)?;
-        } else if get_string(key, DOH_MODE)?.as_deref() != Some(DOH_OFF) {
-            set_string(key, DOH_MODE, DOH_OFF)?;
+impl Registry for Windows {
+    type Error = WinError;
+
+    fn get(&self, value: &RegValue) -> Result<Option<RegData>> {
+        let RegValue { key, name, data } = value;
+        // Another type is an error of the read, and `set` replaces the value.
+        let found = match data {
+            RegData::Text(_) => get_string(key, name).map(|v| v.map(RegData::Text)),
+            RegData::Dword(_) => get_dword(key, name).map(|v| v.map(RegData::Dword)),
+        };
+        Ok(found.unwrap_or_default())
+    }
+
+    fn set(&self, value: &RegValue) -> Result<()> {
+        match &value.data {
+            RegData::Text(text) => set_string(&value.key, value.name, text),
+            RegData::Dword(number) => set_dword(&value.key, value.name, *number),
         }
     }
-    for (name, value) in FIREFOX {
-        if !on {
-            delete_value(REG_FIREFOX_DOH, name)?;
-        } else if get_dword(REG_FIREFOX_DOH, name)? != Some(value) {
-            set_dword(REG_FIREFOX_DOH, name, value)?;
-        }
+
+    fn delete(&self, value: &RegValue) -> Result<()> {
+        delete_value(&value.key, value.name)
     }
-    Ok(())
+}
+
+/// Applies the settings of the policy (5.5.6); without a policy the values are deleted.
+pub fn set_policy(policy: Option<&BrowserPolicy>) -> Result<()> {
+    apply_browser_policy(&Windows, policy)
 }

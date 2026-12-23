@@ -1,0 +1,82 @@
+<AppLockerPolicy Version="1">
+  <RuleCollection Type="Exe" EnforcementMode="Enabled">
+    <FilePathRule Id="76d05dd4-6e28-0792-ad80-09325c3c5f26" Name="%WINDIR%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%WINDIR%\*" />
+      </Conditions>
+      <Exceptions>
+        <FilePathCondition Path="%WINDIR%\Temp\*" />
+        <FilePathCondition Path="%WINDIR%\Tasks\*" />
+        <FilePathCondition Path="%WINDIR%\tracing\*" />
+        <FilePathCondition Path="%WINDIR%\Registration\CRMLog\*" />
+        <FilePathCondition Path="%SYSTEM32%\FxsTmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\com\dmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\Microsoft\Crypto\RSA\MachineKeys\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks\Microsoft\Windows\SyncCenter\*" />
+      </Exceptions>
+    </FilePathRule>
+    <FilePathRule Id="5e3860c9-6a62-b049-060c-53ee91435cf7" Name="%PROGRAMFILES%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%PROGRAMFILES%\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="6324e3ec-07e0-74b2-89a6-aef043aedf89" Name="%OSDRIVE%\ProgramData\Linor\Student\bin\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%OSDRIVE%\ProgramData\Linor\Student\bin\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="708996a2-677b-7b45-c9c5-b2a32fac6ca0" Name="C:\Dars &amp; amaliyot\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="C:\Dars &amp; amaliyot\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="74016b48-4aa4-0b19-bc42-958373b8b1c7" Name="*" Description="Linor" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="*" />
+      </Conditions>
+    </FilePathRule>
+  </RuleCollection>
+  <RuleCollection Type="Script" EnforcementMode="Enabled">
+    <FilePathRule Id="de18e33d-2c50-f28f-debd-5fe0bf387e7a" Name="%WINDIR%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%WINDIR%\*" />
+      </Conditions>
+      <Exceptions>
+        <FilePathCondition Path="%WINDIR%\Temp\*" />
+        <FilePathCondition Path="%WINDIR%\Tasks\*" />
+        <FilePathCondition Path="%WINDIR%\tracing\*" />
+        <FilePathCondition Path="%WINDIR%\Registration\CRMLog\*" />
+        <FilePathCondition Path="%SYSTEM32%\FxsTmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\com\dmp\*" />
+        <FilePathCondition Path="%SYSTEM32%\Microsoft\Crypto\RSA\MachineKeys\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
+        <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks\Microsoft\Windows\SyncCenter\*" />
+      </Exceptions>
+    </FilePathRule>
+    <FilePathRule Id="29afbf07-9154-298d-c31a-979d96dfc943" Name="%PROGRAMFILES%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%PROGRAMFILES%\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="9e364ee7-8816-07e3-c41c-19d9f7fcd4af" Name="%OSDRIVE%\ProgramData\Linor\Student\bin\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="%OSDRIVE%\ProgramData\Linor\Student\bin\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="c2591f01-7fe1-6f6e-6b86-d1d50e0e35f5" Name="C:\Dars &amp; amaliyot\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="C:\Dars &amp; amaliyot\*" />
+      </Conditions>
+    </FilePathRule>
+    <FilePathRule Id="43485fb2-eac4-3668-e74d-259c09251063" Name="*" Description="Linor" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="*" />
+      </Conditions>
+    </FilePathRule>
+  </RuleCollection>
+</AppLockerPolicy>

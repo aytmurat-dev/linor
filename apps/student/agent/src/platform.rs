@@ -37,6 +37,10 @@ pub trait Platform: Send + Sync + 'static {
     fn change_updater(&self, change: &Change) -> Result<()>;
     /// Downloads new virus definitions; may take minutes.
     fn update_defender(&self) -> Result<()>;
+    /// Programs of the active session: number of the process and name of the file.
+    fn session_programs(&self) -> Result<Vec<(u32, String)>>;
+    /// Ends a process if it still has this file name.
+    fn end_program(&self, pid: u32, name: &str) -> Result<()>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

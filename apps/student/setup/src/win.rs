@@ -501,11 +501,13 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     step("DNS", dns);
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
     step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
-    step("encrypted DNS", browsers::forbid_encrypted_dns(false));
+    step("browser policy", browsers::set_policy(None));
     for key in REG_NATIVE_HOSTS {
         step(key, registry::delete_tree(key));
     }
-    let rules = [FW_LAN, FW_DISCOVERY, FW_NET, FW_BLOCK_DOT, FW_BLOCK_DNS];
+    let mut rules = vec![FW_LAN, FW_DISCOVERY, FW_NET];
+    rules.extend(FW_BLOCK_DOT);
+    rules.extend(FW_BLOCK_DNS);
     step("firewall", firewall::remove_rules(&rules));
     step(
         REG_DISABLE_LOCK,

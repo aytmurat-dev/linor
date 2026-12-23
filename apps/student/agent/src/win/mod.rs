@@ -17,7 +17,7 @@ use linor_core::proto::PowerAction;
 use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{fs, kf, netcfg, registry, session, sysinfo, updaters, uwf};
+use linor_win::{fs, kf, netcfg, process, registry, session, sysinfo, updaters, uwf};
 use std::path::Path;
 use std::time::Duration;
 
@@ -120,6 +120,18 @@ impl Platform for WindowsPlatform {
         run_hidden(Path::new(DEFENDER_UPDATE_EXE), &["-SignatureUpdate"], limit)?
             .check("MpCmdRun.exe")?;
         Ok(())
+    }
+
+    fn session_programs(&self) -> Result<Vec<(u32, String)>> {
+        let Some(active) = session::active_session() else {
+            return Ok(Vec::new());
+        };
+        let list = process::session_programs(active.id)?;
+        Ok(list.into_iter().map(|p| (p.pid, p.name)).collect())
+    }
+
+    fn end_program(&self, pid: u32, name: &str) -> Result<()> {
+        Ok(process::kill_named(pid, name)?)
     }
 
     fn set_focus_keys(&self, on: bool) -> Result<()> {

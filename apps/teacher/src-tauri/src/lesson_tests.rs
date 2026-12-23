@@ -53,6 +53,12 @@ impl Default for FakePlatform {
 }
 
 impl Platform for FakePlatform {
+    fn session_programs(&self) -> anyhow::Result<Vec<(u32, String)>> {
+        Ok(Vec::new())
+    }
+    fn end_program(&self, _pid: u32, _name: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn free_space(&self, _dir: &Path) -> anyhow::Result<u64> {
         Ok(1 << 40)
     }

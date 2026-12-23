@@ -7,6 +7,7 @@ use super::matcher::DomainSet;
 use super::rule::Rule;
 use super::safesearch::SafeSearch;
 use crate::consts::SYSTEM_ALLOW;
+use crate::lists::CategoryList;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -40,8 +41,8 @@ impl Decision {
     }
 }
 
-/// Domain lists by category name; empty until Phase 5.
-pub type CategoryLists = BTreeMap<String, DomainSet>;
+/// Domain lists by category name.
+pub type CategoryLists = BTreeMap<String, CategoryList>;
 
 struct Lists {
     allow: DomainSet,
@@ -68,9 +69,9 @@ struct LessonLists {
 /// Rules prepared for fast decisions; a new one is built after every change.
 pub struct Engine {
     hard: DomainSet,
-    hard_categories: Vec<(String, DomainSet)>,
+    hard_categories: Vec<(String, CategoryList)>,
     system: DomainSet,
-    categories: Vec<(String, DomainSet)>,
+    categories: Vec<(String, CategoryList)>,
     base: Lists,
     base_allowlist: bool,
     may_allow: MayAllow,
@@ -91,7 +92,7 @@ impl Engine {
         lists: &CategoryLists,
     ) -> Self {
         let (guard, lesson) = (&base.settings.guard, &base.settings.lesson);
-        let of_level = |level: CategoryLevel| -> Vec<(String, DomainSet)> {
+        let of_level = |level: CategoryLevel| -> Vec<(String, CategoryList)> {
             guard
                 .categories
                 .iter()
@@ -130,10 +131,10 @@ impl Engine {
 
     /// `host` is in lower case and has no trailing dot.
     pub fn decide(&self, host: &str) -> Decision {
-        let category = |lists: &[(String, DomainSet)]| {
+        let category = |lists: &[(String, CategoryList)]| {
             lists
                 .iter()
-                .find(|(_, set)| set.matches(host))
+                .find(|(_, list)| list.contains_host(host))
                 .map(|(name, _)| name.clone())
         };
         // 1

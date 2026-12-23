@@ -99,8 +99,32 @@ pub const ALPN_PEER: &[u8] = b"linor/peer/1";
 pub const FW_LAN: &str = "Linor LAN";
 pub const FW_DISCOVERY: &str = "Linor Discovery";
 pub const FW_NET: &str = "Linor Net";
-pub const FW_BLOCK_DOT: &str = "Linor Block DoT";
-pub const FW_BLOCK_DNS: &str = "Linor Block DNS";
+/// TCP and UDP.
+pub const FW_BLOCK_DOT: [&str; 2] = ["Linor Block DoT TCP", "Linor Block DoT UDP"];
+pub const FW_BLOCK_DNS: [&str; 2] = ["Linor Block DNS TCP", "Linor Block DNS UDP"];
+/// `fw_dns_trick_ok` (Stage 0.7) is not measured yet, so the DNS rules are not made.
+pub const FW_DNS_TRICK_OK: bool = false;
+pub const PORT_DNS: u16 = 53;
+pub const PORT_DOT: u16 = 853;
+/// Programs that neither the policy nor a lesson may close; also every `linor-` program.
+pub const PROTECTED_EXE: &[&str] = &[
+    "explorer.exe",
+    "csrss.exe",
+    "winlogon.exe",
+    "dwm.exe",
+    "svchost.exe",
+    "lsass.exe",
+    "services.exe",
+    "smss.exe",
+    "wininit.exe",
+    "sihost.exe",
+    "taskhostw.exe",
+    "ctfmon.exe",
+    "fontdrvhost.exe",
+];
+pub const APP_GUARD_INTERVAL_MS: u64 = 2_000;
+/// One program is written to the log and shown to the student once in this time.
+pub const APP_BLOCK_LOG_MS: i64 = 30_000;
 /// Addresses of the DNS proxy, UDP and TCP (Phase 2).
 pub const DNS_PROXY_V4: &str = "127.0.0.1:53";
 pub const DNS_PROXY_V6: &str = "[::1]:53";
@@ -217,6 +241,9 @@ pub const DNS_BLOCK_TTL: u32 = 10;
 pub const DNS_MAX_TTL: u32 = 60;
 /// Firefox turns its own encrypted DNS off when this name does not exist.
 pub const DNS_CANARY: &str = "use-application-dns.net";
+/// Largest list file.
+pub const LIST_MAX_BYTES: u64 = 64 << 20;
+pub const LIST_EXTENSION: &str = "fst";
 /// Names of the local network; they are resolved without the policy.
 pub const DNS_LOCAL_SUFFIXES: &[&str] =
     &[".local", ".lan", ".home.arpa", ".in-addr.arpa", ".ip6.arpa"];
@@ -276,6 +303,9 @@ pub const KF_FOCUS: &[&str] = &[
 // 2.4.11 policies that turn off the encrypted DNS of the browsers
 pub const REG_CHROME: &str = r"SOFTWARE\Policies\Google\Chrome";
 pub const REG_EDGE: &str = r"SOFTWARE\Policies\Microsoft\Edge";
+pub const REG_FIREFOX: &str = r"SOFTWARE\Policies\Mozilla\Firefox";
+pub const REG_INTERNET_SETTINGS: &str =
+    r"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings";
 pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS";
 
 // 1.5.13 policy value that removes "Lock" from Windows

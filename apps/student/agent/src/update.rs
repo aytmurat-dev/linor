@@ -47,10 +47,10 @@ pub struct Update {
 }
 
 /// Deletes the file unless `keep` is called.
-struct TempFile(Option<PathBuf>);
+pub(crate) struct TempFile(pub(crate) Option<PathBuf>);
 
 impl TempFile {
-    fn keep(mut self) {
+    pub(crate) fn keep(mut self) {
         self.0 = None;
     }
 }
@@ -123,7 +123,7 @@ pub async fn put(
     let package = updates.join(format!("{version}.{UPDATE_EXTENSION}"));
     // Declared before the file is open, so it is deleted after the file is closed.
     let part_guard = TempFile(Some(part.clone()));
-    receive(recv, &part, &args).await?;
+    receive(recv, &part, args.size, &args.sha256).await?;
     let app = app.clone();
     let done = move || {
         std::fs::rename(&part, &package).map_err(CmdError::internal)?;
@@ -138,8 +138,14 @@ pub async fn put(
 }
 
 /// Stores the bytes and checks rule 1 of F.8.
-async fn receive(recv: &mut RecvStream, part: &Path, args: &UpdatePutArgs) -> Result<(), CmdError> {
+pub(crate) async fn receive(
+    recv: &mut RecvStream,
+    part: &Path,
+    size: u64,
+    sha256: &str,
+) -> Result<(), CmdError> {
     let rule_1 = || CmdError::new(ErrCode::BadRequest, "1");
+    let wanted = size;
     let mut state = (
         File::create(part).map_err(CmdError::internal)?,
         Sha256::new(),
@@ -154,7 +160,7 @@ async fn receive(recv: &mut RecvStream, part: &Path, args: &UpdatePutArgs) -> Re
             Err(e) => return Err(CmdError::new(ErrCode::BadRequest, e.to_string())),
         };
         size += bytes.len() as u64;
-        if size > args.size {
+        if size > wanted {
             return Err(rule_1());
         }
         state = blocking(move || {
@@ -166,7 +172,7 @@ async fn receive(recv: &mut RecvStream, part: &Path, args: &UpdatePutArgs) -> Re
     }
     let (file, hash) = state;
     blocking(move || file.sync_all()).await?;
-    if size != args.size || hex::encode(hash.finalize()) != args.sha256 {
+    if size != wanted || hex::encode(hash.finalize()) != sha256 {
         return Err(rule_1());
     }
     Ok(())

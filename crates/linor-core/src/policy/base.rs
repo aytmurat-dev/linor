@@ -446,6 +446,14 @@ mod tests {
             ),
             (json!({"apps": {"deny_exe": [".exe"]}}), "apps.deny_exe"),
             (
+                json!({"apps": {"deny_exe": ["svchost.exe"]}}),
+                "apps.deny_exe",
+            ),
+            (
+                json!({"apps": {"deny_exe": ["linor-agent.exe"]}}),
+                "apps.deny_exe",
+            ),
+            (
                 json!({"apps": {"allow_paths": ["C:\\Dasturlar"]}}),
                 "apps.allow_paths",
             ),

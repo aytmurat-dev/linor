@@ -229,6 +229,7 @@
   "msg.text": "Matn",
   "msg.title": "O'qituvchidan xabar",
   "msg.until_closed": "O'quvchi yopguncha",
+  "notice.app_blocked": "{{app}} дастурини бу компьютерда ишлатишга рухсат берилмаган.",
   "notice.disk_low": "Diskda joy kam qoldi. Keraksiz fayllarni o'chiring yoki o'qituvchiga ayting.",
   "notice.frozen_info": "Bu kompyuter qayta yuklanganda ish stolidagi va boshqa papkalardagi fayllar o'chadi. Ishingizni {{folder}} papkasiga saqlang.",
   "notice.maintenance_soon": "Kompyuter {{seconds}} soniyadan keyin qayta yuklanadi va Windows yangilanishlarini o'rnatadi. Ishingizni saqlab qo'ying.",
