@@ -193,6 +193,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.8.4 | `kaa` tarjimasi yo'q bo'lsa til tanlovidan olinadi | `kaa` tanlovda ko'rinmaydi, `kaa.json`da o'zbekcha lotin matni turadi; ilgari tanlangan bo'lsa o'sha joyda ko'rinadi | tarjimon hali yo'q (B-9); bazadagi eski qiymat buzilmaydi |
 | 8.8.5 | o'quvchi tili asosiy siyosatdagi `lang`dan | siyosat sahifasining "Qo'shimcha" bo'limiga til tanlovi qo'shildi | ilgari bu maydonni ilovadan o'zgartirib bo'lmasdi |
 | 8.9.5 | `cargo metadata` asosida `THIRD_PARTY.md` | JavaScript qismlari ham bor (`pnpm licenses`); nomi, versiyasi, litsenziya turi va manzili yoziladi, to'liq litsenziya matni yozilmaydi | ilovalarda ikkalasi ham ishlatiladi; to'liq matnlar kerakligini yurist aytsa, buyruqqa qo'shiladi |
+| 8.10.1 | versiya `1.0.0-rc.1` | `0.9.1` (birinchi nomzod); keyingi nomzodlar `0.9.2`, `0.9.3`, yakuniysi `1.0.0` | C.5 dagi versiya faqat uchta sondan iborat; yangilash tartibi va nosoz versiyadan qaytish shunga tayanadi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

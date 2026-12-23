@@ -72,3 +72,12 @@
   (kalitlar va `{{...}}` o'zgarmaydi), keyin `LangField.tsx`dagi cheklov olib tashlanadi; har tilda asosiy oynalar ko'zdan
   kechiriladi va sig'magan matnlar qisqartiriladi.
 - **Ungacha:** til tanlovida o'zbekcha (lotin va kirill) va ruscha bor.
+
+## B-10. Yakuniy sinov va 1.0.0 (Stage 8.10)
+
+- **Sabab:** haqiqiy maktab sinfi (kamida 20 kompyuter, 3 o'qituvchi), ikki hafta va odam kerak.
+- **Tayyor:** kod `0.9.1` versiyasida (birinchi nomzod), avtomatik testlar o'tadi, yo'riqnomalar `docs/manual/`da.
+- **Kerak, shu tartibda:** B-1 va B-5 (haqiqiy Windows 11 Enterprise yoki Education'da qulf, muzlatish), B-4 (reliz
+  kaliti), B-8 (sertifikat), B-6 (kengaytma), kerak bo'lsa B-7 (rele); keyin `docs/RELEASE.md` bo'yicha paketlar,
+  Phase 1-7 dars sinovlari va ikki haftalik tajriba. Natijalar `docs/TESTLOG.md`ga yoziladi.
+- **Oxirida:** 8.10 jadvalidagi hamma talab bajarilsa, `cargo xtask set-version 1.0.0` va `v1.0.0` tegi.
