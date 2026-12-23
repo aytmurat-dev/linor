@@ -74,6 +74,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.7.6 | — | o'zganing qoidalari faqat imzosi, xonasi va `SERIAL_MAX` to'g'ri bo'lsa raqamimizni oshiradi; admin nomi `meta`da `policy_foreign_name_<room_id>`da turadi | imzosiz hujjat raqamni ko'tarib yuborolmaydi; ogohlantirish qayta ishga tushgandan keyin ham qoladi |
 | 2.7.6 | — | imzolangan siyosat `MAX_JSON_FRAME`ga sig'masa, nashr `too_large` bilan to'xtaydi | aks holda u tarmoq xatosiga o'xshab, cheksiz qayta yuborilardi |
 | 2.7.10 | — | import: jami 5000 dan oshsa yoki fayl 16 MB dan katta bo'lsa, fayl butunlay rad etiladi | ro'yxatning qaysi qismi qolgani noma'lum bo'lmasligi uchun |
+| 2.8.2 | `None`, `Inline(Layer)`, `Template(template_id)` | `Template` qoidalarning o'zini ham saqlaydi; qo'llangan shablon tahrirlansa yoki o'chirilsa, dars `Inline` bilan davom etadi | panel qoidalarni ko'rsatishi kerak; o'chirish darsni to'xtatmasligi kerak |
+| 2.8.2 | — | qatlam qayta yuboriladi: u o'zgarsa, kompyuterning asosiy siyosati yangilansa, kompyuterda qatlam yo'qolsa yoki qayta ulansa; rad javob faqat shu holatlarda takrorlanadi | dars 8 soatdan oshsa, qatlam yana qo'llanadi; rad etgan kompyuterga cheksiz so'rov ketmaydi |
+| 2.8.3 | — | sayt `allow` va `block`dan faqat bittasida turadi, oxirgi tanlov kuchda | aks holda bloklash tugmasi ruxsatni bekor qilmasdi |
+| 2.8.4 | — | qatlamni rad etgan kompyuterlar alohida qizil xabarda sanaladi | `layer.partial` faqat qisman qo'llangan holat uchun |
+| 2.8.5 | — | mavjud nom bilan saqlash o'sha shablonni almashtiradi; nom 40 belgigacha | bir xil nomli shablonlarni ajratib bo'lmaydi |
+| 2.8.6 | `template.delete` onlayn kompyuterlarga | oflayn kompyuterdagi nusxa unga keyingi shablon yuborilganda o'chadi | u faqat egasiga ko'rinadi va o'zi kuchga kirmaydi |
+| 2.8.10 | — | xona doim tanlangan; so'rov sahifa ochilganda, xona almashganda, "Ko'rsatish" bosilganda va sahifalashda yuboriladi | har so'rov bitta `audit` qatori, har harf uchun emas |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
