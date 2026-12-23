@@ -1,0 +1,116 @@
+import { Button, errorText, Modal, t, TextField } from "@linor/ui-kit";
+import { useState } from "react";
+import * as api from "../api";
+import { useStore } from "../store";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+function resultText({ error, files, skipped }: api.PcFiles): string {
+  if (error !== null) return errorText(error);
+  const count = t("files.count", { count: files });
+  return skipped > 0 ? `${count}, ${t("files.skipped", { count: skipped })}` : count;
+}
+
+/** Sends files to the students (7.4.6) or brings their works (7.4.7). */
+export function FilesModal({ collect, targets, pcs, onClose }: {
+  collect: boolean;
+  targets: api.Targets;
+  pcs: api.PcInfo[];
+  onClose: () => void;
+}) {
+  const run = useStore((s) => s.run);
+  const [folder, setFolder] = useState(collect ? "Topshiriq" : "Dars");
+  const [paths, setPaths] = useState<string[]>([]);
+  const [working, setWorking] = useState(false);
+  const [results, setResults] = useState<api.PcFiles[]>();
+  /** Where the works are. */
+  const [dir, setDir] = useState<string>();
+
+  const start = async () => {
+    setWorking(true);
+    setResults(undefined);
+    await run(async () => {
+      if (collect) {
+        const done = await api.filesCollect(targets, folder, today());
+        setDir(done.pcs.some((pc) => pc.files > 0) ? done.dir : undefined);
+        setResults(done.pcs);
+      } else {
+        setResults(await api.filesPush(targets, paths, folder));
+      }
+    });
+    setWorking(false);
+  };
+  const choose = async () => {
+    const chosen = await api.chooseFiles();
+    if (chosen) setPaths(chosen);
+  };
+
+  return (
+    <Modal
+      title={t(collect ? "files.collect" : "files.push")}
+      onClose={onClose}
+      footer={
+        <>
+          <Button kind="secondary" onClick={onClose}>
+            {t("common.close")}
+          </Button>
+          {dir !== undefined && (
+            <Button kind="secondary" onClick={() => void run(() => api.filesOpen(dir))}>
+              {t("files.open_folder")}
+            </Button>
+          )}
+          <Button
+            disabled={working || folder.trim() === "" || (!collect && paths.length === 0)}
+            onClick={() => void start()}
+          >
+            {working ? t("files.working") : t(collect ? "files.do_collect" : "msg.send")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {!collect && (
+          <div>
+            <Button kind="secondary" disabled={working} onClick={() => void choose()}>
+              {t("files.choose")}
+            </Button>
+            <ul className="mt-2 max-h-32 overflow-y-auto">
+              {paths.map((path) => (
+                <li key={path} title={path} className="truncate">
+                  {fileName(path)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <TextField
+          label={t("files.folder")}
+          hint={t(collect ? "files.collect_hint" : "files.push_hint")}
+          maxLength={120}
+          disabled={working}
+          value={folder}
+          onChange={setFolder}
+        />
+        {results && (
+          <table className="w-full text-left">
+            <tbody>
+              {results.map((pc) => (
+                <tr key={pc.agent_pk} className="border-t border-line">
+                  <th scope="row" className="py-1 pr-3 font-medium">
+                    {pcs.find((p) => p.agent_pk === pc.agent_pk)?.pc_name ?? pc.agent_pk}
+                  </th>
+                  <td className={`py-1 ${pc.error === null ? "" : "text-danger"}`}>{resultText(pc)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </Modal>
+  );
+}

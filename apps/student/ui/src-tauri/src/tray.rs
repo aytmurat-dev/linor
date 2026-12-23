@@ -1,7 +1,7 @@
 //! Tray icon: a filled circle whose color shows the state.
 
 use crate::state::UiState;
-use crate::windows;
+use crate::{files, windows};
 use linor_core::i18n::t;
 use linor_core::proto::{DemoMode, TrayState, UiMsg};
 use tauri::image::Image;
@@ -13,6 +13,7 @@ const ID: &str = "linor";
 const ABOUT: &str = "about";
 const DEMO: &str = "demo";
 const LOGOUT: &str = "logout";
+const SUBMIT: &str = "submit";
 const SIZE: u32 = 32;
 
 fn color(state: TrayState) -> [u8; 3] {
@@ -61,7 +62,8 @@ fn menu(
     student: Option<&str>,
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let about = MenuItem::with_id(app, ABOUT, t(lang, "tray.about", &[]), true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&about])?;
+    let submit = MenuItem::with_id(app, SUBMIT, t(lang, "tray.submit", &[]), true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&submit, &about])?;
     if demo {
         let text = t(lang, "tray.demo", &[]);
         menu.prepend(&MenuItem::with_id(app, DEMO, text, true, None::<&str>)?)?;
@@ -84,6 +86,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 windows::open(app, windows::About);
             } else if event.id() == DEMO {
                 windows::open(app, windows::Demo);
+            } else if event.id() == SUBMIT {
+                files::submit(app);
             } else if event.id() == LOGOUT {
                 let state = app.state::<UiState>();
                 state.lock().send(UiMsg::LoginConfirm { ok: false });

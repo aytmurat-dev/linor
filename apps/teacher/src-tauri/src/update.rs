@@ -25,7 +25,7 @@ use tokio::sync::Semaphore;
 use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
-const FRAME: usize = 1 << 20;
+pub const FRAME: usize = 1 << 20;
 const PARALLEL: usize = 4;
 /// The computer unpacks the package before it answers.
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
@@ -140,7 +140,7 @@ fn check(path: &Path, release_pk: &str) -> Result<(UpdateManifest, SignedDoc)> {
 }
 
 /// Copies to `to` and returns the size and the hash.
-fn copy_hashed(from: &Path, to: &mut dyn Write) -> std::io::Result<(u64, String)> {
+pub fn copy_hashed(from: &Path, to: &mut dyn Write) -> std::io::Result<(u64, String)> {
     let mut file = File::open(from)?;
     let (mut hash, mut size) = (Sha256::new(), 0u64);
     let mut buffer = vec![0u8; FRAME];

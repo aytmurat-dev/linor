@@ -3,6 +3,7 @@
 //! Student UI: tray icon, messages and the pairing code. Runs as the logged-on user.
 
 mod demo;
+mod files;
 mod link;
 mod login;
 mod state;
@@ -38,6 +39,7 @@ fn main() -> anyhow::Result<()> {
     };
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
+        .plugin(tauri_plugin_dialog::init())
         .manage(UiState::default())
         .invoke_handler(tauri::generate_handler![
             ui_info,
@@ -45,7 +47,8 @@ fn main() -> anyhow::Result<()> {
             demo::demo_open,
             demo::demo_refresh,
             login::login_try,
-            login::login_confirm
+            login::login_confirm,
+            files::open_folder
         ])
         .on_window_event(windows::on_event)
         .setup(move |app| {

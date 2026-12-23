@@ -249,6 +249,36 @@ pub struct StudentAssignArgs {
     pub student_id: Uuid,
 }
 
+/// The bytes of the file follow in binary frames (7.4.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesPushArgs {
+    pub name: String,
+    pub size: u64,
+    pub sha256: String,
+    pub folder: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilesCollectArgs {
+    pub folder: String,
+}
+
+/// Frames of `files.collect`; the bytes of the file follow `file`. A stream that ends without
+/// `done` has failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "ev", content = "data", rename_all = "snake_case")]
+pub enum CollectEvent {
+    File {
+        /// Parts are separated with `/`.
+        rel_path: String,
+        size: u64,
+    },
+    Done {
+        /// Files that stayed on the computer: links, bad names and what is over the limits.
+        skipped: u32,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LessonRenewData {
     #[ts(type = "number")]
@@ -895,12 +925,44 @@ pub enum UiMsg {
     /// Closes the login window and the question; `login.show` or `login.assign` may follow.
     #[serde(rename = "login.state")]
     LoginState { student: Option<StudentState> },
+    /// Begins a file in the folder of the student (7.4.3); the answer is `re`.
+    #[serde(rename = "file.save")]
+    FileSave {
+        rid: Uuid,
+        folder: String,
+        name: String,
+        #[ts(type = "number")]
+        size: u64,
+        sha256: String,
+    },
+    /// One binary frame follows.
+    #[serde(rename = "file.chunk")]
+    FileChunk { rid: Uuid },
+    /// `commit`: the bytes are right. The answer is `re`.
+    #[serde(rename = "file.end")]
+    FileEnd { rid: Uuid, commit: bool },
+    /// The answers are `file.data` for every file and then `re`.
+    #[serde(rename = "file.collect")]
+    FileCollect { rid: Uuid, folder: String },
+    /// Binary frames with `size` bytes follow.
+    #[serde(rename = "file.data")]
+    FileData {
+        rid: Uuid,
+        rel_path: String,
+        #[ts(type = "number")]
+        size: u64,
+    },
     #[serde(rename = "re")]
     Re {
         rid: Uuid,
         ok: bool,
         #[serde(default)]
         msg: String,
+        /// Files of `file.collect`: sent and left out.
+        #[serde(default)]
+        count: u32,
+        #[serde(default)]
+        skipped: u32,
     },
     #[serde(other)]
     Unknown,

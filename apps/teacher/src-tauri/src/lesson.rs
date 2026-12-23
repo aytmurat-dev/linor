@@ -360,6 +360,20 @@ pub async fn each<F: Future<Output = Result<()>>>(
     targets: &Targets,
     action: impl Fn(Pk, RpcClient) -> F,
 ) -> Result<Vec<ActionResult>> {
+    let results = each_value(app, targets, action).await?;
+    let results = results.into_iter().map(|(agent_pk, result)| ActionResult {
+        agent_pk,
+        error: result.err().map(|e| e.code),
+    });
+    Ok(results.collect())
+}
+
+/// The same for actions that bring something back.
+pub async fn each_value<T, F: Future<Output = Result<T>>>(
+    app: &App,
+    targets: &Targets,
+    action: impl Fn(Pk, RpcClient) -> F,
+) -> Result<Vec<(Pk, Result<T>)>> {
     let list: Vec<(Pk, std::result::Result<RpcClient, &str>)> = {
         let state = app.engine.state();
         if state.lesson.is_none() {
@@ -377,11 +391,11 @@ pub async fn each<F: Future<Output = Result<()>>>(
     };
     let action = &action;
     let calls = list.into_iter().map(|(agent_pk, rpc)| async move {
-        let error = match rpc {
-            Ok(rpc) => action(agent_pk.clone(), rpc).await.err().map(|e| e.code),
-            Err(code) => Some(code.to_owned()),
+        let result = match rpc {
+            Ok(rpc) => action(agent_pk.clone(), rpc).await,
+            Err(code) => Err(AppError::new(code)),
         };
-        ActionResult { agent_pk, error }
+        (agent_pk, result)
     });
     Ok(futures_util::future::join_all(calls).await)
 }

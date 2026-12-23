@@ -12,6 +12,9 @@ mod discovery;
 mod engine;
 mod error;
 mod events;
+mod files;
+#[cfg(test)]
+mod files_tests;
 mod freeze;
 #[cfg(test)]
 mod freeze_tests;
@@ -193,6 +196,9 @@ fn main() -> anyhow::Result<()> {
             commands::seats_set,
             commands::student_assign,
             commands::student_logout,
+            commands::files_push,
+            commands::files_collect,
+            commands::files_open,
             commands::students_list,
             commands::student_add,
             commands::student_edit,

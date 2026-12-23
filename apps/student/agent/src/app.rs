@@ -4,6 +4,7 @@ use crate::activity::Activity;
 use crate::demo::Demo;
 use crate::dns::Dns;
 use crate::events::Event;
+use crate::files::Files;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::login::Login;
@@ -136,6 +137,7 @@ pub struct App {
     pub platform: Arc<dyn Platform>,
     pub helper: Link<HelperMsg>,
     pub ui: Link<UiMsg>,
+    pub files: Files,
     /// The internet endpoint is running (6.2.2).
     pub net_up: AtomicBool,
     /// Wanted state of the lock-time keyboard filter keys.
@@ -202,6 +204,7 @@ impl App {
             platform,
             helper: Link::default(),
             ui: Link::default(),
+            files: Files::default(),
             focus_keys: watch::Sender::new(false),
             shutdown: watch::Sender::new(false),
             started: Instant::now(),

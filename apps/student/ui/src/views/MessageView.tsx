@@ -1,6 +1,6 @@
 import { Button, t } from "@linor/ui-kit";
 import { useEffect } from "react";
-import type { Message } from "../api";
+import { openFolder, type Message } from "../api";
 
 export function MessageView({ message, onClose }: {
   message: Message;
@@ -18,9 +18,16 @@ export function MessageView({ message, onClose }: {
       <p role="alert" className="min-h-0 flex-1 overflow-y-auto text-lg break-words whitespace-pre-wrap">
         {message.text}
       </p>
-      <Button className="self-end" autoFocus onClick={() => onClose(seq)}>
-        {t("common.ok")}
-      </Button>
+      <div className="flex justify-end gap-2">
+        {message.folder !== null && (
+          <Button kind="secondary" onClick={openFolder}>
+            {t("files.open")}
+          </Button>
+        )}
+        <Button autoFocus onClick={() => onClose(seq)}>
+          {t("common.ok")}
+        </Button>
+      </div>
     </main>
   );
 }

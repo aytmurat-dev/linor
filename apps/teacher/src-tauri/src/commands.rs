@@ -10,8 +10,8 @@ use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, roster,
-    scan, screens, seats, students, templates, update, view,
+    agents, demo, files, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms,
+    roster, scan, screens, seats, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -21,7 +21,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 type AppState<'a> = State<'a, Arc<App>>;
@@ -220,6 +220,40 @@ pub async fn student_assign(
 #[tauri::command]
 pub async fn student_logout(app: AppState<'_>, targets: Targets) -> Result<Vec<ActionResult>> {
     lesson::student_logout(&app, &targets).await
+}
+
+// ---- files ----
+
+fn documents(handle: &AppHandle) -> Result<PathBuf> {
+    let documents = handle.path().document_dir().map_err(AppError::file)?;
+    Ok(documents.join("Linor"))
+}
+
+#[tauri::command]
+pub async fn files_push(
+    app: AppState<'_>,
+    targets: Targets,
+    paths: Vec<PathBuf>,
+    folder: String,
+) -> Result<Vec<files::PcFiles>> {
+    files::push(&app, &targets, paths, folder).await
+}
+
+#[tauri::command]
+pub async fn files_collect(
+    app: AppState<'_>,
+    handle: AppHandle,
+    targets: Targets,
+    folder: String,
+    date: String,
+) -> Result<files::Collected> {
+    let root = documents(&handle)?;
+    files::collect(&app, &targets, folder, &root, &date).await
+}
+
+#[tauri::command]
+pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
+    files::open(&documents(&handle)?, &dir)
 }
 
 // ---- students ----

@@ -1,22 +1,28 @@
 //! Pipe client: receives messages from the agent.
 
+use crate::files::{Files, Out};
 use crate::login::Asked;
 use crate::state::UiState;
-use crate::{demo, login, tray, windows};
+use crate::{demo, files, login, tray, windows};
 use anyhow::Result;
+use linor_core::consts::LINOR_DATA_DIR;
 use linor_core::i18n::t;
 use linor_core::proto::{TilesHeader, TrayState, UiMsg};
-use linor_net::frame::{read_json, write_json};
+use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
 use linor_net::tiles::read_tiles;
 use serde_json::Value;
+use std::path::Path;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
+use uuid::Uuid;
 
 /// Duration of a notice without a countdown.
 const NOTICE_S: u32 = 30;
 const RETRY: Duration = Duration::from_secs(1);
+/// Pieces of files that wait for the agent.
+const WORKS_QUEUE: usize = 4;
 
 /// Connects again for ever.
 pub async fn run(app: AppHandle, pipe: String) {
@@ -64,22 +70,34 @@ async fn serve(
     let (agent, mut queue) = mpsc::unbounded_channel();
     agent.send(UiMsg::Ready { session_id })?;
     app.state::<UiState>().lock().agent = Some(agent);
+    let (files_out, mut works) = mpsc::channel(WORKS_QUEUE);
+    // Lives as long as the connection: without the agent an unfinished file is useless.
+    let mut files = Files::new(Path::new(LINOR_DATA_DIR), files_out);
     let read = async {
         loop {
             let value: Value = read_json(&mut reader).await?;
             if value.get("ev").is_some() {
                 let header: TilesHeader = serde_json::from_value(value)?;
                 demo::show(app, &read_tiles(&mut reader, header).await?);
-            } else {
-                handle(app, serde_json::from_value(value)?);
+                continue;
+            }
+            match serde_json::from_value(value)? {
+                UiMsg::FileChunk { rid } => files.chunk(rid, &read_bin(&mut reader).await?),
+                msg => handle(app, &mut files, msg),
             }
         }
     };
     let write = async {
-        while let Some(msg) = queue.recv().await {
-            write_json(&mut writer, &msg).await?;
+        loop {
+            tokio::select! {
+                biased;
+                msg = queue.recv() => match msg {
+                    Some(msg) => write_json(&mut writer, &msg).await?,
+                    None => return Ok(()),
+                },
+                Some(work) = works.recv() => write_work(&mut writer, work, &mut works).await?,
+            }
         }
-        Ok(())
     };
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
@@ -88,8 +106,42 @@ async fn serve(
     }
 }
 
-fn handle(app: &AppHandle, msg: UiMsg) {
+/// Nothing may come between `file.data` and the bytes of the file.
+async fn write_work(
+    writer: &mut (impl AsyncWrite + Unpin),
+    work: Out,
+    works: &mut mpsc::Receiver<Out>,
+) -> std::result::Result<(), FrameError> {
+    let Out::Msg(msg) = work else {
+        return Err(FrameError::Eof);
+    };
+    write_json(writer, &msg).await?;
+    let UiMsg::FileData { size: mut left, .. } = msg else {
+        return Ok(());
+    };
+    while left > 0 {
+        let Some(Out::Bytes(bytes)) = works.recv().await else {
+            return Err(FrameError::Eof);
+        };
+        left = left.saturating_sub(bytes.len() as u64);
+        write_bin(writer, &bytes).await?;
+    }
+    Ok(())
+}
+
+fn answer(app: &AppHandle, rid: Uuid, result: std::result::Result<(), &str>) {
+    app.state::<UiState>().lock().send(UiMsg::Re {
+        rid,
+        ok: result.is_ok(),
+        msg: result.err().unwrap_or_default().into(),
+        count: 0,
+        skipped: 0,
+    });
+}
+
+fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
     let state = app.state::<UiState>();
+    let student = || state.lock().student.as_ref().map(|s| s.id);
     match msg {
         UiMsg::Config(config) => {
             state.lock().config = Some(config);
@@ -118,7 +170,25 @@ fn handle(app: &AppHandle, msg: UiMsg) {
             login::ask(app, Some(Asked::Confirm { student_id, name }));
         }
         UiMsg::LoginState { student } => login::student(app, student),
-        UiMsg::Re { rid, ok, msg } => {
+        UiMsg::FileSave {
+            rid, folder, name, ..
+        } => {
+            answer(app, rid, files.save(student(), rid, &folder, &name));
+            return;
+        }
+        UiMsg::FileEnd { rid, commit } => {
+            let file = files.end(rid, commit);
+            answer(app, rid, file.as_ref().map(|_| ()).map_err(|e| *e));
+            if let Ok(Some(file)) = file {
+                files::received(app, &file);
+            }
+            return;
+        }
+        UiMsg::FileCollect { rid, folder } => {
+            files.collect(student(), rid, folder);
+            return;
+        }
+        UiMsg::Re { rid, ok, msg, .. } => {
             state
                 .lock()
                 .answered(rid, if ok { Ok(()) } else { Err(msg) });
@@ -127,6 +197,8 @@ fn handle(app: &AppHandle, msg: UiMsg) {
         UiMsg::Ready { .. }
         | UiMsg::LoginTry { .. }
         | UiMsg::LoginConfirm { .. }
+        | UiMsg::FileChunk { .. }
+        | UiMsg::FileData { .. }
         | UiMsg::Unknown => return,
     }
     update_tray(app);

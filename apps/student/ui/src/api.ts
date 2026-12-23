@@ -10,6 +10,8 @@ export interface Message {
   seq: number;
   text: string;
   duration_s: number;
+  /** The message is about a file in this folder. */
+  folder: string | null;
 }
 
 /** What the agent wants to know from the person at the computer. */
@@ -29,6 +31,8 @@ export const windowLabel = (): string => getCurrentWindow().label;
 export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
 /** Closes the message window, unless a newer message has replaced this one. */
 export const closeMessage = (seq: number): Promise<void> => invoke("close_message", { seq });
+/** Opens the folder of the shown message. */
+export const openFolder = (): void => void invoke("open_folder");
 /** Rejects with the code of the reason. */
 export const loginTry = (studentId: string, pin: string): Promise<void> =>
   invoke("login_try", { studentId, pin });

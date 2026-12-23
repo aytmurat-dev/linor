@@ -403,6 +403,20 @@ export interface Seating {
 export const studentAssign = (agentPk: string, studentId: string) =>
   invoke<ActionResult[]>("student_assign", { agentPk, studentId });
 export const studentLogout = (targets: Targets) => invoke<ActionResult[]>("student_logout", { targets });
+/** Result of a transfer with one computer. */
+export interface PcFiles {
+  agent_pk: string;
+  error: string | null;
+  files: number;
+  skipped: number;
+}
+
+export const chooseFiles = () => open({ multiple: true });
+export const filesPush = (targets: Targets, paths: string[], folder: string) =>
+  invoke<PcFiles[]>("files_push", { targets, paths, folder });
+export const filesCollect = (targets: Targets, folder: string, date: string) =>
+  invoke<{ dir: string; pcs: PcFiles[] }>("files_collect", { targets, folder, date });
+export const filesOpen = (dir: string) => invoke<void>("files_open", { dir });
 export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
 export const seatsSet = (roomId: string, seats: Seats) => invoke<void>("seats_set", { roomId, seats });
 

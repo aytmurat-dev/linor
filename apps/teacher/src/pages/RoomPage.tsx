@@ -4,6 +4,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { Menu, type MenuItem } from "../components/Menu";
+import { FilesModal } from "../components/FilesModal";
 import { InternetPanel } from "../components/InternetPanel";
 import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
@@ -25,7 +26,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -238,6 +239,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
         >
           {t("demo.button")}
         </Button>
+        <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "files", collect: false })}>
+          {t("files.push")}
+        </Button>
+        <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "files", collect: true })}>
+          {t("files.collect")}
+        </Button>
         <Button
           kind="secondary"
           disabled={!mine}
@@ -339,6 +346,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
           seating={dialog.seating}
           cls={lesson?.class ?? null}
           onAssign={(id) => void act(() => api.studentAssign(dialog.pc.agent_pk, id))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "files" && (
+        <FilesModal
+          collect={dialog.collect}
+          targets={targets}
+          pcs={pcs}
           onClose={() => setDialog(undefined)}
         />
       )}

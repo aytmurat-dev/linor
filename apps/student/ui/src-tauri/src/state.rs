@@ -6,6 +6,7 @@ use linor_core::consts::DEFAULT_LANG;
 use linor_core::proto::{AgentState, DemoMode, StudentState, TrayState, UiConfig, UiMsg};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use uuid::Uuid;
@@ -15,6 +16,8 @@ pub struct Message {
     pub seq: u32,
     pub text: String,
     pub duration_s: u32,
+    /// The message is about a file in this folder.
+    pub folder: Option<PathBuf>,
 }
 
 pub struct Inner {
@@ -103,12 +106,21 @@ impl Inner {
     }
 
     pub fn set_message(&mut self, text: String, duration_s: u32) {
+        self.set_file_message(text, duration_s, None);
+    }
+
+    pub fn set_file_message(&mut self, text: String, duration_s: u32, folder: Option<&Path>) {
         self.seq = self.seq.wrapping_add(1);
         self.message = Some(Message {
             seq: self.seq,
             text,
             duration_s,
+            folder: folder.map(Path::to_owned),
         });
+    }
+
+    pub fn message_folder(&self) -> Option<PathBuf> {
+        self.message.as_ref()?.folder.clone()
     }
 
     pub fn has_message(&self) -> bool {

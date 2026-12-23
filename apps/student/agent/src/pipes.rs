@@ -2,9 +2,10 @@
 
 use crate::app::App;
 use crate::demo::{DemoOut, DemoOutput};
+use crate::files::{FromUi, ToUi};
 use crate::screen::Thumb;
 use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
-use linor_net::frame::{read_bin, read_json, write_json, FrameError};
+use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
 use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
 use serde_json::Value;
 use std::sync::Arc;
@@ -71,6 +72,8 @@ pub async fn serve_ui(
     mut rx: UnboundedReceiver<UiMsg>,
 ) -> Result<(), TileError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
+    // Dropping `out` ends the transfers of this student UI.
+    let (files, mut out) = app.files.attach();
     let read = async {
         loop {
             match read_json(&mut reader).await? {
@@ -91,7 +94,33 @@ pub async fn serve_ui(
                         rid,
                         ok: result.is_ok(),
                         msg: result.err().unwrap_or_default().into(),
+                        count: 0,
+                        skipped: 0,
                     });
+                }
+                UiMsg::Re {
+                    rid,
+                    ok,
+                    msg,
+                    skipped,
+                    ..
+                } => files.answer(rid, FromUi::Re { ok, msg, skipped }).await,
+                UiMsg::FileData {
+                    rid,
+                    rel_path,
+                    size,
+                } => {
+                    files.answer(rid, FromUi::File { rel_path, size }).await;
+                    let mut left = size;
+                    while left > 0 {
+                        let bytes = read_bin(&mut reader).await?;
+                        let rest = left.checked_sub(bytes.len() as u64);
+                        // Anything else and the frames would lose their meaning.
+                        left = rest
+                            .filter(|_| !bytes.is_empty())
+                            .ok_or(FrameError::TooLarge)?;
+                        files.answer(rid, FromUi::Bytes(bytes)).await;
+                    }
                 }
                 UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
                 _ => {}
@@ -108,6 +137,13 @@ pub async fn serve_ui(
                 msg = rx.recv() => match msg {
                     Some(msg) => write_json(&mut writer, &msg).await?,
                     None => return Ok(()),
+                },
+                Some(item) = out.recv() => match item {
+                    ToUi::Msg(msg) => write_json(&mut writer, &msg).await?,
+                    ToUi::Chunk(rid, bytes) => {
+                        write_json(&mut writer, &UiMsg::FileChunk { rid }).await?;
+                        write_bin(&mut writer, &bytes).await?;
+                    }
                 },
                 _ = changed.changed() => {
                     let Some(next) = demo.next(&app.demo) else { continue };

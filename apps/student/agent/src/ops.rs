@@ -95,6 +95,8 @@ pub static OPS: &[Op] = &[
     session("relay.stop", true, AgentState::Active),
     session("student.assign", true, AgentState::Active),
     session("student.logout", true, AgentState::Active),
+    lan(session("files.push", true, AgentState::Active)),
+    lan(session("files.collect", true, AgentState::Active)),
     peer("hello"),
     peer("demo.start"),
     peer("demo.stop"),

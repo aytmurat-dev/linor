@@ -337,6 +337,18 @@ pub const LINOR_DATA_DIR: &str = r"C:\LinorData";
 /// Folders in it: one for every student, and the link to the folder of the present one (7.3.7).
 pub const STUDENTS_DIR: &str = "Students";
 pub const MY_DIR: &str = "Mening papkam";
+/// Used while nobody has logged in (7.4.1).
+pub const COMMON_DIR: &str = "Umumiy";
+/// Works that wait for the teacher (7.4.5).
+pub const SUBMIT_DIR: &str = "Topshiriq";
+pub const SUBMIT_MAX_BYTES: u64 = 100 << 20;
+/// One file of the teacher (7.4.3).
+pub const FILE_MAX_BYTES: u64 = 200 << 20;
+/// Files are refused when the disk has less free space.
+pub const DISK_MIN_FREE: u64 = 2 << 30;
+/// Limits of one collection from one computer (7.4.4).
+pub const COLLECT_MAX_FILES: usize = 200;
+pub const COLLECT_MAX_BYTES: u64 = 500 << 20;
 pub const LINOR_DATA_SDDL: &str =
     "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";
 /// Results of Stage 0.6, which has not been carried out yet: assumed values.

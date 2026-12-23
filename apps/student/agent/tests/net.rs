@@ -132,6 +132,8 @@ const NET: &[&str] = &[
     "student.logout",
 ];
 const LAN_ONLY: &[&str] = &[
+    "files.push",
+    "files.collect",
     "template.put",
     "template.delete",
     "revocations.get",

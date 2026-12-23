@@ -26,7 +26,7 @@ use tokio::sync::Notify;
 
 const META_LAST_VERSION: &str = "last_version";
 /// A sender that is silent for longer has gone away.
-const FRAME_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const FRAME_WAIT: Duration = Duration::from_secs(30);
 
 /// An unpacked version that waits for the end of the lesson.
 #[derive(Debug, Clone, PartialEq, Eq)]

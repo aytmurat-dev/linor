@@ -10,6 +10,7 @@ pub mod conn;
 pub mod demo;
 pub mod dns;
 pub mod events;
+pub mod files;
 pub mod freeze;
 pub mod layer;
 pub mod lesson;

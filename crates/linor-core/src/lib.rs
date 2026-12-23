@@ -7,6 +7,7 @@ pub mod crypto;
 pub mod dnscfg;
 pub mod doc;
 pub mod error;
+pub mod files;
 pub mod freeze;
 pub mod hardening;
 pub mod i18n;

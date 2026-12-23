@@ -168,7 +168,7 @@ impl Ui {
     async fn refused(&mut self, student_id: Uuid, pin: &str) -> String {
         let sent = self.send_pin(student_id, pin).await;
         match self.next().await {
-            UiMsg::Re { rid, ok, msg } if rid == sent && !ok => msg,
+            UiMsg::Re { rid, ok, msg, .. } if rid == sent && !ok => msg,
             other => panic!("{other:?}"),
         }
     }
@@ -194,7 +194,16 @@ async fn pin_login_and_its_lock() {
     let rid = ui.send_pin(r.ali, "1234").await;
     ui.has(r.ali, "Ali", "5-A").await;
     let msg = String::new();
-    assert_eq!(ui.next().await, UiMsg::Re { rid, ok: true, msg });
+    assert_eq!(
+        ui.next().await,
+        UiMsg::Re {
+            rid,
+            ok: true,
+            msg,
+            count: 0,
+            skipped: 0
+        }
+    );
     assert!(!r.keys_blocked());
     assert_eq!(r.status().await, json!({"id": r.ali, "name": "Ali"}));
     // The window is closed, so nobody else can come in.
