@@ -6,10 +6,11 @@ mod gen_ts;
 mod package;
 mod screen;
 mod sign;
+mod translit;
 mod update;
 mod version;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use linor_core::lists::{build_fst, parse_domain_list, CategoryList};
 use std::path::{Path, PathBuf};
@@ -96,6 +97,6 @@ fn main() -> Result<()> {
         Cmd::Sign { files } => sign::sign(&root, &files),
         Cmd::SetVersion { version } => version::set(&root, &version),
         Cmd::BuildLists { input, out } => build_list(&input, &out),
-        Cmd::Translit => bail!("not implemented yet"),
+        Cmd::Translit => translit::run(&root),
     }
 }

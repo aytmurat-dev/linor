@@ -426,3 +426,12 @@ test("another administrator was faster", async () => {
   expect(invoke).toHaveBeenCalledWith("policy_publish", { roomId: "r1", force: true });
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("the language of the students is a part of the policy", async () => {
+  await open();
+  const field = screen.getByLabelText("O'quvchi kompyuteridagi til");
+  expect(within(field).queryByText("Qaraqalpaqsha")).toBeNull();
+  fireEvent.change(field, { target: { value: "ru" } });
+  await wait(1_000);
+  expect(saved.lang).toBe("ru");
+});

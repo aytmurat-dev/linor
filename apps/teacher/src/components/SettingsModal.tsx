@@ -1,16 +1,10 @@
-import { Button, type Lang, LANGS, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
+import { Button, t, TextField } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { dateText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
-
-const LANG_NAMES: Record<Lang, TextKey> = {
-  "uz-Latn": "lang.uz_latn",
-  "uz-Cyrl": "lang.uz_cyrl",
-  kaa: "lang.kaa",
-  ru: "lang.ru",
-};
+import { LangField } from "./LangField";
 
 /** An empty field is the usual limit. */
 const wrong = (speed: string) =>
@@ -64,12 +58,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       onConfirm={() => void save()}
       onClose={onClose}
     >
-      <SelectField
-        label={t("settings.lang")}
-        value={lang}
-        onChange={setLang}
-        options={LANGS.map((l) => ({ value: l, text: t(LANG_NAMES[l]) }))}
-      />
+      <LangField label={t("settings.lang")} value={lang} onChange={setLang} />
       <TextField
         className="mt-3"
         label={t("settings.my_name")}

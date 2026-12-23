@@ -189,6 +189,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.6.2 | `LINOR_SIGN_CERT` — sertifikat | sertifikatning Windows omboridagi SHA-1 izi (40 belgi), fayl emas | fayl parolni buyruq qatorida ochiq ko'rsatishni talab qilardi, yangi sertifikatlar esa ko'chirib bo'lmaydigan kalit bilan beriladi |
 | 8.6.6 | `diag` zip fayl yaratadi | yo'l berilmasa `C:\ProgramData\Linor\linor-diag.zip` | administrator nomidan ochilgan oynaning joriy papkasi `System32` bo'ladi |
 | 8.7.1 | zaxirada `templates` | andozaning nomi va qoidalari saqlanadi, imzosi emas: tiklashda ular yangi ilovaning kaliti bilan qayta imzolanadi | eski ilovaning ruxsatnomasi bekor qilinsa, u imzolagan andozalarni kompyuterlar rad etadi |
+| 8.8.1 | qoidalar jadvali va `{{...}}` ichidagi nomlar | fayl nomi, manzil, yo'l va `--parametr` ham lotincha qoladi; saqlangan so'zga qo'shimcha chiziqcha bilan ulanadi (`PIN-лар`) | bular buyruq va manzil, kirillchada ishlamaydi |
+| 8.8.4 | `kaa` tarjimasi yo'q bo'lsa til tanlovidan olinadi | `kaa` tanlovda ko'rinmaydi, `kaa.json`da o'zbekcha lotin matni turadi; ilgari tanlangan bo'lsa o'sha joyda ko'rinadi | tarjimon hali yo'q (B-9); bazadagi eski qiymat buzilmaydi |
+| 8.8.5 | o'quvchi tili asosiy siyosatdagi `lang`dan | siyosat sahifasining "Qo'shimcha" bo'limiga til tanlovi qo'shildi | ilgari bu maydonni ilovadan o'zgartirib bo'lmasdi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

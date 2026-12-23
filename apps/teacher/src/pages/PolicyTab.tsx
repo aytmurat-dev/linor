@@ -7,6 +7,7 @@ import { CategoriesCard } from "../components/CategoriesCard";
 import { Check } from "../components/Check";
 import { CheckedField } from "../components/CheckedField";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { LangField } from "../components/LangField";
 import { ProgramsCard } from "../components/ProgramsCard";
 import { RuleListEditor } from "../components/RuleListEditor";
 import { flushDraft, saveSoon } from "../draft";
@@ -483,6 +484,11 @@ export function PolicySheet({ roomId }: { roomId: string }) {
         </Card>
         <Card title={t("policy.extra")}>
           <div className="space-y-3">
+            <LangField
+              label={t("policy.lang")}
+              value={draft.lang}
+              onChange={(lang) => change({ ...draft, lang })}
+            />
             <CheckedField
               label={t("policy.upstream")}
               hint={t("policy.upstream_help")}

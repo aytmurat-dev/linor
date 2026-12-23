@@ -63,3 +63,12 @@
   `apps/teacher` va `apps/student/ui` papkalarida `pnpm exec tauri icon <fayl>`.
 - **Ungacha:** paketlar imzosiz chiqadi va Windows "noma'lum nashriyotchi" ogohlantirishini ko'rsatadi; belgi vaqtinchalik
   (256x256).
+
+## B-9. Tarjimalarni odam ko'rmagan (Stage 8.8 ning 3, 4 va 7-pointlari)
+
+- **Amalda:** `ru.json`ni model tarjima qilgan, `uz-Cyrl.json` avtomatik yaratilgan (`cargo xtask translit`),
+  `kaa.json`da o'zbekcha matn turibdi.
+- **Kerak:** rus tilini biladigan odam `ru.json`ni o'qib chiqadi; qoraqalpoq tilini biladigan tarjimon `kaa.json`ni beradi
+  (kalitlar va `{{...}}` o'zgarmaydi), keyin `LangField.tsx`dagi cheklov olib tashlanadi; har tilda asosiy oynalar ko'zdan
+  kechiriladi va sig'magan matnlar qisqartiriladi.
+- **Ungacha:** til tanlovida o'zbekcha (lotin va kirill) va ruscha bor.

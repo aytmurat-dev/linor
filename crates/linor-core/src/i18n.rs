@@ -58,6 +58,25 @@ mod tests {
         }
     }
 
+    /// Names in `{{...}}`, sorted.
+    fn variables(text: &str) -> Vec<&str> {
+        let parts = text.split("{{").skip(1);
+        let mut names: Vec<_> = parts.filter_map(|p| Some(p.split_once("}}")?.0)).collect();
+        names.sort_unstable();
+        names
+    }
+
+    #[test]
+    fn variables_are_the_same_in_every_language() {
+        let source: Table = serde_json::from_str(FILES[0].1).unwrap();
+        for (lang, text) in FILES {
+            let table: Table = serde_json::from_str(text).unwrap();
+            for (key, value) in &table {
+                assert_eq!(variables(value), variables(&source[key]), "{lang}: {key}");
+            }
+        }
+    }
+
     #[test]
     fn uzbek_latin_uses_only_the_ascii_apostrophe() {
         let table: Table = serde_json::from_str(FILES[0].1).unwrap();
