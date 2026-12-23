@@ -157,6 +157,33 @@ export interface JournalPage {
   pcs: { agent_pk: string; pc_name: string }[];
 }
 
+export interface ReportFilter {
+  room_id: string;
+  agent_pk: string | null;
+  from_ms: number | null;
+  to_ms: number | null;
+}
+
+export interface SiteRow {
+  site: string;
+  count: number;
+}
+
+export interface Reports {
+  top_sites: { pages: boolean; rows: SiteRow[] };
+  blocked: { host: string; pc_name: string; count: number }[];
+  apps: { exe: string; ms: number }[];
+  lessons: {
+    lesson_id: string;
+    started_ms: number;
+    ended_ms: number | null;
+    pcs: number;
+    sites: SiteRow[];
+    blocked: number;
+  }[];
+  applocker: { exe: string; pcs: number; count: number; last_ms: number }[];
+}
+
 export interface AgentInfo {
   agent_pk: string;
   room_id: string;
@@ -361,6 +388,12 @@ export const templateDelete = (templateId: string) =>
 export const templateApply = (templateId: string) =>
   invoke<ActionResult[]>("template_apply", { templateId });
 export const guardNow = (agentPk: string) => invoke<GuardNowData>("guard_now", { agentPk });
+export const reportPcs = (roomId: string) =>
+  invoke<JournalPage["pcs"]>("report_pcs", { roomId });
+export const report = <K extends keyof Reports>(name: K, filter: ReportFilter) =>
+  invoke<Reports[K]>(`report_${name}`, { filter });
+export const reportExport = (filter: ReportFilter, path: string) =>
+  invoke<void>("report_export", { filter, tzOffsetMin: -new Date().getTimezoneOffset(), path });
 export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query", { filter });
 
 export const updateLoadPackage = (path: string) => invoke<void>("update_load_package", { path });
@@ -391,6 +424,9 @@ export function packageName(room: string): string {
 
 export const chooseRoomTarget = (room: string) =>
   save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });
+
+export const chooseReportTarget = (name: string) =>
+  save({ defaultPath: `${name}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
 
 export const chooseRuleFile = () => open({});
 export const choosePackage = () =>

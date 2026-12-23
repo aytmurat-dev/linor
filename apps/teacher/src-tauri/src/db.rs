@@ -253,10 +253,13 @@ impl Db {
         )?;
         let db = Self(Mutex::new(conn));
         db.migrate()?;
+        // Reports ask for one kind of a period (5.8.5).
+        db.conn()
+            .execute_batch("CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts_ms);")?;
         Ok(db)
     }
 
-    fn conn(&self) -> MutexGuard<'_, Connection> {
+    pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

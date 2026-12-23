@@ -6,8 +6,9 @@ use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
+use crate::reports::ReportFilter;
 use crate::{
-    agents, demo, freeze, journal, layer, lesson, link, org, policy, rooms, scan, screens,
+    agents, demo, freeze, journal, layer, lesson, link, org, policy, reports, rooms, scan, screens,
     templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
@@ -382,6 +383,61 @@ pub async fn logs_query(
     filter: journal::LogFilter,
 ) -> Result<journal::JournalPage> {
     blocking(&app, move |app| journal::query(app, &filter)).await
+}
+
+// ---- reports ----
+
+/// Computers for the filter; it shows nothing of the logs.
+#[tauri::command]
+pub async fn report_pcs(app: AppState<'_>, room_id: Uuid) -> Result<Vec<journal::JournalPc>> {
+    blocking(&app, move |app| app.db.journal_pcs(room_id)).await
+}
+
+#[tauri::command]
+pub async fn report_top_sites(app: AppState<'_>, filter: ReportFilter) -> Result<reports::Sites> {
+    blocking(&app, move |app| reports::report_top_sites(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_blocked(
+    app: AppState<'_>,
+    filter: ReportFilter,
+) -> Result<Vec<reports::BlockedRow>> {
+    blocking(&app, move |app| reports::report_blocked(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_apps(app: AppState<'_>, filter: ReportFilter) -> Result<Vec<reports::AppRow>> {
+    blocking(&app, move |app| reports::report_apps(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_lessons(
+    app: AppState<'_>,
+    filter: ReportFilter,
+) -> Result<Vec<reports::LessonRow>> {
+    blocking(&app, move |app| reports::report_lessons(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_applocker(
+    app: AppState<'_>,
+    filter: ReportFilter,
+) -> Result<Vec<reports::ApplockerRow>> {
+    blocking(&app, move |app| reports::report_applocker(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_export(
+    app: AppState<'_>,
+    filter: ReportFilter,
+    tz_offset_min: i32,
+    path: PathBuf,
+) -> Result<()> {
+    blocking(&app, move |app| {
+        reports::export(app, &filter, tz_offset_min, &path)
+    })
+    .await
 }
 
 // ---- updates of the student programs ----

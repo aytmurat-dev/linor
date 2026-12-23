@@ -27,6 +27,9 @@ mod pace;
 mod policy;
 #[cfg(test)]
 mod policy_tests;
+mod reports;
+#[cfg(test)]
+mod reports_tests;
 #[cfg(test)]
 mod room_tests;
 mod rooms;
@@ -152,6 +155,13 @@ fn main() -> anyhow::Result<()> {
             commands::template_apply,
             commands::guard_now,
             commands::logs_query,
+            commands::report_pcs,
+            commands::report_top_sites,
+            commands::report_blocked,
+            commands::report_apps,
+            commands::report_lessons,
+            commands::report_applocker,
+            commands::report_export,
             commands::freeze_status,
             commands::freeze_set,
             commands::update_load_package,

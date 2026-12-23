@@ -6,6 +6,7 @@ import { PasswordModal } from "./components/PasswordModal";
 import { Sidebar } from "./components/Sidebar";
 import { AdminPage } from "./pages/AdminPage";
 import { JournalPage } from "./pages/JournalPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
@@ -30,6 +31,8 @@ function Main() {
           <AdminPage />
         ) : page === "journal" ? (
           <JournalPage />
+        ) : page === "reports" ? (
+          <ReportsPage />
         ) : selectedRoom === null ? (
           <main className="p-6 text-muted">{t("room.none")}</main>
         ) : (

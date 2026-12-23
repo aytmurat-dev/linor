@@ -139,6 +139,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.6.1 | odam o'lchaydi | `scripts/windows-measure.ps1` GitHub'ning Windows Server mashinasida ham o'lchaydi | 4–7-pointlar shu natijaga bog'liq; sinf kompyuteridagi o'lchov baribir kerak (B-1) |
 | 5.6.2 | — | jarayon yopilishidan oldin uning fayl nomi yana tekshiriladi | PID boshqa dasturga o'tib qolishi mumkin |
 | 5.7.1 | `Linor Block DoT` bitta qoida | `Linor Block DoT TCP` va `Linor Block DoT UDP` (DNS uchun ham shunday) | bitta firewall qoidasi bitta protokol uchun bo'ladi |
+| 5.8.1 | filtrlar: xona, sana, kompyuter | sana uchun tayyor davrlar (bugun, 7 kun, 30 kun) ham bor; bir vaqtda bitta hisobot ko'rsatiladi | har ko'rish `audit`ga bitta aniq qator bo'lib yoziladi |
+| 5.8.2 | dars xulosasi | saytlar va bloklar faqat shu darsda qatnashgan kompyuterlardan olinadi; tugashi yozilmagan darsda ular hisoblanmaydi | qatnashmagan kompyuter va noma'lum davr sonlarni buzadi |
+| 5.8.8 | olti buyruq | yana `report_pcs` (faqat kompyuter nomlari) | filtr ro'yxati uchun jurnalni so'rash ortiqcha `audit` qatori yozardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -21,7 +21,7 @@ function Item({ current, onClick, children }: {
 }
 
 export function Sidebar() {
-  const { status, rooms, selectedRoom, page, run, selectRoom, openAdmin, openJournal } = useStore();
+  const { status, rooms, selectedRoom, page, run, selectRoom, openAdmin, openJournal, openReports } = useStore();
   const [settings, setSettings] = useState(false);
   return (
     <nav className="flex w-60 shrink-0 flex-col border-r border-line bg-white p-3">
@@ -43,6 +43,9 @@ export function Sidebar() {
       <div className="border-t border-line pt-2">
         <Item current={page === "journal"} onClick={openJournal}>
           {t("journal.title")}
+        </Item>
+        <Item current={page === "reports"} onClick={openReports}>
+          {t("report.title")}
         </Item>
         <Item current={page === "admin"} onClick={openAdmin}>
           {t("admin.title")}
