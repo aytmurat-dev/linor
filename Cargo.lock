@@ -2753,7 +2753,7 @@ checksum = "91d3c7928816ab9ebef4682f0ade7e64c74f0ecd50428cef4eeaa5aa62155307"
 
 [[package]]
 name = "linor-agent"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2775,7 +2775,7 @@ dependencies = [
 
 [[package]]
 name = "linor-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "linor-helper"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "linor-core",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "linor-launcher"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2824,7 +2824,7 @@ dependencies = [
 
 [[package]]
 name = "linor-net"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "fast_image_resize",
  "hex",
@@ -2843,7 +2843,7 @@ dependencies = [
 
 [[package]]
 name = "linor-nmh"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "linor-core",
  "linor-win",
@@ -2852,7 +2852,7 @@ dependencies = [
 
 [[package]]
 name = "linor-store"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "linor-core",
  "rusqlite",
@@ -2865,7 +2865,7 @@ dependencies = [
 
 [[package]]
 name = "linor-student-setup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "linor-core",
@@ -2878,7 +2878,7 @@ dependencies = [
 
 [[package]]
 name = "linor-student-ui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2896,7 +2896,7 @@ dependencies = [
 
 [[package]]
 name = "linor-teacher"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2924,7 +2924,7 @@ dependencies = [
 
 [[package]]
 name = "linor-win"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.23.1",
  "linor-core",
@@ -6776,7 +6776,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "clap",
