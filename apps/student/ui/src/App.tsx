@@ -1,9 +1,11 @@
 import { setLang } from "@linor/ui-kit";
-import { useCallback, useEffect, useState } from "react";
-import { closeWindow, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
+import { useEffect, useState } from "react";
+import { closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
 import { AboutView } from "./views/AboutView";
 import { MessageView } from "./views/MessageView";
 import { PendingView } from "./views/PendingView";
+
+const close = (seq: number) => void closeMessage(seq);
 
 export function App() {
   const [info, setInfo] = useState<UiInfo | null>(null);
@@ -24,8 +26,6 @@ export function App() {
       void unlisten.then((stop) => stop());
     };
   }, []);
-
-  const close = useCallback(() => void closeWindow(), []);
 
   if (!info) return null;
   switch (windowLabel()) {

@@ -1,6 +1,8 @@
 mod common;
 
-use common::{claim, code, membership, ok, TestAgent};
+use common::{claim, code, membership, ok, FakePlatform, TestAgent};
+use linor_agent::app::App;
+use linor_agent::run::Agent;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_FAIL_LIMIT, MAX_CONNECTIONS, MEMBERSHIP_FILE,
 };
@@ -11,6 +13,8 @@ use linor_core::time::now_ms;
 use linor_net::discovery::DiscoveryClient;
 use linor_net::rpc::RpcError;
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -256,6 +260,79 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
     assert!(keys.contains(&true));
 }
 
+/// Waits up to `seconds` until the condition holds.
+async fn eventually(seconds: u64, mut test: impl FnMut() -> bool) {
+    let limit = Duration::from_secs(seconds);
+    let wait = async {
+        while !test() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(limit, wait).await.expect("too late");
+}
+
+#[tokio::test]
+async fn reconnected_helper_learns_about_a_missed_unlock() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let first = a.app.helper.attach();
+    ok(&rpc, "lock.set", json!({"on": true})).await;
+    drop(first);
+    ok(&rpc, "lock.set", json!({"on": false})).await;
+    let mut second = a.app.helper.attach();
+    a.app.helper_ready();
+    let msg = second.try_recv();
+    assert!(matches!(msg, Ok(HelperMsg::Lock { on: false, .. })));
+}
+
+#[tokio::test]
+async fn lock_time_keys_are_retried_and_turned_off_at_the_end() {
+    let a = TestAgent::start(true, LONG).await;
+    let keys = || a.platform.keys.lock().unwrap().clone();
+    eventually(2, || keys() == [false]).await;
+    a.platform.key_failures.store(1, Ordering::SeqCst);
+    a.app.focus_keys.send_replace(true);
+    eventually(5, || keys() == [false, true, true]).await;
+    // The agent stops during a lock.
+    a.app.shutdown.send_replace(true);
+    eventually(5, || a.task.is_finished()).await;
+    assert_eq!(keys(), [false, true, true, false]);
+}
+
+#[tokio::test]
+async fn taken_port_only_delays_the_network() {
+    let a = TestAgent::start(true, LONG).await;
+    // First the LAN port is taken, then the discovery port.
+    for index in 0..2 {
+        let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = taken.local_addr().unwrap();
+        let std::net::SocketAddr::V4(port) = addr else {
+            unreachable!()
+        };
+        let mut cfg = a.app.cfg.clone();
+        if index == 0 {
+            cfg.lan_addr = port;
+        } else {
+            cfg.discovery_addr = port;
+        }
+        let loaded = linor_agent::state::load(&a.dir, now_ms()).unwrap();
+        let db = linor_store::Db::open(&a.dir.join("second.sqlite")).unwrap();
+        let platform = Arc::new(FakePlatform::default());
+        let app = App::new(cfg, loaded, db, platform.clone());
+        assert!(Agent::start(app.clone()).await.is_err());
+        let task = tokio::spawn(Agent::run(app.clone()));
+        eventually(2, || *platform.keys.lock().unwrap() == [false]).await;
+        assert!(!task.is_finished());
+        drop(taken);
+        // The agent takes the port as soon as it is free.
+        eventually(10, || std::net::UdpSocket::bind(addr).is_err()).await;
+        app.shutdown.send_replace(true);
+        eventually(5, || task.is_finished()).await;
+    }
+}
+
 #[tokio::test]
 async fn message_and_power() {
     let a = TestAgent::start(true, LONG).await;
@@ -285,10 +362,16 @@ async fn message_and_power() {
     ok(&rpc, "power", json!({"action": "restart", "delay_s": 30})).await;
     assert!(matches!(ui.recv().await, Some(UiMsg::Msg { text, .. }) if text.contains("30")));
     ok(&rpc, "power", json!({"action": "logoff"})).await;
+    // The platform gets a delayed logoff at once, because it must note the current session.
+    ok(&rpc, "power", json!({"action": "logoff", "delay_s": 60})).await;
     let powers = a.platform.powers.lock().unwrap().clone();
     assert_eq!(
         powers,
-        [(PowerAction::Restart, 30), (PowerAction::Logoff, 0)]
+        [
+            (PowerAction::Restart, 30),
+            (PowerAction::Logoff, 0),
+            (PowerAction::Logoff, 60)
+        ]
     );
     assert_eq!(
         code(&rpc, "power", json!({"action": "x"})).await,
@@ -329,6 +412,28 @@ async fn seventeenth_connection_is_busy() {
     open.pop().unwrap().close();
     tokio::time::sleep(Duration::from_millis(300)).await;
     a.session(&t).await;
+}
+
+#[tokio::test]
+async fn silent_connections_do_not_keep_a_teacher_out() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("A", &[Teacher]).await;
+    let mut sessions = Vec::new();
+    for _ in 1..MAX_CONNECTIONS {
+        sessions.push(a.session(&t).await);
+    }
+    let mut silent = Vec::new();
+    for _ in 0..3 {
+        silent.push(a.connect(&t, ALPN_SESSION).await.unwrap());
+    }
+    // Three silent ones are open, and the sixteenth verified one is still accepted.
+    sessions.push(a.session(&t).await);
+    // One address may not hold more than a few of them.
+    silent.push(a.connect(&t, ALPN_SESSION).await.unwrap());
+    let fifth = a.connect(&t, ALPN_SESSION).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(1), fifth.connection().closed())
+        .await
+        .expect("the connection must be closed at once");
 }
 
 #[tokio::test]

@@ -11,15 +11,15 @@ use linor_core::i18n::t;
 use linor_core::permit::check_admin_signed;
 use linor_core::proto::{
     valid_pc_name, AgentRenameArgs, ErrCode, FreezeStatus, GuardStatus, HelloData, LessonClaimArgs,
-    LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerAction,
-    PowerArgs, StatusData, UiMsg,
+    LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
+    StatusData, UiMsg,
 };
 use linor_core::state::atomic_write;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
 const CAPS: &[&str] = &["lock"];
@@ -262,14 +262,6 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         });
     }
     let platform = app.platform.clone();
-    if args.action == PowerAction::Logoff && args.delay_s > 0 {
-        // Windows has no delayed logoff, so the agent waits itself.
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(args.delay_s.into())).await;
-            let _ = blocking(move || platform.power(PowerAction::Logoff, 0)).await;
-        });
-        return empty();
-    }
     blocking(move || platform.power(args.action, args.delay_s)).await?;
     empty()
 }

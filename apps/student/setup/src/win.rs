@@ -13,8 +13,11 @@ use linor_core::consts::{
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
 use linor_core::state::atomic_write;
+use linor_win::error::WinError;
 use linor_win::fs::{delete_on_reboot, dir_owner_is_admin, is_plain_dir};
-use linor_win::paths::{data_dir, ensure_data_dirs, install_dir, set_admin_owner};
+use linor_win::paths::{
+    create_inner_dir, create_private_dir, data_dir, ensure_dirs_in, install_dir, restrict_dir,
+};
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
 use linor_win::{firewall, kf, registry, service};
@@ -29,6 +32,8 @@ const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstal
 const FEATURES: [&str; 2] = ["Client-KeyboardFilter", "Client-UnifiedWriteFilter"];
 const REBOOT_REQUIRED: i32 = 3010;
 const STOP_WAIT: Duration = Duration::from_secs(15);
+/// Additional wait for a service that did not stop in time.
+const LATE_STOP_WAIT: Duration = Duration::from_secs(45);
 const IDENTITY_WAIT: Duration = Duration::from_secs(10);
 /// A program file stays locked for a moment after its process ends.
 const FILE_WAIT: Duration = Duration::from_secs(10);
@@ -128,6 +133,13 @@ fn check_dir(path: &Path) -> Result<()> {
     Err(Fail::new(FOREIGN_DIR, "setup.dir_foreign", &params))
 }
 
+/// The directories whose files setup and the service trust.
+fn check_product_dirs(data: &Path) -> Result<()> {
+    check_dir(Path::new(DATA_PARENT_DIR))?;
+    check_dir(data)?;
+    check_dir(&data.join(STATE_DIR))
+}
+
 fn check_ranges(ranges: &[String]) -> Result<()> {
     match ranges.iter().find(|r| !valid_cidr(r)) {
         Some(bad) => Err(Fail::new(OTHER, "setup.bad_range", &[("range", bad)])),
@@ -145,8 +157,7 @@ fn install(args: &InstallArgs) -> Result<()> {
     };
     let data = data_dir();
     check_windows()?;
-    check_dir(Path::new(DATA_PARENT_DIR))?;
-    check_dir(&data)?;
+    check_product_dirs(&data)?;
     let payload = payload::embedded()?;
     if let Some(installed) = current_version(&data) {
         if is_newer(&installed, &payload.version) && !args.force {
@@ -163,7 +174,7 @@ fn install(args: &InstallArgs) -> Result<()> {
     }
 
     say("setup.step_stop", &[]);
-    let was_installed = service::stop(STOP_WAIT).or_fail("service")?;
+    let was_installed = stop_service()?;
     let result = install_steps(args, &payload, room.as_ref(), &say);
     if result.is_err() && was_installed {
         // Best effort: the computer should not stay without its agent.
@@ -181,17 +192,36 @@ fn install(args: &InstallArgs) -> Result<()> {
         std::thread::sleep(Duration::from_millis(200));
     }
     say("setup.done", &[]);
-    if args.quiet {
-        return Ok(());
-    }
+    // The summary is printed with `--quiet` too: nothing else tells about the restart.
     print_agent(&data);
     if reboot {
-        say("setup.reboot_needed", &[]);
-        if !args.no_reboot {
+        println!("{}", text("setup.reboot_needed", &[]));
+        if !args.no_reboot && !args.quiet {
             offer_reboot()?;
         }
     }
     Ok(())
+}
+
+/// Creates the data directories without trusting anything that appeared after the first
+/// check: an ordinary user may create directories in `C:\ProgramData`.
+/// Returns the directory of this version.
+fn prepare_dirs(parent: &Path, data: &Path, version: &str) -> Result<PathBuf> {
+    for dir in [parent, data] {
+        if !create_private_dir(dir).or_fail("data directory")? {
+            check_dir(dir)?;
+        }
+    }
+    // From here on nobody else can add anything, so the next checks stay true.
+    restrict_dir(data).or_fail("data directory")?;
+    let bin = data.join(BIN_DIR);
+    let own = bin.join(version);
+    for dir in [&data.join(STATE_DIR), &bin, &own] {
+        check_dir(dir)?;
+    }
+    ensure_dirs_in(data).or_fail("data directory")?;
+    create_inner_dir(&own).or_fail("bin")?;
+    Ok(own)
 }
 
 type Say<'a> = dyn Fn(&str, &[(&str, &str)]) + 'a;
@@ -218,16 +248,9 @@ fn install_steps(
         retry(|| std::fs::copy(&own, &own_copy)).or_fail(SETUP_EXE)?;
     }
 
-    let data = ensure_data_dirs().or_fail("data directory")?;
-    // A later run of this installer accepts only directories owned by administrators.
-    for dir in [Path::new(DATA_PARENT_DIR), &data] {
-        if dir.exists() {
-            set_admin_owner(dir).or_fail("owner")?;
-        }
-    }
+    let data = data_dir();
+    let bin = prepare_dirs(Path::new(DATA_PARENT_DIR), &data, &payload.version)?;
     stop_old_programs(&data);
-    let bin = data.join(BIN_DIR).join(&payload.version);
-    std::fs::create_dir_all(&bin).or_fail("bin")?;
     for (name, bytes) in &payload.programs {
         retry(|| std::fs::write(bin.join(name), bytes)).or_fail(name)?;
     }
@@ -348,6 +371,7 @@ fn print_agent(data: &Path) {
 }
 
 fn need_installation(data: &Path) -> Result<()> {
+    check_product_dirs(data)?;
     if current_version(data).is_none() {
         return Err(Fail::new(OTHER, "setup.not_installed", &[]));
     }
@@ -377,9 +401,28 @@ fn status() -> Result<()> {
     Ok(())
 }
 
+/// Stops the service. Returns false when it is not installed.
+fn stop_service() -> Result<bool> {
+    stop_or_restore(service::stop, service::start).or_fail("service")
+}
+
+/// The stop request stays in force after a timeout. The computer must not remain without its
+/// agent, so the end is awaited and the service started again before the error is returned.
+fn stop_or_restore(
+    stop: impl Fn(Duration) -> linor_win::error::Result<bool>,
+    start: impl Fn() -> linor_win::error::Result<()>,
+) -> linor_win::error::Result<bool> {
+    let result = stop(STOP_WAIT);
+    if matches!(result, Err(WinError::Timeout(_))) {
+        let _ = stop(LATE_STOP_WAIT);
+        let _ = start();
+    }
+    result
+}
+
 fn restart_service() -> Result<()> {
     say("setup.step_stop", &[]);
-    service::stop(STOP_WAIT).or_fail("service")?;
+    stop_service()?;
     say("setup.step_start", &[]);
     service::start().or_fail("service")
 }
@@ -418,6 +461,17 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
         return continue_from_temp(&own, keep_data);
     }
 
+    // Without its programs an installed service would only fail, so nothing else is removed
+    // before the service is gone.
+    say("setup.step_stop", &[]);
+    let removed = stop_service().and_then(|_| service::remove(STOP_WAIT).or_fail("service"));
+    if from_temp {
+        if let Err(e) = delete_on_reboot(&own) {
+            eprintln!("temporary copy: {e}");
+        }
+    }
+    removed?;
+
     // Read before the registry values are deleted.
     let data = data_dir();
     let mut clean = true;
@@ -427,8 +481,6 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
             clean = false;
         }
     };
-    say("setup.step_stop", &[]);
-    step("service", service::remove(STOP_WAIT));
     stop_old_programs(&data);
     let rules = [FW_LAN, FW_DISCOVERY, FW_NET, FW_BLOCK_DOT, FW_BLOCK_DNS];
     step("firewall", firewall::remove_rules(&rules));
@@ -442,18 +494,17 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
             eprintln!("Keyboard Filter: {e}");
         }
     }
-    step("registry", registry::delete_tree(UNINSTALL_KEY));
     step("registry", registry::delete_tree(REG_KEY));
-    step("files", remove_dir(&install));
     if !keep_data {
         step("files", remove_dir(&data));
     }
-    if from_temp {
-        step("temporary copy", delete_on_reboot(&own));
-    }
+    // The program and its entry in the Windows settings go last: after a failure the removal
+    // can be repeated from there.
     if !clean {
         return Err(Fail::new(OTHER, "setup.removed_partly", &[]));
     }
+    remove_dir(&install).or_fail("files")?;
+    registry::delete_tree(UNINSTALL_KEY).or_fail("registry")?;
     say("setup.removed", &[]);
     Ok(())
 }
@@ -504,4 +555,78 @@ fn remove_dir(dir: &Path) -> linor_win::error::Result<()> {
         let _ = std::fs::remove_dir(parent);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn a_late_stop_starts_the_service_again() {
+        let calls = RefCell::new(Vec::new());
+        let start = || {
+            calls.borrow_mut().push("start");
+            Ok(())
+        };
+        let late = |wait| {
+            calls.borrow_mut().push("stop");
+            if wait == STOP_WAIT {
+                Err(WinError::Timeout("x".into()))
+            } else {
+                Ok(true)
+            }
+        };
+        assert!(stop_or_restore(late, start).is_err());
+        assert_eq!(calls.take(), ["stop", "stop", "start"]);
+        assert!(stop_or_restore(|_| Ok(true), start).unwrap());
+        assert!(!stop_or_restore(|_| Ok(false), start).unwrap());
+        assert!(calls.take().is_empty());
+    }
+
+    #[test]
+    fn foreign_directories_stop_the_installation() {
+        if !is_elevated().unwrap() {
+            eprintln!("skipped: no administrator rights");
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("linor-dirs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let (parent, data) = (root.join("Linor"), root.join("Linor").join("Student"));
+        let bin = prepare_dirs(&parent, &data, "0.1.0").unwrap();
+        if !dir_owner_is_admin(&bin).unwrap() {
+            std::fs::remove_dir_all(&root).unwrap();
+            assert!(system_exe("wineboot.exe").exists(), "wrong owner");
+            eprintln!("skipped: Wine does not store owners");
+            return;
+        }
+        // A repeated installation and an update.
+        prepare_dirs(&parent, &data, "0.1.0").unwrap();
+        prepare_dirs(&parent, &data, "0.2.0").unwrap();
+
+        let target = root.join("target");
+        std::fs::create_dir(&target).unwrap();
+        for planted in [
+            data.join(BIN_DIR).join("0.3.0"),
+            data.join(STATE_DIR),
+            data.clone(),
+        ] {
+            let _ = std::fs::remove_dir_all(&planted);
+            let args = [
+                "/c",
+                "mklink",
+                "/J",
+                &planted.display().to_string(),
+                &target.display().to_string(),
+            ];
+            run_hidden(&system_exe("cmd.exe"), &args, STOP_WAIT)
+                .and_then(|out| out.check("mklink"))
+                .unwrap();
+            let fail = prepare_dirs(&parent, &data, "0.3.0").unwrap_err();
+            assert_eq!(fail.code, FOREIGN_DIR, "{}", planted.display());
+            std::fs::remove_dir(&planted).unwrap();
+        }
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

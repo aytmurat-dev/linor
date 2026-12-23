@@ -1,18 +1,19 @@
 //! Ownership checks of directories.
 
 use crate::error::{Ctx, Result};
+use crate::pipe::SecurityDescriptor;
 use crate::util::wide;
 use std::os::windows::fs::MetadataExt;
 use std::path::Path;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{LocalFree, HLOCAL};
+use windows::Win32::Foundation::{LocalFree, ERROR_ALREADY_EXISTS, HLOCAL};
 use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
 use windows::Win32::Security::{
     IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION,
     PSECURITY_DESCRIPTOR, PSID,
 };
 use windows::Win32::Storage::FileSystem::{
-    MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT,
+    CreateDirectoryW, MoveFileExW, FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_DELAY_UNTIL_REBOOT,
 };
 
 /// The owner is SYSTEM or the Administrators group.
@@ -48,6 +49,19 @@ pub fn is_plain_dir(path: &Path) -> std::io::Result<bool> {
     Ok(meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0)
 }
 
+/// Creates one directory that has the security of `sddl` from its first moment.
+/// Returns false, changing nothing, when the path already exists: it may be foreign.
+pub fn create_dir(path: &Path, sddl: &str) -> Result<bool> {
+    let sd = SecurityDescriptor::from_sddl(sddl)?;
+    let attributes = sd.attributes();
+    let path = wide(path);
+    // SAFETY: `path` is zero-terminated; `attributes` and `sd` live until the call returns.
+    match unsafe { CreateDirectoryW(PCWSTR(path.as_ptr()), Some(&attributes)) } {
+        Err(e) if e.code() == ERROR_ALREADY_EXISTS.to_hresult() => Ok(false),
+        result => result.ctx("CreateDirectoryW").map(|()| true),
+    }
+}
+
 /// The file is deleted during the next start of Windows.
 pub fn delete_on_reboot(path: &Path) -> Result<()> {
     let path = wide(path);
@@ -73,5 +87,18 @@ mod tests {
         assert!(!is_plain_dir(&std::env::current_exe().unwrap()).unwrap());
         dir_owner_is_admin(&dir).unwrap();
         assert!(dir_owner_is_admin(&dir.join("linor-missing")).is_err());
+    }
+
+    #[test]
+    fn existing_directory_is_reported_and_kept() {
+        let dir = std::env::temp_dir().join(format!("linor-dir-{}", std::process::id()));
+        // No owner, so the test needs no administrator rights.
+        let sddl = "D:P(A;OICI;FA;;;WD)";
+        assert!(create_dir(&dir, sddl).unwrap());
+        std::fs::write(dir.join("a"), "1").unwrap();
+        assert!(!create_dir(&dir, sddl).unwrap());
+        assert!(dir.join("a").exists());
+        assert!(create_dir(&dir.join("x").join("y"), sddl).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

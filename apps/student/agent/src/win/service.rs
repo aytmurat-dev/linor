@@ -8,9 +8,7 @@ use crate::win::ensure::ensure_loop;
 use crate::win::links::{Check, Pipes};
 use crate::win::WindowsPlatform;
 use anyhow::{Context, Result};
-use linor_core::consts::{
-    AGENT_DB_FILE, BIN_DIR, DB_DIR, HELPER_EXE, LOGS_DIR, STOP_EVENT, STUDENT_UI_EXE,
-};
+use linor_core::consts::{AGENT_DB_FILE, BIN_DIR, DB_DIR, HELPER_EXE, LOGS_DIR, STUDENT_UI_EXE};
 use linor_core::time::now_ms;
 use linor_store::Db;
 use linor_win::event::NamedEvent;
@@ -20,10 +18,10 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub fn run(console: bool) -> Result<()> {
+pub fn run(console: bool, stop_event: &str) -> Result<()> {
     let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "agent.log", console)?;
     tracing::info!("agent {VERSION} starts");
-    let result = start();
+    let result = start(stop_event);
     match &result {
         Ok(()) => tracing::info!("agent stopped"),
         Err(e) => tracing::error!("agent failed: {e:#}"),
@@ -31,7 +29,7 @@ pub fn run(console: bool) -> Result<()> {
     result
 }
 
-fn start() -> Result<()> {
+fn start(stop_event: &str) -> Result<()> {
     let data = ensure_data_dirs().context("data directories")?;
     let db = Db::open(&data.join(DB_DIR).join(AGENT_DB_FILE)).context("database")?;
     let loaded = state::load(&data, now_ms())?;
@@ -40,7 +38,7 @@ fn start() -> Result<()> {
     tracing::info!(state = state.as_str(), "state");
     let detail = json!({"ver": VERSION, "state": state});
     app.db.log_event("boot", None, Some(&detail));
-    watch_stop_event(&app)?;
+    watch_stop_event(&app, stop_event)?;
 
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -65,13 +63,12 @@ async fn serve(app: Arc<App>) -> Result<()> {
     let children = Arc::new(Children::new(dir, &pipes.helper_name, &pipes.ui_name));
     let expected = children.clone();
     let check: Check = Arc::new(move |role, pid| expected.is_expected(role, pid));
-    let agent = Agent::start(app.clone()).await?;
     let tasks = [
         tokio::spawn(pipes.serve(app.clone(), check)),
         tokio::spawn(supervise(children.clone())),
         tokio::spawn(ensure_loop()),
     ];
-    agent.wait().await;
+    Agent::run(app).await;
     for task in tasks {
         task.abort();
     }
@@ -80,8 +77,8 @@ async fn serve(app: Arc<App>) -> Result<()> {
 }
 
 /// The launcher signals this event when the service has to stop.
-fn watch_stop_event(app: &Arc<App>) -> Result<()> {
-    let event = match NamedEvent::open(STOP_EVENT) {
+fn watch_stop_event(app: &Arc<App>, name: &str) -> Result<()> {
+    let event = match NamedEvent::open(name) {
         Ok(event) => event,
         Err(e) => {
             // Started by hand: there is no launcher.

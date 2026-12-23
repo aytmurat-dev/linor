@@ -15,7 +15,7 @@ test("shows the text and closes with the button", () => {
   advance(3_600_000);
   expect(onClose).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: t("common.ok") }));
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(1);
 });
 
 test("closes when the time is over; a new message starts it again", () => {
@@ -29,5 +29,5 @@ test("closes when the time is over; a new message starts it again", () => {
   advance(4_999);
   expect(onClose).not.toHaveBeenCalled();
   advance(1);
-  expect(onClose).toHaveBeenCalledOnce();
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(2);
 });

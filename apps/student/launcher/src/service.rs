@@ -1,11 +1,13 @@
 //! Service body: starts the agent, restarts it when it ends, stops it on request.
 
 use crate::backoff::next_delay;
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{AGENT_EXE, BIN_DIR, CURRENT_FILE, LOGS_DIR, STOP_EVENT};
-use linor_win::event::NamedEvent;
+use linor_core::crypto::random_bytes;
+use linor_win::event::{NamedEvent, SYSTEM_ONLY};
 use linor_win::paths::data_dir;
 use linor_win::proc::system_dir;
+use linor_win::process::stop_programs_in;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -22,31 +24,79 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-fn body(stop: &Receiver<()>) {
-    match create_stop_event() {
-        Ok(event) => supervise(&data_dir(), &event, stop),
-        Err(e) => tracing::error!("stop event: {e:#}"),
+fn body(stop: &Receiver<()>) -> bool {
+    let data = data_dir();
+    match create_stop_event(&data) {
+        Ok(event) => {
+            supervise(&data, &event, stop);
+            true
+        }
+        Err(e) => {
+            tracing::error!("stop event: {e:#}");
+            false
+        }
     }
+}
+
+/// The stop event and the name under which the agent opens it.
+struct StopEvent {
+    event: NamedEvent,
+    name: String,
 }
 
 /// Creates the stop event. If it already exists, an agent of a crashed launcher is still
 /// running: it is asked to stop first, otherwise two agents would fight for the ports.
-fn create_stop_event() -> Result<NamedEvent> {
+///
+/// Any user may occupy the fixed name while the service is not running. Such an event is
+/// never used: the agent then gets a random name, which nobody can occupy in advance.
+fn create_stop_event(data: &Path) -> Result<StopEvent> {
     let deadline = Instant::now() + STOP_WAIT;
     loop {
-        let event = NamedEvent::create(STOP_EVENT)?;
-        if !event.existed() {
-            return Ok(event);
+        match own_event(STOP_EVENT) {
+            Ok(event) if !event.existed() => {
+                return Ok(StopEvent {
+                    event,
+                    name: STOP_EVENT.into(),
+                })
+            }
+            Ok(event) if Instant::now() < deadline => {
+                event.set()?;
+                drop(event);
+                std::thread::sleep(POLL);
+            }
+            Ok(_) => {
+                tracing::error!("an old agent does not stop");
+                break;
+            }
+            Err(e) => {
+                tracing::error!("{STOP_EVENT} cannot be used: {e:#}");
+                break;
+            }
         }
-        if Instant::now() >= deadline {
-            tracing::error!("the stop event is still held by another process");
-            event.reset()?;
-            return Ok(event);
-        }
-        event.set()?;
-        drop(event);
-        std::thread::sleep(POLL);
     }
+    // An old agent that cannot be asked to stop is terminated.
+    if let Err(e) = stop_programs_in(&data.join(BIN_DIR), &[AGENT_EXE]) {
+        tracing::error!("old agent: {e}");
+    }
+    let name = random_name()?;
+    let event = own_event(&name)?;
+    ensure!(!event.existed(), "{name} already exists");
+    Ok(StopEvent { event, name })
+}
+
+/// Creates the event, or opens the one of another SYSTEM process.
+fn own_event(name: &str) -> Result<NamedEvent> {
+    let event = NamedEvent::create(name, SYSTEM_ONLY)?;
+    ensure!(
+        !event.existed() || event.owner_is_system()?,
+        "it belongs to another account"
+    );
+    Ok(event)
+}
+
+fn random_name() -> Result<String> {
+    let suffix = u128::from_le_bytes(random_bytes()?);
+    Ok(format!("{STOP_EVENT}-{suffix:032x}"))
 }
 
 fn agent_path(data: &Path) -> Result<PathBuf> {
@@ -64,9 +114,10 @@ fn agent_path(data: &Path) -> Result<PathBuf> {
     Ok(data.join(BIN_DIR).join(version).join(AGENT_EXE))
 }
 
-fn start_agent(data: &Path) -> Result<Child> {
+fn start_agent(data: &Path, stop_event: &str) -> Result<Child> {
     let exe = agent_path(data)?;
     let child = Command::new(&exe)
+        .args(["--stop-event", stop_event])
         .current_dir(system_dir())
         .spawn()
         .with_context(|| exe.display().to_string())?;
@@ -79,11 +130,11 @@ fn stop_requested(stop: &Receiver<()>, wait: Duration) -> bool {
     !matches!(stop.recv_timeout(wait), Err(RecvTimeoutError::Timeout))
 }
 
-fn supervise(data: &Path, event: &NamedEvent, stop: &Receiver<()>) {
+fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
     let mut failures = 0;
     loop {
         let started = Instant::now();
-        let code = match start_agent(data) {
+        let code = match start_agent(data, &event.name) {
             Ok(mut child) => loop {
                 match child.try_wait() {
                     Ok(Some(status)) => break status.code(),
@@ -91,7 +142,7 @@ fn supervise(data: &Path, event: &NamedEvent, stop: &Receiver<()>) {
                     Err(e) => tracing::error!("waiting for the agent: {e}"),
                 }
                 if stop_requested(stop, POLL) {
-                    stop_agent(&mut child, event);
+                    stop_agent(&mut child, &event.event);
                     return;
                 }
             },
@@ -123,4 +174,22 @@ fn stop_agent(child: &mut Child, event: &NamedEvent) {
     tracing::warn!("agent did not stop in time, terminating it");
     let _ = child.kill();
     let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs as an ordinary account, which is exactly the case that must be refused.
+    #[test]
+    fn foreign_event_is_not_used() {
+        if linor_win::process::process_is_system(std::process::id()).unwrap() {
+            eprintln!("skipped: the test itself is SYSTEM");
+            return;
+        }
+        let name = format!("Local\\linor-test-stop-{}", std::process::id());
+        let _squatter = NamedEvent::create(&name, "D:P(A;;GA;;;WD)").unwrap();
+        assert!(own_event(&name).is_err());
+        assert_ne!(random_name().unwrap(), random_name().unwrap());
+    }
 }

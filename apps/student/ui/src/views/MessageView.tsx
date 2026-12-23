@@ -2,11 +2,14 @@ import { Button, t } from "@linor/ui-kit";
 import { useEffect } from "react";
 import type { Message } from "../api";
 
-export function MessageView({ message, onClose }: { message: Message; onClose: () => void }) {
+export function MessageView({ message, onClose }: {
+  message: Message;
+  onClose: (seq: number) => void;
+}) {
   const { seq, duration_s } = message;
   useEffect(() => {
     if (duration_s <= 0) return;
-    const timer = setTimeout(onClose, duration_s * 1000);
+    const timer = setTimeout(() => onClose(seq), duration_s * 1000);
     return () => clearTimeout(timer);
   }, [seq, duration_s, onClose]);
 
@@ -15,7 +18,7 @@ export function MessageView({ message, onClose }: { message: Message; onClose: (
       <p role="alert" className="min-h-0 flex-1 overflow-y-auto text-lg break-words whitespace-pre-wrap">
         {message.text}
       </p>
-      <Button className="self-end" autoFocus onClick={onClose}>
+      <Button className="self-end" autoFocus onClick={() => onClose(seq)}>
         {t("common.ok")}
       </Button>
     </main>

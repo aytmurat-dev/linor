@@ -44,14 +44,23 @@ pub fn ensure_lan_rules() -> Result<()> {
     run_powershell(&script(&lan_ranges()), TIMEOUT).map(|_| ())
 }
 
-/// Deletes rules by name; missing rules are ignored.
-pub fn remove_rules(names: &[&str]) -> Result<()> {
+/// One failed rule does not keep the others; the failure is reported at the end.
+fn remove_script(names: &[&str]) -> String {
     let names: Vec<String> = names.iter().map(|n| ps_quote(n)).collect();
-    let script = format!(
-        "foreach ($n in @({})) {{ Remove-NetFirewallRule -Name $n -ErrorAction SilentlyContinue }}",
+    format!(
+        "$failed = $null\n\
+         foreach ($n in @({})) {{\n\
+           try {{ Remove-NetFirewallRule -Name $n -ErrorAction Stop }}\n\
+           catch {{ if ($_.CategoryInfo.Category -ne 'ObjectNotFound') {{ $failed = $_ }} }}\n\
+         }}\n\
+         if ($failed) {{ throw $failed }}",
         names.join(", ")
-    );
-    run_powershell(&script, TIMEOUT).map(|_| ())
+    )
+}
+
+/// Deletes rules by name; missing rules are not an error.
+pub fn remove_rules(names: &[&str]) -> Result<()> {
+    run_powershell(&remove_script(names), TIMEOUT).map(|_| ())
 }
 
 #[cfg(test)]
@@ -64,5 +73,13 @@ mod tests {
         assert!(s.contains("@('10.0.0.0/8', 'fe80::/10')"));
         assert!(s.contains("'Linor LAN'") && s.contains("LocalPort=47801"));
         assert!(s.contains("'Linor Discovery'") && s.contains("LocalPort=47802"));
+    }
+
+    #[test]
+    fn only_missing_rules_are_ignored() {
+        let s = remove_script(&["Linor LAN", "Linor DoT"]);
+        assert!(s.contains("@('Linor LAN', 'Linor DoT')"));
+        assert!(!s.contains("SilentlyContinue"));
+        assert!(s.contains("-ne 'ObjectNotFound'") && s.contains("throw $failed"));
     }
 }

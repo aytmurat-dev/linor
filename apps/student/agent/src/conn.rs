@@ -13,8 +13,10 @@ use linor_core::permit::verify_permit;
 use linor_core::proto::{ErrCode, HelloArgs, Request};
 use linor_net::endpoint::peer_pk;
 use linor_net::iroh::endpoint::{Connection, SendStream};
+use linor_net::iroh::TransportAddr;
 use linor_net::rpc::{finish_and_flush, next_request, reply_err_extra, reply_ok};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{hash_map, HashMap, VecDeque};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -79,17 +81,37 @@ impl FailureLog {
     }
 }
 
+/// Connections of one address that have not finished `hello`. They do not count towards
+/// `MAX_CONNECTIONS`, so silent ones cannot keep a teacher out.
+const MAX_WAITING_PER_IP: usize = 4;
+
 /// Open connections and the failure log.
 #[derive(Default)]
 pub struct Connections {
+    waiting: Mutex<HashMap<IpAddr, usize>>,
+    /// Connections with a verified permit.
     open: Mutex<HashMap<usize, Entry>>,
     failures: Mutex<FailureLog>,
 }
 
 struct Entry {
     conn: Connection,
-    /// Set after a successful `hello`.
-    serial: Option<Uuid>,
+    serial: Uuid,
+}
+
+/// One connection before the end of `hello`.
+struct Waiting<'a>(&'a Connections, IpAddr);
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut waiting = lock(&self.0.waiting);
+        if let hash_map::Entry::Occupied(mut count) = waiting.entry(self.1) {
+            *count.get_mut() -= 1;
+            if *count.get() == 0 {
+                count.remove();
+            }
+        }
+    }
 }
 
 /// Frees the slot when the connection task ends in any way.
@@ -102,7 +124,17 @@ impl Drop for Slot<'_> {
 }
 
 impl Connections {
-    fn register(&self, conn: &Connection) -> Option<Slot<'_>> {
+    fn wait_for_hello(&self, ip: IpAddr) -> Option<Waiting<'_>> {
+        let mut waiting = lock(&self.waiting);
+        let count = waiting.entry(ip).or_default();
+        if *count >= MAX_WAITING_PER_IP {
+            return None;
+        }
+        *count += 1;
+        Some(Waiting(self, ip))
+    }
+
+    fn register(&self, conn: &Connection, serial: Uuid) -> Option<Slot<'_>> {
         let mut open = lock(&self.open);
         if open.len() >= MAX_CONNECTIONS {
             return None;
@@ -110,22 +142,16 @@ impl Connections {
         let id = conn.stable_id();
         let entry = Entry {
             conn: conn.clone(),
-            serial: None,
+            serial,
         };
         open.insert(id, entry);
         Some(Slot(self, id))
     }
 
-    fn set_serial(&self, id: usize, serial: Uuid) {
-        if let Some(e) = lock(&self.open).get_mut(&id) {
-            e.serial = Some(serial);
-        }
-    }
-
     /// Closes connections whose permit has been revoked.
     pub fn close_revoked(&self, revoked: &[Uuid]) {
         for e in lock(&self.open).values() {
-            if e.serial.is_some_and(|s| revoked.contains(&s)) {
+            if revoked.contains(&e.serial) {
                 tracing::info!("closing a connection with a revoked permit");
                 close(&e.conn, "revoked");
             }
@@ -139,6 +165,15 @@ pub async fn revoked_loop(app: Arc<App>, conns: Arc<Connections>) {
         let revoked = lock(&app.revoked).clone();
         conns.close_revoked(&revoked);
     }
+}
+
+/// Address of the peer. Connections whose address is not known share one entry.
+fn remote_ip(conn: &Connection) -> IpAddr {
+    let ip = conn.paths().iter().find_map(|p| match p.remote_addr() {
+        TransportAddr::Ip(addr) => Some(addr.ip()),
+        _ => None,
+    });
+    ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
 }
 
 fn close(conn: &Connection, reason: &str) {
@@ -163,7 +198,9 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         a if a == ALPN_ADMIN => ALPN_ADMIN,
         _ => return close(&conn, "alpn"),
     };
-    let slot = conns.register(&conn);
+    let Some(waiting) = conns.wait_for_hello(remote_ip(&conn)) else {
+        return close(&conn, "too many connections without hello");
+    };
 
     let first = next_request(&conn);
     let limit = Duration::from_millis(HELLO_TIMEOUT_MS);
@@ -171,13 +208,13 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         return close(&conn, "no hello");
     };
     let id = req.id;
-    let result = if slot.is_none() {
-        Err(CmdError::new(ErrCode::Busy, "too many connections"))
-    } else {
-        hello(&app, &conns, req, peer, via, alpn)
-    };
-    let ctx = match result {
-        Ok(ctx) => ctx,
+    let result = hello(&app, &conns, req, peer, via, alpn).and_then(|ctx| {
+        let slot = conns.register(&conn, ctx.serial);
+        slot.map(|slot| (ctx, slot))
+            .ok_or_else(|| CmdError::new(ErrCode::Busy, "too many connections"))
+    });
+    let (ctx, _slot) = match result {
+        Ok(accepted) => accepted,
         Err(e) => {
             tracing::info!(code = e.code.as_str(), "hello rejected: {}", e.msg);
             send_error(&mut send, id, e).await;
@@ -185,7 +222,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
             return close(&conn, "rejected");
         }
     };
-    conns.set_serial(conn.stable_id(), ctx.serial);
+    drop(waiting);
     if reply_ok(&mut send, id, &hello_data(&app)).await.is_err() {
         return close(&conn, "reply");
     }
@@ -275,6 +312,21 @@ mod tests {
         assert!(!log.blocked(&KeyPair::generate().unwrap().public(), t0));
         assert!(log.blocked(&pk, t0 + Duration::from_millis(HELLO_BLOCK_MS - 1)));
         assert!(!log.blocked(&pk, t0 + Duration::from_millis(HELLO_BLOCK_MS)));
+    }
+
+    #[test]
+    fn waiting_connections_are_limited_per_address() {
+        let conns = Connections::default();
+        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
+        let mut held: Vec<_> = (0..MAX_WAITING_PER_IP)
+            .map(|_| conns.wait_for_hello(a).unwrap())
+            .collect();
+        assert!(conns.wait_for_hello(a).is_none());
+        assert!(conns.wait_for_hello(b).is_some());
+        held.pop();
+        assert!(conns.wait_for_hello(a).is_some());
+        held.clear();
+        assert!(lock(&conns.waiting).is_empty());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use crate::state::UiState;
 use crate::{tray, windows};
 use anyhow::Result;
-use linor_core::proto::UiMsg;
+use linor_core::proto::{TrayState, UiMsg};
 use linor_net::frame::{read_json, write_json};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -18,6 +18,9 @@ pub async fn run(app: AppHandle, pipe: String) {
             if let Err(e) = serve(&app, client, session_id).await {
                 tracing::info!("pipe closed: {e}");
             }
+            // Without the agent there is neither a lesson nor a viewer.
+            app.state::<UiState>().lock().tray = TrayState::Normal;
+            update_tray(&app);
         }
         tokio::time::sleep(RETRY).await;
     }
@@ -62,8 +65,12 @@ fn handle(app: &AppHandle, msg: UiMsg) {
         }
         UiMsg::Ready { .. } | UiMsg::Unknown => return,
     }
+    update_tray(app);
+    let _ = app.emit("changed", ());
+}
+
+fn update_tray(app: &AppHandle) {
     if let Err(e) = tray::update(app) {
         tracing::error!("tray: {e}");
     }
-    let _ = app.emit("changed", ());
 }

@@ -1,6 +1,7 @@
 //! Directories of the student programs (B.3).
 
 use crate::error::Result;
+use crate::fs::create_dir;
 use crate::proc::{run_hidden, system_exe};
 use crate::registry;
 use linor_core::consts::{
@@ -31,12 +32,36 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
+/// Creates a directory that only SYSTEM and Administrators can use. Returns false when the
+/// path already exists; its owner and contents are then unknown.
+pub fn create_private_dir(path: &Path) -> Result<bool> {
+    let sddl = format!("O:{SID_ADMINS}D:P(A;OICI;FA;;;{SID_SYSTEM})(A;OICI;FA;;;{SID_ADMINS})");
+    create_dir(path, &sddl)
+}
+
+/// Creates a directory with the inherited rights. The owner is always the Administrators
+/// group, so the checks of a later installation accept it.
+pub fn create_inner_dir(path: &Path) -> Result<bool> {
+    create_dir(path, &format!("O:{SID_ADMINS}"))
+}
+
 /// Creates the data directories and restricts them to SYSTEM and Administrators.
 pub fn ensure_data_dirs() -> Result<PathBuf> {
     let root = data_dir();
-    std::fs::create_dir_all(&root)?;
+    ensure_dirs_in(&root)?;
+    Ok(root)
+}
+
+pub fn ensure_dirs_in(root: &Path) -> Result<()> {
+    if !root.exists() {
+        if let Some(parent) = root.parent().filter(|p| !p.exists()) {
+            std::fs::create_dir_all(parent.parent().unwrap_or(parent))?;
+            create_private_dir(parent)?;
+        }
+        create_private_dir(root)?;
+    }
     // The ACL comes first, so everything created below inherits it.
-    set_acl(&root)?;
+    restrict_dir(root)?;
     let state = Path::new(STATE_DIR);
     let dirs = [
         PathBuf::from(BIN_DIR),
@@ -49,14 +74,14 @@ pub fn ensure_data_dirs() -> Result<PathBuf> {
         PathBuf::from(TMP_DIR),
     ];
     for dir in dirs {
-        std::fs::create_dir_all(root.join(dir))?;
+        create_inner_dir(&root.join(dir))?;
     }
     let bin = root.join(BIN_DIR);
-    icacls(&bin, &["/grant", &format!("*{SID_USERS}:(OI)(CI)RX")])?;
-    Ok(root)
+    icacls(&bin, &["/grant", &format!("*{SID_USERS}:(OI)(CI)RX")])
 }
 
-fn set_acl(root: &Path) -> Result<()> {
+/// Removes the inherited rights: only SYSTEM and Administrators keep access.
+pub fn restrict_dir(root: &Path) -> Result<()> {
     icacls(
         root,
         &[
@@ -66,11 +91,6 @@ fn set_acl(root: &Path) -> Result<()> {
             &format!("*{SID_ADMINS}:(OI)(CI)F"),
         ],
     )
-}
-
-/// Makes the Administrators group the owner, whatever account created the directory.
-pub fn set_admin_owner(path: &Path) -> Result<()> {
-    icacls(path, &["/setowner", &format!("*{SID_ADMINS}")])
 }
 
 fn icacls(path: &Path, args: &[&str]) -> Result<()> {

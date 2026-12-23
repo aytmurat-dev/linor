@@ -222,6 +222,23 @@ Stop-Process -Id (Get-Program 'linor-student-ui.exe')[0].ProcessId -Force
 $t = Wait-For { $n = Get-Program 'linor-student-ui.exe'; $n.Count -eq 1 -and $n[0].ProcessId -ne $ui.ProcessId } 15
 Check "UI starts again ($t s)" { $null -ne $t -and $t -le 3 }
 
+# Somebody occupies the name of the stop event while the service is not running.
+Stop-Service LinorAgent
+Check 'service stops the agent, the helper and the UI' { -not (Get-Process 'linor-agent', 'linor-helper', 'linor-student-ui' -ErrorAction SilentlyContinue) }
+$squatter = New-Object Threading.EventWaitHandle $true, 'ManualReset', 'Global\LinorAgentStop'
+Start-Service LinorAgent
+$t = Wait-For { $n = Get-Program 'linor-agent.exe'; $n.Count -eq 1 -and $n[0].CommandLine -match 'LinorAgentStop-[0-9a-f]{32}' } 30
+Check "agent runs although its stop event is occupied ($t s)" { $null -ne $t }
+Stop-Service LinorAgent
+Check 'service still stops the agent' { -not (Get-Process 'linor-agent' -ErrorAction SilentlyContinue) }
+$squatter.Dispose()
+Start-Service LinorAgent
+$t = Wait-For { (Get-Program 'linor-helper.exe').Count -eq 1 -and (Get-Program 'linor-student-ui.exe').Count -eq 1 } 30
+Check "service starts again ($t s)" { $null -ne $t }
+$t = Wait-For { (Call 'status.get') -match 'status.get:' } 30
+$r = Call 'lesson.claim' $lesson
+Check 'lesson starts after the restart' { $r -match 'lesson.claim:' -and $r -notmatch 'error' }
+
 Start-Sleep 20
 $names = 'linor-launcher', 'linor-agent', 'linor-helper', 'linor-student-ui'
 $cpu = { (Get-Process $names | Measure-Object CPU -Sum).Sum }

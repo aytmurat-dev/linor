@@ -250,12 +250,10 @@ impl App {
         }
     }
 
-    /// A new helper connected: it starts unlocked, so only a lock has to be repeated.
+    /// A helper connected. It may be the old one, still locked after a broken pipe, so it is
+    /// told the current state whatever it is.
     pub fn helper_ready(&self) {
-        let inner = self.inner();
-        if inner.locked {
-            self.send_lock(&inner);
-        }
+        self.send_lock(&self.inner());
     }
 
     // ---- student UI ----

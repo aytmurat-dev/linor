@@ -8,7 +8,7 @@ mod tray;
 mod windows;
 
 use state::{UiInfo, UiState};
-use tauri::{RunEvent, WebviewWindow};
+use tauri::{RunEvent, WebviewWindow, WindowEvent};
 
 #[tauri::command]
 fn ui_info(state: tauri::State<UiState>) -> UiInfo {
@@ -16,7 +16,10 @@ fn ui_info(state: tauri::State<UiState>) -> UiInfo {
 }
 
 #[tauri::command]
-fn close_window(window: WebviewWindow) {
+fn close_message(window: WebviewWindow, state: tauri::State<UiState>, seq: u32) {
+    if !state.lock().finish_message(seq) {
+        return;
+    }
     if let Err(e) = window.destroy() {
         tracing::error!("close: {e}");
     }
@@ -34,7 +37,7 @@ fn main() -> anyhow::Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .manage(UiState::default())
-        .invoke_handler(tauri::generate_handler![ui_info, close_window])
+        .invoke_handler(tauri::generate_handler![ui_info, close_message])
         .on_window_event(windows::on_event)
         .setup(move |app| {
             tray::create(app.handle())?;
@@ -42,14 +45,17 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         })
         .build(tauri::generate_context!())?
-        .run(|_, event| {
+        .run(|app, event| match event {
             // Closing the last window must not end the program: the tray icon stays.
-            if let RunEvent::ExitRequested {
+            RunEvent::ExitRequested {
                 code: None, api, ..
-            } = event
-            {
-                api.prevent_exit();
-            }
+            } => api.prevent_exit(),
+            RunEvent::WindowEvent {
+                label,
+                event: WindowEvent::Destroyed,
+                ..
+            } => windows::on_destroyed(app, &label),
+            _ => {}
         });
     Ok(())
 }

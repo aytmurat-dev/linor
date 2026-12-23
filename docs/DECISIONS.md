@@ -31,13 +31,17 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.2.2 | iroh 1.x | `=1.7.0`, `default-features = false`, `tls-ring` | Stage 0.2 o'tkazilmagan; `clear_ip_transports`, `bind_addr`, `RelayMode::Disabled` loopback testlarida tekshirildi |
 | 1.3.2, B.7 | eng yangi `windows` | `windows` 0.62.2 | iroh ishlatadigan versiya bilan bir xil, ikki nusxa yig'ilmaydi |
 | 1.3.6 | hodisa yaratiladi | hodisa allaqachon bo'lsa, avval eski agentga to'xtash signali beriladi | yiqilgan launcher'dan qolgan agent portlarni band qilib turmasin |
+| 1.3.6 | hodisa nomi `Global\LinorAgentStop` | nom begona akkaunt qo'lida bo'lsa yoki eski agent to'xtamasa, launcher tasodifiy `Global\LinorAgentStop-<hex>` nomini oladi va agentga `--stop-event` bilan beradi | bu nomni istalgan foydalanuvchi oldindan egallab, agentni to'xtatib qo'yishi mumkin |
+| 1.3.7 | `sc failure` | qo'shimcha `sc failureflag 1` | usiz Windows xato kodi bilan tugagan service'ni qayta ishga tushirmaydi |
+| 1.4.9, E.1 | ko'pi bilan 16 ulanish | 16 ga faqat `hello`dan o'tganlar kiradi; `hello`gacha bitta manzildan ko'pi bilan 4 ta | jim turgan ulanishlar o'qituvchini siqib chiqarmasin |
+| 1.5.8 | ochishda `SwitchDesktop` | kirish desktopi haqiqatan qaytguncha takrorlanadi | Winlogon ekrani ochiq payt Windows almashtirishni rad etadi |
 | 1.4.4 | egalik xatosi | `lesson.renew` dars yo'qligida `not_found` qaytaradi, boshqa buyruqlar `not_owner` | 1.9.7 o'qituvchi dasturi qayta egallashi uchun shu farqqa tayanadi |
 | 1.5.4 | — | agent to'xtaganda helper va UI ham yopiladi | aks holda `bin\<versiya>` fayllari band bo'lib qoladi |
 | 1.5.9 | `Id`lar `kf-ids.json`dan | Microsoft hujjatidagi nomlar | Stage 0.4 o'tkazilmagan; tizim bilmagan `Id` logga yoziladi |
 | 1.5.12 | `logoff` | `delay_s`ni agentning o'zi kutadi | Windows'da kechiktirilgan logoff yo'q |
 | 1.5.14 | helper fayl ochmaydi | helper'da log yo'q | point talabi |
 | 1.7.4, 1.7.5 | xona ziddiyati o'rnatish qadamida tekshiriladi | hech narsa o'zgarmasdan oldin ham tekshiriladi | xato fayl ishlab turgan agentni to'xtatib qo'ymasin |
-| 1.7.5 | — | `previous.txt` faqat versiya o'zgarganda yoziladi; papkalar egasi `icacls /setowner` bilan Administrators qilinadi | bir xil versiyani qayta o'rnatish oldingi versiyani yo'qotmasin; takroriy o'rnatish 8 kod bermasin |
+| 1.7.5 | — | `previous.txt` faqat versiya o'zgarganda yoziladi; papkalar himoyalangan huquq va Administrators egaligi bilan birdaniga yaratiladi, `state`, `bin` va `bin\<versiya>` ham tekshiriladi | bir xil versiyani qayta o'rnatish oldingi versiyani yo'qotmasin; o'quvchi tekshiruv bilan yozish orasida papka yaratib, SYSTEM huquqini olmasin |
 | 1.7.9 | — | noto'g'ri argumentlar 10 kod qaytaradi | `clap`ning 2 kodi "huquq yo'q" bilan to'qnashadi |
 | 1.7.10 | — | MSVC uchun `+crt-static` (`.cargo/config.toml`) | o'quvchi kompyuterida Visual C++ runtime bo'lmasligi mumkin |
 | F.9, 1.9.14 | `agents` jadvali | qo'shimcha `first_seen_ms` ustuni | 1.9.14 "birinchi ko'ringan vaqt"ni ko'rsatishni talab qiladi |

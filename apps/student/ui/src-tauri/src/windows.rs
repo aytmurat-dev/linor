@@ -113,6 +113,17 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         if window.label() == Pending.label() {
             api.prevent_close();
+        } else if window.label() == Msg.label() {
+            window.state::<UiState>().lock().drop_message();
         }
+    }
+}
+
+/// A message that arrived while the window was closing still has to be shown.
+pub fn on_destroyed(app: &AppHandle, label: &str) {
+    if label == Msg.label() && app.state::<UiState>().lock().has_message() {
+        let app = app.clone();
+        // Windows cannot be created inside an event handler.
+        tauri::async_runtime::spawn(async move { open(&app, Msg) });
     }
 }

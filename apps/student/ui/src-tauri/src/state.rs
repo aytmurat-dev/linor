@@ -17,6 +17,8 @@ pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
     message: Option<Message>,
+    /// Number of the newest message.
+    seq: u32,
 }
 
 pub struct UiState(Mutex<Inner>);
@@ -27,6 +29,7 @@ impl Default for UiState {
             config: None,
             tray: TrayState::Normal,
             message: None,
+            seq: 0,
         }))
     }
 }
@@ -51,12 +54,30 @@ impl Inner {
     }
 
     pub fn set_message(&mut self, text: String, duration_s: u32) {
-        let seq = self.message.as_ref().map_or(0, |m| m.seq.wrapping_add(1));
+        self.seq = self.seq.wrapping_add(1);
         self.message = Some(Message {
-            seq,
+            seq: self.seq,
             text,
             duration_s,
         });
+    }
+
+    pub fn has_message(&self) -> bool {
+        self.message.is_some()
+    }
+
+    /// The person closed the window, whatever it showed.
+    pub fn drop_message(&mut self) {
+        self.message = None;
+    }
+
+    /// Returns false when a newer message has replaced this one: the window must stay.
+    pub fn finish_message(&mut self, seq: u32) -> bool {
+        let current = self.message.as_ref().is_some_and(|m| m.seq == seq);
+        if current {
+            self.message = None;
+        }
+        current
     }
 }
 
@@ -72,5 +93,27 @@ impl UiState {
             config: inner.config.clone(),
             message: inner.message.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stale_close_keeps_the_newer_message() {
+        let state = UiState::default();
+        let mut inner = state.lock();
+        inner.set_message("A".into(), 5);
+        let a = inner.seq;
+        inner.set_message("B".into(), 0);
+        assert!(!inner.finish_message(a));
+        assert_eq!(inner.message.as_ref().unwrap().text, "B");
+        let b = inner.seq;
+        assert!(inner.finish_message(b));
+        // The number never repeats, so a late second request for B cannot close C.
+        inner.set_message("C".into(), 0);
+        assert!(!inner.finish_message(b));
+        assert!(inner.has_message());
     }
 }

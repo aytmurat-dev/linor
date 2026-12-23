@@ -8,9 +8,8 @@ use crate::pipe::SecurityDescriptor;
 use crate::util::{from_wide, wide};
 use linor_core::consts::LOCK_DESKTOP;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -55,31 +54,68 @@ pub struct LockText {
     pub pc_name: String,
 }
 
+/// Number of the newest lock. An older lock thread that is still leaving gives way to it.
+static NEWEST: AtomicU64 = AtomicU64::new(0);
+/// Lock threads that have not returned to the user desktop yet.
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
 struct Shared {
+    id: u64,
     stop: AtomicBool,
     text: Mutex<LockText>,
 }
 
-/// The screen stays locked while this value lives.
+impl Shared {
+    fn replaced(&self) -> bool {
+        NEWEST.load(Ordering::SeqCst) != self.id
+    }
+}
+
+/// Counts a lock thread until it ends in any way.
+struct Running;
+
+impl Running {
+    fn new() -> Self {
+        RUNNING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The screen stays locked while this value lives. Dropping it does not wait: the thread
+/// returns to the user desktop by itself, however long the secure desktop is in the way.
 pub struct LockScreen {
     shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
+}
+
+/// Waits until no lock thread holds the screen. Call before the process ends.
+pub fn wait_unlocked() {
+    while RUNNING.load(Ordering::SeqCst) > 0 {
+        std::thread::sleep(Duration::from_millis(u64::from(WAIT_MS)));
+    }
 }
 
 impl LockScreen {
     pub fn show(text: LockText) -> Result<Self> {
         let shared = Arc::new(Shared {
+            id: NEWEST.fetch_add(1, Ordering::SeqCst) + 1,
             stop: AtomicBool::new(false),
             text: Mutex::new(text),
         });
         let inner = shared.clone();
-        let thread = std::thread::Builder::new()
+        let running = Running::new();
+        std::thread::Builder::new()
             .name("lock-screen".into())
-            .spawn(move || lock_thread(&inner))?;
-        Ok(Self {
-            shared,
-            thread: Some(thread),
-        })
+            .spawn(move || {
+                let _running = running;
+                lock_thread(&inner);
+            })?;
+        Ok(Self { shared })
     }
 
     /// Replaces the text of a visible lock screen.
@@ -95,9 +131,6 @@ impl LockScreen {
 impl Drop for LockScreen {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -188,7 +221,7 @@ fn run_lock(shared: &Shared) -> Result<()> {
     unsafe { SetThreadDesktop(locked.0) }.ctx("SetThreadDesktop")?;
     let result = lock_loop(shared, &locked, &user);
     if result.is_err() {
-        leave(&user);
+        leave(shared, &user);
     }
     // SAFETY: the window is already destroyed, so the thread may change its desktop.
     unsafe {
@@ -197,10 +230,25 @@ fn run_lock(shared: &Shared) -> Result<()> {
     result
 }
 
-fn leave(user: &Desktop) {
-    // SAFETY: the desktop is open.
-    if let Err(e) = unsafe { SwitchDesktop(user.0) } {
-        tracing::error!("cannot return to the user desktop: {e}");
+/// The user does not have the screen yet: the lock desktop is shown, or a system desktop
+/// that returns to it when it closes. An unknown desktop counts as not left.
+fn still_away(desktop: Option<&str>) -> bool {
+    desktop.is_none_or(|name| [LOCK_DESKTOP, "Winlogon", "Screen-saver"].contains(&name))
+}
+
+/// Returns to the user desktop. Windows refuses to switch while the secure desktop is shown,
+/// so this repeats until it works or a newer lock takes the screen over.
+fn leave(shared: &Shared, user: &Desktop) {
+    let mut refused = false;
+    while !shared.replaced() && still_away(input_desktop_name().ok().as_deref()) {
+        // SAFETY: the desktop is open.
+        if let Err(e) = unsafe { SwitchDesktop(user.0) } {
+            if !refused {
+                tracing::warn!("cannot return to the user desktop yet: {e}");
+            }
+            refused = true;
+        }
+        pump_messages();
     }
 }
 
@@ -324,7 +372,7 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
         }
     }
     // The user sees the desktop at once, before the window is destroyed.
-    leave(user);
+    leave(shared, user);
     Ok(())
 }
 
@@ -455,6 +503,15 @@ unsafe fn paint(dc: HDC, text: &LockText) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn unlock_waits_for_system_desktops() {
+        for name in [LOCK_DESKTOP, "Winlogon", "Screen-saver"] {
+            assert!(still_away(Some(name)), "{name}");
+        }
+        assert!(still_away(None));
+        assert!(!still_away(Some("Default")));
+    }
+
     /// Needs an interactive window station, so it is skipped where there is none.
     #[test]
     fn locks_and_returns() {
@@ -470,8 +527,16 @@ mod tests {
         std::thread::sleep(Duration::from_millis(700));
         let during = input_desktop_name();
         screen.set_text(LockText::default());
+        // A new lock right after an unlock is not undone by the old one.
         drop(screen);
-        std::thread::sleep(Duration::from_millis(100));
+        let screen = LockScreen::show(LockText::default()).unwrap();
+        // Only SYSTEM can open the old desktop again; other accounts succeed when it is gone.
+        std::thread::sleep(RETRY + Duration::from_millis(700));
+        assert_eq!(input_desktop_name().ok(), during.as_ref().ok().cloned());
+        let start = Instant::now();
+        drop(screen);
+        assert!(start.elapsed() < Duration::from_millis(WAIT_MS.into()));
+        wait_unlocked();
         assert_eq!(input_desktop_name().unwrap(), before);
         eprintln!("input desktop during the lock: {during:?}");
     }

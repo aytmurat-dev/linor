@@ -26,7 +26,7 @@ impl Platform for WindowsPlatform {
             PowerAction::Restart => "/r",
             PowerAction::Logoff => {
                 let active = session::active_session().context("nobody is logged on")?;
-                return Ok(session::logoff(active.id)?);
+                return logoff(active.id, delay_s);
             }
         };
         let args = [flag, "/t", &delay_s.to_string()];
@@ -38,6 +38,23 @@ impl Platform for WindowsPlatform {
     fn set_focus_keys(&self, on: bool) -> Result<()> {
         set_keys(KF_FOCUS, on)
     }
+}
+
+/// Windows has no delayed logoff, so a thread waits here. Session numbers are not reused, so
+/// somebody who logs on in the meantime is not affected.
+fn logoff(id: u32, delay_s: u32) -> Result<()> {
+    if delay_s == 0 {
+        return Ok(session::logoff(id)?);
+    }
+    std::thread::Builder::new()
+        .name("logoff".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(delay_s.into()));
+            if let Err(e) = session::logoff(id) {
+                tracing::warn!("logoff of session {id}: {e}");
+            }
+        })?;
+    Ok(())
 }
 
 pub(crate) fn set_keys(ids: &[&str], on: bool) -> Result<()> {

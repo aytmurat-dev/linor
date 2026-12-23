@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::conn::{handle, revoked_loop, Connections};
 use crate::ops::Via;
 use anyhow::{Context, Result};
-use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS};
 use linor_core::proto::AgentState;
 use linor_net::discovery::DiscoveryResponder;
 use linor_net::endpoint::bind_endpoint;
@@ -13,23 +13,24 @@ use linor_net::rpc::serve;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 
 const RETENTION_DAYS: u32 = 30;
 const STOP_LIMIT: Duration = Duration::from_secs(5);
+const BIND_RETRY_MAX: Duration = Duration::from_secs(30);
+/// Every attempt starts PowerShell, so a Windows without Keyboard Filter is asked rarely.
+const KEYS_RETRY_MAX: Duration = Duration::from_millis(ENSURE_STATE_INTERVAL_MS);
 
-/// The running agent.
-pub struct Agent {
-    app: Arc<App>,
+/// The network part: discovery and the LAN endpoint.
+struct Network {
     discovery: DiscoveryResponder,
     /// `None` while the computer is not paired (D.5).
     endpoint: Option<Endpoint>,
     tasks: JoinSet<()>,
 }
 
-impl Agent {
-    pub async fn start(app: Arc<App>) -> Result<Self> {
-        let mut tasks = JoinSet::new();
+impl Network {
+    async fn start(app: &Arc<App>) -> Result<Self> {
         let endpoint = if app.state() == AgentState::Unpaired {
             tracing::warn!("no room file, waiting to be paired");
             None
@@ -37,17 +38,8 @@ impl Agent {
             let endpoint = bind_endpoint(&app.identity.seed(), app.cfg.lan_addr)
                 .await
                 .context("LAN endpoint")?;
-            let conns = Arc::new(Connections::default());
-            tasks.spawn(revoked_loop(app.clone(), conns.clone()));
-            let server = app.clone();
-            tasks.spawn(serve(
-                endpoint.clone(),
-                &[ALPN_SESSION, ALPN_ADMIN],
-                move |conn, _alpn| handle(server.clone(), conns.clone(), conn, Via::Lan),
-            ));
             Some(endpoint)
         };
-
         let lan_port = endpoint
             .as_ref()
             .and_then(|e| e.bound_sockets().first().map(SocketAddr::port))
@@ -56,35 +48,49 @@ impl Agent {
         let discovery =
             DiscoveryResponder::spawn(app.cfg.discovery_addr.into(), move || here.here(lan_port))
                 .await
-                .context("discovery port")?;
+                .context("discovery port");
+        let discovery = match (discovery, &endpoint) {
+            (Ok(discovery), _) => discovery,
+            (Err(e), Some(endpoint)) => {
+                // Frees the port for the next attempt.
+                endpoint.close().await;
+                return Err(e);
+            }
+            (Err(e), None) => return Err(e),
+        };
 
-        tasks.spawn(tick_loop(app.clone()));
-        tasks.spawn(focus_keys_loop(app.clone()));
-        tasks.spawn(prune_loop(app.clone()));
+        let mut tasks = JoinSet::new();
+        if let Some(endpoint) = &endpoint {
+            let conns = Arc::new(Connections::default());
+            tasks.spawn(revoked_loop(app.clone(), conns.clone()));
+            let server = app.clone();
+            tasks.spawn(serve(
+                endpoint.clone(),
+                &[ALPN_SESSION, ALPN_ADMIN],
+                move |conn, _alpn| handle(server.clone(), conns.clone(), conn, Via::Lan),
+            ));
+        }
         Ok(Self {
-            app,
             discovery,
             endpoint,
             tasks,
         })
     }
 
-    pub fn discovery_addr(&self) -> SocketAddr {
-        self.discovery.local_addr()
+    /// Another program may hold a port for a while, so this tries until it succeeds.
+    async fn start_patiently(app: &Arc<App>) -> Self {
+        let mut failures = 0;
+        loop {
+            match Self::start(app).await {
+                Ok(network) => return network,
+                Err(e) => tracing::error!("network, trying again: {e:#}"),
+            }
+            failures += 1;
+            tokio::time::sleep(backoff(failures, BIND_RETRY_MAX)).await;
+        }
     }
 
-    pub fn lan_addr(&self) -> Option<SocketAddr> {
-        self.endpoint
-            .as_ref()
-            .and_then(|e| e.bound_sockets().first().copied())
-    }
-
-    /// Runs until `shutdown` becomes true, then stops everything within five seconds.
-    pub async fn wait(mut self) {
-        let mut shutdown = self.app.shutdown.subscribe();
-        // The sender lives in `app`, so this ends only with a real request.
-        let _ = shutdown.wait_for(|stop| *stop).await;
-        tracing::info!("stopping");
+    async fn stop(mut self) {
         self.tasks.abort_all();
         if let Some(endpoint) = &self.endpoint {
             if tokio::time::timeout(STOP_LIMIT, endpoint.close())
@@ -97,6 +103,99 @@ impl Agent {
     }
 }
 
+/// Tasks that work without the network.
+struct Local {
+    tasks: JoinSet<()>,
+    /// Ends by itself after a stop request.
+    focus_keys: JoinHandle<()>,
+}
+
+impl Local {
+    fn start(app: &Arc<App>) -> Self {
+        let mut tasks = JoinSet::new();
+        tasks.spawn(tick_loop(app.clone()));
+        tasks.spawn(prune_loop(app.clone()));
+        Self {
+            tasks,
+            focus_keys: tokio::spawn(focus_keys_loop(app.clone())),
+        }
+    }
+
+    async fn stop(mut self) {
+        self.tasks.abort_all();
+        if tokio::time::timeout(STOP_LIMIT, &mut self.focus_keys)
+            .await
+            .is_err()
+        {
+            tracing::warn!("the lock-time keys were not turned off in time");
+            self.focus_keys.abort();
+        }
+    }
+}
+
+/// Waits for a stop request. The sender lives in `app`, so this ends only with a real one.
+async fn stop_requested(app: &App) {
+    let _ = app.shutdown.subscribe().wait_for(|stop| *stop).await;
+    tracing::info!("stopping");
+}
+
+/// The running agent.
+pub struct Agent {
+    app: Arc<App>,
+    network: Network,
+    local: Local,
+}
+
+impl Agent {
+    /// Fails when a port is taken.
+    pub async fn start(app: Arc<App>) -> Result<Self> {
+        let network = Network::start(&app).await?;
+        let local = Local::start(&app);
+        Ok(Self {
+            app,
+            network,
+            local,
+        })
+    }
+
+    pub fn discovery_addr(&self) -> SocketAddr {
+        self.network.discovery.local_addr()
+    }
+
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        self.network
+            .endpoint
+            .as_ref()
+            .and_then(|e| e.bound_sockets().first().copied())
+    }
+
+    /// Runs until `shutdown` becomes true, then stops everything within five seconds.
+    pub async fn wait(self) {
+        stop_requested(&self.app).await;
+        tokio::join!(self.network.stop(), self.local.stop());
+    }
+
+    /// Runs the agent until `shutdown`. A taken port only delays the network part.
+    pub async fn run(app: Arc<App>) {
+        let local = Local::start(&app);
+        let network = tokio::select! {
+            network = Network::start_patiently(&app) => network,
+            () = stop_requested(&app) => return local.stop().await,
+        };
+        let agent = Self {
+            app,
+            network,
+            local,
+        };
+        agent.wait().await;
+    }
+}
+
+/// Pause after `failures` failed attempts in a row: 1, 2, 4 … seconds, at most `max`.
+fn backoff(failures: u32, max: Duration) -> Duration {
+    Duration::from_secs(1 << failures.saturating_sub(1).min(16)).min(max)
+}
+
 async fn tick_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_secs(1));
     loop {
@@ -105,19 +204,41 @@ async fn tick_loop(app: Arc<App>) {
     }
 }
 
-/// Applies the newest wanted state of the lock-time keys, one change at a time.
-/// The first run turns them off in case the previous agent died during a lock (1.5.13).
+/// Applies the newest wanted state of the lock-time keys, one change at a time, and repeats
+/// a failed change. The first run turns them off in case the previous agent died during a
+/// lock (1.5.13). After a stop request it turns them off and ends.
 async fn focus_keys_loop(app: Arc<App>) {
     let mut wanted = app.focus_keys.subscribe();
+    let mut shutdown = app.shutdown.subscribe();
+    let mut applied = None;
+    let mut failures = 0;
     loop {
-        let on = *wanted.borrow_and_update();
-        let platform = app.platform.clone();
-        let done = tokio::task::spawn_blocking(move || platform.set_focus_keys(on)).await;
-        if let Ok(Err(e)) = done {
-            tracing::error!("keyboard filter: {e:#}");
+        let stopping = *shutdown.borrow_and_update();
+        let on = *wanted.borrow_and_update() && !stopping;
+        if applied != Some(on) {
+            let platform = app.platform.clone();
+            let done = tokio::task::spawn_blocking(move || platform.set_focus_keys(on)).await;
+            match done {
+                Ok(Ok(())) => {
+                    applied = Some(on);
+                    failures = 0;
+                    continue;
+                }
+                Ok(Err(e)) => tracing::error!("keyboard filter: {e:#}"),
+                Err(e) => tracing::error!("keyboard filter: {e}"),
+            }
+            // A failed change may have been carried out in part.
+            applied = None;
+            failures += 1;
         }
-        if wanted.changed().await.is_err() {
+        if stopping {
             return;
+        }
+        // The senders live in `app`, so `changed` cannot fail.
+        tokio::select! {
+            _ = wanted.changed() => failures = 0,
+            _ = shutdown.changed() => {}
+            () = tokio::time::sleep(backoff(failures, KEYS_RETRY_MAX)), if applied.is_none() => {}
         }
     }
 }
@@ -131,5 +252,16 @@ async fn prune_loop(app: Arc<App>) {
         if let Ok(Err(e)) = done {
             tracing::error!("prune: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_grows_up_to_the_limit() {
+        let got = [1, 2, 3, 5, 6, 1000].map(|n| backoff(n, BIND_RETRY_MAX).as_secs());
+        assert_eq!(got, [1, 2, 4, 16, 30, 30]);
     }
 }

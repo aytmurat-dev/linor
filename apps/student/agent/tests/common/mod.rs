@@ -19,6 +19,7 @@ use linor_store::Db;
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -31,6 +32,8 @@ const DAY: i64 = 86_400_000;
 pub struct FakePlatform {
     pub powers: Mutex<Vec<(PowerAction, u32)>>,
     pub keys: Mutex<Vec<bool>>,
+    /// How many of the next key changes fail.
+    pub key_failures: AtomicU32,
 }
 
 impl Platform for FakePlatform {
@@ -43,6 +46,11 @@ impl Platform for FakePlatform {
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);
+        let failures = &self.key_failures;
+        if failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            anyhow::bail!("test failure");
+        }
         Ok(())
     }
 }

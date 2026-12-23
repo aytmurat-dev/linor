@@ -9,15 +9,19 @@ struct Cli {
     /// Also print the log to the console.
     #[arg(long)]
     console: bool,
+    /// Event that asks the agent to stop; the launcher passes the name it created.
+    #[arg(long, default_value = linor_core::consts::STOP_EVENT)]
+    stop_event: String,
 }
 
 #[cfg(windows)]
 fn main() -> anyhow::Result<()> {
-    linor_agent::win::service::run(Cli::parse().console)
+    let cli = Cli::parse();
+    linor_agent::win::service::run(cli.console, &cli.stop_event)
 }
 
 #[cfg(not(windows))]
 fn main() -> anyhow::Result<()> {
-    let _ = Cli::parse().console;
+    let Cli { .. } = Cli::parse();
     anyhow::bail!("this program runs only on Windows")
 }

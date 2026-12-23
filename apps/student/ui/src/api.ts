@@ -20,6 +20,7 @@ export interface UiInfo {
 /** Name of the window this page runs in: `about`, `msg` or `pending`. */
 export const windowLabel = (): string => getCurrentWindow().label;
 export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
-export const closeWindow = (): Promise<void> => invoke("close_window");
+/** Closes the message window, unless a newer message has replaced this one. */
+export const closeMessage = (seq: number): Promise<void> => invoke("close_message", { seq });
 /** Called after every change of the configuration or the message. */
 export const onChanged = (handler: () => void): Promise<UnlistenFn> => listen("changed", handler);

@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use linor_core::consts::AGENT_EXE;
 use linor_core::proto::HelperMsg;
 use linor_net::frame::{read_json, write_json};
-use linor_win::lock::{enable_dpi_awareness, LockScreen, LockText};
+use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText};
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
@@ -23,10 +23,11 @@ pub fn run(pipe: &str) -> Result<()> {
         .enable_all()
         .build()?
         .block_on(client_loop(pipe));
+    wait_unlocked();
     Ok(())
 }
 
-/// Ends when the agent cannot be reached for 30 seconds. The lock opens with the return.
+/// Ends when the agent cannot be reached for 30 seconds. The lock starts to open with the return.
 async fn client_loop(pipe: &str) {
     let mut screen = None;
     let mut lost = Instant::now();

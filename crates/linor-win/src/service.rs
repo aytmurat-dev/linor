@@ -20,7 +20,8 @@ const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 /// Time promised to the service manager for stopping: 10 s for the agent and a reserve.
 const STOP_HINT: Duration = Duration::from_secs(15);
 
-type Body = fn(&Receiver<()>);
+/// Returns false when it failed: the service manager then starts the service again.
+type Body = fn(&Receiver<()>) -> bool;
 static BODY: OnceLock<Body> = OnceLock::new();
 
 define_windows_service!(ffi_service_main, service_main);
@@ -30,6 +31,9 @@ fn service_main(_args: Vec<OsString>) {
         tracing::error!("service: {e}");
     }
 }
+
+/// Exit code of a failed service.
+const EXIT_FAILED: u32 = 1;
 
 fn status(state: ServiceState) -> ServiceStatus {
     ServiceStatus {
@@ -74,11 +78,13 @@ fn service_main_inner() -> Result<()> {
             let _ = body_tx.send(());
         }
     });
-    if let Some(body) = BODY.get() {
-        body(&body_rx);
-    }
+    let ok = BODY.get().is_some_and(|body| body(&body_rx));
     drop(body_rx);
-    let _ = handle.set_service_status(status(ServiceState::Stopped));
+    let mut stopped = status(ServiceState::Stopped);
+    if !ok {
+        stopped.exit_code = ServiceExitCode::ServiceSpecific(EXIT_FAILED);
+    }
+    let _ = handle.set_service_status(stopped);
     // The forwarding thread may still wait for a control; it ends with the process.
     drop(forward);
     Ok(())
@@ -140,19 +146,20 @@ pub fn install(exe: &Path) -> Result<()> {
             .create_service(&info, ServiceAccess::QUERY_STATUS)
             .map_err(svc)?;
     }
-    run_hidden(
-        &system_exe("sc.exe"),
-        &[
-            "failure",
-            SERVICE_NAME,
-            "reset=",
-            "86400",
-            "actions=",
-            "restart/5000/restart/5000/restart/5000",
-        ],
-        Duration::from_secs(30),
-    )?
-    .check("sc.exe")?;
+    sc(&[
+        "failure",
+        SERVICE_NAME,
+        "reset=",
+        "86400",
+        "actions=",
+        "restart/5000/restart/5000/restart/5000",
+    ])?;
+    // Without this flag Windows restarts only a crashed service, not one that reports an error.
+    sc(&["failureflag", SERVICE_NAME, "1"])
+}
+
+fn sc(args: &[&str]) -> Result<()> {
+    run_hidden(&system_exe("sc.exe"), args, Duration::from_secs(30))?.check("sc.exe")?;
     Ok(())
 }
 

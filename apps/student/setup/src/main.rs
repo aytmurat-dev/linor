@@ -48,7 +48,7 @@ struct InstallArgs {
     /// Additional LAN range, for example 192.0.2.0/24.
     #[arg(long = "lan-range")]
     lan_ranges: Vec<String>,
-    /// Print only errors and never ask.
+    /// Print only errors and the final summary, and never ask.
     #[arg(long)]
     quiet: bool,
     /// Do not offer to restart.
