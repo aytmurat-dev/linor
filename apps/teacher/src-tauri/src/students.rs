@@ -41,21 +41,18 @@ pub fn add(app: &App, name: &str, class: &str) -> Result<Uuid> {
         active: true,
     };
     app.db.insert_student(&row)?;
-    app.db.mark_changed()?;
     Ok(row.student_id)
 }
 
 pub fn edit(app: &App, id: Uuid, name: &str, class: &str) -> Result<()> {
     app.admin.key()?;
     app.db
-        .update_student(id, &student_name(name)?, &class_name(class)?)?;
-    app.db.mark_changed()
+        .update_student(id, &student_name(name)?, &class_name(class)?)
 }
 
 pub fn set_active(app: &App, id: Uuid, active: bool) -> Result<()> {
     app.admin.key()?;
-    app.db.set_student_active(id, active)?;
-    app.db.mark_changed()
+    app.db.set_student_active(id, active)
 }
 
 // ---- PIN (7.1.4) ----
@@ -92,9 +89,6 @@ pub fn make_pins(app: &App, ids: &[Uuid]) -> Result<Vec<PinCard>> {
             class: s.class,
             pin,
         });
-    }
-    if !cards.is_empty() {
-        app.db.mark_changed()?;
     }
     Ok(cards)
 }
@@ -180,9 +174,6 @@ pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
             active: true,
         })?;
         result.added += 1;
-    }
-    if result.added > 0 {
-        app.db.mark_changed()?;
     }
     Ok(result)
 }

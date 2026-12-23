@@ -60,9 +60,6 @@ async fn roster_is_accepted_stored_and_loaded() {
     );
     let stored = a.app.roster.get().unwrap();
     assert_eq!((stored.serial, stored.students.len()), (4, 30));
-    assert!(a
-        .events()
-        .contains(&("roster".into(), json!({"serial": 4}))));
     let file: SignedDoc =
         serde_json::from_slice(&std::fs::read(state_file(&a.dir, ROSTER_FILE)).unwrap()).unwrap();
     assert_eq!(json!({"doc": file}), args);

@@ -93,7 +93,6 @@ pub fn publish(app: &App) -> Result<u64> {
     }
     app.db.set_meta(M_ROSTER_DOC, &text)?;
     app.db.set_meta(M_ROSTER_SERIAL, &serial.to_string())?;
-    app.db.mark_changed()?;
     Ok(serial)
 }
 

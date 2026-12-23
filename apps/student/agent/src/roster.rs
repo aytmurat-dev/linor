@@ -10,7 +10,7 @@ use linor_core::doc::{check_serial, DocKind, RoomDoc, RosterDoc, SerialError, Si
 use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
 use linor_core::proto::{DocArgs, ErrCode, SerialData};
 use linor_core::state::{atomic_write, read_json_opt};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -97,8 +97,6 @@ fn accept(app: &App, doc: &SignedDoc, roster: RosterDoc, by_org: bool) -> Result
     let serial = roster.serial;
     let students = roster.students.len();
     *current = Some(Arc::new(roster));
-    app.db
-        .log_event("roster", None, Some(&json!({ "serial": serial })));
     tracing::info!(serial, students, "roster accepted");
     Ok(())
 }
