@@ -16,6 +16,7 @@ $install = 'C:\Program Files\Linor\Student'
 $data = 'C:\ProgramData\Linor\Student'
 $windowsKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $script:failed = 0
+$script:dnsBefore = ''
 New-Item -ItemType Directory -Force $out, $work | Out-Null
 
 function Check {
@@ -215,9 +216,11 @@ $pipe = ($ui.CommandLine -replace '.*--pipe\s+"?([^"\s]+)"?.*', '$1') -replace '
 Check 'student cannot open a server on the pipe of the UI' {
     (As-Student "`$p = [System.IO.Pipes.NamedPipeServerStream]::new('$pipe','InOut',254); 'opened'") -match '^ERROR'
 }
-Check 'agent disconnects a copy of the UI' {
-    As-Student "`$p = Start-Process '$bin\linor-student-ui.exe' -ArgumentList '--pipe','\\.\pipe\$pipe' -PassThru; Start-Sleep 5; if (-not `$p.HasExited) { `$p.Kill() }; 'done'" | Out-Null
-    (& $logs) -match 'unexpected process on the pipe' -and (Get-Process -Id $ui.ProcessId)
+# The same rights as the UI asks for (0x12018b); a second copy of the UI itself would end at once.
+Check 'agent disconnects another program on the pipe of the UI' {
+    $r = As-Student "`$p = [System.IO.Pipes.NamedPipeClientStream]::new('.','$pipe',[System.IO.Pipes.PipeAccessRights]0x12018b,[System.IO.Pipes.PipeOptions]::Asynchronous,[System.Security.Principal.TokenImpersonationLevel]::Identification,[System.IO.HandleInheritability]::None); `$p.Connect(5000); `$t = `$p.ReadAsync((New-Object byte[] 64),0,64); if (`$t.Wait(5000)) { 'read ' + `$t.Result } else { 'still open' }"
+    $t = Wait-For { (& $logs) -match 'unexpected process on the pipe' } 5
+    $null -ne $t -and $r -notmatch 'still open|read [1-9]' -and (Get-Process -Id $ui.ProcessId)
 }
 
 # ---- recovery ----
@@ -264,6 +267,70 @@ $t = Wait-For { [Desk]::Input() -ne 'Default' } 5
 Check 'locked before the teacher disappears' { $null -ne $t }
 $t = Wait-For { [Desk]::Input() -eq 'Default' } 140
 Check "opens by itself without the teacher ($([Math]::Round($t0.Elapsed.TotalSeconds)) s, limit 125)" { $null -ne $t -and $t0.Elapsed.TotalSeconds -le 126 }
+
+# ---- internet rules (Phase 2) ----
+$roomDoc = [IO.File]::ReadAllText($room) | ConvertFrom-Json
+$roomId = ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($roomDoc.payload_b64)) | ConvertFrom-Json).room_id
+function Put-Policy {
+    param([int]$Serial, [string]$Json)
+    $file = Join-Path $work 'policy.json'
+    [IO.File]::WriteAllText($file, $Json)
+    $signed = (Run $xtask @('dev', 'policy', '--org', $org, '--file', $file, '--room', $roomId, '--serial', "$Serial")).Trim()
+    $r = Call 'policy.put' "{`"doc`":$signed}" 'admin'
+    Write-Host $r
+    return ($r -match 'policy.put:' -and $r -notmatch 'error')
+}
+# "index: servers" of every adapter that is up.
+function Get-Dns {
+    param([string]$Family)
+    $up = @(Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object ifIndex)
+    return (Get-DnsClientServerAddress -AddressFamily $Family | Where-Object { $up -contains $_.InterfaceIndex -and $_.ServerAddresses } |
+        Sort-Object InterfaceIndex | ForEach-Object { "$($_.InterfaceIndex): $($_.ServerAddresses -join ' ')" }) -join '; '
+}
+function Test-Proxied { $d = Get-Dns 'IPv4'; $d -and -not (($d -split '; ') | Where-Object { $_ -notmatch ': 127\.0\.0\.1$' }) }
+function Resolve { param([string]$Name) , @(Resolve-DnsName $Name -Type A -DnsOnly -ErrorAction Stop | Where-Object { $_.Type -eq 'A' } | ForEach-Object IPAddress) }
+
+$script:dnsBefore = Get-Dns 'IPv4'
+Write-Host "DNS before: $script:dnsBefore | $(Get-Dns 'IPv6')"
+Check 'policy is accepted' { Put-Policy 1 '{"guard":{"block":["example.com"]}}' }
+$t = Wait-For { Test-Proxied } 40
+Write-Host "DNS now: $(Get-Dns 'IPv4') | $(Get-Dns 'IPv6')"
+Check "every adapter uses the proxy ($t s, limit 30)" { $null -ne $t -and $t -le 32 }
+Check 'a blocked site has no address' { $r = Resolve 'www.example.com'; Write-Host "      $r"; "$r" -eq '0.0.0.0' }
+Check 'another site has its address' { $r = Resolve 'github.com'; Write-Host "      $r"; $r.Count -gt 0 -and "$r" -notmatch '0\.0\.0\.0' }
+Check 'Google answers with the address of the safe search' {
+    $g = Resolve 'www.google.com'; $f = Resolve 'forcesafesearch.google.com'; Write-Host "      $g, $f"; $g.Count -gt 0 -and "$g" -eq "$f"
+}
+$index = [int](($script:dnsBefore -split ':')[0])
+Set-DnsClientServerAddress -InterfaceIndex $index -ServerAddresses '8.8.8.8'
+$t = Wait-For { Test-Proxied } 40
+Check "a DNS server set by hand is replaced ($t s, limit 30)" { $null -ne $t -and $t -le 32 }
+Check 'encrypted DNS of the browsers is off' {
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome').DnsOverHttpsMode -eq 'off' -and
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').DnsOverHttpsMode -eq 'off' -and
+    (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS').Enabled -eq 0
+}
+Check 'watchdog task exists and runs as SYSTEM' { (Get-ScheduledTask 'LinorWatchdog').Principal.UserId -eq 'SYSTEM' }
+
+$launcher = "$install\linor-launcher.exe"
+Stop-Service LinorAgent
+Run $launcher @('watchdog') | Write-Host
+Check 'fail_mode closed: the watchdog starts the service and leaves the DNS alone' {
+    (Get-Service LinorAgent).Status -eq 'Running' -and (Test-Proxied)
+}
+$t = Wait-For { (Call 'status.get') -match 'status.get:' } 30
+Check 'policy with fail_mode open' { Put-Policy 2 '{"guard":{"block":["example.com"],"fail_mode":"open"}}' }
+Set-Service LinorAgent -StartupType Disabled
+Stop-Service LinorAgent
+Run $launcher @('watchdog') | Write-Host
+Check 'a fresh heartbeat keeps the DNS' { Test-Proxied }
+[IO.File]::WriteAllText("$data\tmp\heartbeat", '1')
+Run $launcher @('watchdog') | Write-Host
+Check "fail_mode open: the old DNS is back ($(Get-Dns 'IPv4'))" { (Get-Dns 'IPv4') -eq $script:dnsBefore }
+Set-Service LinorAgent -StartupType Automatic
+Start-Service LinorAgent
+$t = Wait-For { Test-Proxied } 40
+Check "the proxy is used again ($t s)" { $null -ne $t }
 } catch {
     $script:failed++
     Write-Host "FAIL  script stopped: $($_ | Out-String)"
@@ -281,6 +348,11 @@ Check 'removal leaves no service, program, data or rule' {
     -not (Get-Service LinorAgent -ErrorAction SilentlyContinue) -and -not (Test-Path $install) -and
     -not (Test-Path $data) -and -not (Get-Process $names -ErrorAction SilentlyContinue) -and
     -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue)
+}
+Check "removal restores the DNS ($(Get-Dns 'IPv4'))" { (Get-Dns 'IPv4') -eq $script:dnsBefore }
+Check 'removal leaves no task and no browser policy' {
+    -not (Get-ScheduledTask 'LinorWatchdog' -ErrorAction SilentlyContinue) -and
+    -not (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DnsOverHttpsMode'] })
 }
 Write-Host "failed checks: $script:failed"
 exit $script:failed

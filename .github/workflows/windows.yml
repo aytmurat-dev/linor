@@ -76,7 +76,7 @@ jobs:
             dist/teacher/*.exe
           retention-days: 14
       - name: Student programs on this machine
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: powershell
         run: |
           cargo build -q -p xtask

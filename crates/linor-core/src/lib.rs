@@ -3,6 +3,7 @@
 
 pub mod consts;
 pub mod crypto;
+pub mod dnscfg;
 pub mod doc;
 pub mod error;
 pub mod i18n;

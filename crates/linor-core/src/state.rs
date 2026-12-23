@@ -2,6 +2,7 @@
 
 use crate::error::Result;
 use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
@@ -33,6 +34,16 @@ pub fn read_json_opt<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     }
 }
 
+/// Changes one field of a JSON object file. A missing or damaged file starts empty.
+pub fn set_json_field(path: &Path, key: &str, value: Value) -> Result<()> {
+    let mut map: Map<String, Value> = read_json_opt(path).ok().flatten().unwrap_or_default();
+    if map.get(key) != Some(&value) {
+        map.insert(key.to_owned(), value);
+        atomic_write(path, &serde_json::to_vec(&map)?)?;
+    }
+    Ok(())
+}
+
 /// Moves a damaged file aside as `<name>.bad`.
 pub fn mark_bad(path: &Path) -> Result<()> {
     fs::rename(path, with_suffix(path, ".bad"))?;
@@ -58,6 +69,10 @@ mod tests {
         assert!(read_json_opt::<u32>(&file).is_err());
         mark_bad(&file).unwrap();
         assert!(dir.join("a.json.bad").exists() && !file.exists());
+        set_json_field(&file, "a", 1.into()).unwrap();
+        set_json_field(&file, "b", "x".into()).unwrap();
+        let both = read_json_opt::<Value>(&file).unwrap().unwrap();
+        assert_eq!(both, serde_json::json!({"a": 1, "b": "x"}));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

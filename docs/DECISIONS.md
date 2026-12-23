@@ -63,6 +63,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | E.5 | `policy.get`: data `doc` yoki `null` | `{ "doc": ... }`, qiymati `null` bo'lishi mumkin | `revocations.get` bilan bir xil shakl |
 | 2.3.2 | tinglovchilar `127.0.0.1` va `[::1]` | Windows'da IPv6 o'chirilgan bo'lsa, faqat `127.0.0.1` | aks holda bunday kompyuterda siyosat umuman ishlamasdi |
 | 2.3.5 | — | TCP so'rov RST bilan yopiladi | aks holda 16 ta manba port `TIME_WAIT`da bir necha daqiqa band qoladi |
+| 2.4.1 | `adapters()` faqat joriy DNS'ni qaytaradi | `dhcp_dns`, `static_v4`, `static_v6` ham qo'shildi | asl sozlama DHCP'dan yoki qo'lda ekanini faqat registry'dagi `NameServer` ko'rsatadi |
+| 2.4.3 | DNS `127.0.0.1` va `::1` bo'lmasa almashtiriladi | DNS'i umuman yo'q protokol almashtirishni talab qilmaydi | IPv6 o'chirilgan adapterda buyruq har 30 soniyada qayta bajarilardi |
+| 2.4.6 | `upstream_dns.json`dagi har adapter | ayni paytda proksiga yo'naltirilgan adapterlar; faylda yozuvi bo'lmasa DHCP | administrator keyin qo'ygan sozlama saqlanadi, fayl buzilsa ham internet tiklanadi |
+| 2.4.10 | service to'xtagach vazifa o'chiriladi | service to'xtatilishidan oldin ham o'chiriladi | aks holda `LinorWatchdog` o'rnatish yoki o'chirish o'rtasida service'ni yoqib yuborishi mumkin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

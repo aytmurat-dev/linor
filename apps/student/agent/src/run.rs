@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::conn::{handle, revoked_loop, Connections};
 use crate::dns::dns_loop;
+use crate::dns::system::dns_guard_loop;
 use crate::ops::Via;
 use anyhow::{Context, Result};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS};
@@ -117,6 +118,7 @@ impl Local {
         tasks.spawn(tick_loop(app.clone()));
         tasks.spawn(prune_loop(app.clone()));
         tasks.spawn(dns_loop(app.clone()));
+        tasks.spawn(dns_guard_loop(app.clone()));
         Self {
             tasks,
             focus_keys: tokio::spawn(focus_keys_loop(app.clone())),

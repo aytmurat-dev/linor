@@ -5,6 +5,8 @@
 mod backoff;
 #[cfg(windows)]
 mod service;
+#[cfg(windows)]
+mod watchdog;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -20,6 +22,8 @@ struct Cli {
 enum Cmd {
     /// Run as the service (started by the service manager).
     Service,
+    /// Start a stopped service and open the internet when the agent is dead (scheduled task).
+    Watchdog,
     /// Register the service.
     InstallService,
     /// Stop and delete the service.
@@ -42,6 +46,7 @@ fn main() -> Result<()> {
 fn run(cmd: &Cmd) -> Result<()> {
     match cmd {
         Cmd::Service => service::run()?,
+        Cmd::Watchdog => watchdog::run()?,
         Cmd::InstallService => linor_win::service::install(&std::env::current_exe()?)?,
         Cmd::RemoveService => linor_win::service::remove(std::time::Duration::from_secs(20))?,
         Cmd::Version => {}

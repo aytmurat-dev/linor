@@ -6,9 +6,10 @@ use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR,
+    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TMP_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
+use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
 use linor_core::time::now_ms;
@@ -33,6 +34,7 @@ pub struct FakePlatform {
     pub powers: Mutex<Vec<(PowerAction, u32)>>,
     pub keys: Mutex<Vec<bool>>,
     pub flushes: AtomicU32,
+    pub adapters: Mutex<Vec<Adapter>>,
     /// How many of the next key changes fail.
     pub key_failures: AtomicU32,
 }
@@ -43,6 +45,16 @@ impl Platform for FakePlatform {
     }
     fn power(&self, action: PowerAction, delay_s: u32) -> anyhow::Result<()> {
         self.powers.lock().unwrap().push((action, delay_s));
+        Ok(())
+    }
+    fn adapters(&self) -> anyhow::Result<Vec<Adapter>> {
+        Ok(self.adapters.lock().unwrap().clone())
+    }
+    fn use_dns_proxy(&self, index: u32) -> anyhow::Result<()> {
+        let mut adapters = self.adapters.lock().unwrap();
+        let adapter = adapters.iter_mut().find(|a| a.index == index).unwrap();
+        adapter.dns_v4 = vec![Ipv4Addr::LOCALHOST];
+        adapter.static_v4.clone_from(&adapter.dns_v4);
         Ok(())
     }
     fn flush_dns(&self) -> anyhow::Result<()> {
@@ -82,6 +94,7 @@ impl TestAgent {
     pub async fn start(member: bool, lesson_ttl_ms: u64) -> Self {
         let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
+        std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
         let org = KeyPair::generate().unwrap();
         let room = RoomDoc {
             org_pk: org.public(),

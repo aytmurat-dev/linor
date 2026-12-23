@@ -3,6 +3,7 @@
 pub mod handler;
 pub mod server;
 pub mod stats;
+pub mod system;
 pub mod upstream;
 
 use crate::app::App;

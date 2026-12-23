@@ -8,9 +8,10 @@ pub mod service;
 use crate::platform::Platform;
 use anyhow::{Context, Result};
 use linor_core::consts::KF_FOCUS;
+use linor_core::dnscfg::Adapter;
 use linor_core::proto::PowerAction;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{kf, session};
+use linor_win::{kf, netcfg, session};
 use std::time::Duration;
 
 pub struct WindowsPlatform;
@@ -33,6 +34,14 @@ impl Platform for WindowsPlatform {
         run_hidden(&system_exe("shutdown.exe"), &args, Duration::from_secs(30))?
             .check("shutdown.exe")?;
         Ok(())
+    }
+
+    fn adapters(&self) -> Result<Vec<Adapter>> {
+        Ok(netcfg::adapters()?)
+    }
+
+    fn use_dns_proxy(&self, index: u32) -> Result<()> {
+        Ok(netcfg::set_dns(index, &netcfg::PROXY)?)
     }
 
     fn flush_dns(&self) -> Result<()> {

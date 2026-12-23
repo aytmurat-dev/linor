@@ -2758,6 +2758,7 @@ dependencies = [
  "clap",
  "linor-core",
  "linor-win",
+ "serde_json",
  "tracing",
 ]
 

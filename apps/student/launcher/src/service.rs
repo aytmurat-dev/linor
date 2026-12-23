@@ -1,6 +1,6 @@
 //! Service body: starts the agent, restarts it when it ends, stops it on request.
 
-use crate::backoff::next_delay;
+use crate::backoff::{next_delay, CrashLoop};
 use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{AGENT_EXE, BIN_DIR, CURRENT_FILE, LOGS_DIR, STOP_EVENT};
 use linor_core::crypto::random_bytes;
@@ -132,6 +132,7 @@ fn stop_requested(stop: &Receiver<()>, wait: Duration) -> bool {
 
 fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
     let mut failures = 0;
+    let mut crash_loop = CrashLoop::default();
     loop {
         let started = Instant::now();
         let code = match start_agent(data, &event.name) {
@@ -153,6 +154,9 @@ fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
         };
         let delay = next_delay(&mut failures, started.elapsed(), code);
         tracing::warn!(?code, ?delay, "agent is not running, restart");
+        if crash_loop.report(failures, Instant::now()) {
+            tracing::error!(failures, "crash_loop");
+        }
         if !delay.is_zero() && stop_requested(stop, delay) {
             return;
         }

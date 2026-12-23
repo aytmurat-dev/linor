@@ -16,6 +16,7 @@ use windows_service::service_control_handler::{self, ServiceControlHandlerResult
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 use windows_service::{define_windows_service, service_dispatcher};
 
+const ERROR_SERVICE_ALREADY_RUNNING: i32 = 1056;
 const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 /// Time promised to the service manager for stopping: 10 s for the agent and a reserve.
 const STOP_HINT: Duration = Duration::from_secs(15);
@@ -181,7 +182,14 @@ pub fn state() -> Result<Option<&'static str>> {
 pub fn start() -> Result<()> {
     let service = open(ServiceAccess::START)?
         .ok_or_else(|| WinError::Other("service is not installed".into()))?;
-    service.start::<&str>(&[]).map_err(svc)
+    match service.start::<&str>(&[]) {
+        Err(windows_service::Error::Winapi(io))
+            if io.raw_os_error() == Some(ERROR_SERVICE_ALREADY_RUNNING) =>
+        {
+            Ok(())
+        }
+        result => result.map_err(svc),
+    }
 }
 
 /// Stops the service and waits. Returns false when it is not installed.

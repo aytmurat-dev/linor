@@ -39,6 +39,12 @@ impl Platform for FakePlatform {
         self.0.lock().unwrap().push(action);
         Ok(())
     }
+    fn adapters(&self) -> anyhow::Result<Vec<linor_core::dnscfg::Adapter>> {
+        Ok(Vec::new())
+    }
+    fn use_dns_proxy(&self, _index: u32) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn flush_dns(&self) -> anyhow::Result<()> {
         Ok(())
     }

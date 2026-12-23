@@ -1,6 +1,7 @@
 #![cfg(windows)]
 //! Safe wrappers around the Windows API. This is the only crate that contains `unsafe` code.
 
+pub mod browsers;
 pub mod dpapi;
 pub mod error;
 pub mod event;
@@ -9,6 +10,7 @@ pub mod fs;
 pub mod kf;
 pub mod lock;
 pub mod net;
+pub mod netcfg;
 pub mod paths;
 pub mod pipe;
 pub mod proc;
@@ -16,4 +18,5 @@ pub mod process;
 pub mod registry;
 pub mod service;
 pub mod session;
+pub mod tasks;
 mod util;

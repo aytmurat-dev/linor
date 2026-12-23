@@ -7,10 +7,10 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-    IP_ADAPTER_ADDRESSES_LH,
+    GET_ADAPTERS_ADDRESSES_FLAGS, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+use windows::Win32::Networking::WinSock::{ADDRESS_FAMILY, AF_INET, SOCKADDR_IN};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ipv4Interface {
@@ -27,6 +27,16 @@ fn broadcast(addr: Ipv4Addr, prefix: u8) -> Ipv4Addr {
 /// Addresses of every interface that is up, without loopback.
 pub fn ipv4_interfaces() -> Result<Vec<Ipv4Interface>> {
     let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    // SAFETY: `read_adapters` passes the head of a valid list.
+    read_adapters(AF_INET, flags, |head| unsafe { collect(head) })
+}
+
+/// Reads the adapter list and gives its head to `read`; the list ends with the call.
+pub(crate) fn read_adapters<T>(
+    family: ADDRESS_FAMILY,
+    flags: GET_ADAPTERS_ADDRESSES_FLAGS,
+    read: impl Fn(*const IP_ADAPTER_ADDRESSES_LH) -> Vec<T>,
+) -> Result<Vec<T>> {
     let mut size = 16 * 1024u32;
     // The list can grow between two calls, so a few attempts are made.
     for _ in 0..4 {
@@ -35,10 +45,9 @@ pub fn ipv4_interfaces() -> Result<Vec<Ipv4Interface>> {
         let head = buf.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
         // SAFETY: `buf` holds at least `size` bytes.
         let code =
-            unsafe { GetAdaptersAddresses(AF_INET.0.into(), flags, None, Some(head), &mut size) };
+            unsafe { GetAdaptersAddresses(family.0.into(), flags, None, Some(head), &mut size) };
         match WIN32_ERROR(code) {
-            // SAFETY: the call succeeded, so `buf` holds a valid list that lives long enough.
-            ERROR_SUCCESS => return Ok(unsafe { collect(head) }),
+            ERROR_SUCCESS => return Ok(read(head)),
             ERROR_NO_DATA => return Ok(Vec::new()),
             ERROR_BUFFER_OVERFLOW => {}
             e => return Err(WinError::Other(format!("GetAdaptersAddresses: {}", e.0))),

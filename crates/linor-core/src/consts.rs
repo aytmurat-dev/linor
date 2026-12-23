@@ -49,6 +49,10 @@ pub const POLICY_LESSON_FILE: &str = "policy_lesson.json";
 pub const ROSTER_FILE: &str = "roster.json";
 pub const UPSTREAM_DNS_FILE: &str = "upstream_dns.json";
 pub const COUNTERS_FILE: &str = "counters.json";
+/// Key in `counters.json`: `closed` or `open`.
+pub const COUNTER_FAIL_MODE: &str = "fail_mode";
+/// File in `tmp`: time of the last sign of life of the agent.
+pub const HEARTBEAT_FILE: &str = "heartbeat";
 pub const AGENT_DB_FILE: &str = "linor.sqlite";
 pub const NMH_PIPE_FILE: &str = "nmh-pipe.txt";
 /// Teacher data directory below `%APPDATA%`.
@@ -123,6 +127,10 @@ pub const THUMB_DEFAULT_INTERVAL_MS: u64 = 1_000;
 pub const FULL_FRAME_EVERY_MS: u64 = 10_000;
 pub const LOG_SYNC_INTERVAL_MS: u64 = 60_000;
 pub const ENSURE_STATE_INTERVAL_MS: u64 = 600_000;
+/// Check of the adapters and the heartbeat (2.4).
+pub const DNS_GUARD_INTERVAL_MS: u64 = 30_000;
+pub const HEARTBEAT_STALE_MS: i64 = 180_000;
+pub const WATCHDOG_INTERVAL_MIN: u32 = 5;
 pub const MAX_JSON_FRAME: usize = 1_048_576;
 pub const MAX_BIN_FRAME: usize = 8_388_608;
 pub const TILE_SIZE: u32 = 128;
@@ -207,6 +215,11 @@ pub const KF_FOCUS: &[&str] = &[
     "Shift+Ctrl+Esc",
     "Alt+Space",
 ];
+
+// 2.4.11 policies that turn off the encrypted DNS of the browsers
+pub const REG_CHROME: &str = r"SOFTWARE\Policies\Google\Chrome";
+pub const REG_EDGE: &str = r"SOFTWARE\Policies\Microsoft\Edge";
+pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS";
 
 // 1.5.13 policy value that removes "Lock" from Windows
 pub const REG_POLICY_SYSTEM: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";

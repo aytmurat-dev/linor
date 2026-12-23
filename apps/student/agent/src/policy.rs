@@ -2,6 +2,7 @@
 
 use crate::app::{lock, App};
 use crate::commands::{blocking, data, parse, CmdError, Reply};
+use crate::dns::system::store_fail_mode;
 use crate::state::{load_or_mark_bad, state_file};
 use anyhow::{bail, Result};
 use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX};
@@ -165,6 +166,10 @@ fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), Cm
     let bytes = serde_json::to_vec(&policy.doc).map_err(CmdError::internal)?;
     atomic_write(&state_file(&app.cfg.data_dir, POLICY_BASE_FILE), &bytes)
         .map_err(CmdError::internal)?;
+    let fail_mode = policy.base.settings.guard.fail_mode;
+    if let Err(e) = store_fail_mode(&app.cfg.data_dir, fail_mode) {
+        tracing::error!("fail_mode: {e}");
+    }
     guard.replace(policy);
     app.flush_dns();
     app.db

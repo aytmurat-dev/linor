@@ -8,19 +8,21 @@ use linor_core::consts::{
     AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
     FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PREVIOUS_FILE, PRODUCT,
     REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION,
-    REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE,
+    REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_WATCHDOG,
+    UPSTREAM_DNS_FILE,
 };
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
 use linor_core::state::atomic_write;
 use linor_win::error::WinError;
 use linor_win::fs::{delete_on_reboot, dir_owner_is_admin, is_plain_dir};
+use linor_win::netcfg::guard_dns_restore;
 use linor_win::paths::{
     create_inner_dir, create_private_dir, data_dir, ensure_dirs_in, install_dir, restrict_dir,
 };
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
-use linor_win::{firewall, kf, registry, service};
+use linor_win::{browsers, firewall, kf, registry, service, tasks};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -403,6 +405,11 @@ fn status() -> Result<()> {
 
 /// Stops the service. Returns false when it is not installed.
 fn stop_service() -> Result<bool> {
+    // Otherwise the task may start the service again in the middle of the work. The agent
+    // creates it anew.
+    if let Err(e) = tasks::delete(TASK_WATCHDOG) {
+        eprintln!("{TASK_WATCHDOG}: {e}");
+    }
     stop_or_restore(service::stop, service::start).or_fail("service")
 }
 
@@ -482,6 +489,11 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
         }
     };
     stop_old_programs(&data);
+    let dns = guard_dns_restore(&data);
+    let dns_restored = dns.is_ok();
+    step("DNS", dns);
+    step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
+    step("encrypted DNS", browsers::forbid_encrypted_dns(false));
     let rules = [FW_LAN, FW_DISCOVERY, FW_NET, FW_BLOCK_DOT, FW_BLOCK_DNS];
     step("firewall", firewall::remove_rules(&rules));
     step(
@@ -496,7 +508,13 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     }
     step("registry", registry::delete_tree(REG_KEY));
     if !keep_data {
-        step("files", remove_dir(&data));
+        // The original servers are needed when the removal is repeated.
+        if dns_restored {
+            step("files", remove_dir(&data));
+        }
+    } else if dns_restored {
+        // A later installation has to save the setting of that time.
+        let _ = std::fs::remove_file(data.join(STATE_DIR).join(UPSTREAM_DNS_FILE));
     }
     // The program and its entry in the Windows settings go last: after a failure the removal
     // can be repeated from there.
