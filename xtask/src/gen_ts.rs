@@ -1,7 +1,7 @@
 //! `cargo xtask gen-ts`: TypeScript types generated from linor-core.
 
 use anyhow::{Context, Result};
-use linor_core::{doc, proto};
+use linor_core::{doc, policy, proto};
 use std::fs;
 use std::path::Path;
 use ts_rs::{Config, TS};
@@ -46,6 +46,8 @@ pub fn run(root: &Path) -> Result<()> {
         proto::AgentRenameArgs,
         proto::TrayState,
         proto::UiConfig,
+        policy::BasePolicy,
+        policy::Layer,
     );
 
     let mut names = Vec::new();

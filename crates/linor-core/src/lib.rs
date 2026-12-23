@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod logging;
 pub mod net;
 pub mod permit;
+pub mod policy;
 pub mod proto;
 pub mod state;
 pub mod time;

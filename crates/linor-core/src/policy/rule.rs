@@ -1,0 +1,223 @@
+//! Rule syntax (F.3).
+
+use idna::uts46::{AsciiDenyList, DnsLength, Hyphens, Uts46};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::str::FromStr;
+use thiserror::Error;
+
+const MAX_DOMAIN: usize = 253;
+const MAX_PATH: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RuleError {
+    #[error("invalid domain")]
+    Domain,
+    #[error("invalid path")]
+    Path,
+}
+
+/// A rule in canonical form; JSON holds it as a string.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
+pub enum Rule {
+    Domain(String),
+    Path { domain: String, path: String },
+}
+
+impl Rule {
+    pub fn is_path(&self) -> bool {
+        matches!(self, Self::Path { .. })
+    }
+}
+
+impl fmt::Display for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Domain(domain) => f.write_str(domain),
+            Self::Path { domain, path } => write!(f, "{domain}/{path}"),
+        }
+    }
+}
+
+impl From<Rule> for String {
+    fn from(rule: Rule) -> Self {
+        rule.to_string()
+    }
+}
+
+impl TryFrom<String> for Rule {
+    type Error = RuleError;
+
+    fn try_from(text: String) -> Result<Self, RuleError> {
+        text.parse()
+    }
+}
+
+/// Accepts the canonical form only; text typed by people goes through [`normalize_rule`].
+impl FromStr for Rule {
+    type Err = RuleError;
+
+    fn from_str(text: &str) -> Result<Self, RuleError> {
+        let (domain, path) = match text.split_once('/') {
+            Some((domain, path)) => (domain, Some(path)),
+            None => (text, None),
+        };
+        if !valid_domain(domain) {
+            return Err(RuleError::Domain);
+        }
+        let domain = domain.to_owned();
+        match path {
+            None => Ok(Self::Domain(domain)),
+            Some(path) if valid_path(path) => Ok(Self::Path {
+                domain,
+                path: path.to_owned(),
+            }),
+            Some(_) => Err(RuleError::Path),
+        }
+    }
+}
+
+fn valid_domain(domain: &str) -> bool {
+    (1..=MAX_DOMAIN).contains(&domain.len())
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        })
+}
+
+fn valid_path(path: &str) -> bool {
+    (1..=MAX_PATH).contains(&path.chars().count())
+        && !path.starts_with('/')
+        && !path.ends_with('/')
+        && !path
+            .chars()
+            .any(|c| matches!(c, '?' | '#') || c.is_whitespace())
+}
+
+/// Turns text typed by a person into a canonical rule: the seven steps of F.3 in order.
+pub fn normalize_rule(input: &str) -> Result<Rule, RuleError> {
+    let lower = input.trim().to_lowercase();
+    let text = lower.strip_prefix("||").unwrap_or(&lower);
+    let text = text.strip_suffix('^').unwrap_or(text);
+    let text = text
+        .strip_prefix("http://")
+        .or_else(|| text.strip_prefix("https://"))
+        .unwrap_or(text);
+    let text = text.split(['?', '#']).next().unwrap_or_default();
+    let (domain, path) = text.split_once('/').unwrap_or((text, ""));
+    let path = path.trim_end_matches('/');
+
+    if domain.contains('@') {
+        return Err(RuleError::Domain);
+    }
+    let domain = match domain.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => domain,
+    };
+    let domain = domain.strip_prefix("www.").unwrap_or(domain);
+    // Hyphens anywhere are part of F.3 and of real names such as `r3---sn-x.example.com`.
+    let domain = Uts46::new()
+        .to_ascii(
+            domain.as_bytes(),
+            AsciiDenyList::STD3,
+            Hyphens::Allow,
+            DnsLength::Verify,
+        )
+        .map_err(|_| RuleError::Domain)?;
+    if path.is_empty() {
+        domain.parse()
+    } else {
+        format!("{domain}/{path}").parse()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalization() {
+        let long_label = "a".repeat(63);
+        let max_domain = format!("{0}.{0}.{0}.{1}", long_label, "b".repeat(61));
+        assert_eq!(max_domain.len(), 253);
+        let long_path = "p".repeat(200);
+        let with_long_path = format!("example.com/{long_path}");
+        let cases: &[(&str, &str)] = &[
+            ("example.com", "example.com"),
+            ("HTTPS://WWW.Example.com/", "example.com"),
+            ("  example.com\t", "example.com"),
+            ("http://example.com", "example.com"),
+            ("youtube.com/shorts/", "youtube.com/shorts"),
+            ("youtube.com/shorts///", "youtube.com/shorts"),
+            ("||ads.example.com^", "ads.example.com"),
+            ("||example.com/ads^", "example.com/ads"),
+            ("example.com:8080/a?b=1#c", "example.com/a"),
+            ("example.com:443", "example.com"),
+            ("example.com?x=/y", "example.com"),
+            ("example.com#top", "example.com"),
+            ("example.com/A/B", "example.com/a/b"),
+            ("www.docs.google.com", "docs.google.com"),
+            ("мактаб.уз", "xn--80aad8ai2b.xn--g1ax"),
+            ("bücher.example", "xn--bcher-kva.example"),
+            ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+            ("r3---sn-abc.example.com", "r3---sn-abc.example.com"),
+            ("192.168.1.10", "192.168.1.10"),
+            ("localhost", "localhost"),
+            (&max_domain, &max_domain),
+            (&with_long_path, &with_long_path),
+        ];
+        for (input, expected) in cases {
+            let rule = normalize_rule(input).unwrap_or_else(|e| panic!("{input}: {e}"));
+            assert_eq!(rule.to_string(), *expected, "{input}");
+            // The result is canonical and stays the same.
+            assert_eq!(expected.parse(), Ok(rule.clone()), "{input}");
+            assert_eq!(rule.is_path(), expected.contains('/'), "{input}");
+        }
+    }
+
+    #[test]
+    fn invalid_input() {
+        let long_domain = format!("{0}.{0}.{0}.{1}", "a".repeat(63), "b".repeat(62));
+        assert_eq!(long_domain.len(), 254);
+        let long_path = format!("example.com/{}", "p".repeat(201));
+        for input in [
+            "a b.com",
+            "user@host.com",
+            "",
+            "   ",
+            "https://",
+            "/path",
+            &long_domain,
+            &"a".repeat(64),
+            ".example.com",
+            "example.com.",
+            "a..b",
+            "under_score.com",
+            "*.example.com",
+            "example.com:80a",
+            "ftp://example.com",
+            "example.com//a",
+            "example.com/a b",
+            &long_path,
+        ] {
+            assert!(normalize_rule(input).is_err(), "{input}");
+        }
+    }
+
+    #[test]
+    fn json_accepts_only_the_canonical_form() {
+        let rule: Rule = serde_json::from_str("\"youtube.com/shorts\"").unwrap();
+        assert!(rule.is_path());
+        assert_eq!(
+            serde_json::to_string(&rule).unwrap(),
+            "\"youtube.com/shorts\""
+        );
+        for bad in ["Example.com", "example.com/", "a b.com", "", "a.com/x?y"] {
+            let json = serde_json::to_string(bad).unwrap();
+            assert!(serde_json::from_str::<Rule>(&json).is_err(), "{bad}");
+        }
+    }
+}

@@ -146,6 +146,15 @@ pub const SERIAL_MAX: u64 = 9_007_199_254_740_991;
 pub const SERIAL_JUMP_MAX: u64 = 1_000;
 pub const SERIAL_FIRST_MAX: u64 = 1_000_000;
 
+// F.1, F.2 policy limits
+pub const POLICY_MAX_RULES: usize = 5_000;
+pub const LAYER_MAX_RULES: usize = 500;
+pub const LAYER_MIN_MS: i64 = 60_000;
+pub const MAX_UPSTREAMS: usize = 4;
+pub const MAX_LAUNCHERS: usize = 50;
+/// Always open: Windows uses them to detect the internet connection (F.4).
+pub const SYSTEM_ALLOW: &[&str] = &["msftconnecttest.com", "msftncsi.com"];
+
 // B.6 cryptography
 pub const PASSWORD_M_KIB: u32 = 65_536;
 pub const PASSWORD_T: u32 = 3;

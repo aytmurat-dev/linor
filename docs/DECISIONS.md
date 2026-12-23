@@ -55,6 +55,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.9.14 | `<prefiks>-01`, `-02` … | xonada band nomlar tashlab ketiladi | ikki kompyuter bir xil nom olmasin |
 | 1.9.18 | soxta agent | haqiqiy agent yadrosi (`linor-agent` kutubxonasi) loopback'da | protokolning ikki tomoni birga tekshiriladi |
 | 1.10.1 | — | `.github/workflows/windows.yml` | paketlar va testlar haqiqiy Windows'da, MSVC bilan yuradi (loyiha egasi roziligi bilan) |
+| Phase 2 | kirish sharti: Phase 1 dars sinovi o'tgan | Phase 2 sinovlardan oldin boshlandi | loyiha egasining qarori (2026-12-23); Phase 1 sinovlari B-3 da ochiq qoladi |
+| F.1 | sakkizta tekshiruv qoidasi | jadvaldagi oraliqlar ham tekshiriladi (`logs.retention_days`, `freeze.maintenance`, `login.auto_logout_min`) va `lesson.may_open_categories` 3-qoida bo'yicha | jadvaldagi tur shuni bildiradi; `apps.launchers.args` satr deb olindi |
+| 2.1.6 | `Engine::build(base, layer, relay_host)` | qo'shimcha `Engine::with_categories` | F.4 ning 1, 3 va 5-qadamlari kategoriyalar bo'sh bo'lganda ham sinalsin; mahsulot `build`ni ishlatadi |
+| 2.1.7 | faylni odam yuklaydi | `google_domains.txt`ni model yukladi (187 domen) | manzilga ruxsatni loyiha egasi berdi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
