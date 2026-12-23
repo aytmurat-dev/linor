@@ -541,6 +541,25 @@ pub struct DemoArgs {
     pub demo_id: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct RelayStartArgs {
+    pub demo_id: Uuid,
+    pub targets: Vec<Pk>,
+    pub grant: SignedDoc,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RelayStartData {
+    pub connected: Vec<Pk>,
+    pub failed: Vec<Pk>,
+}
+
+/// Arguments of `hello` between two agents.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct PeerHelloArgs {
+    pub grant: SignedDoc,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TilesEv {

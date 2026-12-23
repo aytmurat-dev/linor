@@ -4,7 +4,7 @@ mod common;
 use common::{code, ok, wait_for, TestAgent};
 use linor_agent::conn::ConnCtx;
 use linor_agent::ops::{Via, OPS};
-use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, ROOM_FILE};
+use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ROOM_FILE};
 use linor_core::crypto::KeyPair;
 use linor_core::doc::Role::{Admin, Teacher};
 use linor_core::doc::{sign_doc, DocKind, RoomDoc, SignedDoc};
@@ -98,7 +98,9 @@ async fn net_matrix_admin_protocol_is_not_offered() {
     let a = TestAgent::start(true, 60_000).await;
     let addr = a.start_net(RELAY).await;
     let t = a.teacher("A", &[Admin, Teacher]).await;
-    assert!(a.connect_to(addr, &t, ALPN_ADMIN).await.is_err());
+    for alpn in [ALPN_ADMIN, ALPN_PEER] {
+        assert!(a.connect_to(addr, &t, alpn).await.is_err());
+    }
     assert!(a.hello_at(addr, &t, ALPN_SESSION).await.is_ok());
 }
 
@@ -124,6 +126,8 @@ const NET: &[&str] = &[
     "demo.start",
     "demo.stop",
     "demo.frames",
+    "relay.start",
+    "relay.stop",
 ];
 const LAN_ONLY: &[&str] = &[
     "template.put",
@@ -131,6 +135,8 @@ const LAN_ONLY: &[&str] = &[
     "revocations.get",
     "revocations.put",
 ];
+/// Between two computers of a room.
+const PEER_LAN_ONLY: &[&str] = &["hello", "demo.start", "demo.stop", "demo.frames"];
 const ADMIN_LAN_ONLY: &[&str] = &[
     "hello",
     "membership.put",
@@ -157,12 +163,13 @@ async fn net_matrix_every_command() {
         alpn,
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     };
-    let expected = NET.len() + LAN_ONLY.len() + ADMIN_LAN_ONLY.len();
+    let expected = NET.len() + LAN_ONLY.len() + ADMIN_LAN_ONLY.len() + PEER_LAN_ONLY.len();
     assert_eq!(OPS.len(), expected, "a command is missing in this test");
     let cases = [
         (ALPN_SESSION, NET, true),
         (ALPN_SESSION, LAN_ONLY, false),
         (ALPN_ADMIN, ADMIN_LAN_ONLY, false),
+        (ALPN_PEER, PEER_LAN_ONLY, false),
     ];
     assert_eq!(a.app.state(), AgentState::Active);
     for (alpn, ops, allowed) in cases {

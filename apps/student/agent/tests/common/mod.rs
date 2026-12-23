@@ -191,6 +191,12 @@ impl NetEndpoints for FakeNet {
     }
 }
 
+struct Place {
+    org: KeyPair,
+    room: RoomDoc,
+    peers: Vec<std::net::SocketAddr>,
+}
+
 pub struct TestAgent {
     pub net: Arc<FakeNet>,
     pub dir: PathBuf,
@@ -218,13 +224,6 @@ impl TestAgent {
         platform: FakePlatform,
         counters: Value,
     ) -> Self {
-        let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
-        std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
-        for name in [BIN_DIR, UPDATES_DIR] {
-            std::fs::create_dir_all(dir.join(name)).unwrap();
-        }
-        std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         let org = KeyPair::generate().unwrap();
         let room = RoomDoc {
             org_pk: org.public(),
@@ -234,6 +233,39 @@ impl TestAgent {
             relay_url: None,
             created_ms: now_ms(),
         };
+        let place = Place {
+            org,
+            room,
+            peers: Vec::new(),
+        };
+        Self::start_in(place, member, lesson_ttl_ms, platform, counters).await
+    }
+
+    /// Another computer of the same room; it looks for others at `peers`.
+    pub async fn neighbour(&self, peers: Vec<std::net::SocketAddr>) -> Self {
+        let place = Place {
+            org: KeyPair::from_seed(&self.org.seed()),
+            room: self.room.clone(),
+            peers,
+        };
+        Self::start_in(place, true, 60_000, FakePlatform::default(), json!({})).await
+    }
+
+    async fn start_in(
+        place: Place,
+        member: bool,
+        lesson_ttl_ms: u64,
+        platform: FakePlatform,
+        counters: Value,
+    ) -> Self {
+        let Place { org, room, peers } = place;
+        let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
+        std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
+        for name in [BIN_DIR, UPDATES_DIR] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         let write = |name: &str, doc: &SignedDoc| {
             std::fs::write(state_file(&dir, name), serde_json::to_vec(doc).unwrap()).unwrap();
         };
@@ -262,6 +294,7 @@ impl TestAgent {
             revoked_check: Duration::from_millis(200),
             release_pk: org.public().to_string(),
             net: net.clone(),
+            peers,
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());

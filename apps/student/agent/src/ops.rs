@@ -1,6 +1,6 @@
 //! Command table (E.5) and the checks made before a handler runs (1.4.4).
 
-use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
+use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION};
 use linor_core::doc::Role;
 use linor_core::proto::{AgentState, ErrCode};
 
@@ -44,6 +44,15 @@ const fn admin(op: &'static str, min_state: AgentState) -> Op {
     }
 }
 
+/// Sent by the distributor in the name of the lesson's owner (6.6.2).
+const fn peer(op: &'static str) -> Op {
+    Op {
+        alpn: ALPN_PEER,
+        net: false,
+        ..session(op, true, AgentState::Active)
+    }
+}
+
 const fn lan(op: Op) -> Op {
     Op { net: false, ..op }
 }
@@ -82,6 +91,12 @@ pub static OPS: &[Op] = &[
     session("demo.start", true, AgentState::Active),
     session("demo.stop", true, AgentState::Active),
     session("demo.frames", true, AgentState::Active),
+    session("relay.start", true, AgentState::Active),
+    session("relay.stop", true, AgentState::Active),
+    peer("hello"),
+    peer("demo.start"),
+    peer("demo.stop"),
+    peer("demo.frames"),
     revocations("revocations.get"),
     revocations("revocations.put"),
     admin("hello", AgentState::Pending),

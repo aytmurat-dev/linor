@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{demo, events, freeze, layer, policy, templates};
+use crate::{demo, events, freeze, layer, policy, relay, templates};
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -119,6 +119,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "template.list" => templates::list(app, ctx).await,
         "template.delete" => templates::delete(app, ctx, args).await,
         "log.pull" => events::log_pull(app, ctx, args).await,
+        "relay.start" => relay::start(app, ctx, args).await,
+        "relay.stop" => relay::stop(app, ctx, args),
         "demo.start" => demo::start(app, ctx, args),
         "demo.stop" => demo::stop(app, ctx, args),
         "membership.put" => membership_put(app, args).await,

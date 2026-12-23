@@ -20,6 +20,7 @@ pub mod ops;
 pub mod pipes;
 pub mod platform;
 pub mod policy;
+pub mod relay;
 pub mod run;
 pub mod screen;
 pub mod state;

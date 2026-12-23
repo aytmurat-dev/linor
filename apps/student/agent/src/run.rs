@@ -10,7 +10,7 @@ use crate::net::net_loop;
 use crate::ops::Via;
 use crate::update::{clean_later, switch_loop};
 use anyhow::{Context, Result};
-use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS};
+use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS};
 use linor_core::proto::AgentState;
 use linor_net::discovery::DiscoveryResponder;
 use linor_net::endpoint::bind_endpoint;
@@ -45,6 +45,7 @@ impl Network {
             let endpoint = bind_endpoint(&app.identity.seed(), app.cfg.lan_addr)
                 .await
                 .context("LAN endpoint")?;
+            app.relay.set_endpoint(endpoint.clone());
             Some(endpoint)
         };
         let lan_port = endpoint
@@ -75,7 +76,7 @@ impl Network {
             let server = app.clone();
             tasks.spawn(serve(
                 endpoint.clone(),
-                &[ALPN_SESSION, ALPN_ADMIN],
+                &[ALPN_SESSION, ALPN_ADMIN, ALPN_PEER],
                 move |conn, _alpn| handle(server.clone(), conns.clone(), conn, Via::Lan),
             ));
         }

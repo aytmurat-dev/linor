@@ -148,6 +148,18 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 6.2.3 | `relay_url` bor bo'lsa `Linor Net` qoidasi | yo'q bo'lsa qoida o'chiriladi | keraksiz ochiq port qolmasin |
 | 6.2.4 | — | rele manzili `https://<domen>[:port]` bo'lishi shart (`http` faqat `localhost` uchun) | xato manzil bilan imzolangan hujjat internet yo'lini jimgina o'chirib qo'ymasin |
 | E.1.6 | 16 ta ulanish | chegara `ep_lan` va `ep_net` uchun umumiy | ikkinchi yo'l chegarani ikki baravar qilmasin |
+| 6.6.2 | bitta tarqatuvchi | yangisi eskisining o'rnini oladi | tarqatuvchi o'chib qolsa, eski ulanish yana bir necha soniya ochiq ko'rinadi |
+| 6.6.4 | buyruqlar qayta uzatiladi | har kompyuter uchun alohida vazifa tarqatuvchining o'zidagi namoyishni takrorlaydi; uzilgan kompyuterga 3 soniyadan keyin qayta ulanadi | kech ulangan yoki sekin kompyuter to'liq kadrni o'zi oladi |
+| 6.6.2–4 | `audio.*` | 6.7 bilan birga qo'shiladi | 6.7 hali boshlanmagan |
+| 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
+| 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
+| 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |
+| 5.4.7 | nomni admin beradi | tayyor ro'yxat nomi rad etiladi; o'z ro'yxati shu nom bilan almashtiriladi; o'chirish yo'q; fayl 64 MiB gacha | tayyor ro'yxatni almashtirish hamma xona siyosatini o'zgartirardi |
+| 5.4.7 | `lists.sources_hint` | StevenBlack hosts, OISD, HaGeZi nomlangan | rejada manba yozilmagan; odam tasdiqlashi kerak |
+| 5.4.8 | yuborilgan xeshlar | kompyuter tasdiqlansa yoki boshqa xonaga o'tsa unutiladi; bir vaqtda ko'pi bilan 4 ta kompyuterga yuboriladi | qayta o'rnatilgan kompyuterda fayllar yo'q |
+| 5.5.7 | `force_extension` | do'kon identifikatorlari bo'sh ekan, yoqib bo'lmaydi | B-6 |
+| 5.6.9 | AppLocker rejimi | `APPLOCKER_OK` `false` ekan, tanlab bo'lmaydi va sababi yozilgan | agent uni hali qo'llamaydi (B-1) |
+| E.5 | kirish so'rovlari | faqat o'z darsida; bitta kompyuterdan 10 tagacha; sayt ochilsa qator yo'qoladi | bitta kompyuter boshqalarnikini siqib chiqarmasin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

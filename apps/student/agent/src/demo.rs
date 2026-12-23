@@ -51,8 +51,44 @@ impl Demo {
             .is_some_and(|d| d.mode == DemoMode::Full)
     }
 
-    fn is(&self, id: Uuid) -> bool {
+    pub(crate) fn is(&self, id: Uuid) -> bool {
         lock(&self.running).as_ref().is_some_and(|d| d.id == id)
+    }
+}
+
+/// What one computer behind this one has got (6.6.4).
+#[derive(Default)]
+pub struct PeerOutput {
+    shown: Option<Uuid>,
+    sender: TileSender,
+}
+
+/// The next thing to do for a computer behind this one.
+pub enum PeerOut {
+    Start(DemoStartArgs),
+    Stop(DemoArgs),
+    Tiles(TileFrame),
+}
+
+impl PeerOutput {
+    pub fn next(&mut self, demo: &Demo, wanted: Uuid) -> Option<PeerOut> {
+        let running = lock(&demo.running);
+        let running = running.as_ref().filter(|d| d.id == wanted);
+        let Some(running) = running else {
+            let demo_id = self.shown.take()?;
+            return Some(PeerOut::Stop(DemoArgs { demo_id }));
+        };
+        if self.shown.is_none() {
+            self.shown = Some(wanted);
+            self.sender = TileSender::default();
+            return Some(PeerOut::Start(DemoStartArgs {
+                demo_id: wanted,
+                mode: running.mode,
+                w: running.size.0,
+                h: running.size.1,
+            }));
+        }
+        self.sender.next_frame(&running.store).map(PeerOut::Tiles)
     }
 }
 

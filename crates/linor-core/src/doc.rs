@@ -182,6 +182,18 @@ pub struct TemplateDoc {
     pub layer: Layer,
 }
 
+/// Lets one computer of the room pass the screen of the teacher on (6.6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct GrantDoc {
+    #[ts(type = "string")]
+    pub demo_id: Uuid,
+    #[ts(type = "string")]
+    pub room_id: Uuid,
+    pub distributor_pk: Pk,
+    #[ts(type = "number")]
+    pub not_after_ms: i64,
+}
+
 /// List of revoked permits (D.8), signed by the organization key only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct RevocationsDoc {

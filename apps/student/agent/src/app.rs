@@ -10,6 +10,7 @@ use crate::net::{NetEndpoints, RelayEndpoints};
 use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
+use crate::relay::Relay;
 use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
 use crate::update::Update;
@@ -54,6 +55,8 @@ pub struct Config {
     pub release_pk: String,
     /// Makes the endpoint for the internet.
     pub net: Arc<dyn NetEndpoints>,
+    /// More addresses where a distributor looks for computers (tests).
+    pub peers: Vec<SocketAddr>,
 }
 
 impl Config {
@@ -70,6 +73,7 @@ impl Config {
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
             release_pk: RELEASE_PK.into(),
             net: Arc::new(RelayEndpoints),
+            peers: Vec::new(),
         }
     }
 }
@@ -157,6 +161,7 @@ pub struct App {
     pub freeze: Freeze,
     pub screen: Screen,
     pub demo: Demo,
+    pub relay: Relay,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     inner: Mutex<Inner>,
@@ -211,6 +216,7 @@ impl App {
             freeze: Freeze::default(),
             screen: Screen::default(),
             demo: Demo::default(),
+            relay: Relay::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
@@ -334,6 +340,7 @@ impl App {
         self.layer_after_lesson(inner, &lesson.owner_name);
         self.screen.lesson_over();
         self.stop_demo(inner);
+        self.relay.stop(None);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));

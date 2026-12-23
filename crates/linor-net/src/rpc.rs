@@ -28,7 +28,7 @@ pub enum RpcError {
 }
 
 impl RpcError {
-    fn transport(e: impl std::fmt::Display) -> Self {
+    pub fn transport(e: impl std::fmt::Display) -> Self {
         Self::Transport(e.to_string())
     }
 
@@ -170,6 +170,11 @@ pub struct Upload {
 }
 
 impl Upload {
+    /// For frames of another kind. The answer is not read.
+    pub fn into_stream(self) -> SendStream {
+        self.send
+    }
+
     /// Sends one frame. Returns false when the other side wants no more: it has answered
     /// already, usually with an error, and `finish` returns that answer.
     pub async fn send(&mut self, frame: &[u8]) -> Result<bool, RpcError> {

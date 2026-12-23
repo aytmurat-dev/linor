@@ -150,6 +150,10 @@ pub const LAN_RANGES: &[&str] = &[
 pub const DISCOVERY_INTERVAL_MS: u64 = 5_000;
 pub const AGENT_OFFLINE_AFTER_MS: i64 = 15_000;
 pub const STATUS_POLL_MS: u64 = 5_000;
+/// A distributor looks for its targets this long (6.6.3).
+pub const PEER_SEARCH_MS: u64 = 3_000;
+/// Validity of a grant.
+pub const GRANT_MS: i64 = 4 * 3_600_000;
 pub const RPC_TIMEOUT_MS: u64 = 10_000;
 pub const LESSON_TTL_MS: u64 = 120_000;
 pub const LESSON_RENEW_MS: u64 = 30_000;

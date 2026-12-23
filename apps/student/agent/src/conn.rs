@@ -6,10 +6,11 @@ use crate::demo;
 use crate::events;
 use crate::lists;
 use crate::ops::Via;
+use crate::relay;
 use crate::screen;
 use crate::update;
 use linor_core::consts::{
-    ALPN_ADMIN, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
+    ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
     HELLO_TIMEOUT_MS, MAX_CONNECTIONS,
 };
 use linor_core::crypto::Pk;
@@ -208,6 +209,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
     let alpn = match conn.alpn() {
         a if a == ALPN_SESSION => ALPN_SESSION,
         a if a == ALPN_ADMIN => ALPN_ADMIN,
+        a if a == ALPN_PEER => ALPN_PEER,
         _ => return close(&conn, "alpn"),
     };
     let Some(waiting) = conns.wait_for_hello(remote_ip(&conn)) else {
@@ -220,7 +222,11 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         return close(&conn, "no hello");
     };
     let id = req.id;
-    let result = hello(&app, &conns, req, peer, via, alpn).and_then(|ctx| {
+    let caller = match alpn {
+        ALPN_PEER => relay::hello(&app, req, peer, via),
+        _ => hello(&app, &conns, req, peer, via, alpn),
+    };
+    let result = caller.and_then(|ctx| {
         let slot = conns.register(&conn, ctx.serial);
         slot.map(|slot| (ctx, slot))
             .ok_or_else(|| CmdError::new(ErrCode::Busy, "too many connections"))
@@ -241,6 +247,9 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
     let _ = send.finish();
     tracing::info!(peer = %ctx.peer_pk, name = ctx.holder_name, "connected");
 
+    if alpn == ALPN_PEER {
+        app.relay.accept(&conn);
+    }
     let ctx = Arc::new(ctx);
     // Anything but a clean request ends the connection.
     while let Ok((req, send, recv)) = next_request(&conn).await {

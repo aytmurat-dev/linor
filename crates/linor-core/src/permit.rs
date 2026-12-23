@@ -2,7 +2,7 @@
 
 use crate::consts::{BUILD_TIME_MS, PERMIT_SKEW_MS};
 use crate::crypto::Pk;
-use crate::doc::{DocKind, PermitDoc, Role, SignedDoc};
+use crate::doc::{DocKind, GrantDoc, PermitDoc, Role, SignedDoc};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -140,6 +140,44 @@ fn check_chain(
         Ok(())
     } else {
         Err(PermitError::WrongSigner)
+    }
+}
+
+/// What a distributor must prove to another computer of the room.
+pub struct GrantCheck<'a> {
+    pub org_pk: &'a Pk,
+    /// Owner of the running lesson.
+    pub owner_pk: Option<&'a Pk>,
+    /// Key of the connection.
+    pub peer_pk: &'a Pk,
+    pub room_id: Uuid,
+    pub now_ms: i64,
+    pub revoked: &'a [Uuid],
+}
+
+impl GrantCheck<'_> {
+    /// The conditions of 6.6.1 in their order. Also returns the serial of the permit.
+    pub fn run(&self, doc: &SignedDoc) -> Result<(GrantDoc, Uuid), &'static str> {
+        if doc.kind != DocKind::Grant {
+            return Err("bad_kind");
+        }
+        check_teacher_signed(doc, self.org_pk, self.now_ms, self.revoked).map_err(|e| e.code())?;
+        if Some(&doc.signer) != self.owner_pk {
+            return Err("not_owner");
+        }
+        let grant: GrantDoc = doc.payload().map_err(|_| "bad_kind")?;
+        if grant.distributor_pk != *self.peer_pk {
+            return Err("holder_mismatch");
+        }
+        if grant.room_id != self.room_id {
+            return Err("room_denied");
+        }
+        if grant.not_after_ms <= self.now_ms {
+            return Err("expired");
+        }
+        let permit = doc.chain.first().map(SignedDoc::payload::<PermitDoc>);
+        let permit = permit.and_then(Result::ok).ok_or("wrong_signer")?;
+        Ok((grant, permit.serial))
     }
 }
 

@@ -5,6 +5,7 @@ use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
 use linor_core::updaters::{Change, Updaters};
+use std::net::Ipv4Addr;
 use std::path::Path;
 
 /// Calls may block; the agent runs them outside the async workers.
@@ -15,6 +16,10 @@ pub trait Platform: Send + Sync + 'static {
     /// session that is active now.
     fn power(&self, action: PowerAction, delay_s: u32) -> Result<()>;
     fn adapters(&self) -> Result<Vec<Adapter>>;
+    /// Broadcast addresses of the networks this computer is in.
+    fn broadcasts(&self) -> Vec<Ipv4Addr> {
+        Vec::new()
+    }
     /// Sets the DNS servers of an adapter to the local proxy.
     fn use_dns_proxy(&self, index: u32) -> Result<()>;
     /// Empties the DNS cache of Windows.

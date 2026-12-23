@@ -18,6 +18,7 @@ use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::{fs, kf, netcfg, process, registry, session, sysinfo, updaters, uwf};
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -45,6 +46,14 @@ impl Platform for WindowsPlatform {
 
     fn adapters(&self) -> Result<Vec<Adapter>> {
         Ok(netcfg::adapters()?)
+    }
+
+    fn broadcasts(&self) -> Vec<Ipv4Addr> {
+        let list = linor_win::net::ipv4_interfaces().unwrap_or_else(|e| {
+            tracing::error!("interfaces: {e}");
+            Vec::new()
+        });
+        list.into_iter().map(|i| i.broadcast).collect()
     }
 
     fn use_dns_proxy(&self, index: u32) -> Result<()> {
