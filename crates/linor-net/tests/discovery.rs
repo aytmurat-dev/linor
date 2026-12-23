@@ -103,8 +103,9 @@ async fn oversized_datagrams_do_not_delay_probes() {
     let r = responder(AgentState::Unpaired, None).await;
     let (client, mut rx) = DiscoveryClient::bind(loopback()).await.unwrap();
     let noise = tokio::net::UdpSocket::bind(loopback()).await.unwrap();
-    for _ in 0..100 {
-        noise.send_to(&[b'x'; 1400], r.local_addr()).await.unwrap();
+    // Together less than the 64 KiB that Windows keeps for a socket, so nothing is dropped.
+    for _ in 0..40 {
+        noise.send_to(&[b'x'; 1300], r.local_addr()).await.unwrap();
     }
     let sent = std::time::Instant::now();
     client
@@ -113,6 +114,6 @@ async fn oversized_datagrams_do_not_delay_probes() {
         .unwrap();
     let reply = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
     assert!(reply.unwrap().is_some());
-    // A pause after each of them would take two seconds.
-    assert!(sent.elapsed() < Duration::from_secs(1));
+    // A pause after each of them would take at least 800 ms.
+    assert!(sent.elapsed() < Duration::from_millis(500));
 }
