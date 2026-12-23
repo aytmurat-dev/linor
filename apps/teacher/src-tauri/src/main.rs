@@ -92,6 +92,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
     tauri::async_runtime::spawn(internet::keep_loop(app.clone()));
     tauri::async_runtime::spawn(internet::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(roster::sync_loop(app.clone()));
     tauri::async_runtime::spawn(share::share_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
@@ -193,6 +194,7 @@ fn main() -> anyhow::Result<()> {
             commands::students_import,
             commands::students_make_pins,
             commands::roster_publish,
+            commands::roster_info,
             commands::thumbs_visible,
             commands::update_load_package,
             commands::update_status,

@@ -95,12 +95,23 @@ test("PINs for the chosen students are shown once", async () => {
   expect(screen.getByRole("button", { name: "PIN yaratish (2)" })).toBeEnabled();
 });
 
-test("publishes the roster", async () => {
+test("publishes the roster and shows its way", async () => {
   const { useStore } = await import("../store");
-  vi.mocked(invoke).mockImplementation((command) =>
-    Promise.resolve(command === "roster_publish" ? 3 : command === "students_list" ? [ali] : null),
-  );
+  let info = { serial: 2, stale: true, total: 3, synced: 1, refused: [{ pc_name: "PC-02", code: "bad_request" }] };
+  vi.mocked(invoke).mockImplementation((command) => {
+    if (command === "roster_publish") {
+      info = { serial: 3, stale: false, total: 3, synced: 0, refused: [] };
+      return Promise.resolve(3);
+    }
+    return Promise.resolve(command === "roster_info" ? info : command === "students_list" ? [ali] : null);
+  });
   render(<StudentsTab />);
-  fireEvent.click(await screen.findByRole("button", { name: "Ro'yxatni nashr qilish" }));
+  expect(await screen.findByText("Ro'yxat №2: 1/3 kompyuterga yetkazildi.")).toBeInTheDocument();
+  expect(screen.getByRole("note")).toHaveTextContent("yangiroq ro'yxat bor");
+  expect(screen.getByText("PC-02: So'rov noto'g'ri.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Qayta nashr qilish" }));
   await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/№3/));
+  expect(await screen.findByText("Ro'yxat №3: 0/3 kompyuterga yetkazildi.")).toBeInTheDocument();
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Ro'yxatni nashr qilish" })).toBeInTheDocument();
 });

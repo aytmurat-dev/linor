@@ -108,6 +108,8 @@ const M_SCHEMA: &str = "schema_version";
 pub const M_ROSTER_SERIAL: &str = "roster_serial";
 /// The last signed roster, JSON (7.1.5).
 pub const M_ROSTER_DOC: &str = "roster_doc";
+/// Serial of the roster that every computer keeps (7.1.6).
+const M_ROSTER_SYNC: &str = "roster_sync";
 
 pub const PENDING: &str = "pending";
 pub const ACTIVE: &str = "active";
@@ -279,6 +281,8 @@ fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
 pub type ListSync = BTreeMap<String, BTreeMap<String, String>>;
 /// Hash of the last room document that every computer accepted.
 pub type RoomSync = BTreeMap<String, String>;
+/// Serial of the roster that every computer keeps.
+pub type RosterSync = BTreeMap<String, u64>;
 
 /// Everything that `org_create` and `org_restore` write, in one transaction.
 pub struct NewOrg<'a> {
@@ -658,8 +662,33 @@ impl Db {
         Ok(())
     }
 
-    /// The computer may be without its files: the lists and the room document go there again.
+    pub fn roster_sync(&self) -> Result<RosterSync> {
+        self.change_map(M_ROSTER_SYNC, |_| {})
+    }
+
+    pub fn roster_sent(&self, pk: &Pk, serial: u64) -> Result<()> {
+        self.change_map(M_ROSTER_SYNC, |sync: &mut RosterSync| {
+            sync.insert(pk.to_string(), serial);
+        })?;
+        Ok(())
+    }
+
+    /// Stores `n` unless the stored number is larger already; in one statement.
+    pub fn raise_meta(&self, key: &str, n: u64) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET
+             value = CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+            params![key, n.to_string()],
+        )?;
+        Ok(())
+    }
+
+    /// The computer may be without its files: the lists, the room document and the roster
+    /// go there again.
     pub fn forget_sync(&self, pk: &Pk) -> Result<()> {
+        self.change_map(M_ROSTER_SYNC, |sync: &mut RosterSync| {
+            sync.remove(pk.as_str());
+        })?;
         self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
             sync.remove(pk.as_str());
         })?;

@@ -1,13 +1,32 @@
 //! The signed roster of the students and its delivery (7.1.5, 7.1.6).
 
+use crate::agents::admin_ask;
 use crate::app::App;
-use crate::db::{M_ROSTER_DOC, M_ROSTER_SERIAL};
+use crate::db::{ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
 use crate::error::{AppError, Result};
 use crate::policy::REQUEST_EXTRA;
-use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, SERIAL_MAX};
-use linor_core::doc::{sign_doc, DocKind, RosterDoc, RosterPin, RosterStudent};
+use crate::screens::lock;
+use futures_util::StreamExt;
+use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, RPC_TIMEOUT_MS, SERIAL_MAX};
+use linor_core::crypto::Pk;
+use linor_core::doc::{sign_doc, DocKind, RosterDoc, RosterPin, RosterStudent, SignedDoc};
+use linor_core::proto::DocArgs;
 use linor_core::time::now_ms;
-use std::collections::{BTreeMap, HashSet};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::time::MissedTickBehavior;
+
+const SYNC_EVERY: Duration = Duration::from_secs(30);
+const PARALLEL: usize = 8;
+
+/// Computers that refused a roster: its serial and the code of the error (7.1.6).
+#[derive(Default)]
+pub struct Roster {
+    refused: Mutex<HashMap<Pk, (u64, String)>>,
+}
 
 /// Serial of the newest roster known here; 0 before the first one.
 pub fn serial(app: &App) -> Result<u64> {
@@ -17,6 +36,14 @@ pub fn serial(app: &App) -> Result<u64> {
         .transpose()
         .map_err(AppError::internal)?
         .unwrap_or(0))
+}
+
+pub fn stored_doc(app: &App) -> Result<Option<(u64, SignedDoc)>> {
+    let Some(text) = app.db.meta(M_ROSTER_DOC)? else {
+        return Ok(None);
+    };
+    let doc: SignedDoc = serde_json::from_str(&text)?;
+    Ok(Some((doc.payload::<RosterDoc>()?.serial, doc)))
 }
 
 /// The payload from the active students and the seats of these students (F.7).
@@ -70,6 +97,141 @@ pub fn publish(app: &App) -> Result<u64> {
     Ok(serial)
 }
 
+// ---- delivery (7.1.6) ----
+
+#[derive(Debug, PartialEq, Eq)]
+enum Outcome {
+    /// The computer keeps the roster with this serial.
+    Keeps(u64),
+    /// Not sent there again.
+    Refused(String),
+    /// Sent again in the next cycle.
+    Retry,
+}
+
+/// What the answer to `roster.put` of the roster `serial` means.
+fn outcome(serial: u64, answer: Result<()>) -> Outcome {
+    let e = match answer {
+        Ok(()) => return Outcome::Keeps(serial),
+        Err(e) => e,
+    };
+    if e.is_network() {
+        return Outcome::Retry;
+    }
+    let stored = e.params.get("stored_serial").and_then(Value::as_u64);
+    match stored {
+        // Equal or newer there, for example after a restore from an older backup here.
+        Some(stored) if e.code == "conflict" && stored >= serial => Outcome::Keeps(stored),
+        _ => Outcome::Refused(e.code),
+    }
+}
+
+/// One cycle: every active computer on the local network gets the newest roster.
+pub async fn sync(app: &App) -> Result<()> {
+    let Some((serial, doc)) = stored_doc(app)? else {
+        return Ok(());
+    };
+    let sync = app.db.roster_sync()?;
+    let refused = lock(&app.roster.refused).clone();
+    let waiting: Vec<Pk> = app
+        .db
+        .agents()?
+        .into_iter()
+        .filter(|a| a.state == ACTIVE)
+        .map(|a| a.agent_pk)
+        .filter(|pk| sync.get(pk.as_str()).copied().unwrap_or(0) < serial)
+        .filter(|pk| refused.get(pk).map(|r| r.0) != Some(serial))
+        .filter(|pk| app.engine.address(pk).is_ok())
+        .collect();
+    let doc = &doc;
+    futures_util::stream::iter(waiting)
+        .for_each_concurrent(PARALLEL, |pk| async move {
+            let wait = Duration::from_millis(RPC_TIMEOUT_MS);
+            let args = DocArgs { doc: doc.clone() };
+            let answer = admin_ask::<Value>(app, &pk, "roster.put", &args, wait).await;
+            let stored = match outcome(serial, answer.map(drop)) {
+                Outcome::Keeps(kept) => app
+                    .db
+                    .roster_sent(&pk, kept)
+                    .and_then(|()| app.db.raise_meta(M_ROSTER_SERIAL, kept)),
+                Outcome::Refused(code) => {
+                    tracing::info!(agent = %pk, "roster refused: {code}");
+                    lock(&app.roster.refused).insert(pk.clone(), (serial, code));
+                    Ok(())
+                }
+                Outcome::Retry => Ok(()),
+            };
+            if let Err(e) = stored {
+                tracing::error!(agent = %pk, "roster: {e}");
+            }
+        })
+        .await;
+    Ok(())
+}
+
+/// Works also while the administration section is closed: the roster is signed already.
+pub async fn sync_loop(app: Arc<App>) {
+    let mut every = tokio::time::interval(SYNC_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if let Err(e) = sync(&app).await {
+            tracing::error!("roster: {e}");
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RosterRefusal {
+    pub pc_name: String,
+    pub code: String,
+}
+
+/// State of the roster for the students sheet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RosterInfo {
+    /// Serial of the stored roster; 0 before the first one.
+    pub serial: u64,
+    /// A computer keeps a newer roster than this application: it has to be published again.
+    pub stale: bool,
+    pub total: usize,
+    pub synced: usize,
+    pub refused: Vec<RosterRefusal>,
+}
+
+pub fn info(app: &App) -> Result<RosterInfo> {
+    app.admin.check()?;
+    let serial = stored_doc(app)?.map_or(0, |(serial, _)| serial);
+    let sync = app.db.roster_sync()?;
+    let refused = lock(&app.roster.refused).clone();
+    let agents: Vec<_> = app
+        .db
+        .agents()?
+        .into_iter()
+        .filter(|a| a.state == ACTIVE)
+        .collect();
+    let has = |pk: &Pk| sync.get(pk.as_str()).is_some_and(|&s| s >= serial);
+    Ok(RosterInfo {
+        serial,
+        stale: self::serial(app)? > serial,
+        total: agents.len(),
+        synced: agents
+            .iter()
+            .filter(|a| serial > 0 && has(&a.agent_pk))
+            .count(),
+        refused: agents
+            .iter()
+            .filter_map(|a| {
+                let (refused, code) = refused.get(&a.agent_pk)?;
+                (*refused == serial).then(|| RosterRefusal {
+                    pc_name: a.pc_name.clone(),
+                    code: code.clone(),
+                })
+            })
+            .collect(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,8 +265,7 @@ mod tests {
 
         assert_eq!(publish(&app).unwrap(), 1);
         assert_eq!(publish(&app).unwrap(), 2);
-        let doc = app.db.meta(M_ROSTER_DOC).unwrap().unwrap();
-        let doc: linor_core::doc::SignedDoc = serde_json::from_str(&doc).unwrap();
+        let (_, doc) = stored_doc(&app).unwrap().unwrap();
         assert!(doc.verify_sig() && doc.kind == DocKind::Roster);
         assert_eq!(doc.signer, app.org_pk().unwrap().unwrap());
         let roster: RosterDoc = doc.payload().unwrap();
@@ -117,6 +278,67 @@ mod tests {
 
         app.admin.lock();
         assert_eq!(publish(&app).unwrap_err().code, "admin_locked");
+    }
+
+    #[test]
+    fn answers_to_the_roster() {
+        let conflict = |stored: Option<u64>| {
+            let e = AppError::new("conflict");
+            Err(match stored {
+                Some(s) => e.with("stored_serial", s),
+                None => e,
+            })
+        };
+        assert_eq!(outcome(5, Ok(())), Outcome::Keeps(5));
+        assert_eq!(outcome(5, Err(AppError::new("timeout"))), Outcome::Retry);
+        assert_eq!(outcome(5, Err(AppError::new("offline"))), Outcome::Retry);
+        assert_eq!(outcome(5, conflict(Some(9))), Outcome::Keeps(9));
+        assert_eq!(outcome(5, conflict(Some(5))), Outcome::Keeps(5));
+        // A smaller stored serial is no conflict; something is wrong there.
+        assert_eq!(
+            outcome(5, conflict(Some(4))),
+            Outcome::Refused("conflict".into())
+        );
+        assert_eq!(
+            outcome(5, conflict(None)),
+            Outcome::Refused("conflict".into())
+        );
+        let bad = Err(AppError::new("bad_request"));
+        assert_eq!(outcome(5, bad), Outcome::Refused("bad_request".into()));
+    }
+
+    #[test]
+    fn a_newer_roster_elsewhere_makes_this_one_stale() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "password1").unwrap();
+        assert_eq!(info(&app).unwrap().serial, 0);
+        publish(&app).unwrap();
+        let pc = KeyPair::generate().unwrap().public();
+        let room = crate::rooms::create(&app, "R").unwrap();
+        app.db.insert_agent(&pc, room, "PC-01", ACTIVE).unwrap();
+        let state = info(&app).unwrap();
+        assert_eq!(
+            (state.serial, state.stale, state.total, state.synced),
+            (1, false, 1, 0)
+        );
+        app.db.roster_sent(&pc, 7).unwrap();
+        app.db.raise_meta(M_ROSTER_SERIAL, 7).unwrap();
+        app.db.raise_meta(M_ROSTER_SERIAL, 3).unwrap();
+        assert_eq!(serial(&app).unwrap(), 7);
+        let state = info(&app).unwrap();
+        assert!(state.stale && state.synced == 1);
+        assert_eq!(publish(&app).unwrap(), 8);
+        assert!(!info(&app).unwrap().stale);
+        lock(&app.roster.refused).insert(pc, (8, "bad_request".into()));
+        let refused = info(&app).unwrap().refused;
+        assert_eq!(
+            refused,
+            [RosterRefusal {
+                pc_name: "PC-01".into(),
+                code: "bad_request".into()
+            }]
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import { Button, Card, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
@@ -38,6 +38,54 @@ function StudentModal({ edit, onSave, onClose }: {
         <button type="submit" hidden />
       </form>
     </ConfirmModal>
+  );
+}
+
+const ROSTER_EVERY_MS = 5000;
+
+/** The signed roster and its way to the computers (7.1.5, 7.1.6). */
+function RosterCard() {
+  const { run, notify } = useStore();
+  const [info, setInfo] = useState<api.RosterInfo>();
+  const load = useCallback(() => run(async () => setInfo(await api.rosterInfo())), [run]);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), ROSTER_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [load]);
+  if (!info) return null;
+  const publish = async () => {
+    await run(async () => {
+      const serial = await api.rosterPublish();
+      notify(t("roster.published", { serial }));
+    });
+    await load();
+  };
+  return (
+    <Card className="mb-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="mr-auto">
+          {info.serial === 0
+            ? t("roster.none")
+            : t("roster.state", { serial: info.serial, count: info.synced, total: info.total })}
+        </p>
+        <Button kind={info.stale ? "primary" : "secondary"} onClick={() => void publish()}>
+          {t(info.stale ? "roster.publish_again" : "roster.publish")}
+        </Button>
+      </div>
+      {info.stale && (
+        <p role="note" className="mt-3 rounded-md bg-warn/10 p-3 text-warn">
+          {t("roster.stale")}
+        </p>
+      )}
+      {info.refused.length > 0 && (
+        <ul className="mt-3 text-danger">
+          {info.refused.map((r) => (
+            <li key={r.pc_name}>{`${r.pc_name}: ${errorText(r.code)}`}</li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
@@ -83,11 +131,6 @@ export function StudentsTab() {
       setCards(await api.studentsMakePins(picked.map((s) => s.student_id)));
       setChosen(new Set());
     });
-  const publish = () =>
-    act(async () => {
-      const serial = await api.rosterPublish();
-      notify(t("roster.published", { serial }));
-    });
   const importCsv = () =>
     act(async () => {
       const path = await api.chooseCsv();
@@ -97,96 +140,96 @@ export function StudentsTab() {
     });
 
   return (
-    <div className="flex items-start gap-4">
-      <Card className="w-48 shrink-0">
-        <h2 className="mb-2 font-semibold">{t("students.classes")}</h2>
-        <ul className="flex flex-col gap-0.5">
-          {[undefined, ...classes].map((name) => (
-            <li key={name ?? ""}>
-              <button
-                type="button"
-                aria-pressed={cls === name}
-                onClick={() => setCls(name)}
-                className="w-full rounded-md px-2 py-1 text-left hover:bg-line/50 aria-pressed:bg-accent/10 aria-pressed:font-medium"
-              >
-                {name ?? t("students.all")}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card className="min-w-0 flex-1">
-        <div className="mb-3 flex items-center gap-2">
-          <Button onClick={() => setEdit({ cls: cls ?? "" })}>{t("students.add")}</Button>
-          <Button kind="secondary" onClick={() => void importCsv()}>
-            {t("students.import")}
-          </Button>
-          <Button kind="secondary" disabled={picked.length === 0} onClick={() => void makePins()}>
-            {t("students.make_pins", { count: picked.length })}
-          </Button>
-          <Button kind="secondary" onClick={() => void publish()}>
-            {t("roster.publish")}
-          </Button>
-          <span className="ml-auto text-muted tabular-nums">
-            {t("students.count", { count: shown.length })}
-          </span>
-        </div>
-        <p className="mb-3 text-xs text-muted">{t("students.import_hint")}</p>
-        {shown.length === 0 ? (
-          <p className="text-muted">{t("students.none")}</p>
-        ) : (
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th className={HEAD}>
-                  <input
-                    type="checkbox"
-                    aria-label={t("students.choose_all")}
-                    checked={picked.length === shown.length}
-                    onChange={(e) => choose(shown.map((s) => s.student_id), e.target.checked)}
-                  />
-                </th>
-                <th className={HEAD}>{t("students.name")}</th>
-                <th className={HEAD}>{t("students.class")}</th>
-                <th className={HEAD}>{t("students.pin")}</th>
-                <th className={HEAD}>{t("students.active")}</th>
-                <th className={HEAD} />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {shown.map((s) => (
-                <tr key={s.student_id} className={s.active ? "" : "text-muted"}>
-                  <td className={CELL}>
+    <>
+      <RosterCard />
+      <div className="flex items-start gap-4">
+        <Card className="w-48 shrink-0">
+          <h2 className="mb-2 font-semibold">{t("students.classes")}</h2>
+          <ul className="flex flex-col gap-0.5">
+            {[undefined, ...classes].map((name) => (
+              <li key={name ?? ""}>
+                <button
+                  type="button"
+                  aria-pressed={cls === name}
+                  onClick={() => setCls(name)}
+                  className="w-full rounded-md px-2 py-1 text-left hover:bg-line/50 aria-pressed:bg-accent/10 aria-pressed:font-medium"
+                >
+                  {name ?? t("students.all")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+        <Card className="min-w-0 flex-1">
+          <div className="mb-3 flex items-center gap-2">
+            <Button onClick={() => setEdit({ cls: cls ?? "" })}>{t("students.add")}</Button>
+            <Button kind="secondary" onClick={() => void importCsv()}>
+              {t("students.import")}
+            </Button>
+            <Button kind="secondary" disabled={picked.length === 0} onClick={() => void makePins()}>
+              {t("students.make_pins", { count: picked.length })}
+            </Button>
+            <span className="ml-auto text-muted tabular-nums">
+              {t("students.count", { count: shown.length })}
+            </span>
+          </div>
+          <p className="mb-3 text-xs text-muted">{t("students.import_hint")}</p>
+          {shown.length === 0 ? (
+            <p className="text-muted">{t("students.none")}</p>
+          ) : (
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th className={HEAD}>
                     <input
                       type="checkbox"
-                      aria-label={t("students.choose", { name: s.name })}
-                      checked={chosen.has(s.student_id)}
-                      onChange={(e) => choose([s.student_id], e.target.checked)}
+                      aria-label={t("students.choose_all")}
+                      checked={picked.length === shown.length}
+                      onChange={(e) => choose(shown.map((s) => s.student_id), e.target.checked)}
                     />
-                  </td>
-                  <td className={CELL}>{s.name}</td>
-                  <td className={CELL}>{s.class}</td>
-                  <td className={CELL}>{t(s.has_pin ? "students.pin_yes" : "students.pin_no")}</td>
-                  <td className={CELL}>
-                    <Check
-                      label={t("students.active")}
-                      on={s.active}
-                      onChange={(on) => void act(() => api.studentSetActive(s.student_id, on))}
-                    />
-                  </td>
-                  <td className={`${CELL} text-right`}>
-                    <Button kind="secondary" onClick={() => setEdit({ student: s, cls: s.class })}>
-                      {t("students.edit")}
-                    </Button>
-                  </td>
+                  </th>
+                  <th className={HEAD}>{t("students.name")}</th>
+                  <th className={HEAD}>{t("students.class")}</th>
+                  <th className={HEAD}>{t("students.pin")}</th>
+                  <th className={HEAD}>{t("students.active")}</th>
+                  <th className={HEAD} />
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
-      {cards && <PinsModal cards={cards} onClose={() => setCards(undefined)} />}
-      {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
-    </div>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {shown.map((s) => (
+                  <tr key={s.student_id} className={s.active ? "" : "text-muted"}>
+                    <td className={CELL}>
+                      <input
+                        type="checkbox"
+                        aria-label={t("students.choose", { name: s.name })}
+                        checked={chosen.has(s.student_id)}
+                        onChange={(e) => choose([s.student_id], e.target.checked)}
+                      />
+                    </td>
+                    <td className={CELL}>{s.name}</td>
+                    <td className={CELL}>{s.class}</td>
+                    <td className={CELL}>{t(s.has_pin ? "students.pin_yes" : "students.pin_no")}</td>
+                    <td className={CELL}>
+                      <Check
+                        label={t("students.active")}
+                        on={s.active}
+                        onChange={(on) => void act(() => api.studentSetActive(s.student_id, on))}
+                      />
+                    </td>
+                    <td className={`${CELL} text-right`}>
+                      <Button kind="secondary" onClick={() => setEdit({ student: s, cls: s.class })}>
+                        {t("students.edit")}
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Card>
+        {cards && <PinsModal cards={cards} onClose={() => setCards(undefined)} />}
+        {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
+      </div>
+    </>
   );
 }

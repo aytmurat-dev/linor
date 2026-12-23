@@ -227,6 +227,11 @@ pub fn roster_publish(app: AppState) -> Result<u64> {
     roster::publish(&app)
 }
 
+#[tauri::command]
+pub fn roster_info(app: AppState) -> Result<roster::RosterInfo> {
+    roster::info(&app)
+}
+
 // ---- room and lesson ----
 
 #[tauri::command]
