@@ -751,6 +751,16 @@ export const scanRangesSet = (roomId: string, ranges: string[]) =>
   invoke<void>("scan_ranges_set", { roomId, ranges });
 export const scanNow = (roomId: string) => invoke<void>("scan_now", { roomId });
 
+export interface PairCode {
+  /** `XXXX-XXXX` */
+  code: string;
+  until_ms: number;
+}
+
+/** Makes a new code; the earlier one stops working. */
+export const pairStart = (roomId: string) => invoke<PairCode>("pair_start", { roomId });
+export const pairStop = () => invoke<void>("pair_stop");
+
 export const ruleNormalize = (text: string) => invoke<string>("rule_normalize", { text });
 export const exeNormalize = (text: string) => invoke<string>("exe_normalize", { text });
 export const folderNormalize = (text: string) => invoke<string>("folder_normalize", { text });

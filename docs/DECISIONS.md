@@ -183,6 +183,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.9.2 | `duration_ms` = tanlangan davomiylik | kompyuter qayta ulanganda faqat qolgan vaqt yuboriladi | aks holda qayta ulangan kompyuterda cheklov imtihondan uzoqroq qoladi |
 | 8.1.3 | jadvalda har ruxsatnoma alohida qator | har o'qituvchiga bitta qator: eng yangi ruxsatnomasi | uzaytirilgan ruxsatnomaning eskisi ham ko'rinsa, qaysi biri amalda ekani chalkashadi |
 | 8.2.1 | tugma bitta ruxsatnomani bekor qiladi | o'qituvchining hamma amaldagi ruxsatnomalari birga bekor bo'ladi | uzaytirishdan keyin eskisi ham amalda qoladi, jadvalda esa faqat yangisi ko'rinadi |
+| 8.4.6 | `install --pair` kodni so'raydi | kod o'rnatish tugagach so'raladi; ulanib bo'lmasa dasturlar o'rnatilgan holda qoladi, chiqish kodi 7, keyin `pair` bilan takrorlanadi | so'rovda `agent_pk` kerak, kalitni esa birinchi ishga tushgan agent yaratadi |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

@@ -4,6 +4,7 @@
 
 mod check;
 mod fail;
+mod pair;
 mod payload;
 mod room;
 #[cfg(windows)]
@@ -36,6 +37,8 @@ enum Cmd {
     Status,
     /// Bind the computer to a room.
     ImportRoom { file: PathBuf },
+    /// Bind the computer to a room with the code that the teacher application shows.
+    Pair,
     /// Replace the additional LAN ranges; without arguments the list becomes empty.
     SetLanRanges { ranges: Vec<String> },
 }
@@ -45,6 +48,9 @@ struct InstallArgs {
     /// Room file (.lnrroom).
     #[arg(long)]
     room: Option<PathBuf>,
+    /// Ask for the code of the room at the end.
+    #[arg(long, conflicts_with_all = ["room", "quiet"])]
+    pair: bool,
     /// Additional LAN range, for example 192.0.2.0/24.
     #[arg(long = "lan-range")]
     lan_ranges: Vec<String>,

@@ -5,13 +5,13 @@ use crate::fail::{
     text, Fail, OrFail, Result, BAD_WINDOWS, FOREIGN_DIR, FROZEN, NEED_ADMIN, OTHER,
 };
 use crate::room::{self, RoomFile};
-use crate::{payload, Cmd, InstallArgs};
+use crate::{pair, payload, Cmd, InstallArgs};
 use linor_core::consts::{
     AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
-    FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PREVIOUS_FILE, PRODUCT,
-    REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION,
-    REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE,
-    TASK_MAINTENANCE, TASK_WATCHDOG, UPSTREAM_DNS_FILE,
+    FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PORT_DISCOVERY,
+    PREVIOUS_FILE, PRODUCT, REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY,
+    REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE,
+    STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG, UPSTREAM_DNS_FILE,
 };
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
@@ -26,6 +26,7 @@ use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
 use linor_win::{browsers, firewall, kf, registry, service, tasks, uwf};
 use std::io::Write;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -60,6 +61,7 @@ pub fn run(cmd: Option<Cmd>) -> Result<()> {
         }) => uninstall(keep_data, from_temp),
         Some(Cmd::Status) => status(),
         Some(Cmd::ImportRoom { file }) => import_room(&file),
+        Some(Cmd::Pair) => pair_room(),
         Some(Cmd::SetLanRanges { ranges }) => set_lan_ranges(&ranges),
     }
 }
@@ -195,16 +197,23 @@ fn install(args: &InstallArgs) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    say("setup.done", &[]);
+    let paired = if args.pair {
+        bind_by_code(&data)
+    } else {
+        Ok(())
+    };
+    if paired.is_ok() {
+        say("setup.done", &[]);
+    }
     // The summary is printed with `--quiet` too: nothing else tells about the restart.
     print_agent(&data);
     if reboot {
         println!("{}", text("setup.reboot_needed", &[]));
-        if !args.no_reboot && !args.quiet {
+        if !args.no_reboot && !args.quiet && paired.is_ok() {
             offer_reboot()?;
         }
     }
-    Ok(())
+    paired
 }
 
 /// Creates the data directories without trusting anything that appeared after the first
@@ -442,6 +451,35 @@ fn import_room(file: &Path) -> Result<()> {
     let state_dir = data.join(STATE_DIR);
     room::install(&state_dir, &room::load(file)?)?;
     restart_service()?;
+    say("setup.done", &[]);
+    print_agent(&data);
+    Ok(())
+}
+
+/// Asks for the code, finds the room and starts the agent with it (8.4.6).
+fn bind_by_code(data: &Path) -> Result<()> {
+    let state_dir = data.join(STATE_DIR);
+    let silent = || Fail::new(OTHER, "setup.agent_silent", &[]);
+    let agent_pk = room::agent_pk(&state_dir).ok_or_else(silent)?;
+    let code = pair::read_code()?;
+    say("setup.pair_search", &[]);
+    let mut ips = vec![Ipv4Addr::BROADCAST];
+    let list = linor_win::net::ipv4_interfaces().or_fail("network")?;
+    ips.extend(list.into_iter().map(|i| i.broadcast));
+    let targets: Vec<SocketAddr> = ips
+        .into_iter()
+        .map(|ip| SocketAddr::from((ip, PORT_DISCOVERY)))
+        .collect();
+    let room = pair::request(&code, &agent_pk, &targets)?;
+    room::install(&state_dir, &room)?;
+    say("setup.step_room", &[("room", &room.room.room_name)]);
+    restart_service()
+}
+
+fn pair_room() -> Result<()> {
+    let data = data_dir();
+    need_installation(&data)?;
+    bind_by_code(&data)?;
     say("setup.done", &[]);
     print_agent(&data);
     Ok(())

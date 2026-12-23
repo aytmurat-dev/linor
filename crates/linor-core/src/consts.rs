@@ -284,6 +284,8 @@ pub const PIN_LOCK_MS: i64 = 60_000;
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
 pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
+/// Followed by the nonce of the question.
+pub const AAD_PAIR: &[u8] = b"linor-pair-v1";
 pub const AAD_ORG_KEY: &[u8] = b"linor-org-key-v1";
 pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
 /// Public key of update packages; generated in Stage 3.1, empty until then.

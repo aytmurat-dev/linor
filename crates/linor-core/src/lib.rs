@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod lists;
 pub mod logging;
 pub mod net;
+pub mod pair;
 pub mod permit;
 pub mod policy;
 pub mod proto;

@@ -20,16 +20,20 @@ fn read_room(path: &Path) -> Option<RoomDoc> {
     doc.verified_room().ok()
 }
 
-/// Reads the file: kind, signer and signature must be correct.
 pub fn load(path: &Path) -> Result<RoomFile> {
     let invalid = || {
         let shown = path.display().to_string();
         Fail::new(OTHER, "setup.room_invalid", &[("path", &shown)])
     };
     let bytes = std::fs::read(path).map_err(|_| invalid())?;
-    let doc: SignedDoc = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
-    let room = doc.verified_room().map_err(|_| invalid())?;
-    Ok(RoomFile { bytes, room })
+    parse(bytes).ok_or_else(invalid)
+}
+
+/// Checks the kind, the signer and the signature of a room document.
+pub fn parse(bytes: Vec<u8>) -> Option<RoomFile> {
+    let doc: SignedDoc = serde_json::from_slice(&bytes).ok()?;
+    let room = doc.verified_room().ok()?;
+    Some(RoomFile { bytes, room })
 }
 
 /// The computer must not belong to another organization.

@@ -11,6 +11,7 @@ use crate::internet::Internet;
 use crate::keys::load_teacher_key;
 use crate::lists::Lists;
 use crate::pace::NetPace;
+use crate::pairing::Pairing;
 use crate::quiz::Quizzes;
 use crate::revocations::Revocations;
 use crate::roster::Roster;
@@ -42,6 +43,7 @@ pub struct App {
     pub internet: Internet,
     pub roster: Roster,
     pub revocations: Revocations,
+    pub pairing: Pairing,
     pub quizzes: Quizzes,
     /// Speed of the pictures over the internet.
     pub net_pace: Mutex<NetPace>,
@@ -68,6 +70,7 @@ impl App {
             internet: Internet::default(),
             roster: Roster::default(),
             revocations: Revocations::default(),
+            pairing: Pairing::default(),
             quizzes: Quizzes::default(),
             net_pace: Mutex::default(),
         })

@@ -42,6 +42,7 @@ mod lists;
 mod lists_tests;
 mod org;
 mod pace;
+mod pairing;
 mod permits;
 #[cfg(test)]
 mod permits_tests;
@@ -193,6 +194,8 @@ fn main() -> anyhow::Result<()> {
             commands::scan_ranges_get,
             commands::scan_ranges_set,
             commands::scan_now,
+            commands::pair_start,
+            commands::pair_stop,
             commands::rule_normalize,
             commands::exe_normalize,
             commands::folder_normalize,

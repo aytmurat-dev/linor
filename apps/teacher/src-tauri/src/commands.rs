@@ -13,8 +13,9 @@ use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, permits, policy,
-    reports, revocations, rooms, roster, scan, screens, seats, students, templates, update, view,
+    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing, permits,
+    policy, reports, revocations, rooms, roster, scan, screens, seats, students, templates, update,
+    view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -696,6 +697,17 @@ pub async fn scan_now(
 // ---- internet rules ----
 
 /// The canonical form of a rule typed by a person.
+#[tauri::command]
+pub async fn pair_start(app: AppState<'_>, room_id: Uuid) -> Result<pairing::PairCode> {
+    pairing::start(&app, room_id).await
+}
+
+#[tauri::command]
+pub async fn pair_stop(app: AppState<'_>) -> Result<()> {
+    pairing::stop(&app).await;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn rule_normalize(text: String) -> Result<String> {
     policy::normalize(&text)

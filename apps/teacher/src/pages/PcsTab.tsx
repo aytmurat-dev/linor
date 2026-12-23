@@ -4,6 +4,7 @@ import * as api from "../api";
 import { ApproveAllModal, DuplicateModal } from "../components/ApproveModals";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
+import { PairModal } from "../components/PairModal";
 import { ScanRanges } from "../components/ScanRanges";
 import { reportResults, useStore } from "../store";
 
@@ -12,6 +13,7 @@ const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
 const CELL = "py-1.5 pr-3 align-middle";
 
 type Dialog =
+  | { kind: "pair" }
   | { kind: "duplicate"; agent: api.AgentInfo; name: string }
   | { kind: "all"; roomId: string; agents: api.AgentInfo[] }
   | { kind: "rename" | "remove"; agent: api.AgentInfo };
@@ -102,7 +104,12 @@ export function PcsTab() {
 
   return (
     <div className="space-y-4">
-      <p className="text-muted">{t("pcs.code_note")}</p>
+      <div className="flex items-start gap-4">
+        <p className="flex-1 text-muted">{t("pcs.code_note")}</p>
+        <Button disabled={rooms.length === 0} onClick={() => setDialog({ kind: "pair" })}>
+          {t("pair.title")}
+        </Button>
+      </div>
       {agents.some((a) => a.code_duplicate) && (
         <p role="alert" className="rounded-md bg-danger/10 p-3 font-medium text-danger">
           {t("pcs.code_duplicate")}
@@ -220,6 +227,7 @@ export function PcsTab() {
         );
       })}
 
+      {dialog?.kind === "pair" && <PairModal onClose={close} />}
       {dialog?.kind === "duplicate" && (
         <DuplicateModal
           agent={dialog.agent}
