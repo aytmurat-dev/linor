@@ -71,6 +71,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.5.4 | — | boshqa o'qituvchining `template_id`si bilan kelgan shablon `forbidden` | aks holda birovning shablonini almashtirib yuborish mumkin bo'lardi |
 | 2.6.3 | — | helper uzilsa `status.active` `null` bo'ladi | foydalanuvchi chiqib ketgach eski oyna ko'rinib turmasligi uchun |
 | 2.6.7 | `limit` 5000 gacha | sahifa `MAX_JSON_FRAME`ga sig'adigan qatorlarda to'xtaydi; log bo'sh sahifa bilan tugaydi | 5000 ta uzun qator 1 MB dan oshib, ulanishni yopardi |
+| 2.7.6 | — | o'zganing qoidalari faqat imzosi, xonasi va `SERIAL_MAX` to'g'ri bo'lsa raqamimizni oshiradi; admin nomi `meta`da `policy_foreign_name_<room_id>`da turadi | imzosiz hujjat raqamni ko'tarib yuborolmaydi; ogohlantirish qayta ishga tushgandan keyin ham qoladi |
+| 2.7.6 | — | imzolangan siyosat `MAX_JSON_FRAME`ga sig'masa, nashr `too_large` bilan to'xtaydi | aks holda u tarmoq xatosiga o'xshab, cheksiz qayta yuborilardi |
+| 2.7.10 | — | import: jami 5000 dan oshsa yoki fayl 16 MB dan katta bo'lsa, fayl butunlay rad etiladi | ro'yxatning qaysi qismi qolgani noma'lum bo'lmasligi uchun |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
