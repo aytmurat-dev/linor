@@ -1,10 +1,14 @@
 #![forbid(unsafe_code)]
 #![windows_subsystem = "windows"]
-//! Student UI: tray icon, messages and the pairing code. Runs as the logged-on user.
+//! Student UI: tray icon, messages, login, polls, files and the pairing code. Runs as the logged-on user.
 
 mod demo;
+mod files;
 mod link;
+mod login;
+mod poll;
 mod state;
+mod transfer;
 mod tray;
 mod windows;
 
@@ -12,8 +16,8 @@ use state::{UiInfo, UiState};
 use tauri::{RunEvent, WebviewWindow, WindowEvent};
 
 #[tauri::command]
-fn ui_info(state: tauri::State<UiState>) -> UiInfo {
-    state.info()
+fn ui_info(window: WebviewWindow, state: tauri::State<UiState>) -> UiInfo {
+    state.info(window.label())
 }
 
 #[tauri::command]
@@ -36,11 +40,16 @@ fn main() -> anyhow::Result<()> {
         anyhow::bail!("started without --pipe");
     };
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .manage(UiState::default())
         .invoke_handler(tauri::generate_handler![
             ui_info,
             close_message,
+            login::login_try,
+            login::login_confirm,
+            poll::poll_answer,
+            transfer::open_folder,
             demo::demo_open,
             demo::demo_refresh
         ])

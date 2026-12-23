@@ -1,6 +1,6 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["about", "msg", "pending", "demo"],
+  "windows": ["about", "msg", "pending", "demo", "login", "assign", "poll"],
   "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
 }

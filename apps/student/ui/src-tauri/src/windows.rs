@@ -1,6 +1,6 @@
-//! The three small windows and the demonstration. They are created on demand and destroyed when closed.
+//! All windows. They are created on demand and destroyed when closed.
 
-use crate::state::UiState;
+use crate::state::{Inner, UiState};
 use linor_core::i18n::t;
 use linor_core::proto::DemoMode;
 use tauri::window::Color;
@@ -9,7 +9,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Demo, Msg, Pending};
+pub use Kind::{About, Assign, Demo, Login, Msg, Pending, Poll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -17,9 +17,13 @@ pub enum Kind {
     Msg,
     Pending,
     Demo,
+    Login,
+    Assign,
+    Poll,
 }
 
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 130.0);
+const ASSIGN_SIZE: LogicalSize<f64> = LogicalSize::new(360.0, 150.0);
 const MARGIN: f64 = 12.0;
 
 impl Kind {
@@ -29,6 +33,9 @@ impl Kind {
             Msg => "msg",
             Pending => "pending",
             Demo => "demo",
+            Login => "login",
+            Assign => "assign",
+            Poll => "poll",
         }
     }
 }
@@ -82,9 +89,30 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .focused(false)
                 .visible(false)
                 .build()?;
-            move_to_corner(&window)?;
+            move_to_corner(&window, true)?;
             window.show()?;
         }
+        Assign => {
+            let window = base
+                .title(t(&lang, "login.title", &[]))
+                .inner_size(ASSIGN_SIZE.width, ASSIGN_SIZE.height)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build()?;
+            move_to_corner(&window, false)?;
+            window.show()?;
+        }
+        Poll => {
+            base.title(t(&lang, "poll.title", &[]))
+                .inner_size(480.0, 360.0)
+                .center()
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .build()?;
+        }
+        Login => full_screen(base.title(t(&lang, "login.title", &[])))?,
         Demo => create_demo(app, base, &t(&lang, "tray.demo", &[]))?,
     }
     Ok(())
@@ -107,6 +135,11 @@ fn create_demo(
             .build()?;
         return Ok(());
     }
+    full_screen(base)
+}
+
+/// Over the whole primary monitor.
+fn full_screen(base: WebviewWindowBuilder<tauri::Wry, AppHandle>) -> tauri::Result<()> {
     let window = base
         .decorations(false)
         .shadow(false)
@@ -122,8 +155,8 @@ fn create_demo(
     window.set_focus()
 }
 
-/// Bottom right corner of the primary monitor, above the taskbar.
-fn move_to_corner(window: &WebviewWindow) -> tauri::Result<()> {
+/// A right corner of the primary monitor, above the taskbar.
+fn move_to_corner(window: &WebviewWindow, bottom: bool) -> tauri::Result<()> {
     let Some(monitor) = window.primary_monitor()? else {
         return Ok(());
     };
@@ -136,24 +169,46 @@ fn move_to_corner(window: &WebviewWindow) -> tauri::Result<()> {
         |area: u32, own: u32| i32::try_from(i64::from(area) - i64::from(own)).unwrap_or(0) - margin;
     window.set_position(PhysicalPosition::new(
         area.position.x + offset(area.size.width, size.width),
-        area.position.y + offset(area.size.height, size.height),
+        area.position.y
+            + if bottom {
+                offset(area.size.height, size.height)
+            } else {
+                margin
+            },
     ))
 }
 
-/// The pairing code is visible exactly while the computer waits for approval.
-pub fn update_pending(app: &AppHandle) {
-    let pending = app.state::<UiState>().lock().is_pending();
-    if pending {
-        open(app, Pending);
-    } else if let Some(window) = app.get_webview_window(Pending.label()) {
-        let _ = window.destroy();
+/// Windows that are visible exactly while the state asks for them.
+fn wanted(state: &Inner) -> [(Kind, bool); 4] {
+    [
+        (Pending, state.is_pending()),
+        (Login, state.login.is_some()),
+        (Assign, state.assign.is_some()),
+        (Poll, state.poll.is_some()),
+    ]
+}
+
+pub fn update(app: &AppHandle) {
+    let wanted = wanted(&app.state::<UiState>().lock());
+    for (kind, wanted) in wanted {
+        if wanted {
+            open(app, kind);
+        } else if let Some(window) = app.get_webview_window(kind.label()) {
+            let _ = window.destroy();
+        }
     }
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
-        if window.label() == Pending.label() {
+        if [Pending, Login, Assign]
+            .map(Kind::label)
+            .contains(&window.label())
+        {
             api.prevent_close();
+        } else if window.label() == Poll.label() {
+            // The student does not want to answer.
+            window.state::<UiState>().lock().poll = None;
         } else if window.label() == Msg.label() {
             window.state::<UiState>().lock().drop_message();
         } else if window.label() == Demo.label() {
@@ -183,6 +238,7 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             (Demo, state.demo_mode().is_some()),
         ];
         list.into_iter()
+            .chain(self::wanted(&state))
             .find(|(kind, wanted)| *wanted && kind.label() == label)
     };
     if let Some((kind, _)) = wanted {

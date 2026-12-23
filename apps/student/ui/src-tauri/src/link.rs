@@ -1,16 +1,18 @@
 //! Pipe client: receives messages from the agent.
 
 use crate::state::UiState;
-use crate::{demo, tray, windows};
+use crate::{demo, login, poll, transfer, tray, windows};
 use anyhow::Result;
 use linor_core::i18n::t;
 use linor_core::proto::{TilesHeader, TrayState, UiMsg};
-use linor_net::frame::{read_json, write_json};
+use linor_net::frame::{read_bin, read_json, write_json};
 use linor_net::tiles::read_tiles;
 use serde_json::Value;
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::Mutex;
 
 /// Duration of a notice without a countdown.
 const NOTICE_S: u32 = 30;
@@ -24,8 +26,9 @@ pub async fn run(app: AppHandle, pipe: String) {
                 tracing::info!("pipe closed: {e}");
             }
             // Without the agent there is neither a lesson nor a viewer.
-            app.state::<UiState>().lock().tray = TrayState::Normal;
+            app.state::<UiState>().disconnect();
             demo::stop(&app);
+            windows::update(&app);
             update_tray(&app);
         }
         tokio::time::sleep(RETRY).await;
@@ -48,18 +51,44 @@ fn connect(_pipe: &str) -> Result<(tokio::io::DuplexStream, u32)> {
 
 async fn serve(
     app: &AppHandle,
-    mut pipe: impl AsyncRead + AsyncWrite + Unpin,
+    pipe: impl AsyncRead + AsyncWrite + Send + 'static,
     session_id: u32,
 ) -> Result<()> {
-    write_json(&mut pipe, &UiMsg::Ready { session_id }).await?;
-    loop {
-        let value: Value = read_json(&mut pipe).await?;
-        if value.get("ev").is_some() {
-            let header: TilesHeader = serde_json::from_value(value)?;
-            demo::show(app, &read_tiles(&mut pipe, header).await?);
-        } else {
-            handle(app, serde_json::from_value(value)?);
+    let mut queue = app.state::<UiState>().connect();
+    let (mut reader, writer) = tokio::io::split(pipe);
+    // Held for a complete file: its frames must not be mixed with others.
+    let writer = Arc::new(Mutex::new(writer));
+    write_json(&mut *writer.lock().await, &UiMsg::Ready { session_id }).await?;
+    let read = async {
+        loop {
+            let value: Value = read_json(&mut reader).await?;
+            if value.get("ev").is_some() {
+                let header: TilesHeader = serde_json::from_value(value)?;
+                demo::show(app, &read_tiles(&mut reader, header).await?);
+                continue;
+            }
+            match serde_json::from_value(value)? {
+                UiMsg::FileChunk { rid } => {
+                    transfer::chunk(app, rid, &read_bin(&mut reader).await?);
+                }
+                UiMsg::FileCollect { rid, folder } => {
+                    let sending = transfer::collect(app.clone(), writer.clone(), rid, folder);
+                    tauri::async_runtime::spawn(sending);
+                }
+                msg => handle(app, msg),
+            }
         }
+    };
+    let write = async {
+        while let Some(msg) = queue.recv().await {
+            write_json(&mut *writer.lock().await, &msg).await?;
+        }
+        Ok(())
+    };
+    // Neither side is restarted after a cancellation, so half-read frames do not matter.
+    tokio::select! {
+        result = read => result,
+        result = write => result,
     }
 }
 
@@ -68,9 +97,31 @@ fn handle(app: &AppHandle, msg: UiMsg) {
     match msg {
         UiMsg::Config(config) => {
             state.lock().config = Some(config);
-            windows::update_pending(app);
+            windows::update(app);
         }
-        UiMsg::Tray { state: tray } => state.lock().tray = tray,
+        UiMsg::Tray { state: tray } => {
+            let mut state = state.lock();
+            state.tray = tray;
+            if tray == TrayState::Normal {
+                // The agent has lowered it with the end of the lesson.
+                state.hand = false;
+            }
+        }
+        UiMsg::LoginState { student } => login::state(app, student),
+        UiMsg::LoginShow { classes, students } => login::show(app, classes, students),
+        UiMsg::LoginAssign { name, .. } => login::assign(app, name),
+        UiMsg::PollShow(next) => poll::show(app, next),
+        UiMsg::PollStop(args) => poll::stop(app, args.poll_id),
+        UiMsg::Re { rid, ok, msg, .. } => {
+            state.answered(rid, if ok { Ok(()) } else { Err(msg) });
+            return;
+        }
+        UiMsg::FileSave {
+            rid, folder, name, ..
+        } => return transfer::save(app, rid, &folder, &name),
+        UiMsg::FileEnd { rid, commit } => transfer::end(app, rid, commit),
+        UiMsg::Open { url } => return transfer::open_url(&url),
+        UiMsg::Run { path, args } => return transfer::run(&path, &args),
         UiMsg::Msg { text, duration_s } => {
             state.lock().set_message(text, duration_s);
             windows::open(app, windows::Msg);
@@ -86,13 +137,13 @@ fn handle(app: &AppHandle, msg: UiMsg) {
         }
         UiMsg::DemoStart { mode, .. } => demo::start(app, mode),
         UiMsg::DemoStop => demo::stop(app),
-        UiMsg::Ready { .. } | UiMsg::Unknown => return,
+        _ => return,
     }
     update_tray(app);
     let _ = app.emit("changed", ());
 }
 
-fn update_tray(app: &AppHandle) {
+pub fn update_tray(app: &AppHandle) {
     if let Err(e) = tray::update(app) {
         tracing::error!("tray: {e}");
     }

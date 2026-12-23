@@ -129,6 +129,18 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 - Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6).
 - O'quvchining telefoni yoki o'z interneti bu himoyadan tashqarida.
 
+## 13. O'quvchilarning papkalari va kirishi
+
+- **Papkalar ajratilmagan:** hamma o'quvchi bitta Windows akkauntida ishlaydi. Shuning uchun
+  `C:\LinorData\Students\` ichidagi shaxsiy papkalar bir-biridan operatsion tizim darajasida ajratilmagan: o'quvchi
+  boshqasining papkasini ochib, faylini o'qishi, o'zgartirishi yoki o'chirishi mumkin. Papka tartib uchun, maxfiylik
+  uchun emas.
+- **Yig'ilgan ishlar kimniki:** xuddi shu sababli yig'ilgan fayl aynan shu o'quvchi yozganining isboti bo'la olmaydi.
+- **PIN — 4–6 raqam.** 5 xatodan keyin 60 soniya qulflanadi. PIN xeshi har kompyuterda saqlanadi va faqat
+  administratorga ko'rinadi. O'quvchi boshqa joyda ishlatadigan parolini PIN qilib olmasligi kerak.
+- **Havola orqali aldash:** fayllar o'quvchi huquqi bilan yoziladi va o'qiladi, havola (junction) bo'lgan papkalar rad
+  etiladi. Shuning uchun fayl tarqatish tizim papkalariga yoza olmaydi.
+
 ## Zaiflik topilsa
 
 Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering.
