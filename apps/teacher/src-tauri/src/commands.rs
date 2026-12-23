@@ -6,9 +6,10 @@ use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
-use crate::{agents, lesson, link, org, rooms, scan};
+use crate::{agents, lesson, link, org, policy, rooms, scan};
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
+use linor_core::policy::base::PolicySettings;
 use linor_core::proto::PowerAction;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -275,4 +276,49 @@ pub async fn scan_now(
 ) -> Result<()> {
     app.admin.key()?;
     discovery.scan_now(room_id).await
+}
+
+// ---- internet rules ----
+
+/// The canonical form of a rule typed by a person.
+#[tauri::command]
+pub fn rule_normalize(text: String) -> Result<String> {
+    policy::normalize(&text)
+}
+
+#[tauri::command]
+pub fn policy_draft_get(app: AppState, room_id: Uuid) -> Result<PolicySettings> {
+    app.admin.check()?;
+    Ok(app.db.policy(room_id)?.draft)
+}
+
+#[tauri::command]
+pub fn policy_draft_set(app: AppState, room_id: Uuid, draft: PolicySettings) -> Result<()> {
+    policy::set_draft(&app, room_id, &draft)
+}
+
+#[tauri::command]
+pub async fn policy_import_rules(
+    app: AppState<'_>,
+    path: PathBuf,
+    list: policy::List,
+    existing: Vec<String>,
+) -> Result<policy::Imported> {
+    app.admin.key()?;
+    blocking(&app, move |_| policy::import_file(&path, list, &existing)).await
+}
+
+#[tauri::command]
+pub async fn policy_publish(app: AppState<'_>, room_id: Uuid) -> Result<Vec<ActionResult>> {
+    policy::publish(&app, room_id).await
+}
+
+#[tauri::command]
+pub fn policy_status(app: AppState, room_id: Uuid) -> Result<policy::PolicyStatus> {
+    policy::status(&app, room_id)
+}
+
+#[tauri::command]
+pub fn policy_copy_from(app: AppState, room_id: Uuid, from_room_id: Uuid) -> Result<()> {
+    policy::copy_from(&app, room_id, from_room_id)
 }

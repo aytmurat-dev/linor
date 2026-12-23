@@ -120,6 +120,8 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     let args = MembershipPutArgs { doc };
     admin_call(app, pk, "membership.put", &args).await?;
     app.db.approve_agent(pk, &name, &args.doc)?;
+    // A computer that refused the policy as `not_paired` gets it now.
+    app.engine.state().refused.remove(pk);
     app.db
         .audit("agent_approve", Some(pk.as_str()), Some(&name))?;
     app.db.mark_changed()
@@ -295,6 +297,7 @@ mod tests {
             last_ip: ip.map(|s| s.parse().unwrap()),
             first_seen_ms: None,
             agent_ver: None,
+            base_serial: 0,
         };
         let mut rows = [row(None), row(Some("10.0.0.10")), row(Some("10.0.0.9"))];
         let names = assign_names(&mut rows, "PC", &HashSet::from(["pc-02".to_owned()]));

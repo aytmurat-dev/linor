@@ -17,6 +17,9 @@ mod lesson;
 mod lesson_tests;
 mod link;
 mod org;
+mod policy;
+#[cfg(test)]
+mod policy_tests;
 mod rooms;
 mod scan;
 #[cfg(test)]
@@ -56,7 +59,8 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri_app.manage(discovery);
     let handle = tauri_app.handle().clone();
     tauri::async_runtime::spawn(events::run(handle, app.clone()));
-    tauri::async_runtime::spawn(link::manage_loop(app));
+    tauri::async_runtime::spawn(link::manage_loop(app.clone()));
+    tauri::async_runtime::spawn(policy::queue_loop(app));
     Ok(())
 }
 
@@ -101,6 +105,13 @@ fn main() -> anyhow::Result<()> {
             commands::scan_ranges_get,
             commands::scan_ranges_set,
             commands::scan_now,
+            commands::rule_normalize,
+            commands::policy_draft_get,
+            commands::policy_draft_set,
+            commands::policy_import_rules,
+            commands::policy_publish,
+            commands::policy_status,
+            commands::policy_copy_from,
         ])
         .setup(|app| Ok(setup(app)?))
         .on_window_event(|window, event| {

@@ -1,0 +1,455 @@
+//! Internet rules of a room: draft, import, publication and delivery (Stage 2.7).
+
+use crate::app::App;
+use crate::db::{Published, ACTIVE, M_ORG_NAME};
+use crate::engine::{active_rows, Refusal};
+use crate::error::{AppError, Result};
+use crate::lesson::ActionResult;
+use crate::link::open;
+use linor_core::consts::{ALPN_ADMIN, MAX_JSON_FRAME, ORG_KEY_FILE, POLICY_MAX_RULES, SERIAL_MAX};
+use linor_core::crypto::Pk;
+use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::permit::check_stored_admin_signed;
+use linor_core::policy::base::PolicySettings;
+use linor_core::policy::{normalize_rule, BasePolicy, Rule};
+use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
+use linor_core::time::now_ms;
+use linor_net::rpc::{RpcClient, RpcError};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Arc, PoisonError};
+use std::time::Duration;
+use tokio::time::MissedTickBehavior;
+use uuid::Uuid;
+
+const QUEUE_EVERY: Duration = Duration::from_secs(30);
+/// Far more than `POLICY_MAX_RULES` lines need, also with comments.
+const IMPORT_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Room for the other fields of the `policy.put` request.
+const REQUEST_EXTRA: usize = 1024;
+
+/// Refusal of a document signed by a deputy administrator (D.8). It comes as the text of `bad_request`.
+const SERIAL_JUMP: &str = "serial_jump";
+
+// ---- draft ----
+
+pub fn normalize(text: &str) -> Result<String> {
+    normalize_rule(text)
+        .map(|rule| rule.to_string())
+        .map_err(|_| AppError::new("bad_rule"))
+}
+
+fn validate(settings: &PolicySettings) -> Result<()> {
+    settings
+        .validate()
+        .map_err(|e| AppError::new("bad_policy").with("field", e.0))
+}
+
+pub fn set_draft(app: &App, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
+    app.admin.key()?;
+    validate(draft)?;
+    app.db.set_draft(room_id, draft)
+}
+
+pub fn copy_from(app: &App, room_id: Uuid, from: Uuid) -> Result<()> {
+    app.admin.key()?;
+    app.db.set_draft(room_id, &app.db.policy(from)?.draft)
+}
+
+// ---- import ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum List {
+    Hard,
+    Block,
+    Allow,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Imported {
+    /// New rules in the order of the file.
+    pub rules: Vec<String>,
+    pub duplicates: usize,
+    pub bad: usize,
+}
+
+/// `0.0.0.0 <domain>` or `127.0.0.1 <domain>`, also with a comment behind it.
+fn hosts_line(line: &str) -> Option<&str> {
+    let mut words = line.split_whitespace();
+    if !["0.0.0.0", "127.0.0.1"].contains(&words.next()?) {
+        return None;
+    }
+    let domain = words.next()?;
+    words
+        .next()
+        .is_none_or(|w| w.starts_with('#'))
+        .then_some(domain)
+}
+
+fn import(text: &str, list: List, existing: &[String]) -> Result<Imported> {
+    let mut known: HashSet<String> = existing.iter().cloned().collect();
+    let mut done = Imported::default();
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with(['#', '!']) {
+            continue;
+        }
+        match normalize_rule(hosts_line(line).unwrap_or(line)) {
+            // Rules of the allow list have no path (F.1).
+            Ok(rule) if list != List::Allow || !rule.is_path() => {
+                let rule = Rule::to_string(&rule);
+                if known.insert(rule.clone()) {
+                    done.rules.push(rule);
+                } else {
+                    done.duplicates += 1;
+                }
+            }
+            _ => done.bad += 1,
+        }
+    }
+    if known.len() > POLICY_MAX_RULES {
+        return Err(AppError::new("too_many_rules").with("max", POLICY_MAX_RULES));
+    }
+    Ok(done)
+}
+
+pub fn import_file(path: &Path, list: List, existing: &[String]) -> Result<Imported> {
+    if std::fs::metadata(path).map_err(AppError::file)?.len() > IMPORT_MAX_BYTES {
+        return Err(AppError::new("too_large"));
+    }
+    let bytes = std::fs::read(path).map_err(AppError::file)?;
+    import(&String::from_utf8_lossy(&bytes), list, existing)
+}
+
+// ---- publication ----
+
+/// The policy that the computers of the room should have; also for the room page.
+pub fn published(app: &App, room_id: Uuid) -> Result<Option<BasePolicy>> {
+    let published = app.db.policy(room_id)?.published;
+    Ok(published.map(|p| p.doc.payload()).transpose()?)
+}
+
+/// Signs the draft with the next serial and stores it.
+fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
+    let org = app.admin.key()?;
+    let gate = &app.engine.publish_gate;
+    let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
+    let row = app.db.policy(room_id)?;
+    let own = row.published.map_or(0, |p| p.serial);
+    let foreign = app.db.foreign_policy(room_id)?.map_or(0, |(s, _)| s);
+    let policy = BasePolicy {
+        serial: own.max(foreign) + 1,
+        room_id,
+        issued_ms: now_ms(),
+        settings: row.draft,
+    };
+    if policy.serial > SERIAL_MAX {
+        return Err(AppError::internal("no serials are left"));
+    }
+    validate(&policy.settings)?;
+    let doc = sign_doc(DocKind::PolicyBase, &policy, &org, None)?;
+    // A larger request cannot be sent, which would look like a network error for ever.
+    if serde_json::to_vec(&doc)?.len() + REQUEST_EXTRA > MAX_JSON_FRAME {
+        return Err(AppError::new("too_large"));
+    }
+    app.db.set_published(room_id, policy.serial, &doc)?;
+    app.db.audit(
+        "policy_publish",
+        Some(&room_id.to_string()),
+        Some(&policy.serial.to_string()),
+    )
+}
+
+/// Publishes the draft and sends it to the computers that are online.
+pub async fn publish(app: &App, room_id: Uuid) -> Result<Vec<ActionResult>> {
+    sign_draft(app, room_id)?;
+    let rows = active_rows(app, room_id)?;
+    let calls = rows
+        .into_iter()
+        .filter(|r| app.engine.address(&r.agent_pk).is_ok())
+        .map(|r| async move {
+            let result = deliver(app, &r.agent_pk, room_id).await;
+            ActionResult {
+                agent_pk: r.agent_pk,
+                error: result.err().map(|e| e.code),
+            }
+        });
+    Ok(futures_util::future::join_all(calls).await)
+}
+
+// ---- delivery ----
+
+/// Sends the published policy to one computer and remembers the outcome.
+async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
+    let Some(sent) = app.db.policy(room_id)?.published else {
+        return Ok(());
+    };
+    let refused = |code: &str| {
+        let refusal = Refusal {
+            serial: sent.serial,
+            code: code.to_owned(),
+        };
+        app.engine.state().refused.insert(pk.clone(), refusal);
+        Err(AppError::new(code))
+    };
+    match exchange(app, pk, &sent.doc).await {
+        Ok(None) => app.db.set_base_serial(pk, room_id, sent.serial),
+        Ok(Some(found)) => {
+            if settle(app, pk, room_id, &found)? {
+                Ok(())
+            } else {
+                refused(ErrCode::Conflict.as_str())
+            }
+        }
+        // Tried again in the next cycle.
+        Err(e) if ["offline", "timeout"].contains(&e.code.as_str()) => Err(e),
+        Err(e) => refused(&e.code),
+    }
+}
+
+/// `None` when the computer accepted `doc`; otherwise the newer document that it keeps.
+async fn exchange(app: &App, pk: &Pk, doc: &SignedDoc) -> Result<Option<SignedDoc>> {
+    let addr = app.engine.address(pk)?;
+    let (rpc, _) = open(app, pk, addr, ALPN_ADMIN).await?;
+    let result = put(&rpc, doc).await;
+    rpc.close();
+    result
+}
+
+async fn put(rpc: &RpcClient, doc: &SignedDoc) -> Result<Option<SignedDoc>> {
+    let args = DocArgs { doc: doc.clone() };
+    match rpc.call::<SerialData>("policy.put", &args).await {
+        Ok(_) => Ok(None),
+        Err(RpcError::Remote {
+            code: ErrCode::Conflict,
+            ..
+        }) => {
+            let stored: PolicyGetData = rpc.call("policy.get", &json!({})).await?;
+            let conflict = || AppError::new(ErrCode::Conflict.as_str());
+            stored.doc.map(Some).ok_or_else(conflict)
+        }
+        Err(RpcError::Remote {
+            code: ErrCode::BadRequest,
+            msg,
+            ..
+        }) if msg == SERIAL_JUMP => Err(AppError::new(SERIAL_JUMP)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Looks at the document found on a computer after a conflict. Returns true when it is ours.
+fn settle(app: &App, pk: &Pk, room_id: Uuid, found: &SignedDoc) -> Result<bool> {
+    // Read again: a newer publication may have been faster.
+    if let Some(ours) = app.db.policy(room_id)?.published {
+        if ours.doc == *found {
+            app.db.set_base_serial(pk, room_id, ours.serial)?;
+            return Ok(true);
+        }
+    }
+    if let Some((serial, name)) = foreign(app, room_id, found)? {
+        app.db.raise_foreign_policy(room_id, serial, &name)?;
+        app.db.set_base_serial(pk, room_id, serial)?;
+    }
+    Ok(false)
+}
+
+/// Serial and signer of a policy published from another application. A document that no
+/// administrator signed must not move our serials.
+fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<(u64, String)>> {
+    let Some(org_pk) = app.org_pk()? else {
+        return Ok(None);
+    };
+    let Ok(policy) = doc.payload::<BasePolicy>() else {
+        return Ok(None);
+    };
+    if doc.kind != DocKind::PolicyBase
+        || policy.room_id != room_id
+        || policy.serial > SERIAL_MAX
+        || check_stored_admin_signed(doc, &org_pk, policy.issued_ms).is_err()
+    {
+        tracing::warn!("a computer holds a policy without a valid signature");
+        return Ok(None);
+    }
+    // A document of the organization key has no permit: its owner is the organization.
+    let name = match doc.chain.first() {
+        Some(permit) => permit.payload::<PermitDoc>()?.holder_name,
+        None => app.db.meta(M_ORG_NAME)?.unwrap_or_default(),
+    };
+    Ok(Some((policy.serial, name)))
+}
+
+fn refusal(app: &App, pk: &Pk, published: &Published) -> Option<String> {
+    let state = app.engine.state();
+    let refusal = state.refused.get(pk)?;
+    (refusal.serial == published.serial).then(|| refusal.code.clone())
+}
+
+/// One cycle of the queue: online computers of all rooms with an older policy.
+pub async fn send_waiting(app: &App) -> Result<()> {
+    let agents = app.db.agents()?;
+    let mut waiting = Vec::new();
+    for room in app.db.rooms()? {
+        let Some(published) = app.db.policy(room.room_id)?.published else {
+            continue;
+        };
+        waiting.extend(agents.iter().filter(|a| {
+            a.room_id == room.room_id
+                && a.state == ACTIVE
+                && a.base_serial < published.serial
+                && app.engine.address(&a.agent_pk).is_ok()
+                && refusal(app, &a.agent_pk, &published).is_none()
+        }));
+    }
+    let calls = waiting.into_iter().map(|a| async move {
+        match deliver(app, &a.agent_pk, a.room_id).await {
+            Ok(()) => tracing::info!(agent = %a.agent_pk, "policy delivered"),
+            Err(e) => tracing::info!(agent = %a.agent_pk, "policy not delivered: {e}"),
+        }
+    });
+    futures_util::future::join_all(calls).await;
+    Ok(())
+}
+
+/// Works also while the administration section is closed: the documents are signed already.
+pub async fn queue_loop(app: Arc<App>) {
+    let mut every = tokio::time::interval(QUEUE_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if let Err(e) = send_waiting(&app).await {
+            tracing::error!("policy queue: {e}");
+        }
+    }
+}
+
+// ---- state for the sheet ----
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PcPolicy {
+    /// Nothing is published for the room yet.
+    None,
+    Current,
+    Queued,
+    Offline,
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PcPolicyInfo {
+    pub agent_pk: Pk,
+    pub pc_name: String,
+    pub state: PcPolicy,
+    pub serial: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PolicyStatus {
+    pub published_serial: u64,
+    /// The draft differs from the published policy.
+    pub unpublished: bool,
+    /// Name of another administrator whose policy is newer than ours.
+    pub foreign: Option<String>,
+    /// A computer accepts only a policy signed with the organization key.
+    pub serial_jump: bool,
+    pub has_org_key: bool,
+    pub pcs: Vec<PcPolicyInfo>,
+}
+
+pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
+    app.admin.check()?;
+    let row = app.db.policy(room_id)?;
+    let current = published(app, room_id)?;
+    let serial = row.published.as_ref().map_or(0, |p| p.serial);
+    let pcs: Vec<PcPolicyInfo> = active_rows(app, room_id)?
+        .into_iter()
+        .map(|a| {
+            let refused = row
+                .published
+                .as_ref()
+                .and_then(|p| refusal(app, &a.agent_pk, p))
+                // Known also after a restart: a newer policy of another administrator.
+                .or_else(|| (a.base_serial > serial).then(|| ErrCode::Conflict.as_str().into()));
+            let state = if refused.is_some() {
+                PcPolicy::Refused
+            } else if serial == 0 {
+                PcPolicy::None
+            } else if a.base_serial == serial {
+                PcPolicy::Current
+            } else if app.engine.address(&a.agent_pk).is_ok() {
+                PcPolicy::Queued
+            } else {
+                PcPolicy::Offline
+            };
+            PcPolicyInfo {
+                state,
+                serial: a.base_serial,
+                error: refused,
+                agent_pk: a.agent_pk,
+                pc_name: a.pc_name,
+            }
+        })
+        .collect();
+    let foreign = app.db.foreign_policy(room_id)?;
+    Ok(PolicyStatus {
+        published_serial: serial,
+        unpublished: current.is_none_or(|p| p.settings != row.draft),
+        // Every publication of ours takes a higher serial.
+        foreign: foreign.filter(|(s, _)| *s >= serial).map(|(_, name)| name),
+        serial_jump: pcs.iter().any(|p| p.error.as_deref() == Some(SERIAL_JUMP)),
+        has_org_key: app.dir.join(ORG_KEY_FILE).exists(),
+        pcs,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_understands_three_formats() {
+        let text = "\u{feff}# comment\r\n! adblock comment\r\n\r\n\
+            0.0.0.0 ads.example.com\r\n127.0.0.1\tTracker.example.com # note\r\n\
+            ||banner.example.com^\nhttps://www.Example.org/Path/\nknown.uz\n\
+            example.org/path\n0.0.0.0 a.uz b.uz\nnot a domain\n@@||x.uz^\n";
+        let known = ["known.uz".to_owned()];
+        let done = import(text, List::Block, &known).unwrap();
+        let rules = [
+            "ads.example.com",
+            "tracker.example.com",
+            "banner.example.com",
+            "example.org/path",
+        ];
+        assert_eq!(done.rules, rules);
+        assert_eq!((done.duplicates, done.bad), (2, 3));
+
+        // The allow list takes no paths.
+        let done = import(text, List::Allow, &known).unwrap();
+        assert_eq!(done.rules, rules[..3]);
+        assert_eq!((done.duplicates, done.bad), (1, 5));
+    }
+
+    #[test]
+    fn import_stops_at_the_limit() {
+        let text: String = (0..POLICY_MAX_RULES)
+            .map(|n| format!("s{n}.uz\n"))
+            .collect();
+        assert_eq!(
+            import(&text, List::Hard, &[]).unwrap().rules.len(),
+            POLICY_MAX_RULES
+        );
+        let error = import(&text, List::Hard, &["one.more".into()]).unwrap_err();
+        assert_eq!(error.code, "too_many_rules");
+    }
+
+    #[test]
+    fn typed_rules() {
+        assert_eq!(normalize(" HTTPS://www.a.uz/ ").unwrap(), "a.uz");
+        assert_eq!(normalize("a b").unwrap_err().code, "bad_rule");
+    }
+}

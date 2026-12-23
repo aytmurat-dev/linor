@@ -128,6 +128,13 @@ impl Link {
     }
 }
 
+/// A computer refused the policy with this serial; it is not sent there again (2.7.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub serial: u64,
+    pub code: String,
+}
+
 #[derive(Default)]
 pub struct State {
     pub selected: Option<Uuid>,
@@ -136,6 +143,7 @@ pub struct State {
     pub lesson: Option<Lesson>,
     /// Connections must be opened again when the lesson ends.
     pub reopen: bool,
+    pub refused: HashMap<Pk, Refusal>,
 }
 
 impl State {
@@ -156,6 +164,8 @@ pub struct Engine {
     pub timing: Timing,
     /// Start and end of a lesson never overlap.
     pub lesson_gate: tokio::sync::Mutex<()>,
+    /// Two publications never take the same serial.
+    pub publish_gate: Mutex<()>,
 }
 
 impl Engine {

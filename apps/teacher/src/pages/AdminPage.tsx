@@ -2,11 +2,13 @@ import { Button, Card, t } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
+import { flushDraft } from "../draft";
 import { useStore } from "../store";
 import { PcsTab } from "./PcsTab";
+import { PolicyTab } from "./PolicyTab";
 import { RoomsTab } from "./RoomsTab";
 
-const TABS = ["rooms", "pcs", "backup"] as const;
+const TABS = ["rooms", "pcs", "policy", "backup"] as const;
 
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
@@ -26,6 +28,7 @@ export function AdminPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("rooms");
   const lock = () =>
     run(async () => {
+      await flushDraft();
       await api.adminLock();
       useStore.setState({ adminUnlocked: false, page: "room" });
     });
@@ -54,6 +57,7 @@ export function AdminPage() {
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-6">
         {tab === "rooms" && <RoomsTab />}
         {tab === "pcs" && <PcsTab />}
+        {tab === "policy" && <PolicyTab />}
         {tab === "backup" && <BackupTab />}
       </div>
     </main>

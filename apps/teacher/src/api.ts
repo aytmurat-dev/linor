@@ -1,5 +1,5 @@
 // The only place that talks to the backend.
-import type { LockSetArgs, PowerAction } from "@linor/proto";
+import type { BasePolicy, LockSetArgs, PowerAction } from "@linor/proto";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -68,6 +68,34 @@ export interface AgentInfo {
   code_duplicate: boolean;
 }
 
+/** What an administrator edits: the policy without serial, room and time. */
+export type PolicyDraft = Omit<BasePolicy, "serial" | "room_id" | "issued_ms">;
+
+export type RuleList = "hard" | "block" | "allow";
+
+export interface Imported {
+  rules: string[];
+  duplicates: number;
+  bad: number;
+}
+
+export interface PcPolicyInfo {
+  agent_pk: string;
+  pc_name: string;
+  state: "none" | "current" | "queued" | "offline" | "refused";
+  serial: number;
+  error: string | null;
+}
+
+export interface PolicyStatus {
+  published_serial: number;
+  unpublished: boolean;
+  foreign: string | null;
+  serial_jump: boolean;
+  has_org_key: boolean;
+  pcs: PcPolicyInfo[];
+}
+
 export type Targets = "all" | string[];
 
 export interface ActionResult {
@@ -130,6 +158,19 @@ export const scanRangesSet = (roomId: string, ranges: string[]) =>
   invoke<void>("scan_ranges_set", { roomId, ranges });
 export const scanNow = (roomId: string) => invoke<void>("scan_now", { roomId });
 
+export const ruleNormalize = (text: string) => invoke<string>("rule_normalize", { text });
+export const policyDraftGet = (roomId: string) =>
+  invoke<PolicyDraft>("policy_draft_get", { roomId });
+export const policyDraftSet = (roomId: string, draft: PolicyDraft) =>
+  invoke<void>("policy_draft_set", { roomId, draft });
+export const policyImportRules = (path: string, list: RuleList, existing: string[]) =>
+  invoke<Imported>("policy_import_rules", { path, list, existing });
+export const policyPublish = (roomId: string) =>
+  invoke<ActionResult[]>("policy_publish", { roomId });
+export const policyStatus = (roomId: string) => invoke<PolicyStatus>("policy_status", { roomId });
+export const policyCopyFrom = (roomId: string, fromRoomId: string) =>
+  invoke<void>("policy_copy_from", { roomId, fromRoomId });
+
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
@@ -149,3 +190,5 @@ export function packageName(room: string): string {
 
 export const chooseRoomTarget = (room: string) =>
   save({ defaultPath: packageName(room), filters: [{ name: "lnrroom", extensions: ["lnrroom"] }] });
+
+export const chooseRuleFile = () => open({});

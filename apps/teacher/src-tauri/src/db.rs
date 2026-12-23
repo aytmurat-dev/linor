@@ -3,6 +3,7 @@
 use crate::error::{AppError, Result};
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
+use linor_core::policy::base::PolicySettings;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::net::Ipv4Addr;
@@ -11,7 +12,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use uuid::Uuid;
 
 /// One block per schema version, applied in order.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE rooms (
   room_id TEXT PRIMARY KEY, name TEXT NOT NULL, doc TEXT NOT NULL,
   sort INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL
@@ -37,7 +39,29 @@ CREATE TABLE audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL,
   action TEXT NOT NULL, target TEXT, detail TEXT
 );
-"];
+",
+    "
+CREATE TABLE policies (
+  room_id TEXT PRIMARY KEY, draft TEXT NOT NULL,
+  published_serial INTEGER NOT NULL DEFAULT 0, published_doc TEXT, updated_ms INTEGER NOT NULL
+);
+CREATE TABLE templates (
+  template_id TEXT PRIMARY KEY, name TEXT NOT NULL, layer TEXT NOT NULL, doc TEXT,
+  updated_ms INTEGER NOT NULL
+);
+CREATE TABLE template_sync (
+  template_id TEXT NOT NULL, agent_pk TEXT NOT NULL, updated_ms INTEGER NOT NULL,
+  PRIMARY KEY (template_id, agent_pk)
+);
+CREATE TABLE events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent_pk TEXT NOT NULL, src_id INTEGER NOT NULL,
+  ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, host TEXT, detail TEXT, student_id TEXT,
+  UNIQUE (agent_pk, src_id)
+);
+CREATE INDEX events_ts ON events (ts_ms);
+CREATE INDEX events_host ON events (host);
+",
+];
 
 pub const M_ORG_PK: &str = "org_pk";
 pub const M_ORG_NAME: &str = "org_name";
@@ -71,6 +95,21 @@ pub struct AgentRow {
     pub last_ip: Option<Ipv4Addr>,
     pub first_seen_ms: Option<i64>,
     pub agent_ver: Option<String>,
+    /// Serial of the policy that the computer is known to have; 0 when unknown.
+    pub base_serial: u64,
+}
+
+/// Policy of a room: what the administrator edits and what the computers get.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyRow {
+    pub draft: PolicySettings,
+    pub published: Option<Published>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    pub serial: u64,
+    pub doc: SignedDoc,
 }
 
 pub struct Db(Mutex<Connection>);
@@ -90,8 +129,19 @@ where
     })
 }
 
+/// SQLite has signed integers only; serials are at most `SERIAL_MAX`.
+fn read_serial(row: &Row, index: usize) -> rusqlite::Result<u64> {
+    let value: i64 = row.get(index)?;
+    u64::try_from(value).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, value))
+}
+
+fn sql_serial(serial: u64) -> Result<i64> {
+    i64::try_from(serial).map_err(AppError::internal)
+}
+
 const AGENT_COLUMNS: &str =
-    "agent_pk, room_id, pc_name, state, membership_doc, last_ip, first_seen_ms, agent_ver";
+    "agent_pk, room_id, pc_name, state, membership_doc, last_ip, first_seen_ms, agent_ver, \
+     base_serial";
 
 fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
     let doc: Option<String> = row.get(4)?;
@@ -105,6 +155,7 @@ fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
         last_ip: ip.and_then(|ip| ip.parse().ok()),
         first_seen_ms: row.get(6)?,
         agent_ver: row.get(7)?,
+        base_serial: read_serial(row, 8)?,
     })
 }
 
@@ -116,6 +167,19 @@ fn insert_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
             room.room_name,
             serde_json::to_string(doc)?,
             room.created_ms
+        ],
+    )?;
+    insert_policy(c, room.room_id)
+}
+
+/// Every room has a draft, at first with the default values.
+fn insert_policy(c: &Connection, room_id: Uuid) -> Result<()> {
+    c.execute(
+        "INSERT INTO policies (room_id, draft, updated_ms) VALUES (?1, ?2, ?3)",
+        params![
+            room_id.to_string(),
+            serde_json::to_string(&PolicySettings::default())?,
+            now_ms()
         ],
     )?;
     Ok(())
@@ -184,6 +248,15 @@ impl Db {
         let tx = conn.transaction()?;
         for block in MIGRATIONS.iter().skip(done) {
             tx.execute_batch(block)?;
+        }
+        if done < 2 {
+            let ids: Vec<Uuid> = tx
+                .prepare("SELECT room_id FROM rooms")?
+                .query_map([], |row| text(row, 0, Uuid::parse_str))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in ids {
+                insert_policy(&tx, id)?;
+            }
         }
         if done < MIGRATIONS.len() {
             set_meta(&tx, M_SCHEMA, &MIGRATIONS.len().to_string())?;
@@ -318,7 +391,10 @@ impl Db {
     }
 
     pub fn insert_room(&self, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
-        insert_room(&self.conn(), room, doc)
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        insert_room(&tx, room, doc)?;
+        Ok(tx.commit()?)
     }
 
     pub fn update_room(&self, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
@@ -347,7 +423,14 @@ impl Db {
             return Err(AppError::new("room_in_use").with("count", active));
         }
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
-        tx.execute("DELETE FROM meta WHERE key = ?1", [scan_key(room_id)])?;
+        tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
+        for key in [
+            scan_key(room_id),
+            foreign_key(room_id),
+            foreign_name_key(room_id),
+        ] {
+            tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
+        }
         if tx.execute("DELETE FROM rooms WHERE room_id = ?1", [&id])? == 0 {
             return Err(AppError::new("not_found"));
         }
@@ -396,10 +479,11 @@ impl Db {
         Ok(())
     }
 
-    /// Room, state and name together.
+    /// Room, state and name together. The computer may have lost its policy on the way.
     pub fn move_agent(&self, pk: &Pk, room_id: Uuid, state: &str, name: &str) -> Result<()> {
         self.conn().execute(
-            "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4 WHERE agent_pk = ?1",
+            "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4, base_serial = 0
+             WHERE agent_pk = ?1",
             params![pk.as_str(), room_id.to_string(), state, name],
         )?;
         Ok(())
@@ -428,6 +512,85 @@ impl Db {
             [pk.as_str(), name],
         )?;
         Ok(())
+    }
+
+    // ---- policies ----
+
+    pub fn policy(&self, room_id: Uuid) -> Result<PolicyRow> {
+        self.conn()
+            .query_row(
+                "SELECT draft, published_serial, published_doc FROM policies WHERE room_id = ?1",
+                [room_id.to_string()],
+                |row| {
+                    let doc: Option<String> = row.get(2)?;
+                    let serial = read_serial(row, 1)?;
+                    Ok(PolicyRow {
+                        draft: text(row, 0, |s| serde_json::from_str(s))?,
+                        published: match doc {
+                            Some(_) => Some(Published {
+                                serial,
+                                doc: text(row, 2, |s| serde_json::from_str(s))?,
+                            }),
+                            None => None,
+                        },
+                    })
+                },
+            )
+            .optional()?
+            .ok_or_else(|| AppError::new("not_found"))
+    }
+
+    pub fn set_draft(&self, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
+        let changed = self.conn().execute(
+            "UPDATE policies SET draft = ?2, updated_ms = ?3 WHERE room_id = ?1",
+            params![room_id.to_string(), serde_json::to_string(draft)?, now_ms()],
+        )?;
+        if changed == 0 {
+            return Err(AppError::new("not_found"));
+        }
+        Ok(())
+    }
+
+    pub fn set_published(&self, room_id: Uuid, serial: u64, doc: &SignedDoc) -> Result<()> {
+        self.conn().execute(
+            "UPDATE policies SET published_serial = ?2, published_doc = ?3 WHERE room_id = ?1",
+            params![
+                room_id.to_string(),
+                sql_serial(serial)?,
+                serde_json::to_string(doc)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The room is checked too: the computer may have moved meanwhile.
+    pub fn set_base_serial(&self, pk: &Pk, room_id: Uuid, serial: u64) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET base_serial = ?3 WHERE agent_pk = ?1 AND room_id = ?2",
+            params![pk.as_str(), room_id.to_string(), sql_serial(serial)?],
+        )?;
+        Ok(())
+    }
+
+    /// Highest serial that another administrator published for the room, and the name.
+    pub fn foreign_policy(&self, room_id: Uuid) -> Result<Option<(u64, String)>> {
+        let serial = self.meta(&foreign_key(room_id))?;
+        let Some(serial) = serial.and_then(|v| v.parse().ok()) else {
+            return Ok(None);
+        };
+        let name = self.meta(&foreign_name_key(room_id))?;
+        Ok(Some((serial, name.unwrap_or_default())))
+    }
+
+    pub fn raise_foreign_policy(&self, room_id: Uuid, serial: u64, name: &str) -> Result<()> {
+        if self
+            .foreign_policy(room_id)?
+            .is_some_and(|(known, _)| known >= serial)
+        {
+            return Ok(());
+        }
+        self.set_meta(&foreign_name_key(room_id), name)?;
+        self.set_meta(&foreign_key(room_id), &serial.to_string())
     }
 
     // ---- lessons ----
@@ -466,6 +629,14 @@ fn scan_key(room_id: Uuid) -> String {
     format!("scan_ranges_{room_id}")
 }
 
+fn foreign_key(room_id: Uuid) -> String {
+    format!("policy_foreign_{room_id}")
+}
+
+fn foreign_name_key(room_id: Uuid) -> String {
+    format!("policy_foreign_name_{room_id}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,13 +647,58 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("1"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("2"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
         let db = Db::open(&path).unwrap();
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
+    }
+
+    #[test]
+    fn version_one_is_upgraded_with_its_rooms() {
+        let dir = TempDir::new();
+        let path = dir.path().join("t.sqlite");
+        let room = Uuid::new_v4();
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+                .unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            set_meta(&conn, M_SCHEMA, "1").unwrap();
+            conn.execute(
+                "INSERT INTO rooms (room_id, name, doc, created_ms) VALUES (?1, 'R', '{}', 1)",
+                [room.to_string()],
+            )
+            .unwrap();
+        }
+        // The second opening finds nothing to do.
+        for _ in 0..2 {
+            let db = Db::open(&path).unwrap();
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("2"));
+            let policy = db.policy(room).unwrap();
+            assert_eq!(policy.draft, PolicySettings::default());
+            assert_eq!(policy.published, None);
+        }
+        let conn = Connection::open(&path).unwrap();
+        let names: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        for name in [
+            "events",
+            "events_host",
+            "events_ts",
+            "policies",
+            "template_sync",
+            "templates",
+        ] {
+            assert!(names.iter().any(|n| n == name), "{name}");
+        }
     }
 
     #[test]

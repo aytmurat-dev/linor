@@ -54,17 +54,17 @@ impl Platform for FakePlatform {
 }
 
 /// One student computer; it can be stopped and started again.
-struct Pc {
+pub struct Pc {
     dir: PathBuf,
-    pk: Pk,
-    app: Arc<AgentApp>,
+    pub pk: Pk,
+    pub app: Arc<AgentApp>,
     platform: Arc<FakePlatform>,
-    addr: SocketAddr,
+    pub addr: SocketAddr,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Pc {
-    async fn start(dir: &Path) -> Self {
+    pub async fn start(dir: &Path) -> Self {
         let platform = Arc::new(FakePlatform::default());
         let cfg = Config {
             data_dir: dir.to_owned(),
@@ -88,21 +88,21 @@ impl Pc {
         }
     }
 
-    async fn stop(self) -> PathBuf {
+    pub async fn stop(self) -> PathBuf {
         self.app.shutdown.send_replace(true);
         self.task.await.unwrap();
         self.dir
     }
 }
 
-struct Room {
+pub struct Room {
     dir: TempDir,
-    app: Arc<App>,
-    room_id: Uuid,
+    pub app: Arc<App>,
+    pub room_id: Uuid,
 }
 
 impl Room {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let dir = TempDir::new();
         let mut app = App::open(dir.path()).unwrap();
         app.engine.timing = Timing {
@@ -127,7 +127,7 @@ impl Room {
     }
 
     /// Starts a computer and approves it through the administration connection.
-    async fn add(&self, name: &str) -> Pc {
+    pub async fn add(&self, name: &str) -> Pc {
         let dir = self.dir.path().join(name);
         std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
         rooms::export(&self.app, self.room_id, &state_file(&dir, ROOM_FILE)).unwrap();
@@ -144,7 +144,7 @@ impl Room {
     }
 
     /// Stands in for a discovery reply.
-    fn see(&self, pc: &Pc) {
+    pub fn see(&self, pc: &Pc) {
         let seen = Seen {
             addr: pc.addr,
             at: Instant::now(),

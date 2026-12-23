@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcInfo } from "./api";
+import type { AgentInfo, PcInfo, PolicyDraft, PolicyStatus } from "./api";
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",
@@ -27,5 +27,43 @@ export const agent = (over: Partial<AgentInfo> = {}): AgentInfo => ({
   online: true,
   code: "ABCD-1234",
   code_duplicate: false,
+  ...over,
+});
+
+export const draft = (guard: Partial<PolicyDraft["guard"]> = {}): PolicyDraft => ({
+  lang: "uz-Latn",
+  guard: {
+    mode: "blocklist",
+    block: [],
+    hard: [],
+    allow: [],
+    safe_search: true,
+    youtube: "off",
+    upstream: [],
+    fail_mode: "closed",
+    categories: {},
+    ...guard,
+  },
+  lesson: { may_allow: "soft", may_allowlist: true, may_open_categories: [], may_dev_mode: true },
+  logs: { sites: true, apps: true, titles: true, retention_days: 30 },
+  freeze: {
+    overlay_type: "disk",
+    overlay_mb: 0,
+    warn_pct: 70,
+    crit_pct: 90,
+    maintenance: { enabled: false, weekday: 6, hour: 22 },
+  },
+  browser: { force_extension: true, incognito: false, devtools: false },
+  apps: { applocker: "off", allow_paths: [], deny_exe: [], launchers: [] },
+  login: { mode: "off", auto_logout_min: 0 },
+});
+
+export const policyStatus = (over: Partial<PolicyStatus> = {}): PolicyStatus => ({
+  published_serial: 3,
+  unpublished: false,
+  foreign: null,
+  serial_jump: false,
+  has_org_key: true,
+  pcs: [],
   ...over,
 });
