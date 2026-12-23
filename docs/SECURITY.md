@@ -1,0 +1,134 @@
+# Xavfsizlik: tahdidlar va himoya
+
+Bu hujjat Linor nimadan himoya qilishini va nimadan himoya **qilmasligini** aytadi. Har bo'limda uchta narsa bor:
+nima bo'lishi mumkin, nima himoya qiladi, nima ochiq qoladi.
+
+Holat belgilari: **tayyor** — kod yozilgan va avtomatik testlari bor; **sinalmagan** — haqiqiy sinf kompyuterida
+odam hali tekshirmagan (`docs/BLOCKERS.md`); **keyin** — hali yozilmagan.
+
+## Asosiy qoidalar
+
+- Har ulanish ikki tomonning ochiq kaliti bilan tasdiqlanadi va shifrlanadi (iroh, QUIC). Agent buyruqni faqat
+  tashkilot kaliti imzolagan ruxsatnoma bilan qabul qiladi (D.4, D.6).
+- Kompyuterni doimiy o'zgartiradigan buyruqlar (siyosat, muzlatish, yangilash, xona hujjati, ro'yxatlar) faqat
+  mahalliy tarmoqda ishlaydi. Internet endpoint'ida bu protokol (`linor/admin/1`) umuman yo'q. Tayyor:
+  `cargo test -p linor-agent net_matrix`.
+- Klaviatura bosishlari, parollar va clipboard yig'ilmaydi. Ekran ko'rilayotganda tray belgisi `viewing` rangida turadi.
+- Ekran tasvirlari diskka yozilmaydi: ular faqat o'qituvchi ilovasining xotirasida turadi.
+
+## 1. Foydalanuvchi sessiyasidagi SYSTEM jarayoni (helper)
+
+Eng katta hujum yuzasi. `linor-helper.exe` SYSTEM huquqi bilan o'quvchining sessiyasida ishlaydi, chunki qulf oynasi va
+ekran tasviri boshqacha ishonchli bo'lmaydi.
+
+- **Nima bo'lishi mumkin:** o'quvchi dasturi helper'dagi xato orqali SYSTEM huquqini olishga urinadi.
+- **Himoya:** helper `Default` desktopida oyna, dialog yoki tray belgisi ochmaydi; yagona oynasi alohida `LinorLock`
+  desktopida va matn kiritish maydoni yo'q. U fayl ochmaydi, dastur ishga tushirmaydi, tarmoqqa chiqmaydi. Buyruqni
+  faqat agentning pipe'idan oladi: nomi har safar tasodifiy, ikkala tomon bir-birining jarayon raqami va fayl yo'lini
+  tekshiradi, tarmoqdan ulanish rad etiladi.
+- **Ochiq qoladi:** Windows'ning o'zidagi yoki helper'dagi hali noma'lum xato. Helper kodi o'zgarganda shu bo'lim
+  qayta o'qiladi.
+
+## 2. Foydalanuvchi yoza oladigan papkalar
+
+- **Nima bo'lishi mumkin:** o'quvchi `C:\LinorData` yoki profilida havola (junction) qo'yib, SYSTEM jarayonini begona
+  faylni o'zgartirishga majbur qiladi.
+- **Himoya:** agent, helper va launcher bunday joylarni ochmaydi, yozmaydi va o'chirmaydi (A.5 ning 7-bandi). Yagona istisno
+  — `C:\LinorData` papkasining o'zini yaratish va huquqlarini qo'yish. Agentning fayllari `Program Files` va
+  `ProgramData`da, u yerga oddiy foydalanuvchi yoza olmaydi.
+- **Ochiq qoladi:** administrator huquqli o'quvchi hamma himoyani olib tashlay oladi. O'quvchi hisobi oddiy
+  foydalanuvchi bo'lishi shart.
+
+## 3. Ishonchsiz UI
+
+- **Nima bo'lishi mumkin:** o'quvchi `linor-ui.exe` jarayonini o'chiradi yoki uning o'rniga yolg'on so'rov yuboradi.
+- **Himoya:** agent UI'ga ishonmaydi va har so'rovni o'zi tekshiradi; o'chirilgan UI qayta ishga tushiriladi. Qulf
+  UI'ga emas, helper'ga tayanadi.
+- **Ochiq qoladi:** kirish oynasi va namoyish oynasi **kafolat emas**, faqat qulay to'siq: o'quvchi ularni bir necha soniyaga
+  yopa oladi.
+
+## 4. Rele egallab olinsa
+
+- **Nima bo'lishi mumkin:** Linor Relay serverini begona boshqaradi.
+- **Himoya:** rele faqat shifrlangan paketlarni uzatadi. U buyruqlarni o'qiy olmaydi, o'zgartira olmaydi va o'zini
+  o'qituvchi yoki agent qilib ko'rsata olmaydi, chunki kalitlar unda yo'q.
+- **Ochiq qoladi:** u aloqani uzishi yoki kechiktirishi, qaysi manzillar qachon bog'langanini ko'rishi mumkin. Mahalliy tarmoqdagi
+  ish relega bog'liq emas; aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin ochiladi.
+
+## 5. O'qituvchi kompyuteri o'g'irlansa
+
+- **Nima bo'lishi mumkin:** begona odam ilovani ochib dars boshlaydi, ekranlarni ko'radi yoki qulflaydi. Xonada internet
+  yoqilgan bo'lsa, buni maktabdan tashqarida ham qila oladi.
+- **Himoya:** o'qituvchi kaliti Windows hisobiga bog'langan (DPAPI), faylning o'zi boshqa kompyuterda ochilmaydi.
+  Tashkilot kaliti Boshqaruv paroli bilan shifrlangan (Argon2id, XChaCha20-Poly1305), shuning uchun parolsiz yangi
+  siyosatni imzolab bo'lmaydi.
+- **Nima qilish kerak:** o'sha odamning ruxsatnomasini bekor qilish. Bekor qilish ro'yxati tashkilot kaliti bilan imzolangan
+  alohida hujjat bo'lib, kompyuterlarga faqat mahalliy tarmoqda boradi. Agent uni tekshirib qabul qiladi (tayyor);
+  ilovadagi bekor qilish oynasi — **keyin** (Stage 8.2).
+- **Ochiq qoladi:** bekor qilinguncha yoki ruxsatnoma muddati tugaguncha sessiya amallari ishlaydi. Shuning uchun
+  o'qituvchi noutbukida Windows paroli va BitLocker yoqilgan bo'lishi kerak.
+
+## 6. Yordamchi admin yomon niyatli bo'lsa
+
+Yordamchi adminlar 8.2 da qo'shiladi (**keyin**); agentdagi chegaralar D.8 bo'yicha.
+
+- **Nima bo'lishi mumkin:** u o'z xonalariga yomon siyosat nashr qiladi yoki raqamni juda katta qilib qo'yib, egasini to'sishga
+  urinadi.
+- **Himoya:** yordamchi admin imzolagan hujjat raqami saqlanganidan ko'pi bilan 1000 taga oshadi; tashkilot kaliti har doim undan
+  katta raqam bera oladi. Bekor qilish ro'yxatini faqat tashkilot kaliti imzolaydi, yordamchi admin unga qo'sha olmaydi ham,
+  undan chiqara olmaydi ham.
+- **Ochiq qoladi:** bekor qilinguncha u ruxsat berilgan xonalarda administrator amallarini bajara oladi.
+
+## 7. O'quvchi kompyuteri o'g'irlansa
+
+- **Nima bo'lishi mumkin:** diskdan agent kaliti, xona siyosati va jurnal (saytlar, dastur nomlari) o'qib olinadi.
+- **Himoya:** bu kalit faqat shu kompyuterni bildiradi: u bilan o'qituvchi bo'lib ko'rinib yoki boshqa kompyuterga
+  buyruq berib bo'lmaydi. Tarqatuvchi bo'lish uchun ham dars egasining 4 soatlik, aynan shu kompyuterga berilgan
+  imzosi kerak.
+- **Nima qilish kerak:** kompyuterni ilovada xonadan chiqarish. Jurnal saqlash muddatini (`logs.retention_days`)
+  keragidan uzoq qilmaslik.
+
+## 8. Tashkilot kaliti zaxirasi yo'qolsa
+
+- **Nima bo'lishi mumkin:** admin kompyuteri buziladi, zaxira fayli yoki uning paroli yo'q.
+- **Oqibati:** siyosatni o'zgartirib, yangi kompyuter qo'shib yoki ruxsatnoma berib **bo'lmaydi**. Kompyuterlar eski siyosat
+  bilan ishlayveradi. Yagona yo'l — yangi tashkilot yaratib, har kompyuterga qayta o'rnatish. Parolni tiklash yo'li
+  ataylab yo'q.
+- **Himoya:** ilova eskirgan zaxira haqida ogohlantiradi. Zaxira fayli ikki joyda, paroli alohida saqlanishi kerak.
+
+## 9. Mahalliy tarmoqdagi begona qurilma va adashib tasdiqlangan kompyuter
+
+- **Nima bo'lishi mumkin:** begona noutbuk o'zini xona kompyuteri qilib ko'rsatadi yoki so'rovlar bilan band qiladi.
+- **Himoya:** yangi kompyuter faqat administrator tasdig'idan keyin ishlaydi; tasdiqlashda ekrandagi kod solishtiriladi. Topish
+  javoblariga ishonilmaydi: ulanishda kalit tekshiriladi. Agent topish so'rovlariga soniyasiga ko'pi bilan 5 ta javob beradi.
+- **Ochiq qoladi:** adashib tasdiqlangan qurilma xona siyosatini, ro'yxatlarni va andozalarni oladi va o'zi haqida yolg'on
+  holat yubora oladi. Boshqa kompyuterlarga ta'sir qilmaydi. Uni xonadan chiqarish kerak.
+
+## 10. Soati noto'g'ri kompyuter
+
+- **Nima bo'lishi mumkin:** BIOS batareyasi tugagan kompyuter muddati o'tgan ruxsatnomani qabul qiladi.
+- **Himoya:** soat dastur yig'ilgan kundan orqada bo'lsa, agent muddatni o'sha kun bilan solishtiradi va logga
+  `clock_invalid` yozadi; ilova kartochkada ogohlantiradi.
+- **Ochiq qoladi:** bunday kompyuterda dastur yig'ilgandan **keyin** tugagan ruxsatnoma hali ishlaydi. Uni ishonchli
+  to'xtatish yo'li — bekor qilish.
+
+## 11. Dasturlar nazoratining cheklovlari
+
+Dastur nomi bo'yicha taqiq jarayonni ishga tushgandan keyin yopadi; nomini o'zgartirgan dastur undan o'tadi. Haqiqiy
+to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va yoqib bo'lmaydi. Yoqilganda ham:
+
+1. AppLocker standart holatda **o'chiq**: bunda o'quvchi istalgan ko'chma dasturni ishga tushira oladi.
+2. Skriptlar faqat `Script` to'plami yoqilganda cheklanadi.
+3. "Dasturlash rejimi" yoqiq paytda saqlanadigan papkadagi istalgan dastur ishlaydi.
+4. Saqlanadigan papka muzlatilmaydi: undagi fayllar qayta yuklashdan keyin ham qoladi.
+
+## 12. Internet nazoratining cheklovlari
+
+- Domenlar DNS orqali bloklanadi. Brauzerda DNS-over-HTTPS siyosat bilan o'chiriladi, 853-port yopiladi. Boshqa
+  dasturlarning tashqi DNS'ga (53-port) so'rovi hali to'silmagan (`FW_DNS_TRICK_OK` = `false`, B-1).
+- Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6).
+- O'quvchining telefoni yoki o'z interneti bu himoyadan tashqarida.
+
+## Zaiflik topilsa
+
+Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering.
