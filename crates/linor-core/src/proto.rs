@@ -258,6 +258,39 @@ pub struct AgentRenameArgs {
     pub pc_name: String,
 }
 
+// ---- Phase 2 commands ----
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct DocArgs {
+    pub doc: SignedDoc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SerialData {
+    #[ts(type = "number")]
+    pub serial: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct PolicyGetData {
+    pub doc: Option<SignedDoc>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct RevocationsGetArgs {
+    #[ts(type = "number")]
+    pub have: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct RevocationsGetData {
+    #[ts(type = "number")]
+    pub serial: u64,
+    /// Present only when it is newer than `have`.
+    pub doc: Option<SignedDoc>,
+}
+
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.
 pub type ArgCheck = Result<(), &'static str>;
 

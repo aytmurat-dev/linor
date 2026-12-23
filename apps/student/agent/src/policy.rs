@@ -1,0 +1,303 @@
+//! Base policy and revoked permits: acceptance, storage and use (2.2).
+
+use crate::app::{lock, App};
+use crate::commands::{blocking, data, parse, CmdError, Reply};
+use crate::state::{load_or_mark_bad, state_file};
+use anyhow::{bail, Result};
+use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX};
+use linor_core::crypto::Pk;
+use linor_core::doc::{check_serial, DocKind, RevocationsDoc, RoomDoc, SerialError, SignedDoc};
+use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
+use linor_core::policy::{BasePolicy, Engine};
+use linor_core::proto::{
+    DocArgs, ErrCode, PolicyGetData, RevocationsGetArgs, RevocationsGetData, SerialData,
+};
+use linor_core::state::{atomic_write, read_json_opt};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use uuid::Uuid;
+
+/// An accepted policy together with its signed document.
+pub struct ActivePolicy {
+    pub doc: SignedDoc,
+    pub base: BasePolicy,
+}
+
+struct Current {
+    policy: Arc<ActivePolicy>,
+    engine: Arc<Engine>,
+}
+
+/// The policy in force. Readers copy an `Arc`, so a change never waits for them.
+pub struct Guard {
+    current: RwLock<Option<Current>>,
+    relay_host: Option<String>,
+    /// Held from the serial check to the end of the change.
+    write: Mutex<()>,
+}
+
+impl Guard {
+    pub fn new(policy: Option<ActivePolicy>, relay_host: Option<String>) -> Self {
+        let guard = Self {
+            current: RwLock::new(None),
+            relay_host,
+            write: Mutex::new(()),
+        };
+        if let Some(policy) = policy {
+            guard.replace(policy);
+        }
+        guard
+    }
+
+    fn replace(&self, policy: ActivePolicy) {
+        let engine = Engine::build(&policy.base, None, self.relay_host.as_deref());
+        let current = Current {
+            policy: Arc::new(policy),
+            engine: Arc::new(engine),
+        };
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = Some(current);
+    }
+
+    fn read<T>(&self, get: impl FnOnce(&Current) -> T) -> Option<T> {
+        let current = self.current.read().unwrap_or_else(PoisonError::into_inner);
+        current.as_ref().map(get)
+    }
+
+    pub fn policy(&self) -> Option<Arc<ActivePolicy>> {
+        self.read(|c| c.policy.clone())
+    }
+
+    /// `None` until the first policy arrives.
+    pub fn engine(&self) -> Option<Arc<Engine>> {
+        self.read(|c| c.engine.clone())
+    }
+
+    pub fn serial(&self) -> Option<u64> {
+        self.read(|c| c.policy.base.serial)
+    }
+}
+
+fn bad(msg: impl Into<String>) -> CmdError {
+    CmdError::new(ErrCode::BadRequest, msg)
+}
+
+fn conflict(stored: u64) -> CmdError {
+    let mut err = CmdError::new(ErrCode::Conflict, "a newer document is stored");
+    err.extra.insert("stored_serial".into(), stored.into());
+    err
+}
+
+fn room(app: &App) -> Result<&RoomDoc, CmdError> {
+    app.room
+        .as_ref()
+        .ok_or_else(|| CmdError::new(ErrCode::NotPaired, "no room"))
+}
+
+// ---- base policy ----
+
+/// Reads the stored policy and checks it again. A damaged file is set aside.
+pub fn load_policy(data_dir: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
+    load_or_mark_bad(&state_file(data_dir, POLICY_BASE_FILE), |path| {
+        let Some(doc) = read_json_opt::<SignedDoc>(path)? else {
+            return Ok(None);
+        };
+        if doc.kind != DocKind::PolicyBase {
+            bail!("not a policy");
+        }
+        let base: BasePolicy = doc.payload()?;
+        check_stored_admin_signed(&doc, &room.org_pk, base.issued_ms)?;
+        base.validate()?;
+        if base.room_id != room.room_id {
+            bail!("policy of another room");
+        }
+        Ok(Some(ActivePolicy { doc, base }))
+    })
+}
+
+pub async fn policy_put(app: &Arc<App>, args: Value) -> Reply {
+    let doc = parse::<DocArgs>(args)?.doc;
+    let room = room(app)?;
+    if doc.kind != DocKind::PolicyBase {
+        return Err(bad("not a policy"));
+    }
+    if !doc.verify_sig() {
+        return Err(bad("bad_signature"));
+    }
+    let now_ms = app.clock.now_ms();
+    check_admin_signed(&doc, &room.org_pk, now_ms, &app.revoked().revoked)
+        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
+    let base: BasePolicy = doc.payload().map_err(|e| bad(e.to_string()))?;
+    base.validate().map_err(|e| bad(e.0))?;
+    if base.room_id != room.room_id {
+        return Err(bad("room_id"));
+    }
+    let by_org = doc.signer == room.org_pk;
+    let serial = base.serial;
+
+    let state = app.clone();
+    blocking(move || Ok::<_, String>(accept_policy(&state, ActivePolicy { doc, base }, by_org)))
+        .await??;
+    app.ensure.notify_one();
+    data(&SerialData { serial })
+}
+
+fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), CmdError> {
+    let guard = &app.guard;
+    let _write = lock(&guard.write);
+    let serial = policy.base.serial;
+    let stored = guard.serial();
+    check_serial(serial, stored, by_org).map_err(|e| match e {
+        SerialError::Conflict => conflict(stored.unwrap_or(0)),
+        e => bad(e.to_string()),
+    })?;
+    let bytes = serde_json::to_vec(&policy.doc).map_err(CmdError::internal)?;
+    atomic_write(&state_file(&app.cfg.data_dir, POLICY_BASE_FILE), &bytes)
+        .map_err(CmdError::internal)?;
+    guard.replace(policy);
+    app.flush_dns();
+    app.db
+        .log_event("policy", None, Some(&json!({ "serial": serial })));
+    tracing::info!(serial, "policy accepted");
+    app.resend_ui_state();
+    Ok(())
+}
+
+pub fn policy_get(app: &App) -> PolicyGetData {
+    PolicyGetData {
+        doc: app.guard.policy().map(|p| p.doc.clone()),
+    }
+}
+
+impl App {
+    /// Old answers must not outlive a change of the rules. Blocks.
+    pub(crate) fn flush_dns(&self) {
+        if let Err(e) = self.platform.flush_dns() {
+            tracing::error!("flush the DNS cache: {e:#}");
+        }
+    }
+}
+
+// ---- revoked permits ----
+
+/// Contents of `state\revoked.json`.
+#[derive(Debug, Clone, Default)]
+pub struct Revocations {
+    pub serial: u64,
+    /// Oldest first; it only grows, up to `REVOKED_SET_MAX`.
+    pub revoked: Vec<Uuid>,
+    pub doc: Option<SignedDoc>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct RevokedFile {
+    org_pk: Pk,
+    serial: u64,
+    revoked: Vec<Uuid>,
+    doc: Option<SignedDoc>,
+}
+
+/// The list of another organization counts as empty.
+pub fn load_revocations(data_dir: &Path, org_pk: &Pk) -> Revocations {
+    let path = state_file(data_dir, REVOKED_FILE);
+    load_or_mark_bad(&path, |path| Ok(read_json_opt::<RevokedFile>(path)?))
+        .filter(|file| file.org_pk == *org_pk)
+        .map(|file| Revocations {
+            serial: file.serial,
+            revoked: file.revoked,
+            doc: file.doc,
+        })
+        .unwrap_or_default()
+}
+
+/// Adds new serials; the oldest ones leave a full set.
+fn merge_revoked(set: &mut Vec<Uuid>, new: &[Uuid], max: usize) {
+    for serial in new {
+        if !set.contains(serial) {
+            set.push(*serial);
+        }
+    }
+    let extra = set.len().saturating_sub(max);
+    set.drain(..extra);
+}
+
+pub async fn revocations_put(app: &Arc<App>, args: Value) -> Reply {
+    let doc = parse::<DocArgs>(args)?.doc;
+    let org_pk = room(app)?.org_pk.clone();
+    if doc.kind != DocKind::Revocations {
+        return Err(bad("not a revocation list"));
+    }
+    if doc.signer != org_pk || !doc.verify_sig() {
+        return Err(CmdError::new(
+            ErrCode::Forbidden,
+            "not signed by the organization",
+        ));
+    }
+    let list: RevocationsDoc = doc.payload().map_err(|e| bad(e.to_string()))?;
+    if list.revoked.len() > REVOKED_DOC_MAX {
+        return Err(bad("revoked"));
+    }
+    let serial = list.serial;
+    let app = app.clone();
+    blocking(move || Ok::<_, String>(accept_revocations(&app, org_pk, doc, &list))).await??;
+    data(&SerialData { serial })
+}
+
+fn accept_revocations(
+    app: &App,
+    org_pk: Pk,
+    doc: SignedDoc,
+    list: &RevocationsDoc,
+) -> Result<(), CmdError> {
+    let _write = lock(&app.guard.write);
+    let stored = app.revoked();
+    if list.serial <= stored.serial {
+        return Err(conflict(stored.serial));
+    }
+    let mut revoked = stored.revoked.clone();
+    merge_revoked(&mut revoked, &list.revoked, REVOKED_SET_MAX);
+    let file = RevokedFile {
+        org_pk,
+        serial: list.serial,
+        revoked,
+        doc: Some(doc),
+    };
+    let bytes = serde_json::to_vec(&file).map_err(CmdError::internal)?;
+    atomic_write(&state_file(&app.cfg.data_dir, REVOKED_FILE), &bytes)
+        .map_err(CmdError::internal)?;
+    tracing::info!(
+        serial = file.serial,
+        total = file.revoked.len(),
+        "revocations accepted"
+    );
+    app.revocations.send_replace(Arc::new(Revocations {
+        serial: file.serial,
+        revoked: file.revoked,
+        doc: file.doc,
+    }));
+    Ok(())
+}
+
+pub fn revocations_get(app: &App, args: RevocationsGetArgs) -> RevocationsGetData {
+    let stored = app.revoked();
+    RevocationsGetData {
+        serial: stored.serial,
+        doc: stored.doc.clone().filter(|_| stored.serial > args.have),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn revoked_set_grows_and_drops_the_oldest() {
+        let ids: Vec<Uuid> = (0..6).map(|_| Uuid::new_v4()).collect();
+        let mut set = ids[..3].to_vec();
+        merge_revoked(&mut set, &[ids[1], ids[3]], 5);
+        assert_eq!(set, ids[..4]);
+        merge_revoked(&mut set, &ids[4..], 5);
+        assert_eq!(set, ids[1..]);
+    }
+}

@@ -46,6 +46,12 @@ pub fn run(root: &Path) -> Result<()> {
         proto::AgentRenameArgs,
         proto::TrayState,
         proto::UiConfig,
+        doc::RevocationsDoc,
+        proto::DocArgs,
+        proto::SerialData,
+        proto::PolicyGetData,
+        proto::RevocationsGetArgs,
+        proto::RevocationsGetData,
         policy::BasePolicy,
         policy::Layer,
     );

@@ -98,7 +98,6 @@ pub struct GuardPolicy {
     pub youtube: YoutubeMode,
     pub upstream: Vec<String>,
     pub fail_mode: FailMode,
-    #[ts(type = "Record<string, CategoryLevel>")]
     pub categories: BTreeMap<String, CategoryLevel>,
 }
 

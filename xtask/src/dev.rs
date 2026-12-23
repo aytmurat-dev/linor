@@ -4,11 +4,15 @@ use anyhow::{ensure, Context, Result};
 use clap::{Subcommand, ValueEnum};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
+use linor_core::doc::{
+    sign_doc, DocKind, MembershipDoc, PermitDoc, RevocationsDoc, Role, RoomDoc, SignedDoc,
+};
+use linor_core::policy::BasePolicy;
 use linor_core::proto::{valid_pc_name, HelloArgs, HelloData};
 use linor_core::time::now_ms;
 use linor_net::endpoint::{build_lan_endpoint, lan_addr};
 use linor_net::rpc::{RpcClient, RpcError};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::fs;
@@ -36,6 +40,26 @@ pub enum DevCmd {
         agent: String,
         #[arg(long)]
         name: String,
+    },
+    /// Print a signed base policy; the file holds the policy without serial, room and time.
+    Policy {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        room: Uuid,
+        #[arg(long)]
+        serial: u64,
+    },
+    /// Print a signed list of revoked permits.
+    Revocations {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        serial: u64,
+        #[arg(long, num_args = 1..)]
+        revoke: Vec<Uuid>,
     },
     /// Send `hello` and one command to an agent.
     Call {
@@ -72,6 +96,24 @@ pub fn run(cmd: DevCmd) -> Result<()> {
     match cmd {
         DevCmd::OrgNew { out } => org_new(&out),
         DevCmd::Membership { org, agent, name } => membership(&org, &agent, &name),
+        DevCmd::Policy {
+            org,
+            file,
+            room,
+            serial,
+        } => policy(&org, &file, room, serial),
+        DevCmd::Revocations {
+            org,
+            serial,
+            revoke,
+        } => {
+            let list = RevocationsDoc {
+                serial,
+                issued_ms: now_ms(),
+                revoked: revoke,
+            };
+            print_signed(&org, DocKind::Revocations, &list)
+        }
         DevCmd::Call {
             org,
             addr,
@@ -152,7 +194,6 @@ fn read_doc(path: PathBuf) -> Result<SignedDoc> {
 
 fn membership(org: &Path, agent: &str, name: &str) -> Result<()> {
     ensure!(valid_pc_name(name), "invalid computer name: {name}");
-    let key = read_key(org.join(ORG_KEY))?;
     let room = read_doc(org.join(ROOM))?.verified_room()?;
     let payload = MembershipDoc {
         room_id: room.room_id,
@@ -160,9 +201,25 @@ fn membership(org: &Path, agent: &str, name: &str) -> Result<()> {
         pc_name: name.to_owned(),
         approved_ms: now_ms(),
     };
-    let doc = sign_doc(DocKind::Membership, &payload, &key, None)?;
+    print_signed(org, DocKind::Membership, &payload)
+}
+
+fn print_signed(org: &Path, kind: DocKind, payload: &impl Serialize) -> Result<()> {
+    let doc = sign_doc(kind, payload, &read_key(org.join(ORG_KEY))?, None)?;
     println!("{}", serde_json::to_string(&doc)?);
     Ok(())
+}
+
+fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
+    let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let payload = BasePolicy {
+        serial,
+        room_id,
+        issued_ms: now_ms(),
+        settings: serde_json::from_slice(&bytes).with_context(|| file.display().to_string())?,
+    };
+    payload.validate()?;
+    print_signed(org, DocKind::PolicyBase, &payload)
 }
 
 fn call(org: &Path, addr: SocketAddr, agent: &str, alpn: Alpn, op: &str, args: &str) -> Result<()> {

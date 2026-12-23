@@ -32,6 +32,7 @@ const DAY: i64 = 86_400_000;
 pub struct FakePlatform {
     pub powers: Mutex<Vec<(PowerAction, u32)>>,
     pub keys: Mutex<Vec<bool>>,
+    pub flushes: AtomicU32,
     /// How many of the next key changes fail.
     pub key_failures: AtomicU32,
 }
@@ -42,6 +43,10 @@ impl Platform for FakePlatform {
     }
     fn power(&self, action: PowerAction, delay_s: u32) -> anyhow::Result<()> {
         self.powers.lock().unwrap().push((action, delay_s));
+        Ok(())
+    }
+    fn flush_dns(&self) -> anyhow::Result<()> {
+        self.flushes.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
@@ -108,6 +113,7 @@ impl TestAgent {
             lan_addr: LOOPBACK,
             discovery_addr: LOOPBACK,
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
+            revoked_check: Duration::from_millis(200),
         };
         let app = App::new(cfg, loaded, db, platform.clone());
         let agent = Agent::start(app.clone()).await.unwrap();

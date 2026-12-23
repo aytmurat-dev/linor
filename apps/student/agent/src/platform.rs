@@ -10,6 +10,8 @@ pub trait Platform: Send + Sync + 'static {
     /// Starts the action after `delay_s` seconds and returns at once. A logoff ends only the
     /// session that is active now.
     fn power(&self, action: PowerAction, delay_s: u32) -> Result<()>;
+    /// Empties the DNS cache of Windows.
+    fn flush_dns(&self) -> Result<()>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

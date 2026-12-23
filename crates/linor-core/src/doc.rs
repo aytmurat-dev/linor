@@ -1,12 +1,13 @@
 //! Signed documents (D.2) and their payloads (D.3).
 
-use crate::consts::DOC_CONTEXT;
+use crate::consts::{DOC_CONTEXT, SERIAL_FIRST_MAX, SERIAL_JUMP_MAX, SERIAL_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::error::{Error, Result};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -170,6 +171,47 @@ pub struct MembershipDoc {
     pub approved_ms: i64,
 }
 
+/// List of revoked permits (D.8), signed by the organization key only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct RevocationsDoc {
+    #[ts(type = "number")]
+    pub serial: u64,
+    #[ts(type = "number")]
+    pub issued_ms: i64,
+    #[ts(type = "Array<string>")]
+    pub revoked: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SerialError {
+    /// Not greater than the stored serial.
+    #[error("conflict")]
+    Conflict,
+    #[error("serial is out of range")]
+    Range,
+    #[error("serial_jump")]
+    Jump,
+}
+
+/// Rule 1 of D.8 for policies and rosters. `by_org`: signed by the organization key itself.
+pub fn check_serial(
+    serial: u64,
+    stored: Option<u64>,
+    by_org: bool,
+) -> std::result::Result<(), SerialError> {
+    if !(1..=SERIAL_MAX).contains(&serial) {
+        return Err(SerialError::Range);
+    }
+    if stored.is_some_and(|stored| serial <= stored) {
+        return Err(SerialError::Conflict);
+    }
+    let limit = stored.map_or(SERIAL_FIRST_MAX, |s| s.saturating_add(SERIAL_JUMP_MAX));
+    if !by_org && serial > limit {
+        return Err(SerialError::Jump);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +225,29 @@ mod tests {
             room_name: "1-xona".into(),
             relay_url: None,
             created_ms: 1,
+        }
+    }
+
+    #[test]
+    fn serial_rules() {
+        use SerialError::{Conflict, Jump, Range};
+        let first = SERIAL_FIRST_MAX;
+        for (serial, stored, by_org, expected) in [
+            (1, None, true, Ok(())),
+            (0, None, true, Err(Range)),
+            (SERIAL_MAX, None, true, Ok(())),
+            (SERIAL_MAX + 1, None, true, Err(Range)),
+            (6, Some(5), true, Ok(())),
+            (5, Some(5), true, Err(Conflict)),
+            (4, Some(5), false, Err(Conflict)),
+            (5000, Some(5), true, Ok(())),
+            (1005, Some(5), false, Ok(())),
+            (1006, Some(5), false, Err(Jump)),
+            (first, None, false, Ok(())),
+            (first + 1, None, false, Err(Jump)),
+        ] {
+            let got = check_serial(serial, stored, by_org);
+            assert_eq!(got, expected, "{serial} after {stored:?}");
         }
     }
 

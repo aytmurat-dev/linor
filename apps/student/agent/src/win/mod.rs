@@ -35,6 +35,16 @@ impl Platform for WindowsPlatform {
         Ok(())
     }
 
+    fn flush_dns(&self) -> Result<()> {
+        run_hidden(
+            &system_exe("ipconfig.exe"),
+            &["/flushdns"],
+            Duration::from_secs(30),
+        )?
+        .check("ipconfig.exe")?;
+        Ok(())
+    }
+
     fn set_focus_keys(&self, on: bool) -> Result<()> {
         set_keys(KF_FOCUS, on)
     }

@@ -59,6 +59,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | F.1 | sakkizta tekshiruv qoidasi | jadvaldagi oraliqlar ham tekshiriladi (`logs.retention_days`, `freeze.maintenance`, `login.auto_logout_min`) va `lesson.may_open_categories` 3-qoida bo'yicha | jadvaldagi tur shuni bildiradi; `apps.launchers.args` satr deb olindi |
 | 2.1.6 | `Engine::build(base, layer, relay_host)` | qo'shimcha `Engine::with_categories` | F.4 ning 1, 3 va 5-qadamlari kategoriyalar bo'sh bo'lganda ham sinalsin; mahsulot `build`ni ishlatadi |
 | 2.1.7 | faylni odam yuklaydi | `google_domains.txt`ni model yukladi (187 domen) | manzilga ruxsatni loyiha egasi berdi |
+| 2.2.5 | `check_admin_signed` `issued_ms` bilan | `check_stored_admin_signed`: `BUILD_TIME_MS` ham hisobga olinmaydi | aks holda agent yangilangach, ruxsatnomasi tugagan yordamchi admin imzolagan siyosat yo'qolib, blok ochilib qolardi |
+| E.5 | `policy.get`: data `doc` yoki `null` | `{ "doc": ... }`, qiymati `null` bo'lishi mumkin | `revocations.get` bilan bir xil shakl |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

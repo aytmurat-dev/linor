@@ -39,6 +39,9 @@ impl Platform for FakePlatform {
         self.0.lock().unwrap().push(action);
         Ok(())
     }
+    fn flush_dns(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn set_focus_keys(&self, _: bool) -> anyhow::Result<()> {
         Ok(())
     }
@@ -62,6 +65,7 @@ impl Pc {
             lan_addr: LOOPBACK,
             discovery_addr: LOOPBACK,
             lesson_ttl: Duration::from_secs(60),
+            revoked_check: Duration::from_secs(60),
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();

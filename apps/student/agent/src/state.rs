@@ -1,5 +1,6 @@
 //! State files of the agent and the state derived from them (D.5).
 
+use crate::policy::{self, ActivePolicy, Revocations};
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
@@ -15,6 +16,8 @@ pub struct Loaded {
     pub identity: KeyPair,
     pub room: Option<RoomDoc>,
     pub membership: Option<MembershipDoc>,
+    pub policy: Option<ActivePolicy>,
+    pub revocations: Revocations,
 }
 
 pub fn agent_state(paired: bool, member: bool) -> AgentState {
@@ -38,10 +41,19 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
             read_membership(path, room, &identity.public(), now_ms)
         })
     });
+    let policy = room
+        .as_ref()
+        .and_then(|room| policy::load_policy(data_dir, room));
+    let revocations = room
+        .as_ref()
+        .map(|room| policy::load_revocations(data_dir, &room.org_pk))
+        .unwrap_or_default();
     Ok(Loaded {
         identity,
         room,
         membership,
+        policy,
+        revocations,
     })
 }
 
@@ -64,7 +76,10 @@ fn load_identity(path: &Path) -> Result<KeyPair> {
 }
 
 /// A damaged file is renamed to `<name>.bad` and treated as missing.
-fn load_or_mark_bad<T>(path: &Path, read: impl Fn(&Path) -> Result<Option<T>>) -> Option<T> {
+pub(crate) fn load_or_mark_bad<T>(
+    path: &Path,
+    read: impl Fn(&Path) -> Result<Option<T>>,
+) -> Option<T> {
     match read(path) {
         Ok(value) => value,
         Err(e) => {

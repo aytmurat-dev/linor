@@ -8,6 +8,7 @@ pub mod conn;
 pub mod lesson;
 pub mod ops;
 pub mod platform;
+pub mod policy;
 pub mod run;
 pub mod state;
 pub mod supervisor;

@@ -2,11 +2,15 @@
 
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
+use crate::policy::{Guard, Revocations};
 use crate::state::{agent_state, Loaded};
-use linor_core::consts::{DEFAULT_LANG, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN};
+use linor_core::consts::{
+    DEFAULT_LANG, LANGS, LESSON_TTL_MS, PORT_DISCOVERY, PORT_LAN, REVOKED_CHECK_MS,
+};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
 use linor_core::i18n::t;
+use linor_core::net::url_host;
 use linor_core::proto::{AgentState, HelperMsg, LessonState, TrayState, UiConfig, UiMsg};
 use linor_core::time::{Clock, SystemClock};
 use linor_net::discovery::HereInfo;
@@ -16,7 +20,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
 use uuid::Uuid;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -29,6 +33,8 @@ pub struct Config {
     pub lan_addr: SocketAddrV4,
     pub discovery_addr: SocketAddrV4,
     pub lesson_ttl: Duration,
+    /// How often open connections are compared with the revoked permits (D.6).
+    pub revoked_check: Duration,
 }
 
 impl Config {
@@ -38,6 +44,7 @@ impl Config {
             lan_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_LAN),
             discovery_addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_DISCOVERY),
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
+            revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
         }
     }
 }
@@ -94,8 +101,12 @@ pub struct App {
     pub shutdown: watch::Sender<bool>,
     pub started: Instant,
     pub clock: Arc<dyn Clock>,
-    /// Serials of revoked permits (D.8); filled from Phase 2.
-    pub revoked: Mutex<Vec<Uuid>>,
+    /// Revoked permits (D.8). A change wakes the check of the open connections.
+    pub revocations: watch::Sender<Arc<Revocations>>,
+    /// Base policy and the rules built from it.
+    pub guard: Guard,
+    /// Asks for an early `ensure_state`.
+    pub ensure: Notify,
     inner: Mutex<Inner>,
 }
 
@@ -108,6 +119,10 @@ impl App {
         let pc_name = stored
             .or_else(|| std::env::var("COMPUTERNAME").ok())
             .unwrap_or_else(|| "PC".into());
+        let relay_host = loaded
+            .room
+            .as_ref()
+            .and_then(|r| url_host(r.relay_url.as_deref()?));
         Arc::new(Self {
             cfg,
             identity: loaded.identity,
@@ -120,7 +135,9 @@ impl App {
             shutdown: watch::Sender::new(false),
             started: Instant::now(),
             clock: Arc::new(SystemClock),
-            revoked: Mutex::new(Vec::new()),
+            revocations: watch::Sender::new(Arc::new(loaded.revocations)),
+            guard: Guard::new(loaded.policy, relay_host),
+            ensure: Notify::new(),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,
@@ -146,7 +163,18 @@ impl App {
     }
 
     pub fn lang(&self) -> &'static str {
-        DEFAULT_LANG
+        let policy = self.guard.policy();
+        let wanted = policy.as_ref().map(|p| p.base.settings.lang.as_str());
+        LANGS
+            .iter()
+            .copied()
+            .find(|lang| Some(*lang) == wanted)
+            .unwrap_or(DEFAULT_LANG)
+    }
+
+    /// Serials of revoked permits.
+    pub fn revoked(&self) -> Arc<Revocations> {
+        self.revocations.borrow().clone()
     }
 
     pub fn here(&self, lan_port: u16) -> HereInfo {

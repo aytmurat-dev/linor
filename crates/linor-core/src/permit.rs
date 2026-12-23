@@ -121,6 +121,7 @@ fn check_chain(
     org_pk: &Pk,
     now_ms: i64,
     revoked: &[Uuid],
+    build_time_ms: i64,
 ) -> Result<(), PermitError> {
     if !doc.verify_sig() {
         return Err(PermitError::BadSignature);
@@ -132,7 +133,7 @@ fn check_chain(
         room_id: None,
         now_ms,
         revoked,
-        build_time_ms: BUILD_TIME_MS,
+        build_time_ms,
     }
     .run(permit_doc)?;
     if permit.roles.contains(&role) {
@@ -156,7 +157,20 @@ pub fn check_admin_signed(
             Err(PermitError::BadSignature)
         };
     }
-    check_chain(doc, Role::Admin, org_pk, now_ms, revoked)
+    check_chain(doc, Role::Admin, org_pk, now_ms, revoked, BUILD_TIME_MS)
+}
+
+/// The same check for a document that was accepted earlier and is read back from disk: the
+/// permit must have been valid at `issued_ms`. The clock and a newer build do not matter.
+pub fn check_stored_admin_signed(
+    doc: &SignedDoc,
+    org_pk: &Pk,
+    issued_ms: i64,
+) -> Result<(), PermitError> {
+    if doc.signer == *org_pk {
+        return check_admin_signed(doc, org_pk, issued_ms, &[]);
+    }
+    check_chain(doc, Role::Admin, org_pk, issued_ms, &[], i64::MIN)
 }
 
 /// The document is signed by a teacher whose valid permit is in the chain.
@@ -166,7 +180,7 @@ pub fn check_teacher_signed(
     now_ms: i64,
     revoked: &[Uuid],
 ) -> Result<(), PermitError> {
-    check_chain(doc, Role::Teacher, org_pk, now_ms, revoked)
+    check_chain(doc, Role::Teacher, org_pk, now_ms, revoked, BUILD_TIME_MS)
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use crate::app::{App, Inner, VERSION};
 use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
+use crate::policy;
 use crate::state::{check_membership, state_file};
 use linor_core::consts::MEMBERSHIP_FILE;
 use linor_core::doc::{DocKind, MembershipDoc, Role};
@@ -22,7 +23,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock"];
+const CAPS: &[&str] = &["lock", "guard"];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -40,7 +41,7 @@ impl CmdError {
         }
     }
 
-    fn internal(e: impl std::fmt::Display) -> Self {
+    pub(crate) fn internal(e: impl std::fmt::Display) -> Self {
         tracing::error!("command failed: {e}");
         Self::new(ErrCode::Internal, "internal error")
     }
@@ -52,9 +53,9 @@ impl From<OpError> for CmdError {
     }
 }
 
-type Reply = Result<Value, CmdError>;
+pub(crate) type Reply = Result<Value, CmdError>;
 
-fn parse<T: DeserializeOwned>(args: Value) -> Result<T, CmdError> {
+pub(crate) fn parse<T: DeserializeOwned>(args: Value) -> Result<T, CmdError> {
     serde_json::from_value(args).map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))
 }
 
@@ -62,7 +63,7 @@ fn check(result: Result<(), &'static str>) -> Result<(), CmdError> {
     result.map_err(|msg| CmdError::new(ErrCode::BadRequest, msg))
 }
 
-fn data(value: &impl Serialize) -> Reply {
+pub(crate) fn data(value: &impl Serialize) -> Reply {
     serde_json::to_value(value).map_err(CmdError::internal)
 }
 
@@ -70,7 +71,7 @@ fn empty() -> Reply {
     Ok(json!({}))
 }
 
-async fn blocking<T, E, F>(f: F) -> Result<T, CmdError>
+pub(crate) async fn blocking<T, E, F>(f: F) -> Result<T, CmdError>
 where
     T: Send + 'static,
     E: std::fmt::Display + Send + 'static,
@@ -105,6 +106,10 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "power" => power(app, ctx, args).await,
         "membership.put" => membership_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
+        "policy.put" => policy::policy_put(app, args).await,
+        "policy.get" => data(&policy::policy_get(app)),
+        "revocations.put" => policy::revocations_put(app, args).await,
+        "revocations.get" => data(&policy::revocations_get(app, parse(args)?)),
         _ => Err(CmdError::new(ErrCode::Unsupported, "unknown command")),
     }
 }
@@ -135,11 +140,14 @@ async fn status_get(app: &Arc<App>) -> Reply {
         user,
         lesson: app.lesson_state(&mut inner),
         locked: inner.locked,
-        guard: GuardStatus::default(),
+        guard: GuardStatus {
+            base_serial: app.guard.serial().unwrap_or(0),
+            lesson_active: false,
+        },
         freeze: FreezeStatus::default(),
         student: None,
         active: None,
-        revocations_serial: 0,
+        revocations_serial: app.revoked().serial,
     })
 }
 
@@ -278,8 +286,8 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     if doc.kind != DocKind::Membership {
         return Err(CmdError::new(ErrCode::BadRequest, "not a membership"));
     }
-    let revoked = crate::app::lock(&app.revoked).clone();
-    check_admin_signed(&doc, &room.org_pk, app.clock.now_ms(), &revoked)
+    let revoked = app.revoked();
+    check_admin_signed(&doc, &room.org_pk, app.clock.now_ms(), &revoked.revoked)
         .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     let bad = |e: String| CmdError::new(ErrCode::BadRequest, e);
     let payload: MembershipDoc = doc.payload().map_err(|e| bad(e.to_string()))?;

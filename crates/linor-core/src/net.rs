@@ -13,9 +13,29 @@ pub fn valid_cidr(text: &str) -> bool {
     prefix.bytes().all(|b| b.is_ascii_digit()) && bits <= if addr.is_ipv4() { 32 } else { 128 }
 }
 
+/// Host name inside `https://host:port/path`, in lower case.
+pub fn url_host(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#', ':']).next()?;
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_of_urls() {
+        for (url, host) in [
+            ("https://Relay.maktab.uz", Some("relay.maktab.uz")),
+            ("https://relay.maktab.uz.:8443/a?b", Some("relay.maktab.uz")),
+            ("relay.maktab.uz/x", Some("relay.maktab.uz")),
+            ("https://", None),
+        ] {
+            assert_eq!(url_host(url).as_deref(), host);
+        }
+    }
 
     #[test]
     fn cidr() {

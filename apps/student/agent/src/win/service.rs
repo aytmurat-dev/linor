@@ -66,7 +66,7 @@ async fn serve(app: Arc<App>) -> Result<()> {
     let tasks = [
         tokio::spawn(pipes.serve(app.clone(), check)),
         tokio::spawn(supervise(children.clone())),
-        tokio::spawn(ensure_loop()),
+        tokio::spawn(ensure_loop(app.clone())),
     ];
     Agent::run(app).await;
     for task in tasks {

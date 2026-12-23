@@ -5,7 +5,7 @@ use crate::commands::{dispatch, hello_data, CmdError};
 use crate::ops::Via;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
-    HELLO_TIMEOUT_MS, MAX_CONNECTIONS, REVOKED_CHECK_MS,
+    HELLO_TIMEOUT_MS, MAX_CONNECTIONS,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::Role;
@@ -160,10 +160,14 @@ impl Connections {
 }
 
 pub async fn revoked_loop(app: Arc<App>, conns: Arc<Connections>) {
+    let mut changes = app.revocations.subscribe();
     loop {
-        tokio::time::sleep(Duration::from_millis(REVOKED_CHECK_MS)).await;
-        let revoked = lock(&app.revoked).clone();
-        conns.close_revoked(&revoked);
+        // The sender lives in `app`, so `changed` cannot fail.
+        tokio::select! {
+            _ = changes.changed() => {}
+            () = tokio::time::sleep(app.cfg.revoked_check) => {}
+        }
+        conns.close_revoked(&app.revoked().revoked);
     }
 }
 
@@ -268,14 +272,13 @@ fn hello(
     let room = app.room.as_ref().ok_or_else(|| unauthorized("no room"))?;
     let args: HelloArgs = serde_json::from_value(req.args)
         .map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))?;
-    let revoked = lock(&app.revoked).clone();
     let permit = verify_permit(
         &args.permit,
         &room.org_pk,
         &peer,
         room.room_id,
         app.clock.now_ms(),
-        &revoked,
+        &app.revoked().revoked,
     )
     .map_err(|e| {
         lock(&conns.failures).record(&peer, Instant::now());

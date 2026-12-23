@@ -1,10 +1,12 @@
 //! Settings of Windows that the agent keeps in place (1.5.13).
 
+use crate::app::App;
 use anyhow::Result;
 use linor_core::consts::{
     ENSURE_STATE_INTERVAL_MS, KF_STATIC, REG_DISABLE_LOCK, REG_POLICY_SYSTEM,
 };
 use linor_win::{firewall, registry};
+use std::sync::Arc;
 use std::time::Duration;
 
 fn disable_lock_workstation() -> Result<()> {
@@ -30,10 +32,14 @@ pub fn ensure_state() {
     }
 }
 
-pub async fn ensure_loop() {
+/// Repeats the steps every ten minutes and after every accepted policy.
+pub async fn ensure_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_millis(ENSURE_STATE_INTERVAL_MS));
     loop {
-        every.tick().await;
+        tokio::select! {
+            _ = every.tick() => {}
+            () = app.ensure.notified() => {}
+        }
         let _ = tokio::task::spawn_blocking(ensure_state).await;
     }
 }

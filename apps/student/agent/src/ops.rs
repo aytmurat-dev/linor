@@ -44,6 +44,15 @@ const fn admin(op: &'static str, min_state: AgentState) -> Op {
     }
 }
 
+/// Any application may carry the list: only its signature matters (D.8).
+const fn revocations(op: &'static str) -> Op {
+    Op {
+        role: None,
+        net: false,
+        ..session(op, false, AgentState::Active)
+    }
+}
+
 pub static OPS: &[Op] = &[
     Op {
         role: None,
@@ -56,9 +65,13 @@ pub static OPS: &[Op] = &[
     session("lock.set", true, AgentState::Active),
     session("msg.show", true, AgentState::Active),
     session("power", true, AgentState::Active),
+    revocations("revocations.get"),
+    revocations("revocations.put"),
     admin("hello", AgentState::Pending),
     admin("membership.put", AgentState::Pending),
     admin("agent.rename", AgentState::Active),
+    admin("policy.put", AgentState::Active),
+    admin("policy.get", AgentState::Active),
 ];
 
 /// Caller data needed for the checks.

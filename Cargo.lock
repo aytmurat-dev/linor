@@ -6623,6 +6623,7 @@ dependencies = [
  "clap",
  "linor-core",
  "linor-net",
+ "serde",
  "serde_json",
  "tokio",
  "ts-rs",
