@@ -515,6 +515,7 @@ mod tests {
     /// Needs an interactive window station, so it is skipped where there is none.
     #[test]
     fn locks_and_returns() {
+        let _screen = crate::screen_test();
         let Ok(before) = input_desktop_name() else {
             eprintln!("skipped: no input desktop");
             return;

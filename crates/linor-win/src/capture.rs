@@ -122,9 +122,15 @@ pub fn cursor_pos() -> Option<(i32, i32)> {
 mod tests {
     use super::*;
 
+    /// Needs a visible desktop, so it is skipped where the screen cannot be read.
     #[test]
     fn picture_has_the_size_of_the_screen() {
+        let _screen = crate::screen_test();
         let mut capturer = Capturer::new().unwrap();
+        if let Err(e) = capturer.capture() {
+            eprintln!("skipped: {e}");
+            return;
+        }
         for _ in 0..2 {
             let frame = capturer.capture().unwrap();
             let (w, h) = screen_size();

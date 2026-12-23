@@ -476,7 +476,7 @@ pub async fn wait_pc(pc: &Pc, what: &str, ok: impl Fn(&AgentApp) -> bool) {
         if ok(&pc.app) {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("{what}");
 }

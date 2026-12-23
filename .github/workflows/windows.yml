@@ -4,7 +4,7 @@ name: windows
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/optimistic-mendel-2xref2"]
+    branches: ["main"]
     paths-ignore: ["docs/**"]
 
 permissions:

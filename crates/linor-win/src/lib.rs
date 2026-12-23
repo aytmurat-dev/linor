@@ -25,3 +25,12 @@ pub mod updaters;
 mod util;
 pub mod uwf;
 pub mod window;
+
+/// Tests that show or read the screen take turns: a lock hides the screen from a capture.
+#[cfg(test)]
+pub(crate) fn screen_test() -> std::sync::MutexGuard<'static, ()> {
+    static SCREEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SCREEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
