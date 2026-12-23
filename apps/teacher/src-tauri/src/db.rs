@@ -69,6 +69,20 @@ CREATE TABLE events (
 CREATE INDEX events_ts ON events (ts_ms);
 CREATE INDEX events_host ON events (host);
 ",
+    "
+CREATE TABLE students (
+  student_id TEXT PRIMARY KEY, name TEXT NOT NULL, class TEXT NOT NULL,
+  pin_salt TEXT, pin_hash TEXT, active INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE seats (
+  class TEXT NOT NULL, agent_pk TEXT NOT NULL, student_id TEXT NOT NULL,
+  PRIMARY KEY (class, agent_pk)
+);
+CREATE TABLE attendance (
+  lesson_id TEXT NOT NULL, student_id TEXT NOT NULL, agent_pk TEXT NOT NULL,
+  ts_ms INTEGER NOT NULL, PRIMARY KEY (lesson_id, student_id)
+);
+",
 ];
 
 pub const M_ORG_PK: &str = "org_pk";
@@ -1004,7 +1018,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("2"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("3"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -1033,7 +1047,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("2"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("3"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);
@@ -1050,7 +1064,10 @@ mod tests {
             "events",
             "events_host",
             "events_ts",
+            "attendance",
             "policies",
+            "seats",
+            "students",
             "template_sync",
             "templates",
         ] {
