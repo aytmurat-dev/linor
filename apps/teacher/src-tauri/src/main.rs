@@ -22,6 +22,9 @@ mod lesson;
 #[cfg(test)]
 mod lesson_tests;
 mod link;
+mod lists;
+#[cfg(test)]
+mod lists_tests;
 mod org;
 mod pace;
 mod policy;
@@ -82,6 +85,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(lists::sync_loop(app.clone()));
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
     tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
     tauri::async_runtime::spawn_blocking(move || {
@@ -141,6 +145,10 @@ fn main() -> anyhow::Result<()> {
             commands::scan_ranges_set,
             commands::scan_now,
             commands::rule_normalize,
+            commands::exe_normalize,
+            commands::folder_normalize,
+            commands::policy_options,
+            commands::list_import,
             commands::policy_draft_get,
             commands::policy_draft_set,
             commands::policy_import_rules,

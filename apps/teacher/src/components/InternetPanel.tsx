@@ -5,11 +5,10 @@ import * as api from "../api";
 import { useStore } from "../store";
 import { clock, reasonText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
+import { Categories, Programs, Requests, type Act } from "./LessonParts";
 import { NameModal } from "./NameModal";
 
 const MAX_TEMPLATE_NAME = 40;
-
-type Act = (action: () => Promise<api.ActionResult[]>) => Promise<void>;
 
 function SiteField({ list, disabled, note, act }: {
   list: api.LayerList;
@@ -189,6 +188,7 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
   const failed = pcs.filter((pc) => pc.layer_error !== null);
   return (
     <>
+      <Requests snapshot={snapshot} act={act} />
       {parts.length > 0 && (
         <div role="alert" className="mb-4 rounded-md bg-warn/10 p-3 text-warn">
           <p>{t("layer.partial")}</p>
@@ -261,6 +261,8 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
           />
         </>
       )}
+      <Categories snapshot={snapshot} act={act} />
+      <Programs snapshot={snapshot} act={act} />
       <Templates snapshot={snapshot} act={act} />
       <section className="mt-5 border-t border-line pt-4">
         <h2 className="mb-2 font-semibold">{t("layer.attempts")}</h2>

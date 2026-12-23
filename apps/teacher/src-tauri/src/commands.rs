@@ -8,8 +8,8 @@ use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
 use crate::{
-    agents, demo, freeze, journal, layer, lesson, link, org, policy, reports, rooms, scan, screens,
-    templates, update, view,
+    agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, scan,
+    screens, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -300,6 +300,30 @@ pub async fn scan_now(
 #[tauri::command]
 pub fn rule_normalize(text: String) -> Result<String> {
     policy::normalize(&text)
+}
+
+#[tauri::command]
+pub fn exe_normalize(text: &str) -> Result<String> {
+    policy::normalize_exe(text)
+}
+
+#[tauri::command]
+pub fn folder_normalize(text: &str) -> Result<String> {
+    policy::normalize_folder(text)
+}
+
+#[tauri::command]
+pub fn policy_options(app: AppState) -> Result<policy::Options> {
+    policy::options(&app)
+}
+
+#[tauri::command]
+pub async fn list_import(
+    app: AppState<'_>,
+    path: PathBuf,
+    name: String,
+) -> Result<lists::ImportedList> {
+    blocking(&app, move |app| lists::import(app, &path, &name)).await
 }
 
 #[tauri::command]

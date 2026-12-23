@@ -106,6 +106,9 @@ pub const FW_BLOCK_DOT: [&str; 2] = ["Linor Block DoT TCP", "Linor Block DoT UDP
 pub const FW_BLOCK_DNS: [&str; 2] = ["Linor Block DNS TCP", "Linor Block DNS UDP"];
 /// `fw_dns_trick_ok` (Stage 0.7) is not measured yet, so the DNS rules are not made.
 pub const FW_DNS_TRICK_OK: bool = false;
+/// `applocker_ok` (5.6.1) is not measured yet: the agent does not apply AppLocker, so the
+/// teacher application does not let it be switched on.
+pub const APPLOCKER_OK: bool = false;
 pub const PORT_DNS: u16 = 53;
 pub const PORT_DOT: u16 = 853;
 /// Programs that neither the policy nor a lesson may close; also every `linor-` program.

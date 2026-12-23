@@ -3,6 +3,7 @@
 use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
 use crate::journal::{EventGroup, JournalPc, JournalRow, LogFilter};
+use crate::policy::new_draft;
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
 use linor_core::policy::base::PolicySettings;
@@ -10,7 +11,7 @@ use linor_core::policy::Layer;
 use linor_core::proto::EventRow;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -76,6 +77,8 @@ pub const M_LANG: &str = "lang";
 pub const M_DEMO_MBPS: &str = "demo_mbps";
 pub const M_BACKUP_MS: &str = "backup_ms";
 pub const M_CHANGED_MS: &str = "changed_ms";
+/// Hashes of the category lists sent to the computers (5.4.8).
+const M_LIST_SYNC: &str = "list_sync";
 /// `true` while the stored package goes to every computer by itself (3.3.5).
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
@@ -190,18 +193,14 @@ fn insert_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
             room.created_ms
         ],
     )?;
-    insert_policy(c, room.room_id)
+    insert_policy(c, room.room_id, &new_draft())
 }
 
-/// Every room has a draft, at first with the default values.
-fn insert_policy(c: &Connection, room_id: Uuid) -> Result<()> {
+/// Every room has a draft.
+fn insert_policy(c: &Connection, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
     c.execute(
         "INSERT INTO policies (room_id, draft, updated_ms) VALUES (?1, ?2, ?3)",
-        params![
-            room_id.to_string(),
-            serde_json::to_string(&PolicySettings::default())?,
-            now_ms()
-        ],
+        params![room_id.to_string(), serde_json::to_string(draft)?, now_ms()],
     )?;
     Ok(())
 }
@@ -225,6 +224,13 @@ fn insert_my_permit(tx: &Connection, permit: &PermitDoc, doc: &SignedDoc) -> Res
     Ok(())
 }
 
+fn meta(c: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(
+        c.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+            .optional()?,
+    )
+}
+
 fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
     c.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
@@ -233,6 +239,9 @@ fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
     )?;
     Ok(())
 }
+
+/// Hash of every list by its name, by computer.
+pub type ListSync = BTreeMap<String, BTreeMap<String, String>>;
 
 /// Everything that `org_create` and `org_restore` write, in one transaction.
 pub struct NewOrg<'a> {
@@ -279,7 +288,7 @@ impl Db {
                 .query_map([], |row| text(row, 0, Uuid::parse_str))?
                 .collect::<rusqlite::Result<_>>()?;
             for id in ids {
-                insert_policy(&tx, id)?;
+                insert_policy(&tx, id, &PolicySettings::default())?;
             }
         }
         if done < MIGRATIONS.len() {
@@ -291,10 +300,7 @@ impl Db {
     // ---- meta and audit ----
 
     pub fn meta(&self, key: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn()
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+        meta(&self.conn(), key)
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<()> {
@@ -547,8 +553,10 @@ impl Db {
         Ok(())
     }
 
-    /// Room, state and name together. The computer may have lost its policy on the way.
+    /// Room, state and name together. The computer may have lost its policy and its lists on
+    /// the way.
     pub fn move_agent(&self, pk: &Pk, room_id: Uuid, state: &str, name: &str) -> Result<()> {
+        self.forget_lists(pk)?;
         self.conn().execute(
             "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4, base_serial = 0
              WHERE agent_pk = ?1",
@@ -558,11 +566,46 @@ impl Db {
     }
 
     pub fn approve_agent(&self, pk: &Pk, name: &str, doc: &SignedDoc) -> Result<()> {
+        self.forget_lists(pk)?;
         self.conn().execute(
             "UPDATE agents SET state = 'active', pc_name = ?2, membership_doc = ?3
              WHERE agent_pk = ?1",
             params![pk.as_str(), name, serde_json::to_string(doc)?],
         )?;
+        Ok(())
+    }
+
+    // ---- category lists on the computers (5.4.8) ----
+
+    fn change_list_sync(&self, change: impl FnOnce(&mut ListSync)) -> Result<ListSync> {
+        let conn = self.conn();
+        let text = meta(&conn, M_LIST_SYNC)?.unwrap_or_default();
+        // Damaged text only means that the lists are sent again.
+        let old: ListSync = serde_json::from_str(&text).unwrap_or_default();
+        let mut sync = old.clone();
+        change(&mut sync);
+        if sync != old {
+            set_meta(&conn, M_LIST_SYNC, &serde_json::to_string(&sync)?)?;
+        }
+        Ok(sync)
+    }
+
+    /// Also forgets every computer for which `keep` is false.
+    pub fn list_sync(&self, keep: impl Fn(&str) -> bool) -> Result<ListSync> {
+        self.change_list_sync(|sync| sync.retain(|pk, _| keep(pk)))
+    }
+
+    pub fn list_sent(&self, pk: &Pk, name: &str, sha256: &str) -> Result<()> {
+        self.change_list_sync(|sync| {
+            let lists = sync.entry(pk.to_string()).or_default();
+            lists.insert(name.to_owned(), sha256.to_owned());
+        })?;
+        Ok(())
+    }
+
+    /// The computer may be without its files: every list goes there again.
+    pub fn forget_lists(&self, pk: &Pk) -> Result<()> {
+        self.change_list_sync(|sync| drop(sync.remove(pk.as_str())))?;
         Ok(())
     }
 

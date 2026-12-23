@@ -1,9 +1,13 @@
-import type { FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
+import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
 import { Button, Card, errorText, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
+import { BrowserCard } from "../components/BrowserCard";
+import { CategoriesCard } from "../components/CategoriesCard";
+import { Check } from "../components/Check";
 import { CheckedField } from "../components/CheckedField";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { ProgramsCard } from "../components/ProgramsCard";
 import { RuleListEditor } from "../components/RuleListEditor";
 import { SelectField } from "../components/SelectField";
 import { flushDraft, saveSoon } from "../draft";
@@ -135,19 +139,6 @@ function FreezeCard({ freeze, onChange }: {
   );
 }
 
-function Check({ label, on, onChange }: {
-  label: string;
-  on: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <label className="flex items-center gap-2">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      {label}
-    </label>
-  );
-}
-
 function Warning({ text, onRepublish }: { text: string; onRepublish?: () => void }) {
   return (
     <div role="alert" className="flex items-center gap-4 rounded-md bg-warn/10 p-3 text-warn">
@@ -218,6 +209,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   const { rooms, run, notify } = useStore();
   const [draft, setDraft] = useState<api.PolicyDraft>();
   const [status, setStatus] = useState<api.PolicyStatus>();
+  const [options, setOptions] = useState<api.PolicyOptions>();
   const [dirty, setDirty] = useState(false);
   const [copying, setCopying] = useState(false);
   const [working, setWorking] = useState(false);
@@ -232,6 +224,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
       if (api.toAppError(e).code !== "admin_locked") throw e;
     }
   }, [roomId]);
+  const loadOptions = useCallback(async () => setOptions(await api.policyOptions()), []);
   const loadDraft = useCallback(async () => {
     await flushDraft();
     setDraft(await api.policyDraftGet(roomId));
@@ -239,13 +232,14 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   }, [roomId]);
   useEffect(() => {
     void run(loadDraft);
+    void run(loadOptions);
     void loadStatus();
     const timer = setInterval(() => void loadStatus(), REFRESH_MS);
     return () => {
       clearInterval(timer);
       void run(flushDraft);
     };
-  }, [run, loadDraft, loadStatus]);
+  }, [run, loadDraft, loadOptions, loadStatus]);
 
   const change = (next: api.PolicyDraft) => {
     const id = ++changes.current;
@@ -278,7 +272,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     });
   };
 
-  if (draft === undefined || status === undefined) return null;
+  if (draft === undefined || status === undefined || options === undefined) return null;
   const { guard, lesson, logs } = draft;
   const setGuard = (part: Partial<GuardPolicy>) => change({ ...draft, guard: { ...guard, ...part } });
   const setLesson = (part: Partial<LessonPolicy>) =>
@@ -286,6 +280,10 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   const setLogs = (part: Partial<LogsPolicy>) => change({ ...draft, logs: { ...logs, ...part } });
   const setFreeze = (part: Partial<FreezePolicy>) =>
     change({ ...draft, freeze: { ...draft.freeze, ...part } });
+  const setBrowser = (part: Partial<BrowserPolicy>) =>
+    change({ ...draft, browser: { ...draft.browser, ...part } });
+  const setApps = (part: Partial<AppsPolicy>) =>
+    change({ ...draft, apps: { ...draft.apps, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
   const unpublished = dirty || status.unpublished;
   const republish = working ? undefined : () => void publish();
@@ -317,6 +315,11 @@ export function PolicySheet({ roomId }: { roomId: string }) {
           onRepublish={status.has_org_key ? republish : undefined}
         />
       )}
+      {draft.apps.applocker === "off" && (
+        <p role="note" className="rounded-md bg-warn/10 p-3 text-warn">
+          {t("apps.applocker_off")}
+        </p>
+      )}
 
       <Card className="max-w-xl">
         <SelectField
@@ -339,6 +342,20 @@ export function PolicySheet({ roomId }: { roomId: string }) {
           />
         ))}
       </section>
+      <CategoriesCard
+        lists={options.lists}
+        categories={guard.categories}
+        mayOpen={lesson.may_open_categories}
+        onChange={(categories, may_open_categories) =>
+          change({
+            ...draft,
+            guard: { ...guard, categories },
+            lesson: { ...lesson, may_open_categories },
+          })
+        }
+        onImported={() => void run(loadOptions)}
+      />
+      <ProgramsCard apps={draft.apps} applockerOk={options.applocker_ok} onChange={setApps} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title={t("policy.search_section")}>
           <div className="space-y-3">
@@ -375,8 +392,18 @@ export function PolicySheet({ roomId }: { roomId: string }) {
               on={lesson.may_allowlist}
               onChange={(may_allowlist) => setLesson({ may_allowlist })}
             />
+            <Check
+              label={t("policy.may_dev_mode")}
+              on={lesson.may_dev_mode}
+              onChange={(may_dev_mode) => setLesson({ may_dev_mode })}
+            />
           </div>
         </Card>
+        <BrowserCard
+          browser={draft.browser}
+          ready={options.extension_ready}
+          onChange={setBrowser}
+        />
         <Card title={t("policy.logs")}>
           <div className="space-y-3">
             <Check

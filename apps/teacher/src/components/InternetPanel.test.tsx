@@ -1,8 +1,8 @@
 import type { Layer } from "@linor/proto";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ActionResult, BlockedInfo, RoomSnapshot } from "../api";
-import { pc, snapshot } from "../testing";
+import { pc, rights, snapshot } from "../testing";
 import { InternetPanel } from "./InternetPanel";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -67,7 +67,7 @@ test("a wrong site stays in the field", async () => {
 
 test("the policy closes the field and the mode", () => {
   show({
-    rights: { may_allow: "none", may_allowlist: false },
+    rights: rights({ may_allow: "none", may_allowlist: false }),
     blocked: [blocked({})],
   });
   expect(screen.getByLabelText("Saytga ruxsat berish")).toBeDisabled();
@@ -91,7 +91,7 @@ test("refused hosts can be allowed unless the block is hard", async () => {
   show({
     blocked: [blocked({ host: "h.uz", rule: "hard_cat:games" }), blocked({ host: "s.uz" })],
   });
-  expect(screen.getByText("Qat'iy bloklangan toifa: games")).toBeInTheDocument();
+  expect(screen.getByText("Qat'iy bloklangan kategoriya: games")).toBeInTheDocument();
   expect(button("Ruxsat berish: h.uz")).toBeDisabled();
   fireEvent.click(button("Ruxsat berish: s.uz"));
   await called({ t: "add", list: "allow", text: "s.uz" });
@@ -108,4 +108,60 @@ test("templates are applied and deleted", async () => {
   expect(invoke).not.toHaveBeenCalledWith("template_delete", expect.anything());
   fireEvent.click(button("O'chirish"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("template_delete", { templateId: "t1" }));
+});
+
+test("requests of the students", async () => {
+  const request = { agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "a.uz", hard: null };
+  const requests = [request, { ...request, host: "h.uz", hard: "hard" }];
+  const { rerender } = show({ requests });
+  const list = within(screen.getByRole("region", { name: "Ruxsat so'rovlari" }));
+  expect(list.getByRole("heading")).toHaveTextContent("Ruxsat so'rovlari (2)");
+  expect(list.getByText("Qat'iy bloklangan sayt")).toBeInTheDocument();
+  expect(button("Ruxsat berish: PC-01, h.uz")).toBeDisabled();
+  fireEvent.click(button("Ruxsat berish: PC-01, a.uz"));
+  await called({ t: "add", list: "allow", text: "a.uz" });
+
+  const closed = snapshot({ lesson, requests, rights: rights({ may_allow: "none" }) });
+  rerender(<InternetPanel snapshot={closed} act={act} />);
+  expect(button("Ruxsat berish: PC-01, a.uz")).toBeDisabled();
+  expect(list.getByText(/saytlarni ochish mumkin emas/)).toBeInTheDocument();
+  rerender(<InternetPanel snapshot={snapshot({ lesson })} act={act} />);
+  expect(screen.queryByRole("region", { name: "Ruxsat so'rovlari" })).toBeNull();
+});
+
+test("categories are opened and closed", async () => {
+  show({
+    rights: rights({ may_open_categories: ["ai", "games"] }),
+    layer: { layer: layer({ open_categories: ["games"] }), template_id: null },
+  });
+  fireEvent.click(button("ai: Bloklangan"));
+  await called({ t: "category", name: "ai", open: true });
+  fireEvent.click(button("games: Ochiq"));
+  await called({ t: "category", name: "games", open: false });
+});
+
+test("programs of the lesson", async () => {
+  show({
+    programs: ["chrome.exe", "game.exe", "word.exe"],
+    layer: { layer: layer({ block_exe: ["word.exe"] }), template_id: null },
+  });
+  const choice = screen.getByLabelText("Dasturni bloklash");
+  expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["chrome.exe", "game.exe"]);
+  fireEvent.change(choice, { target: { value: "game.exe" } });
+  fireEvent.click(button("Dasturni bloklash"));
+  await called({ t: "exe", name: "game.exe", block: true });
+  fireEvent.click(button("Ro'yxatdan olish: word.exe"));
+  await called({ t: "exe", name: "word.exe", block: false });
+  expect(screen.getByText(/saqlanadigan papkadagi istalgan dastur ishlaydi/)).toBeInTheDocument();
+  fireEvent.click(button("Dasturlash rejimi"));
+  await called({ t: "dev_mode", on: true });
+});
+
+test("the programming mode needs a permission and a lesson", () => {
+  const { rerender } = show({ rights: rights({ may_dev_mode: false }), programs: ["a.exe"] });
+  expect(button("Dasturlash rejimi")).toBeDisabled();
+  expect(screen.getByText(/rejimini yoqish mumkin emas/)).toBeInTheDocument();
+  rerender(<InternetPanel snapshot={snapshot({ programs: ["a.exe"] })} act={act} />);
+  expect(button("Dasturlash rejimi")).toBeDisabled();
+  expect(button("Dasturni bloklash")).toBeDisabled();
 });

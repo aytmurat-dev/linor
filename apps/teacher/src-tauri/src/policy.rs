@@ -6,13 +6,17 @@ use crate::engine::{active_rows, Refusal};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
-use linor_core::consts::{ALPN_ADMIN, MAX_JSON_FRAME, ORG_KEY_FILE, POLICY_MAX_RULES, SERIAL_MAX};
+use crate::lists::ListInfo;
+use linor_core::consts::{
+    ALPN_ADMIN, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
+    POLICY_MAX_RULES, SERIAL_MAX,
+};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
 use linor_core::lists::parse_rules;
 use linor_core::permit::check_stored_admin_signed;
-use linor_core::policy::base::PolicySettings;
-use linor_core::policy::{normalize_rule, BasePolicy, Rule};
+use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings};
+use linor_core::policy::{normalize_rule, valid_exe, BasePolicy, Rule};
 use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
 use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
@@ -43,6 +47,55 @@ pub fn normalize(text: &str) -> Result<String> {
         .map_err(|_| AppError::new("bad_rule"))
 }
 
+/// Draft of a new room. The setting for the extension waits until both stores have it (5.5.7).
+pub fn new_draft() -> PolicySettings {
+    let mut draft = PolicySettings::default();
+    let doh = ("doh".to_owned(), CategoryLevel::Hard);
+    draft.guard.categories.extend([doh]);
+    draft.browser.force_extension = EXTENSION_READY;
+    draft
+}
+
+/// The extension has its identifiers from both stores.
+pub const EXTENSION_READY: bool = !EXT_ID_CHROME.is_empty() && !EXT_ID_EDGE.is_empty();
+
+/// What the sheet needs besides the draft.
+#[derive(Debug, Serialize)]
+pub struct Options {
+    lists: Vec<ListInfo>,
+    extension_ready: bool,
+    applocker_ok: bool,
+}
+
+pub fn options(app: &App) -> Result<Options> {
+    app.admin.check()?;
+    Ok(Options {
+        lists: app.lists.list(),
+        extension_ready: EXTENSION_READY,
+        applocker_ok: APPLOCKER_OK,
+    })
+}
+
+/// Name of a program file as the policy stores it.
+pub fn normalize_exe(text: &str) -> Result<String> {
+    let name = text.trim().to_lowercase();
+    if valid_exe(&name) {
+        Ok(name)
+    } else {
+        Err(AppError::new("bad_exe"))
+    }
+}
+
+/// Full path of a folder with `\\` at its end.
+pub fn normalize_folder(text: &str) -> Result<String> {
+    let path = format!("{}\\", text.trim().trim_end_matches('\\'));
+    let mut settings = PolicySettings::default();
+    settings.apps.allow_paths = vec![path.clone()];
+    let checked = settings.validate();
+    checked.map_err(|_| AppError::new("bad_folder"))?;
+    Ok(path)
+}
+
 fn validate(settings: &PolicySettings) -> Result<()> {
     settings
         .validate()
@@ -52,6 +105,9 @@ fn validate(settings: &PolicySettings) -> Result<()> {
 pub fn set_draft(app: &App, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
     app.admin.key()?;
     validate(draft)?;
+    if !APPLOCKER_OK && draft.apps.applocker != ApplockerMode::Off {
+        return Err(AppError::new("applocker_not_ready"));
+    }
     app.db.set_draft(room_id, draft)
 }
 

@@ -6,6 +6,7 @@ use crate::demo::Demo;
 use crate::engine::Engine;
 use crate::error::Result;
 use crate::keys::load_teacher_key;
+use crate::lists::Lists;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
@@ -27,6 +28,7 @@ pub struct App {
     pub views: Views,
     pub demo: Demo,
     pub traffic: Traffic,
+    pub lists: Lists,
 }
 
 impl App {
@@ -44,6 +46,7 @@ impl App {
             views: Views::default(),
             demo: Demo::default(),
             traffic: Traffic::default(),
+            lists: Lists::open(dir)?,
         })
     }
 

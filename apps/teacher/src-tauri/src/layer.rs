@@ -4,12 +4,13 @@ use crate::app::App;
 use crate::engine::{DesiredState, Link, LinkLayer};
 use crate::error::{AppError, Result};
 use crate::lesson::{each, lock_gate, ActionResult, AllWord, Targets};
+use crate::policy::normalize_exe;
 use crate::templates;
 use linor_core::consts::LAYER_MAX_RULES;
 use linor_core::crypto::Pk;
 use linor_core::policy::base::MayAllow;
 use linor_core::policy::layer::LayerMode;
-use linor_core::policy::{normalize_rule, Effective, Layer, Rule};
+use linor_core::policy::{normalize_rule, valid_category, Effective, Layer, Rule};
 use linor_core::proto::{ErrCode, LayerApplyArgs, LayerApplyData};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
@@ -59,12 +60,33 @@ pub enum LayerChange {
     Add { list: LayerList, text: String },
     Remove { list: LayerList, rule: String },
     Mode { mode: LayerMode },
+    Category { name: String, open: bool },
+    Exe { name: String, block: bool },
+    DevMode { on: bool },
 }
 
 /// The layer after a change. A rule is only in one of the lists: the last choice counts.
 pub fn changed(mut layer: Layer, change: LayerChange) -> Result<Layer> {
     match change {
         LayerChange::Mode { mode } => layer.mode = mode,
+        LayerChange::DevMode { on } => layer.dev_mode = on,
+        LayerChange::Category { name, open } => {
+            layer.open_categories.retain(|n| *n != name);
+            if open {
+                if !valid_category(&name) {
+                    return Err(AppError::new("bad_request"));
+                }
+                layer.open_categories.push(name);
+            }
+        }
+        LayerChange::Exe { name, block } => {
+            layer.block_exe.retain(|n| *n != name);
+            if block {
+                let name = normalize_exe(&name)?;
+                layer.block_exe.retain(|n| *n != name);
+                layer.block_exe.push(name);
+            }
+        }
         LayerChange::Add { list, text } => {
             let bad = || AppError::new("bad_rule");
             let rule = normalize_rule(&text).map_err(|_| bad())?;

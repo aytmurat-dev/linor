@@ -5,6 +5,7 @@ import * as api from "../api";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { Menu, type MenuItem } from "../components/Menu";
 import { InternetPanel } from "../components/InternetPanel";
+import { Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { reportResults, useStore } from "../store";
@@ -248,7 +249,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
           className="w-80 shrink-0 overflow-y-auto border-l border-line bg-white p-4"
         >
           {openedPc ? (
-            <PcPanel key={openedPc.agent_pk} pc={openedPc} onClose={() => setOpened(undefined)} />
+            <>
+              {current && <Requests snapshot={current} act={act} />}
+              <PcPanel key={openedPc.agent_pk} pc={openedPc} onClose={() => setOpened(undefined)} />
+            </>
           ) : (
             current && <InternetPanel snapshot={current} act={act} />
           )}

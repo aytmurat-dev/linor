@@ -3,7 +3,9 @@
 use crate::db::PolicyRow;
 use crate::lesson_tests::{Pc, Room};
 use crate::link::open;
-use crate::policy::{copy_from, publish, published, send_waiting, set_draft, status, PcPolicy};
+use crate::policy::{
+    copy_from, new_draft, publish, published, send_waiting, set_draft, status, PcPolicy,
+};
 use linor_core::consts::{ALPN_ADMIN, SERIAL_FIRST_MAX};
 use linor_core::crypto::KeyPair;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, SignedDoc};
@@ -287,10 +289,7 @@ async fn drafts_are_copied_and_deleted_with_the_room() {
     let room = Room::new().await;
     let app = &room.app;
     let other = crate::rooms::create(app, "B").unwrap();
-    assert_eq!(
-        app.db.policy(other).unwrap().draft,
-        PolicySettings::default()
-    );
+    assert_eq!(app.db.policy(other).unwrap().draft, new_draft());
     set_draft(app, room.room_id, &settings("a.uz")).unwrap();
     copy_from(app, other, room.room_id).unwrap();
     assert_eq!(app.db.policy(other).unwrap().draft, settings("a.uz"));

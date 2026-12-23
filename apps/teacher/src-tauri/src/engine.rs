@@ -9,13 +9,14 @@ use crate::error::{AppError, Result};
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
 use linor_core::consts::{
-    AGENT_OFFLINE_AFTER_MS, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS, LOG_SYNC_INTERVAL_MS,
-    STATUS_POLL_MS,
+    AGENT_OFFLINE_AFTER_MS, APPLOCKER_OK, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS,
+    LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
 use linor_core::freeze::Level;
-use linor_core::policy::base::{FreezePolicy, MayAllow};
-use linor_core::policy::Layer;
+use linor_core::policy::base::{ApplockerMode, CategoryLevel, FreezePolicy, MayAllow};
+use linor_core::policy::decide::CategoryLists;
+use linor_core::policy::{normalize_rule, valid_exe, Engine as Rules, Layer, Rule};
 use linor_core::proto::{
     ActiveApp, BlockedEvent, FreezeGetData, FreezeState, LessonState, LockSetArgs, OverlayEvent,
     StatusData,
@@ -24,8 +25,9 @@ use linor_core::time::now_ms;
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -35,6 +37,8 @@ use uuid::Uuid;
 
 /// Refused hosts kept for the panel (2.8.7).
 const BLOCKED_ROWS: usize = 100;
+/// Requests kept for one computer.
+const REQUESTS_PER_PC: usize = 10;
 /// A status sent before the layer was applied may come after it.
 const STALE_STATUS: Duration = Duration::from_secs(2);
 /// `owner_name` of a computer that installs the updates of Windows (3.8.5).
@@ -104,6 +108,16 @@ pub struct Lesson {
     pub lesson_id: Uuid,
     pub started_ms: i64,
     pub desired: DesiredState,
+    /// Sites that the students ask for, newest first; they end with the lesson.
+    pub requests: VecDeque<Request>,
+}
+
+/// A student asks to open a site (E.5).
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub pk: Pk,
+    pub ts_ms: i64,
+    pub host: String,
 }
 
 /// What is known about the layer of one computer; the answer to the last attempt.
@@ -264,10 +278,23 @@ pub struct Refusal {
 }
 
 /// What a teacher may change in this room, from the published policy (2.8.3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Rights {
     pub may_allow: MayAllow,
     pub may_allowlist: bool,
+    /// Only categories that are blocked now: opening the others changes nothing.
+    pub may_open_categories: Vec<String>,
+    pub may_dev_mode: bool,
+    /// AppLocker restricts the programs here; without it `dev_mode` changes nothing.
+    pub applocker: bool,
+}
+
+/// Parts of the published policy that the room page needs.
+struct RoomRules {
+    room_id: Uuid,
+    serial: u64,
+    /// `None` until a policy is published.
+    policy: Option<(Rights, Rules)>,
 }
 
 #[derive(Default)]
@@ -281,8 +308,7 @@ pub struct State {
     pub refused: HashMap<Pk, Refusal>,
     /// Refused hosts of the selected room, newest first.
     pub blocked: VecDeque<(Pk, BlockedEvent)>,
-    /// Room and serial of the policy from which the rights were read.
-    rights: Option<(Uuid, u64, Option<Rights>)>,
+    rules: Option<RoomRules>,
 }
 
 impl State {
@@ -299,6 +325,39 @@ impl State {
     pub fn owns(&self, pk: &Pk, lesson_id: Uuid) -> bool {
         let claimed = self.links.get(pk).and_then(|l| l.claimed);
         claimed.is_some_and(|(id, _)| id == lesson_id)
+    }
+
+    /// The published policy is read again.
+    pub fn forget_rules(&mut self) {
+        self.rules = None;
+    }
+
+    /// Only for the own lesson: without one there is nothing to allow.
+    pub fn add_request(&mut self, pk: &Pk, host: &str) {
+        let claimed = self.links.get(pk).and_then(|l| l.claimed);
+        let Some(lesson) = self.lesson.as_mut() else {
+            return;
+        };
+        if claimed.is_none_or(|(id, _)| id != lesson.lesson_id) {
+            return;
+        }
+        // The text comes from a student's computer.
+        let Ok(Rule::Domain(host)) = normalize_rule(host) else {
+            return;
+        };
+        let requests = &mut lesson.requests;
+        requests.retain(|r| r.pk != *pk || r.host != host);
+        requests.push_front(Request {
+            pk: pk.clone(),
+            ts_ms: now_ms(),
+            host,
+        });
+        // One computer cannot push out the requests of the others.
+        let mut own = 0;
+        requests.retain(|r| {
+            own += usize::from(r.pk == *pk);
+            r.pk != *pk || own <= REQUESTS_PER_PC
+        });
     }
 
     pub fn add_blocked(&mut self, pk: &Pk, event: BlockedEvent) {
@@ -408,6 +467,16 @@ pub struct BlockedInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RequestInfo {
+    pub agent_pk: Pk,
+    pub ts_ms: i64,
+    pub pc_name: String,
+    pub host: String,
+    /// The rule that a lesson cannot lift.
+    pub hard: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RoomSnapshot {
     pub room_id: Uuid,
     pub lesson: Option<LessonInfo>,
@@ -416,6 +485,9 @@ pub struct RoomSnapshot {
     /// `None` until a policy is published here.
     pub rights: Option<Rights>,
     pub blocked: Vec<BlockedInfo>,
+    pub requests: Vec<RequestInfo>,
+    /// Programs in use now that a lesson may block.
+    pub programs: Vec<String>,
     /// Small pictures are switched on.
     pub thumbs: bool,
     pub demo: Option<DemoInfo>,
@@ -466,17 +538,65 @@ pub fn active_rows(app: &App, room_id: Uuid) -> Result<Vec<AgentRow>> {
 /// Rights of the room. The policy is large, so it is read only after a publication.
 fn rights(app: &App, room_id: Uuid) -> Result<Option<Rights>> {
     let serial = app.db.published_serial(room_id)?;
-    if let Some((room, known, rights)) = app.engine.state().rights {
-        if (room, known) == (room_id, serial) {
-            return Ok(rights);
-        }
+    let known = |rules: &RoomRules| (rules.room_id, rules.serial) == (room_id, serial);
+    if let Some(rules) = app.engine.state().rules.as_ref().filter(|r| known(r)) {
+        return Ok(rules.policy.as_ref().map(|(rights, _)| rights.clone()));
     }
-    let rights = published(app, room_id)?.map(|p| Rights {
-        may_allow: p.settings.lesson.may_allow,
-        may_allowlist: p.settings.lesson.may_allowlist,
+    let policy = published(app, room_id)?.map(|p| {
+        let categories = &p.settings.guard.categories;
+        let of_level = |level| {
+            let all = categories.iter();
+            all.filter_map(move |(name, l)| (*l == level).then_some(name))
+        };
+        // Only the hard lists decide something here.
+        let lists: CategoryLists = of_level(CategoryLevel::Hard)
+            .filter_map(|name| Some((name.clone(), app.lists.category(name)?)))
+            .collect();
+        let lesson = &p.settings.lesson;
+        let rights = Rights {
+            may_allow: lesson.may_allow,
+            may_allowlist: lesson.may_allowlist,
+            may_open_categories: of_level(CategoryLevel::Block)
+                .filter(|name| lesson.may_open_categories.contains(name))
+                .cloned()
+                .collect(),
+            may_dev_mode: lesson.may_dev_mode,
+            applocker: APPLOCKER_OK && p.settings.apps.applocker == ApplockerMode::Enforce,
+        };
+        (rights, Rules::with_categories(&p, None, None, &lists))
     });
-    app.engine.state().rights = Some((room_id, serial, rights));
+    let rights = policy.as_ref().map(|(rights, _)| rights.clone());
+    app.engine.state().rules = Some(RoomRules {
+        room_id,
+        serial,
+        policy,
+    });
     Ok(rights)
+}
+
+/// Requests that are not answered yet.
+fn requests(state: &State, lesson: &Lesson, names: &HashMap<Pk, String>) -> Vec<RequestInfo> {
+    let rules = state.rules.as_ref().and_then(|r| r.policy.as_ref());
+    let layer = lesson.desired.layer.layer();
+    let allowed = |host: &str| {
+        let rule = |r: &Rule| matches!(r, Rule::Domain(d) if d == host);
+        layer.is_some_and(|l| l.allow.iter().any(rule))
+    };
+    let waiting = lesson.requests.iter().filter(|r| !allowed(&r.host));
+    waiting
+        .filter_map(|r| {
+            let reason = rules.and_then(|(_, rules)| rules.decide(&r.host).reason);
+            Some(RequestInfo {
+                agent_pk: r.pk.clone(),
+                ts_ms: r.ts_ms,
+                pc_name: names.get(&r.pk)?.clone(),
+                host: r.host.clone(),
+                hard: reason
+                    .filter(|reason| reason.starts_with("hard"))
+                    .map(Cow::into_owned),
+            })
+        })
+        .collect()
 }
 
 /// State of the selected room; `None` when no room is selected.
@@ -575,6 +695,14 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             })
         })
         .collect();
+    let requests = state.lesson.as_ref().map(|l| requests(&state, l, &names));
+    let programs: BTreeSet<String> = pcs
+        .iter()
+        .filter_map(|p| Some(p.active.as_ref()?.exe.to_lowercase()))
+        .filter(|exe| valid_exe(exe))
+        .collect();
+    let requests = requests.unwrap_or_default();
+    let programs = programs.into_iter().collect();
     Ok(Some(RoomSnapshot {
         room_id,
         lesson,
@@ -582,6 +710,8 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         layer,
         rights,
         blocked,
+        requests,
+        programs,
         thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
         kbps: app.traffic.shown_kbps(),

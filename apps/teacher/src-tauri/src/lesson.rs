@@ -13,6 +13,7 @@ use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -186,6 +187,7 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
             thumbs: true,
             ..DesiredState::default()
         },
+        requests: VecDeque::new(),
     });
     for (pk, _) in taken {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {

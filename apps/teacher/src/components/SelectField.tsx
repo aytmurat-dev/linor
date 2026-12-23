@@ -1,8 +1,9 @@
 import { useId } from "react";
 
-export function SelectField({ label, value, onChange, options }: {
+export function SelectField({ label, value, disabled, onChange, options }: {
   label: string;
   value: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
   options: { value: string; text: string }[];
 }) {
@@ -15,8 +16,9 @@ export function SelectField({ label, value, onChange, options }: {
       <select
         id={id}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-line bg-white px-2 py-1.5"
+        className="w-full rounded-md border border-line bg-white px-2 py-1.5 disabled:bg-ground"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>

@@ -6,6 +6,7 @@ use crate::lesson::{AllWord, Targets};
 use crate::testing::TempDir;
 use crate::{agents, lesson, link, org, rooms};
 use linor_agent::app::{App as AgentApp, Config};
+use linor_agent::net::RelayEndpoints;
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
@@ -143,6 +144,8 @@ impl Pc {
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
             release_pk: release_key().public().to_string(),
+            net: Arc::new(RelayEndpoints),
+            peers: Vec::new(),
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();

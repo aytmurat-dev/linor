@@ -72,6 +72,21 @@ test("a card opens the side panel", async () => {
   expect(screen.getByRole("heading", { name: "Internet" })).toBeInTheDocument();
 });
 
+test("requests stay in sight beside the panel of a computer", async () => {
+  show(mine);
+  const request = { agent_pk: "a2", ts_ms: 0, pc_name: "PC-02", host: "a.uz", hard: null };
+  act(() => {
+    const now = useStore.getState().snapshot!;
+    useStore.setState({ snapshot: { ...now, requests: [request] } });
+  });
+  fireEvent.click(button(/^PC-01/));
+  expect(await screen.findByText("Faol dastur yo'q.")).toBeInTheDocument();
+  fireEvent.click(button("Ruxsat berish: PC-02, a.uz"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("layer_set", { change: { t: "add", list: "allow", text: "a.uz" } }),
+  );
+});
+
 test("power asks first", async () => {
   show(mine);
   fireEvent.contextMenu(button(/PC-01/));

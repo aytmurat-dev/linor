@@ -89,6 +89,21 @@ export interface LayerInfo {
 export interface Rights {
   may_allow: MayAllow;
   may_allowlist: boolean;
+  /** Categories that are blocked now and may be opened. */
+  may_open_categories: string[];
+  may_dev_mode: boolean;
+  /** AppLocker restricts the programs of the room. */
+  applocker: boolean;
+}
+
+/** A student asks to open a site. */
+export interface RequestInfo {
+  agent_pk: string;
+  ts_ms: number;
+  pc_name: string;
+  host: string;
+  /** The rule that a lesson cannot lift. */
+  hard: string | null;
 }
 
 export interface BlockedInfo {
@@ -106,6 +121,9 @@ export interface RoomSnapshot {
   /** Null until a policy is published for the room. */
   rights: Rights | null;
   blocked: BlockedInfo[];
+  requests: RequestInfo[];
+  /** Programs in use now that a lesson may block. */
+  programs: string[];
   /** Small pictures are switched on. */
   thumbs: boolean;
   demo: DemoInfo | null;
@@ -128,7 +146,10 @@ export type LayerList = "allow" | "block";
 export type LayerChange =
   | { t: "add"; list: LayerList; text: string }
   | { t: "remove"; list: LayerList; rule: string }
-  | { t: "mode"; mode: LayerMode };
+  | { t: "mode"; mode: LayerMode }
+  | { t: "category"; name: string; open: boolean }
+  | { t: "exe"; name: string; block: boolean }
+  | { t: "dev_mode"; on: boolean };
 
 export type EventGroup = "sites" | "blocks" | "apps" | "system";
 
@@ -201,6 +222,28 @@ export interface AgentInfo {
 export type PolicyDraft = Omit<BasePolicy, "serial" | "room_id" | "issued_ms">;
 
 export type RuleList = "hard" | "block" | "allow";
+
+/** Domains under one name. */
+export interface ListInfo {
+  name: string;
+  builtin: boolean;
+  domains: number;
+}
+
+export interface ImportedList {
+  name: string;
+  domains: number;
+  bad: number;
+}
+
+/** What the sheet of the policy needs besides the draft. */
+export interface PolicyOptions {
+  lists: ListInfo[];
+  /** Both stores have the browser extension. */
+  extension_ready: boolean;
+  /** The computers apply AppLocker. */
+  applocker_ok: boolean;
+}
 
 export interface Imported {
   rules: string[];
@@ -367,6 +410,11 @@ export const scanRangesSet = (roomId: string, ranges: string[]) =>
 export const scanNow = (roomId: string) => invoke<void>("scan_now", { roomId });
 
 export const ruleNormalize = (text: string) => invoke<string>("rule_normalize", { text });
+export const exeNormalize = (text: string) => invoke<string>("exe_normalize", { text });
+export const folderNormalize = (text: string) => invoke<string>("folder_normalize", { text });
+export const policyOptions = () => invoke<PolicyOptions>("policy_options");
+export const listImport = (path: string, name: string) =>
+  invoke<ImportedList>("list_import", { path, name });
 export const policyDraftGet = (roomId: string) =>
   invoke<PolicyDraft>("policy_draft_get", { roomId });
 export const policyDraftSet = (roomId: string, draft: PolicyDraft) =>

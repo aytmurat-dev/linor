@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyStatus, RoomSnapshot, UpdateStatus } from "./api";
+import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyOptions, PolicyStatus, Rights, RoomSnapshot, UpdateStatus } from "./api";
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",
@@ -23,13 +23,24 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   ...over,
 });
 
+export const rights = (over: Partial<Rights> = {}): Rights => ({
+  may_allow: "soft",
+  may_allowlist: true,
+  may_open_categories: [],
+  may_dev_mode: true,
+  applocker: false,
+  ...over,
+});
+
 export const snapshot = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
   room_id: "r1",
   lesson: null,
   pcs: [],
   layer: null,
-  rights: { may_allow: "soft", may_allowlist: true },
+  rights: rights(),
   blocked: [],
+  requests: [],
+  programs: [],
   thumbs: false,
   demo: null,
   kbps: 0,
@@ -76,6 +87,13 @@ export const draft = (guard: Partial<PolicyDraft["guard"]> = {}): PolicyDraft =>
   browser: { force_extension: true, incognito: false, devtools: false },
   apps: { applocker: "off", allow_paths: [], deny_exe: [], launchers: [] },
   login: { mode: "off", auto_logout_min: 0 },
+});
+
+export const policyOptions = (over: Partial<PolicyOptions> = {}): PolicyOptions => ({
+  lists: [{ name: "games", builtin: true, domains: 40 }],
+  extension_ready: false,
+  applocker_ok: false,
+  ...over,
 });
 
 export const policyStatus = (over: Partial<PolicyStatus> = {}): PolicyStatus => ({

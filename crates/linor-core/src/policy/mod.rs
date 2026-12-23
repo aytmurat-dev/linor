@@ -38,7 +38,7 @@ pub fn valid_category(name: &str) -> bool {
 }
 
 /// `^[a-z0-9._-]{1,64}\.exe$`, and not a program that Windows or Linor needs (5.6.3).
-fn valid_exe(name: &str) -> bool {
+pub fn valid_exe(name: &str) -> bool {
     if name.starts_with("linor-") || PROTECTED_EXE.contains(&name) {
         return false;
     }

@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { PolicyDraft, PolicyStatus } from "../api";
+import type { PolicyDraft, PolicyOptions, PolicyStatus } from "../api";
 import { useStore } from "../store";
-import { draft, policyStatus } from "../testing";
+import { draft, policyOptions, policyStatus } from "../testing";
 import { parseDays, parseNumber, parseUpstream, PolicyTab } from "./PolicyTab";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -14,12 +14,14 @@ const { invoke } = await import("@tauri-apps/api/core");
 
 let saved: PolicyDraft;
 let status: PolicyStatus;
+let options: PolicyOptions;
 let answers: Record<string, (args: Record<string, unknown>) => unknown>;
 
 beforeEach(() => {
   vi.useFakeTimers();
   saved = draft({ block: ["b.uz"] });
   status = policyStatus();
+  options = policyOptions();
   answers = {
     policy_draft_get: () => saved,
     policy_draft_set: ({ draft: next }) => {
@@ -27,6 +29,9 @@ beforeEach(() => {
       status = { ...status, unpublished: true };
     },
     policy_status: () => status,
+    policy_options: () => options,
+    exe_normalize: ({ text }) => (text as string).toLowerCase(),
+    folder_normalize: () => Promise.reject({ code: "bad_folder", params: {} }),
     policy_publish: () => {
       status = { ...status, unpublished: false, published_serial: status.published_serial + 1 };
       return [];
@@ -215,6 +220,121 @@ test("settings of the freezing", async () => {
     crit_pct: 99,
     maintenance: { enabled: true, weekday: 7, hour: 0 },
   });
+});
+
+test("levels of the categories", async () => {
+  saved = draft({ categories: { foreign: "hard" } });
+  await open();
+  const section = within(card(/^Kategoriyalar$/));
+  expect(section.getByRole("row", { name: /^games \(ichki\) 40/ })).toBeVisible();
+  expect(section.getByRole("row", { name: /^foreign Bu ro'yxat ushbu dasturda yo'q/ })).toBeVisible();
+  const mark = section.getByLabelText("O'qituvchi ocha oladi: games");
+  const level = (value: string) =>
+    fireEvent.change(section.getByLabelText("Daraja: games"), { target: { value } });
+  expect(mark).toBeDisabled();
+  level("block");
+  fireEvent.click(mark);
+  expect(mark).toBeChecked();
+  await wait(1_000);
+  expect(saved.guard.categories).toEqual({ foreign: "hard", games: "block" });
+  expect(saved.lesson.may_open_categories).toEqual(["games"]);
+  // A category that a lesson cannot open loses the mark.
+  level("hard");
+  await wait(1_000);
+  expect(saved.lesson.may_open_categories).toEqual([]);
+});
+
+test("importing a list", async () => {
+  answers.list_import = ({ name }) =>
+    name === "games"
+      ? Promise.reject({ code: "list_builtin", params: { name } })
+      : { name, domains: 100_000, bad: 2 };
+  await open();
+  fireEvent.click(button("Ro'yxat import qilish"));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/^Tavsiya etiladigan manbalar/)).toBeInTheDocument();
+  const save = dialog.getByRole("button", { name: "Saqlash" });
+  const name = (value: string) =>
+    fireEvent.change(dialog.getByLabelText("Nomi"), { target: { value } });
+  name("games");
+  expect(save).toBeDisabled();
+  fireEvent.click(dialog.getByRole("button", { name: "Faylni tanlash" }));
+  await wait(0);
+  expect(dialog.getByText("C:\\list.txt")).toBeInTheDocument();
+  fireEvent.click(save);
+  await wait(0);
+  expect(dialog.getByText(/ichki ro'yxat nomi/)).toBeInTheDocument();
+  name("adult");
+  options.lists.push({ name: "adult", builtin: false, domains: 100_000 });
+  fireEvent.click(save);
+  await wait(0);
+  expect(calls("list_import").at(-1)?.[1]).toEqual({ path: "C:\\list.txt", name: "adult" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(useStore.getState().notice?.text).toMatch(/Domenlar: 100000, xato qatorlar: 2/);
+  expect(screen.getByLabelText("Daraja: adult")).toHaveValue("off");
+});
+
+test("settings of the browsers", async () => {
+  await open();
+  const force = () => screen.getByLabelText(/kengaytmasini majburiy/);
+  // An old draft may have it on; after switching it off it stays off.
+  fireEvent.click(force());
+  expect(force()).not.toBeChecked();
+  expect(force()).toBeDisabled();
+  expect(screen.getByText(/do'konlari hali tasdiqlamagan/)).toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText(/^Inkognito/));
+  fireEvent.click(screen.getByLabelText(/^Dasturchi vositalariga/));
+  await wait(1_000);
+  expect(saved.browser).toEqual({ force_extension: false, incognito: true, devtools: true });
+});
+
+test("a published extension can be required", async () => {
+  options = policyOptions({ extension_ready: true });
+  saved = { ...saved, browser: { ...saved.browser, force_extension: false } };
+  await open();
+  expect(screen.queryByText(/do'konlari hali tasdiqlamagan/)).toBeNull();
+  expect(screen.getByLabelText(/kengaytmasini majburiy/)).toBeEnabled();
+});
+
+test("programs", async () => {
+  await open();
+  const section = within(card(/^Dasturlar$/));
+  expect(screen.getByRole("note")).toHaveTextContent("AppLocker o'chiq");
+  expect(section.getByLabelText("AppLocker rejimi")).toBeDisabled();
+  expect(section.getByText(/hali o'quvchi kompyuterlarida sinovdan o'tmagan/)).toBeInTheDocument();
+  expect(section.getByText(/cmd.exe yoki powershell.exe kerak/)).toBeInTheDocument();
+
+  fireEvent.click(section.getByLabelText("Messenjerlar"));
+  const add = async (label: string, value: string) => {
+    const field = section.getByLabelText(label);
+    fireEvent.change(field, { target: { value } });
+    fireEvent.submit(field);
+    await wait(0);
+  };
+  await add("Dastur fayli nomi", "Game.exe");
+  await add("Dastur fayli nomi", "Telegram.exe");
+  expect(section.getByText("Bu nom ro'yxatda bor.")).toBeInTheDocument();
+  await add("Papkaning to'liq manzili", "Apps");
+  expect(section.getByText(/^Papkaning to'liq manzilini kiriting/)).toBeInTheDocument();
+  await wait(1_000);
+  expect(saved.apps.deny_exe).toEqual(["discord.exe", "game.exe", "telegram.exe", "whatsapp.exe"]);
+  // Without one program the set is not complete; a click adds it again.
+  fireEvent.click(section.getByRole("button", { name: "O'chirish: discord.exe" }));
+  expect(section.getByLabelText("Messenjerlar")).not.toBeChecked();
+  fireEvent.click(section.getByLabelText("Messenjerlar"));
+  fireEvent.click(section.getByLabelText("Messenjerlar"));
+  await wait(1_000);
+  expect(saved.apps.deny_exe).toEqual(["game.exe"]);
+});
+
+test("AppLocker is switched on when the computers apply it", async () => {
+  options = policyOptions({ applocker_ok: true });
+  await open();
+  const mode = screen.getByLabelText("AppLocker rejimi");
+  fireEvent.change(mode, { target: { value: "audit" } });
+  expect(screen.queryByRole("note")).toBeNull();
+  await wait(1_000);
+  expect(saved.apps.applocker).toBe("audit");
 });
 
 test("parsers", () => {

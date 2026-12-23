@@ -324,8 +324,10 @@ impl LinkTask {
                         state.add_blocked(&self.pk, event);
                     }
                 }
-                // Shown in Stage 5.6.
-                Ok(AgentEvent::AccessRequest(_)) => {}
+                Ok(AgentEvent::AccessRequest(request)) => {
+                    let mut state = self.app.engine.state();
+                    state.add_request(&self.pk, &request.host);
+                }
                 // An event of a later version.
                 Err(e) => tracing::debug!("unknown event: {e}"),
             }
