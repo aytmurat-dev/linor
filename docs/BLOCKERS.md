@@ -28,3 +28,10 @@
   zaxiralanadi; chop etilgan **ochiq** kalit `crates/linor-core/src/consts.rs`dagi `RELEASE_PK`ga yoziladi.
 - **Ungacha:** kompyuterlar `.lnrpkg` paketlarini rad etadi, yangilash o'rnatuvchi bilan bo'ladi. Kalitli
   versiya har kompyuterga bir marta o'rnatuvchi bilan qo'yiladi.
+
+## B-5. UWF sinovi o'tkazilmagan (Stage 0.6)
+
+- **Amalda:** Stage 3.4–3.8 kodi soxta UWF bilan sinaladi, haqiqiy Windows 11 da tekshirilmaydi.
+- **Kerak:** Windows 11 Enterprise yoki Education VM'da Stage 0.6 (saqlanish, 20 ta qayta yuklash, eritish,
+  registry qiymatini saqlash, xizmat rejimi), keyin 3.4–3.8 ning "Tekshiruv" ro'yxatlari.
+- **Ungacha:** haqiqiy sinf kompyuterlarida muzlatish yoqilmaydi. `uwf_ok` = `no` chiqsa, 3.4–3.8 olib tashlanadi.
