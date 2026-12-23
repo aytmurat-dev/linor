@@ -1,0 +1,82 @@
+/** Rules of the agent: a rule is `<domain>/<path>` in its canonical form (F.3 of the plan). */
+
+export interface RulesMessage {
+  version: number;
+  mode: string;
+  block: string[];
+  allow: string[];
+  lang: string;
+}
+
+export interface Target {
+  host: string;
+  path: string;
+}
+
+/** The host and the path of a web page; `null` for every other address. */
+export function parseTarget(address: string | undefined): Target | null {
+  if (!address || !/^https?:/i.test(address)) return null;
+  try {
+    const url = new URL(address);
+    return { host: url.hostname.replace(/\.$/, ""), path: url.pathname };
+  } catch {
+    return null;
+  }
+}
+
+function plainPath(path: string): string {
+  try {
+    return decodeURIComponent(path).toLowerCase();
+  } catch {
+    return path.toLowerCase();
+  }
+}
+
+export function matchesRule(rule: string, { host, path }: Target): boolean {
+  const slash = rule.indexOf("/");
+  const domain = rule.slice(0, slash);
+  if (slash < 0 || (host !== domain && !host.endsWith(`.${domain}`))) return false;
+  const prefix = plainPath(rule.slice(slash));
+  const page = plainPath(path);
+  return page === prefix || page.startsWith(`${prefix}/`);
+}
+
+/** Pattern of the browser for one rule; it may contain only ASCII characters. */
+export function ruleRegex(rule: string): string {
+  const slash = rule.indexOf("/");
+  const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+  const domain = escape(rule.slice(0, slash));
+  const path = escape(encodeURI(plainPath(rule.slice(slash + 1))));
+  return `^https?://([a-z0-9-]+\\.)*${domain}\\.?(:[0-9]+)?/${path}(/|\\?|#|$)`;
+}
+
+export function blockedPage(host: string, reason: string): string {
+  return `/blocked.html?${new URLSearchParams({ h: host, r: reason })}`;
+}
+
+/** Replaces every dynamic rule of the browser. */
+export async function installRules(block: string[]): Promise<void> {
+  const api = chrome.declarativeNetRequest;
+  const wanted = block.filter((rule) => rule.includes("/")).slice(0, api.MAX_NUMBER_OF_REGEX_RULES);
+  // One pattern that the browser refuses would cancel the whole change. The check of each
+  // navigation still finds the pages of such a rule.
+  const usable = await Promise.all(
+    wanted.map((rule) => api.isRegexSupported({ regex: ruleRegex(rule), isCaseSensitive: false })),
+  );
+  const addRules = wanted
+    .filter((_, i) => usable[i]?.isSupported)
+    .map((rule, i): chrome.declarativeNetRequest.Rule => ({
+      id: i + 1,
+      action: {
+        type: "redirect",
+        redirect: { extensionPath: blockedPage(rule.slice(0, rule.indexOf("/")), "path") },
+      },
+      condition: {
+        regexFilter: ruleRegex(rule),
+        isUrlFilterCaseSensitive: false,
+        resourceTypes: ["main_frame", "sub_frame"],
+      },
+    }));
+  const old = await api.getDynamicRules();
+  await api.updateDynamicRules({ removeRuleIds: old.map((rule) => rule.id), addRules });
+}

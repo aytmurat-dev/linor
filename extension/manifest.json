@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Linor Guard",
+  "description": "Applies the rules of the school computer room to web pages.",
+  "minimum_chrome_version": "116",
+  "permissions": ["declarativeNetRequest", "nativeMessaging", "tabs", "webNavigation", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "sw.js" },
+  "web_accessible_resources": [{ "resources": ["blocked.html"], "matches": ["<all_urls>"] }]
+}

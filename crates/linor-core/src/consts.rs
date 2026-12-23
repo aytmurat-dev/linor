@@ -19,6 +19,11 @@ pub const NMH_EXE: &str = "linor-nmh.exe";
 pub const NMH_HOST: &str = "uz.linor.guard";
 pub const SETUP_EXE: &str = "linor-student-setup.exe";
 pub const EXTENSION_NAME: &str = "Linor Guard";
+/// Identifiers that the stores give; empty: not published yet (B-6).
+pub const EXT_ID_CHROME: &str = "";
+pub const EXT_ID_EDGE: &str = "";
+/// Identifier of `build:dev`; it follows from the key in `extension/scripts/build.mjs`.
+pub const EXT_ID_DEV: &str = "chbkjfhmjhanneloicelnbehpffmbgef";
 pub const RELAY_NAME: &str = "Linor Relay";
 pub const TASK_WATCHDOG: &str = "LinorWatchdog";
 pub const TASK_MAINTENANCE: &str = "LinorMaintenance";

@@ -1,0 +1,21 @@
+{
+  "name": "linor-guard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:dev": "node scripts/build.mjs dev",
+    "build:store": "node scripts/build.mjs store",
+    "zip": "node scripts/build.mjs zip",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "@types/node": "^26.1.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
+    "vitest": "^5.1.2"
+  }
+}

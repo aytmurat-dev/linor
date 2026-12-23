@@ -37,3 +37,12 @@
 - **Ungacha:** haqiqiy sinf kompyuterlarida muzlatish yoqilmaydi. `uwf_ok` = `no` chiqsa, 3.4–3.8 olib tashlanadi.
 - **Taxminiy qiymatlar:** `consts.rs`dagi `UWF_BOOT_FIX` va `UWF_REGISTRY_COMMIT`, `linor-win::uwf`dagi CIM xususiyat
   nomlari va `get-exclusions` chiqishining ko'rinishi.
+
+## B-6. Kengaytma do'konlarga yuborilmagan (Stage 5.1 ning 6-pointi)
+
+- **Sabab:** Chrome Web Store (bir martalik to'lov) va Edge Add-ons akkauntlarini faqat odam ochadi.
+- **Kerak:** `docs/extension-privacy.md` ochiq manzilga joylanadi ("Aloqa" qatoriga haqiqiy manzil yoziladi);
+  `pnpm --filter linor-guard zip` bergan `dist/extension/linor-guard-<versiya>.zip` ikkala do'konga "unlisted" qilib
+  yuboriladi; berilgan identifikatorlar `consts.rs`dagi `EXT_ID_CHROME` va `EXT_ID_EDGE`ga yoziladi.
+- **Ungacha:** identifikatorlar bo'sh, `browser.force_extension` kengaytmani o'rnatmaydi; domen bloki DNS orqali
+  ishlaydi, yo'l qoidalari esa faqat qo'lda yuklangan `build:dev` bilan.

@@ -116,6 +116,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 4.4.2, 4.5.4–5 | kadrlar oqimdan oqimga yoziladi, `DemoCache` | agent va UI'da `TileStore` + har qabul qiluvchiga `TileSender` | sekin tarmoq yoki UI pipe'ni to'xtatmaydi; UI qayta ulansa to'liq kadr shu yerdan chiqadi |
 | 4.5.7 | 30 soniya jimlikda UI oynani yopadi | agent ham shu muddatda namoyishni to'xtatadi | klaviatura cheklovini faqat agent oladi |
 | 4.2.2 | `frame`, `same`, `nouser` | rasm olib bo'lmasa (masalan `Ctrl+Alt+Del`) hodisa yuborilmaydi | kartochka 10 soniyadan keyin o'zi xiralashadi, eski rasm yangi bo'lib ko'rinmaydi |
+| Phase 5 kirish sharti | Phase 4 dars sinovi o'tgan | foydalanuvchi qarori bilan sinovdan oldin boshlandi | B-3 |
+| 5.1.3 | `zip` | arxivni `extension/scripts/zip.mjs` yozadi | B.7 da JavaScript zip kutubxonasi yo'q |
+| 5.1.3 | manifest `key` | ochiq kalit; uning maxfiy yarmi saqlanmagan | identifikator uchun ochiq kalit yetadi, dev yig'ma imzolanmaydi |
+| 5.3.3 | `...<domen>/<yo'l>...` | domendan keyin ixtiyoriy `.` va `:port` | aks holda `youtube.com./shorts` qoidani chetlab o'tardi; ASCII bo'lmagan yo'l foizli yozuvga o'tkaziladi |
+| 5.3.2 | hamma yo'l qoidasi qo'shiladi | brauzer qabul qilmagan naqsh tashlab ketiladi (sahifa baribir `check` bilan ushlanadi) | bitta yaroqsiz naqsh butun almashtirishni bekor qiladi |
+| 5.3.6 | tugma har doim `blocked.requested`ga almashadi | agent bilan aloqa bo'lmasa `blocked.offline` chiqadi | yuborilmagan so'rov yuborildi deb ko'rsatilmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
