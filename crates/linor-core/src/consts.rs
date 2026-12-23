@@ -256,3 +256,49 @@ pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTT
 // 1.5.13 policy value that removes "Lock" from Windows
 pub const REG_POLICY_SYSTEM: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
 pub const REG_DISABLE_LOCK: &str = "DisableLockWorkstation";
+
+// 3.4–3.8 freezing
+/// Folder of the students that survives a restart of a frozen computer.
+pub const LINOR_DATA_DIR: &str = r"C:\LinorData";
+pub const LINOR_DATA_SDDL: &str =
+    "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";
+/// Results of Stage 0.6, which has not been carried out yet: assumed values.
+/// `none`, `bootstatuspolicy` or `bootstat_exclusion`.
+pub const UWF_BOOT_FIX: &str = "none";
+pub const UWF_REGISTRY_COMMIT: bool = true;
+pub const BOOTSTAT_FILE: &str = r"C:\Windows\bootstat.dat";
+pub const DEFENDER_DIRS: &[&str] = &[
+    r"C:\Program Files\Windows Defender",
+    r"C:\ProgramData\Microsoft\Windows Defender",
+];
+pub const DEFENDER_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows Defender";
+pub const DEFENDER_UPDATE_EXE: &str = r"C:\Program Files\Windows Defender\MpCmdRun.exe";
+pub const DEFENDER_FIRST_MS: i64 = 600_000;
+pub const DEFENDER_EVERY_MS: u64 = 86_400_000;
+pub const REG_POWER: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+pub const REG_HIBERBOOT: &str = "HiberbootEnabled";
+pub const REG_WINDOWS_UPDATE: &str = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
+pub const REG_NO_AUTO_UPDATE: &str = "NoAutoUpdate";
+pub const REG_STORE: &str = r"SOFTWARE\Policies\Microsoft\WindowsStore";
+pub const REG_STORE_DOWNLOAD: &str = "AutoDownload";
+pub const FROZEN_PROFILE_FILE: &str = "frozen_profile.json";
+/// Keys in `counters.json`.
+pub const COUNTER_THAW_BOOTS: &str = "thaw_boots_left";
+pub const COUNTER_MAINT_STATE: &str = "maint_state";
+pub const COUNTER_MAINT_STARTED: &str = "maint_started_ms";
+pub const MAINT_IDLE: &str = "idle";
+pub const MAINT_SERVICING: &str = "servicing";
+/// File in `tmp`: the weekly task asks for the maintenance window.
+pub const MAINT_REQUEST_FILE: &str = "maintenance.request";
+pub const MAINT_LATE_MS: i64 = 6 * 3_600_000;
+pub const THAW_BOOTS_MAX: u32 = 10;
+/// A start time that differs by more is another start of Windows.
+pub const BOOT_TOLERANCE_MS: i64 = 60_000;
+pub const FREEZE_REBOOT_S: u32 = 30;
+pub const OVERLAY_REBOOT_S: u32 = 120;
+pub const MAINT_REBOOT_S: u32 = 60;
+pub const FREEZE_TICK_MS: u64 = 30_000;
+pub const OVERLAY_CHECK_MS: u64 = 120_000;
+pub const DISK_CHECK_MS: u64 = 300_000;
+pub const DISK_LOW_MB: u64 = 5 * 1024;
+pub const DISK_LOW_END_MB: u64 = 6 * 1024;

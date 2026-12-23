@@ -7,11 +7,17 @@ pub mod service;
 
 use crate::platform::Platform;
 use anyhow::{Context, Result};
-use linor_core::consts::{KF_FOCUS, REG_KEY, REG_LAUNCHER_VERSION};
+use linor_core::consts::{
+    DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR, LINOR_DATA_SDDL, REG_KEY, REG_LAUNCHER_VERSION,
+    TMP_DIR,
+};
 use linor_core::dnscfg::Adapter;
+use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::updaters::{Change, Updaters};
+use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{fs, kf, netcfg, registry, session};
+use linor_win::{fs, kf, netcfg, registry, session, sysinfo, updaters, uwf};
 use std::path::Path;
 use std::time::Duration;
 
@@ -66,6 +72,54 @@ impl Platform for WindowsPlatform {
             Err(e) => tracing::error!("{REG_LAUNCHER_VERSION}: {e}"),
         }
         "0.0.0".into()
+    }
+
+    fn uptime_ms(&self) -> i64 {
+        i64::try_from(sysinfo::uptime_ms()).unwrap_or(i64::MAX)
+    }
+
+    fn memory(&self) -> Result<u64> {
+        Ok(sysinfo::total_memory()?)
+    }
+
+    fn uwf_status(&self) -> Result<UwfStatus> {
+        Ok(uwf::status()?)
+    }
+
+    fn uwf(&self, cmd: &UwfCmd) -> Result<()> {
+        Ok(uwf::run(cmd)?)
+    }
+
+    fn prepare_shared_dir(&self) -> Result<()> {
+        Ok(fs::ensure_root_dir(
+            Path::new(LINOR_DATA_DIR),
+            LINOR_DATA_SDDL,
+        )?)
+    }
+
+    fn prepare_freeze(&self, folder_name: &str) -> Result<()> {
+        uwf::prepare_windows()?;
+        let tmp = data_dir().join(TMP_DIR);
+        // Only a convenience: the folder works without it.
+        if let Err(e) = uwf::desktop_shortcut(Path::new(LINOR_DATA_DIR), folder_name, &tmp) {
+            tracing::error!("shortcut: {e}");
+        }
+        Ok(())
+    }
+
+    fn updaters(&self) -> Result<Updaters> {
+        Ok(updaters::read()?)
+    }
+
+    fn change_updater(&self, change: &Change) -> Result<()> {
+        Ok(updaters::change(change)?)
+    }
+
+    fn update_defender(&self) -> Result<()> {
+        let limit = Duration::from_secs(1800);
+        run_hidden(Path::new(DEFENDER_UPDATE_EXE), &["-SignatureUpdate"], limit)?
+            .check("MpCmdRun.exe")?;
+        Ok(())
     }
 
     fn set_focus_keys(&self, on: bool) -> Result<()> {

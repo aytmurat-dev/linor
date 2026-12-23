@@ -32,6 +32,8 @@
 ## B-5. UWF sinovi o'tkazilmagan (Stage 0.6)
 
 - **Amalda:** Stage 3.4–3.8 kodi soxta UWF bilan sinaladi, haqiqiy Windows 11 da tekshirilmaydi.
-- **Kerak:** Windows 11 Enterprise yoki Education VM'da Stage 0.6 (saqlanish, 20 ta qayta yuklash, eritish,
+- **Kerak:** Windows 11 Enterprise yoki Education VM'da Stage 0.6 (`scripts/uwf-spike.ps1`; saqlanish, 20 ta qayta yuklash, eritish,
   registry qiymatini saqlash, xizmat rejimi), keyin 3.4–3.8 ning "Tekshiruv" ro'yxatlari.
 - **Ungacha:** haqiqiy sinf kompyuterlarida muzlatish yoqilmaydi. `uwf_ok` = `no` chiqsa, 3.4–3.8 olib tashlanadi.
+- **Taxminiy qiymatlar:** `consts.rs`dagi `UWF_BOOT_FIX` va `UWF_REGISTRY_COMMIT`, `linor-win::uwf`dagi CIM xususiyat
+  nomlari va `get-exclusions` chiqishining ko'rinishi.

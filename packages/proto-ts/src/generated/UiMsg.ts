@@ -2,4 +2,4 @@
 import type { TrayState } from "./TrayState";
 import type { UiConfig } from "./UiConfig";
 
-export type UiMsg = { "t": "ready", session_id: number, } | { "t": "config" } & UiConfig | { "t": "tray", state: TrayState, } | { "t": "msg", text: string, duration_s: number, } | { "t": "Unknown" };
+export type UiMsg = { "t": "ready", session_id: number, } | { "t": "config" } & UiConfig | { "t": "tray", state: TrayState, } | { "t": "msg", text: string, duration_s: number, } | { "t": "notice", code: string, params: { [key in string]: string }, } | { "t": "Unknown" };

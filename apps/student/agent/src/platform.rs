@@ -2,7 +2,9 @@
 
 use anyhow::Result;
 use linor_core::dnscfg::Adapter;
+use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::updaters::{Change, Updaters};
 use std::path::Path;
 
 /// Calls may block; the agent runs them outside the async workers.
@@ -21,6 +23,20 @@ pub trait Platform: Send + Sync + 'static {
     fn free_space(&self, dir: &Path) -> Result<u64>;
     /// Version of the installed launcher; an unknown one is older than any other.
     fn launcher_version(&self) -> String;
+    /// Milliseconds since the start of Windows.
+    fn uptime_ms(&self) -> i64;
+    /// Installed memory in bytes.
+    fn memory(&self) -> Result<u64>;
+    fn uwf_status(&self) -> Result<UwfStatus>;
+    fn uwf(&self, cmd: &UwfCmd) -> Result<()>;
+    /// Makes sure that the folder of the students exists and has its rights.
+    fn prepare_shared_dir(&self) -> Result<()>;
+    /// Settings of Windows and the shortcut to the folder of the students.
+    fn prepare_freeze(&self, folder_name: &str) -> Result<()>;
+    fn updaters(&self) -> Result<Updaters>;
+    fn change_updater(&self, change: &Change) -> Result<()>;
+    /// Downloads new virus definitions; may take minutes.
+    fn update_defender(&self) -> Result<()>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

@@ -1,10 +1,13 @@
 //! Messages of the RPC protocol (E.3–E.5), discovery (E.2) and local pipes (E.7).
 
+use crate::consts::THAW_BOOTS_MAX;
 use crate::crypto::Pk;
 use crate::doc::SignedDoc;
+use crate::policy::base::OverlayType;
 use crate::policy::{Action, Effective, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -135,22 +138,58 @@ pub struct GuardStatus {
     pub lesson_active: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FreezeState {
+    Frozen,
+    Thawed,
+    #[default]
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct FreezeStatus {
-    pub current: String,
-    pub next: String,
+    pub current: FreezeState,
+    pub next: FreezeState,
     pub thaw_boots_left: u32,
 }
 
-impl Default for FreezeStatus {
-    fn default() -> Self {
-        Self {
-            current: "unavailable".into(),
-            next: "unavailable".into(),
-            thaw_boots_left: 0,
-        }
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OverlayUse {
+    pub r#type: OverlayType,
+    #[ts(type = "number")]
+    pub max_mb: u64,
+    #[ts(type = "number")]
+    pub used_mb: u64,
+}
+
+/// Reply of `freeze.get`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FreezeGetData {
+    pub current: FreezeState,
+    pub next: FreezeState,
+    pub thaw_boots_left: u32,
+    pub overlay: OverlayUse,
+    #[ts(type = "number")]
+    pub disk_free_mb: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum FreezeMode {
+    Frozen,
+    Thawed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct FreezeSetArgs {
+    pub mode: FreezeMode,
+    /// Starts of Windows without protection; 0: until the next `frozen`.
+    #[serde(default)]
+    pub thaw_boots: u32,
+    #[serde(default)]
+    pub reboot: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -403,12 +442,23 @@ pub struct BlockedEvent {
     pub rule: String,
 }
 
+/// `level`: `warning`, `critical` or `disk_low`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OverlayEvent {
+    #[ts(type = "number")]
+    pub used_mb: u64,
+    #[ts(type = "number")]
+    pub max_mb: u64,
+    pub level: String,
+}
+
 /// Frames of `events.sub`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "ev", content = "data", rename_all = "snake_case")]
 pub enum AgentEvent {
     Status(Box<StatusData>),
     Blocked(BlockedEvent),
+    Overlay(OverlayEvent),
 }
 
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.
@@ -423,6 +473,15 @@ impl LockSetArgs {
     pub fn check(&self) -> ArgCheck {
         if self.text.chars().count() > LOCK_TEXT_MAX {
             return Err("text is too long");
+        }
+        Ok(())
+    }
+}
+
+impl FreezeSetArgs {
+    pub fn check(&self) -> ArgCheck {
+        if self.thaw_boots > THAW_BOOTS_MAX {
+            return Err("thaw_boots");
         }
         Ok(())
     }
@@ -550,6 +609,13 @@ pub enum UiMsg {
     Tray { state: TrayState },
     #[serde(rename = "msg")]
     Msg { text: String, duration_s: u32 },
+    /// Text `notice.<code>`; `seconds` in `params` is a countdown.
+    #[serde(rename = "notice")]
+    Notice {
+        code: String,
+        #[serde(default)]
+        params: BTreeMap<String, String>,
+    },
     #[serde(other)]
     Unknown,
 }

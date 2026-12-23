@@ -5,15 +5,14 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{events, layer, policy, templates};
+use crate::{events, freeze, layer, policy, templates};
 use linor_core::consts::MEMBERSHIP_FILE;
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
 use linor_core::permit::check_admin_signed;
 use linor_core::proto::{
-    valid_pc_name, AgentRenameArgs, ErrCode, FreezeStatus, GuardStatus, HelloData, LessonClaimArgs,
-    LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
-    StatusData, UiMsg,
+    valid_pc_name, AgentRenameArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs, LessonIdArgs,
+    LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs, StatusData, UiMsg,
 };
 use linor_core::state::atomic_write;
 use serde::de::DeserializeOwned;
@@ -120,6 +119,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "membership.put" => membership_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
         "policy.put" => policy::policy_put(app, args).await,
+        "freeze.get" => freeze::get(app).await,
+        "freeze.set" => freeze::set(app, ctx, args).await,
         "policy.get" => data(&policy::policy_get(app)),
         "revocations.put" => policy::revocations_put(app, args).await,
         "revocations.get" => data(&policy::revocations_get(app, parse(args)?)),
@@ -128,6 +129,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
 }
 
 pub fn hello_data(app: &App) -> HelloData {
+    let freeze: &[&str] = if app.can_freeze() { &["freeze"] } else { &[] };
+    let caps = CAPS.iter().chain(freeze);
     let mut inner = app.inner();
     HelloData {
         agent_pk: app.agent_pk(),
@@ -137,7 +140,7 @@ pub fn hello_data(app: &App) -> HelloData {
         room_id: app.room.as_ref().map(|r| r.room_id),
         time_ms: app.clock.now_ms(),
         lesson: app.lesson_state(&mut inner),
-        caps: CAPS.iter().map(|c| (*c).to_owned()).collect(),
+        caps: caps.map(|c| (*c).to_owned()).collect(),
     }
 }
 
@@ -157,7 +160,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
             base_serial: app.guard.serial().unwrap_or(0),
             lesson_active: app.guard.layer().is_some(),
         },
-        freeze: FreezeStatus::default(),
+        freeze: app.freeze_status(),
         student: None,
         active: app.active_app(),
         revocations_serial: app.revoked().serial,
@@ -186,6 +189,11 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: LessonClaimArgs = parse(args)?;
     let admin = ctx.roles.contains(&Role::Admin);
     let mut inner = app.inner();
+    if app.in_maintenance() {
+        let mut err = CmdError::new(ErrCode::Busy, "Windows installs its updates");
+        err.extra.insert("owner_name".into(), "maintenance".into());
+        return Err(err);
+    }
     let current = app.current_lesson(&mut inner).cloned();
     match decide_claim(current.as_ref(), &ctx.peer_pk, args.force, admin) {
         Claim::New => app.start_lesson(&mut inner, args.lesson_id, &ctx.peer_pk, &ctx.holder_name),

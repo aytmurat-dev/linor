@@ -1,15 +1,17 @@
 //! The commands. Every step prints one line unless `--quiet` is given.
 
 use crate::check::{edition_ok, feature_enabled, is_newer, windows_ok};
-use crate::fail::{text, Fail, OrFail, Result, BAD_WINDOWS, FOREIGN_DIR, NEED_ADMIN, OTHER};
+use crate::fail::{
+    text, Fail, OrFail, Result, BAD_WINDOWS, FOREIGN_DIR, FROZEN, NEED_ADMIN, OTHER,
+};
 use crate::room::{self, RoomFile};
 use crate::{payload, Cmd, InstallArgs};
 use linor_core::consts::{
     AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
     FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PREVIOUS_FILE, PRODUCT,
     REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION,
-    REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_WATCHDOG,
-    UPSTREAM_DNS_FILE,
+    REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE,
+    TASK_WATCHDOG, UPSTREAM_DNS_FILE,
 };
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
@@ -22,7 +24,7 @@ use linor_win::paths::{
 };
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
-use linor_win::{browsers, firewall, kf, registry, service, tasks};
+use linor_win::{browsers, firewall, kf, registry, service, tasks, uwf};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -468,6 +470,11 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
         return continue_from_temp(&own, keep_data);
     }
 
+    // The removal would come back with the next start of Windows.
+    if uwf::status().is_ok_and(|s| s.current_enabled || s.next_enabled) {
+        return Err(Fail::new(FROZEN, "setup.frozen", &[]));
+    }
+
     // Without its programs an installed service would only fail, so nothing else is removed
     // before the service is gone.
     say("setup.step_stop", &[]);
@@ -493,6 +500,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     let dns_restored = dns.is_ok();
     step("DNS", dns);
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
+    step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
     step("encrypted DNS", browsers::forbid_encrypted_dns(false));
     let rules = [FW_LAN, FW_DISCOVERY, FW_NET, FW_BLOCK_DOT, FW_BLOCK_DNS];
     step("firewall", firewall::remove_rules(&rules));

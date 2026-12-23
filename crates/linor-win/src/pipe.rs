@@ -47,6 +47,11 @@ impl SecurityDescriptor {
     }
 
     /// Valid while `self` lives.
+    pub(crate) fn raw(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
+    }
+
+    /// Valid while `self` lives.
     pub(crate) fn attributes(&self) -> SECURITY_ATTRIBUTES {
         SECURITY_ATTRIBUTES {
             nLength: u32::try_from(size_of::<SECURITY_ATTRIBUTES>()).unwrap_or(0),

@@ -73,7 +73,7 @@ impl Pipes {
             |app, msg| {
                 if let UiMsg::Ready { session_id } = msg {
                     tracing::info!(session_id, "student UI is ready");
-                    app.resend_ui_state();
+                    app.ui_ready(session_id);
                 }
             },
             |_| {},

@@ -1,8 +1,8 @@
 //! Scheduled tasks.
 
-use crate::error::Result;
+use crate::error::{Result, WinError};
 use crate::proc::{run_hidden, system_exe, CmdOutput};
-use linor_core::consts::{TASK_WATCHDOG, WATCHDOG_INTERVAL_MIN};
+use linor_core::consts::{TASK_MAINTENANCE, TASK_WATCHDOG, WATCHDOG_INTERVAL_MIN};
 use std::path::Path;
 use std::time::Duration;
 
@@ -31,6 +31,34 @@ pub fn ensure_watchdog(launcher: &Path) -> Result<()> {
         "SYSTEM",
         "/TR",
         &format!("\"{}\" watchdog", launcher.display()),
+        "/F",
+    ])?
+    .check("schtasks.exe")?;
+    Ok(())
+}
+
+/// Creates or changes the weekly task that starts `<launcher> maintenance` as SYSTEM.
+/// `weekday`: 1 (Monday) to 7 (Sunday).
+pub fn set_maintenance(launcher: &Path, weekday: u8, hour: u8) -> Result<()> {
+    const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+    let day = usize::from(weekday)
+        .checked_sub(1)
+        .and_then(|i| DAYS.get(i));
+    let day = day.ok_or_else(|| WinError::Other(format!("weekday {weekday}")))?;
+    schtasks(&[
+        "/Create",
+        "/TN",
+        TASK_MAINTENANCE,
+        "/SC",
+        "WEEKLY",
+        "/D",
+        day,
+        "/ST",
+        &format!("{hour:02}:00"),
+        "/RU",
+        "SYSTEM",
+        "/TR",
+        &format!("\"{}\" maintenance", launcher.display()),
         "/F",
     ])?
     .check("schtasks.exe")?;

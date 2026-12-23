@@ -350,6 +350,22 @@ Start-Service LinorAgent
 $t = Wait-For { Test-Proxied } 40
 Check "the proxy is used again ($t s)" { $null -ne $t }
 
+# ---- freezing: Windows Server has no UWF, so only the parts around it ----
+$freeze = Call 'freeze.get' '{}' 'admin'
+Write-Host $freeze
+Check 'freeze.get without UWF' { $freeze -match '"current":\s*"unavailable"' -and $freeze -match '"disk_free_mb":\s*[1-9]' }
+$rules = @((Get-Acl 'C:\LinorData').Access | Where-Object { $_.IdentityReference.Value -eq 'BUILTIN\Users' })
+Check 'the folder of the students belongs to the administrators' {
+    (Get-Acl 'C:\LinorData').Owner -eq 'BUILTIN\Administrators' -and $rules.Count -eq 2
+}
+Check 'a student can use the folder' { (As-Student "Set-Content 'C:\LinorData\a.txt' x; Get-Content 'C:\LinorData\a.txt'") -match 'x' }
+Check 'a student cannot delete or rename the folder' {
+    (As-Student "Rename-Item 'C:\LinorData' 'X' -ErrorAction Stop") -match '^ERROR' -and (Test-Path 'C:\LinorData\a.txt')
+}
+Run $launcher @('maintenance') | Write-Host
+$t = Wait-For { -not (Test-Path "$data\tmp\maintenance.request") -and (& $logs) -match 'no maintenance' } 60
+Check "a computer that is not frozen refuses maintenance ($t s)" { $null -ne $t }
+
 # ---- rollback: a version whose agent ends at once gives way to the previous one ----
 $good = (Get-Content "$data\current.txt" -Raw).Trim()
 Stop-Service LinorAgent

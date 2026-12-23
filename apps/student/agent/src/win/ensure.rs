@@ -1,10 +1,12 @@
 //! Settings of Windows that the agent keeps in place (1.5.13).
 
 use crate::app::App;
+use crate::platform::Platform;
+use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
-    ENSURE_STATE_INTERVAL_MS, KF_STATIC, LAUNCHER_EXE, REG_DISABLE_LOCK, REG_POLICY_SYSTEM,
-    TASK_WATCHDOG,
+    ENSURE_STATE_INTERVAL_MS, KF_STATIC, LAUNCHER_EXE, LINOR_DATA_DIR, REG_DISABLE_LOCK,
+    REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
 };
 use linor_win::paths::install_dir;
 use linor_win::{browsers, firewall, registry, tasks};
@@ -38,15 +40,50 @@ pub fn ensure_state(has_policy: bool) {
     }
 }
 
+/// The folder of the students exists also on a computer that is never frozen (3.5.1).
+fn shared_dir() {
+    if let Err(e) = WindowsPlatform.prepare_shared_dir() {
+        tracing::error!("{LINOR_DATA_DIR}: {e:#}");
+    }
+}
+
+/// Weekday and hour of the maintenance window.
+type Window = Option<(u8, u8)>;
+
+/// A frozen computer forgets its task with every restart, so the first call always sets it.
+fn ensure_maintenance(window: Window) -> Result<()> {
+    match window {
+        Some((weekday, hour)) => {
+            tasks::set_maintenance(&install_dir().join(LAUNCHER_EXE), weekday, hour)?;
+        }
+        None => tasks::delete(TASK_MAINTENANCE)?,
+    }
+    Ok(())
+}
+
 /// Repeats the steps every ten minutes and after every accepted policy.
 pub async fn ensure_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_millis(ENSURE_STATE_INTERVAL_MS));
+    let _ = tokio::task::spawn_blocking(shared_dir).await;
+    let mut task: Option<Window> = None;
     loop {
         tokio::select! {
             _ = every.tick() => {}
             () = app.ensure.notified() => {}
         }
-        let has_policy = app.guard.policy().is_some();
+        let policy = app.guard.policy();
+        let has_policy = policy.is_some();
+        let window = policy.and_then(|p| {
+            let window = &p.base.settings.freeze.maintenance;
+            window.enabled.then_some((window.weekday, window.hour))
+        });
+        if task != Some(window) {
+            match tokio::task::spawn_blocking(move || ensure_maintenance(window)).await {
+                Ok(Ok(())) => task = Some(window),
+                Ok(Err(e)) => tracing::error!("{TASK_MAINTENANCE}: {e:#}"),
+                Err(e) => tracing::error!("{TASK_MAINTENANCE}: {e}"),
+            }
+        }
         let _ = tokio::task::spawn_blocking(move || ensure_state(has_policy)).await;
     }
 }

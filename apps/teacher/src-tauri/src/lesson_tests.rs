@@ -14,8 +14,10 @@ use linor_core::consts::{
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
+use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction};
 use linor_core::time::now_ms;
+use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
@@ -41,6 +43,33 @@ struct FakePlatform(Mutex<Vec<PowerAction>>);
 impl Platform for FakePlatform {
     fn free_space(&self, _dir: &Path) -> anyhow::Result<u64> {
         Ok(1 << 40)
+    }
+    fn uptime_ms(&self) -> i64 {
+        1000
+    }
+    fn memory(&self) -> anyhow::Result<u64> {
+        Ok(8 << 30)
+    }
+    fn uwf_status(&self) -> anyhow::Result<UwfStatus> {
+        Ok(UwfStatus::off())
+    }
+    fn uwf(&self, _cmd: &UwfCmd) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn prepare_shared_dir(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn prepare_freeze(&self, _folder_name: &str) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn updaters(&self) -> anyhow::Result<Updaters> {
+        Ok(Updaters::default())
+    }
+    fn change_updater(&self, _change: &Change) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn update_defender(&self) -> anyhow::Result<()> {
+        Ok(())
     }
     fn launcher_version(&self) -> String {
         "0.1.0".into()

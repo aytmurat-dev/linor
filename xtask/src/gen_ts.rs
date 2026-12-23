@@ -65,6 +65,12 @@ pub fn run(root: &Path) -> Result<()> {
         proto::LogPullArgs,
         proto::LogPullData,
         proto::AgentEvent,
+        proto::FreezeGetData,
+        proto::FreezeMode,
+        proto::FreezeSetArgs,
+        proto::FreezeState,
+        proto::OverlayEvent,
+        proto::OverlayUse,
         policy::BasePolicy,
         policy::Layer,
     );

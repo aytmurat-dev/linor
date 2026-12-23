@@ -304,6 +304,7 @@ impl LinkTask {
             };
             match serde_json::from_value(value) {
                 Ok(AgentEvent::Status(status)) => self.status(*status),
+                Ok(AgentEvent::Overlay(_)) => {}
                 Ok(AgentEvent::Blocked(event)) => {
                     let mut state = self.app.engine.state();
                     let link = state.links.get(&self.pk);

@@ -1,6 +1,7 @@
 //! Start order of the agent (1.3.10) and its Windows tasks.
 
 use crate::app::{App, Config, VERSION};
+use crate::freeze::is_servicing_session;
 use crate::run::Agent;
 use crate::state;
 use crate::update::report_version;
@@ -78,11 +79,13 @@ async fn serve(app: Arc<App>) -> Result<()> {
     let children = Arc::new(Children::new(dir, &pipes.helper_name, &pipes.ui_name));
     let expected = children.clone();
     let check: Check = Arc::new(move |role, pid| expected.is_expected(role, pid));
-    let tasks = [
+    let mut tasks = vec![
         tokio::spawn(pipes.serve(app.clone(), check)),
-        tokio::spawn(supervise(children.clone())),
         tokio::spawn(ensure_loop(app.clone())),
     ];
+    if !is_servicing_session(&app).await {
+        tasks.push(tokio::spawn(supervise(children.clone())));
+    }
     Agent::run(app).await;
     for task in tasks {
         task.abort();

@@ -1,7 +1,7 @@
 //! Keyboard Filter: predefined key combinations, changed through WMI.
 
 use crate::error::{Result, WinError};
-use crate::proc::{ps_quote, run_powershell};
+use crate::proc::{ps_quote, run_json, run_powershell};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -20,8 +20,7 @@ pub struct PredefinedKey {
 /// All predefined combinations. Fails when the Windows feature is off.
 pub fn list() -> Result<Vec<PredefinedKey>> {
     let script = format!("ConvertTo-Json -Compress @({QUERY} | Select-Object Id, Enabled)");
-    let out = run_powershell(&script, TIMEOUT)?;
-    serde_json::from_str(out.stdout.trim()).map_err(|e| WinError::Other(format!("WEKF: {e}")))
+    run_json(&script, TIMEOUT)
 }
 
 fn set_script(ids: &[&str], enabled: bool) -> String {

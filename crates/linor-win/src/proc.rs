@@ -3,6 +3,7 @@
 use crate::error::{Result, WinError};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use serde::de::DeserializeOwned;
 use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -116,6 +117,13 @@ pub fn run_powershell(script: &str, timeout: Duration) -> Result<CmdOutput> {
     .check("powershell.exe")
 }
 
+/// Runs a script that prints one JSON value (`ConvertTo-Json -Compress`).
+pub fn run_json<T: DeserializeOwned>(script: &str, timeout: Duration) -> Result<T> {
+    let out = run_powershell(script, timeout)?;
+    serde_json::from_str(out.stdout.trim())
+        .map_err(|e| WinError::Other(format!("PowerShell output: {e}")))
+}
+
 /// Quotes a value as a PowerShell single-quoted string.
 pub fn ps_quote(value: &str) -> String {
     // PowerShell also treats the typographic quotes as string delimiters.
@@ -158,6 +166,9 @@ mod tests {
         assert!(run("Get-Item C:\\linor-missing -ErrorAction SilentlyContinue").is_ok());
         assert!(run("Get-Item C:\\linor-missing").is_err());
         assert!(run("throw 'x'").is_err());
+        let json = |script| run_json::<Vec<u32>>(script, Duration::from_secs(60));
+        assert_eq!(json("ConvertTo-Json -Compress @(5)").unwrap(), [5]);
+        assert!(json("'x'").is_err());
     }
 
     #[test]

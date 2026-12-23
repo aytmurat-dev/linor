@@ -3,6 +3,7 @@
 use crate::activity::Activity;
 use crate::dns::Dns;
 use crate::events::Event;
+use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
@@ -132,6 +133,7 @@ pub struct App {
     /// Held while the stored templates change.
     pub templates: Mutex<()>,
     pub update: Update,
+    pub freeze: Freeze,
     inner: Mutex<Inner>,
 }
 
@@ -180,6 +182,7 @@ impl App {
             streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),
             templates: Mutex::new(()),
             update: Update::default(),
+            freeze: Freeze::default(),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,

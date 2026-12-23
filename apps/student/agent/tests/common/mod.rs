@@ -6,14 +6,16 @@ use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, BIN_DIR, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR,
-    TEMPLATES_DIR, TMP_DIR, UPDATES_DIR,
+    AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, BIN_DIR, COUNTERS_FILE, MEMBERSHIP_FILE, ROOM_FILE,
+    STATE_DIR, TEMPLATES_DIR, TMP_DIR, UPDATES_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
+use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
 use linor_core::time::{now_ms, FakeClock};
+use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
@@ -21,7 +23,7 @@ use linor_store::Db;
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -39,6 +41,12 @@ pub struct FakePlatform {
     pub adapters: Mutex<Vec<Adapter>>,
     /// How many of the next key changes fail.
     pub key_failures: AtomicU32,
+    pub uptime: AtomicI64,
+    /// `None`: the state cannot be read.
+    pub uwf: Mutex<Option<UwfStatus>>,
+    pub uwf_cmds: Mutex<Vec<UwfCmd>>,
+    pub prepared: AtomicU32,
+    pub updaters: Mutex<Updaters>,
 }
 
 impl Default for FakePlatform {
@@ -50,6 +58,11 @@ impl Default for FakePlatform {
             flushes: AtomicU32::default(),
             adapters: Mutex::default(),
             key_failures: AtomicU32::default(),
+            uptime: AtomicI64::new(1000),
+            uwf: Mutex::new(Some(UwfStatus::off())),
+            uwf_cmds: Mutex::default(),
+            prepared: AtomicU32::default(),
+            updaters: Mutex::default(),
         }
     }
 }
@@ -81,6 +94,46 @@ impl Platform for FakePlatform {
     }
     fn launcher_version(&self) -> String {
         "0.1.0".into()
+    }
+    fn uptime_ms(&self) -> i64 {
+        self.uptime.load(Ordering::SeqCst)
+    }
+    fn memory(&self) -> anyhow::Result<u64> {
+        Ok(8 << 30)
+    }
+    fn uwf_status(&self) -> anyhow::Result<UwfStatus> {
+        let status = self.uwf.lock().unwrap().clone();
+        status.ok_or_else(|| anyhow::anyhow!("test failure"))
+    }
+    fn uwf(&self, cmd: &UwfCmd) -> anyhow::Result<()> {
+        self.uwf_cmds.lock().unwrap().push(cmd.clone());
+        let mut uwf = self.uwf.lock().unwrap();
+        let uwf = uwf.as_mut().unwrap();
+        match cmd {
+            UwfCmd::FilterEnable => uwf.next_enabled = true,
+            UwfCmd::FilterDisable => uwf.next_enabled = false,
+            UwfCmd::ProtectVolume => uwf.volume_next = true,
+            _ => {}
+        }
+        Ok(())
+    }
+    fn prepare_shared_dir(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn prepare_freeze(&self, folder_name: &str) -> anyhow::Result<()> {
+        assert!(!folder_name.is_empty() && !folder_name.contains("freeze."));
+        self.prepared.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+    fn updaters(&self) -> anyhow::Result<Updaters> {
+        Ok(self.updaters.lock().unwrap().clone())
+    }
+    fn change_updater(&self, change: &Change) -> anyhow::Result<()> {
+        self.updaters.lock().unwrap().apply(change);
+        Ok(())
+    }
+    fn update_defender(&self) -> anyhow::Result<()> {
+        Ok(())
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);
@@ -115,6 +168,16 @@ pub struct TestAgent {
 impl TestAgent {
     /// `member`: start in the `active` state instead of `pending`.
     pub async fn start(member: bool, lesson_ttl_ms: u64) -> Self {
+        Self::start_on(member, lesson_ttl_ms, FakePlatform::default(), json!({})).await
+    }
+
+    /// `counters`: content of `counters.json`.
+    pub async fn start_on(
+        member: bool,
+        lesson_ttl_ms: u64,
+        platform: FakePlatform,
+        counters: Value,
+    ) -> Self {
         let dir = std::env::temp_dir().join(format!("linor-agent-it-{}", Uuid::new_v4()));
         std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
         std::fs::create_dir_all(dir.join(TMP_DIR)).unwrap();
@@ -147,7 +210,8 @@ impl TestAgent {
         }
         let loaded = load(&dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
-        let platform = Arc::new(FakePlatform::default());
+        std::fs::write(state_file(&dir, COUNTERS_FILE), counters.to_string()).unwrap();
+        let platform = Arc::new(platform);
         let cfg = Config {
             data_dir: dir.clone(),
             lan_addr: LOOPBACK,

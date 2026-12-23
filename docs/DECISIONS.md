@@ -96,6 +96,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 3.3.6 | qaytarilgan paket | `meta.update_rolled_back`da versiya va kompyuterlar saqlanadi; boshqa versiya yuklanguncha "Hammasiga" va avto-tarqatish yopiq | ilova qayta ochilganda nosoz paket tarqalib ketmaydi |
 | 3.3 | "Dars tugashini kutmoqda" | paket qabul qilingach yangi versiya ko'ringuncha shu holat; o'chib-yongan va eski versiyada qolgan kompyuter yana "Eskirgan" | agent javobi darhol almashish bilan kutishni ajratmaydi; kutayotgan paket faqat agent xotirasida |
 | 3.3 | — | `audit`da har kompyuterga bitta `update_push` (paket qabul qilinganda) | takroriy urinishlar jurnalni to'ldirmasin |
+| 3.4.2 | xususiyat nomlari `docs/spikes/uwf-cim.json`dan; namunalar `linor-win/tests/fixtures/`da | nomlar Microsoft hujjatidagi `UWF_*` sinflaridan; namuna `linor-core::freeze` testida | Stage 0.6 o'tkazilmagan (B-5); shu testlar Linux'da ham ishlaydi |
+| 3.4.3–4 | alohida funksiyalar va `Uwf` trait'i | bitta `UwfCmd` turi; `Platform` trait'ining `uwf_status` va `uwf` funksiyalari | agentda OS chaqiruvlari bitta trait ortida; testda chaqiruvlar ketma-ketligi ko'rinadi |
+| 3.5.1 | istisno qo'shish | takror qo'shish xato qaytarsa, `get-exclusions` ro'yxatidan tekshiriladi; `DATA_DIR` va `C:\LinorData` istisnosi bo'lmasa muzlatish yoqilmaydi, Defender istisnosi xatosi faqat logga yoziladi | istisnosiz agent holati va o'quvchi ishlari har yuklashda yo'qoladi; Defender o'rnida boshqa antivirus bo'lishi mumkin |
+| 3.5.1 | yorliqni `WScript.Shell` yaratadi | `DATA_DIR\tmp`da lotin nom bilan yaratilib, keyin ko'chiriladi | `WScript.Shell` tizim kod sahifasida yo'q harfli nomni yoza olmaydi |
+| 3.5.5 | holat o'qilgach hisoblanadi | UWF holati o'qilmasa yuklash hisoblanmaydi va 30 soniyadan keyin qayta uriniladi | xato bitta eritilgan yuklashni yo'qotmasin |
+| 3.6.4 | 120 soniyalik sanoq | xabar matnida soniya soni bor, jonli sanoq yo'q | `power` xabari ham shunday ishlaydi (1.6) |
+| 3.8.3–5 | dars xizmat sessiyasida rad etiladi | so'rov qabul qilingan paytdan boshlab | qayta yuklanishgacha qolgan 60 soniyada dars boshlanmasin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

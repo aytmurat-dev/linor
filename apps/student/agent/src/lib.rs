@@ -8,6 +8,7 @@ pub mod commands;
 pub mod conn;
 pub mod dns;
 pub mod events;
+pub mod freeze;
 pub mod layer;
 pub mod lesson;
 pub mod ops;

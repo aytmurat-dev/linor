@@ -7,6 +7,7 @@ pub const NEED_ADMIN: u8 = 2;
 pub const BAD_WINDOWS: u8 = 3;
 pub const ROOM_CONFLICT: u8 = 4;
 pub const NO_PAYLOAD: u8 = 5;
+pub const FROZEN: u8 = 6;
 pub const FOREIGN_DIR: u8 = 8;
 pub const OTHER: u8 = 10;
 

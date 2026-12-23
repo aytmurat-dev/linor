@@ -7,6 +7,7 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().map(OsString::from).unwrap_or_default();
@@ -36,6 +37,9 @@ pub fn read_json_opt<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 
 /// Changes one field of a JSON object file. A missing or damaged file starts empty.
 pub fn set_json_field(path: &Path, key: &str, value: Value) -> Result<()> {
+    // Two threads must not read the same old content.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let mut map: Map<String, Value> = read_json_opt(path).ok().flatten().unwrap_or_default();
     if map.get(key) != Some(&value) {
         map.insert(key.to_owned(), value);

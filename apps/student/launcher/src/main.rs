@@ -26,6 +26,8 @@ enum Cmd {
     Service,
     /// Start a stopped service and open the internet when the agent is dead (scheduled task).
     Watchdog,
+    /// Ask the agent for the maintenance window (scheduled task).
+    Maintenance,
     /// Register the service.
     InstallService,
     /// Stop and delete the service.
@@ -49,6 +51,12 @@ fn run(cmd: &Cmd) -> Result<()> {
     match cmd {
         Cmd::Service => service::run()?,
         Cmd::Watchdog => watchdog::run()?,
+        Cmd::Maintenance => {
+            let file = linor_win::paths::data_dir()
+                .join(linor_core::consts::TMP_DIR)
+                .join(linor_core::consts::MAINT_REQUEST_FILE);
+            std::fs::write(file, "")?;
+        }
         Cmd::InstallService => linor_win::service::install(&std::env::current_exe()?)?,
         Cmd::RemoveService => linor_win::service::remove(std::time::Duration::from_secs(20))?,
         Cmd::Version => {}

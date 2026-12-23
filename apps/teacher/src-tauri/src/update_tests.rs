@@ -268,6 +268,11 @@ async fn four_uploads_at_a_time() {
     let percents = async {
         let mut seen = Vec::new();
         loop {
+            // Discovery repeats this in the application; a slow computer needs longer than
+            // the time after which a silent one counts as offline.
+            for pc in &pcs[1..] {
+                room.see(pc);
+            }
             let pcs = status(app).unwrap().pcs;
             seen.extend(pcs.iter().map(|p| p.percent));
             if !pcs.iter().any(|p| p.state == PcState::Sending) {

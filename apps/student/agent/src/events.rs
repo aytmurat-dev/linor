@@ -7,7 +7,9 @@ use crate::ops::Via;
 use linor_core::consts::{
     LOG_PULL_MAX, LOG_PULL_NET_MAX, MAX_JSON_FRAME, STATUS_DEBOUNCE_MS, STATUS_EVERY_MS,
 };
-use linor_core::proto::{AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData};
+use linor_core::proto::{
+    AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData, OverlayEvent,
+};
 use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
 use linor_net::rpc::reply_ok;
@@ -25,6 +27,7 @@ pub enum Event {
     /// Something that `status` shows is different now.
     Changed,
     Blocked(BlockedEvent),
+    Overlay(OverlayEvent),
 }
 
 impl App {
@@ -75,6 +78,9 @@ pub async fn stream(
             event = events.recv() => match event {
                 Ok(Event::Blocked(blocked)) => {
                     write_json(send, &AgentEvent::Blocked(blocked)).await?;
+                }
+                Ok(Event::Overlay(overlay)) => {
+                    write_json(send, &AgentEvent::Overlay(overlay)).await?;
                 }
                 // A slow reader lost some events; the state is what matters.
                 Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {
