@@ -15,6 +15,9 @@ mod events;
 mod freeze;
 #[cfg(test)]
 mod freeze_tests;
+mod internet;
+#[cfg(test)]
+mod internet_tests;
 mod journal;
 mod keys;
 mod layer;
@@ -40,6 +43,7 @@ mod scan;
 mod screens;
 #[cfg(test)]
 mod screens_tests;
+mod share;
 mod templates;
 #[cfg(test)]
 mod testing;
@@ -47,6 +51,7 @@ mod update;
 #[cfg(test)]
 mod update_tests;
 mod view;
+mod way;
 
 use anyhow::Context;
 use app::App;
@@ -83,6 +88,9 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     let handle = tauri_app.handle().clone();
     tauri::async_runtime::spawn(events::run(handle, app.clone()));
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
+    tauri::async_runtime::spawn(internet::keep_loop(app.clone()));
+    tauri::async_runtime::spawn(internet::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(share::share_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
     tauri::async_runtime::spawn(lists::sync_loop(app.clone()));
@@ -172,6 +180,11 @@ fn main() -> anyhow::Result<()> {
             commands::report_export,
             commands::freeze_status,
             commands::freeze_set,
+            commands::internet_info,
+            commands::internet_check,
+            commands::internet_save,
+            commands::internet_set,
+            commands::thumbs_visible,
             commands::update_load_package,
             commands::update_status,
             commands::update_push,

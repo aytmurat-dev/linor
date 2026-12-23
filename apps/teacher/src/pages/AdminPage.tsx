@@ -5,12 +5,13 @@ import { BackupButton } from "../components/BackupButton";
 import { flushDraft } from "../draft";
 import { useStore } from "../store";
 import { FreezeTab } from "./FreezeTab";
+import { InternetTab } from "./InternetTab";
 import { PcsTab } from "./PcsTab";
 import { PolicyTab } from "./PolicyTab";
 import { RoomsTab } from "./RoomsTab";
 import { UpdateTab } from "./UpdateTab";
 
-const TABS = ["rooms", "pcs", "policy", "freeze", "update", "backup"] as const;
+const TABS = ["rooms", "pcs", "policy", "freeze", "internet", "update", "backup"] as const;
 
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
@@ -61,6 +62,7 @@ export function AdminPage() {
         {tab === "pcs" && <PcsTab />}
         {tab === "policy" && <PolicyTab />}
         {tab === "freeze" && <FreezeTab />}
+        {tab === "internet" && <InternetTab />}
         {tab === "update" && <UpdateTab />}
         {tab === "backup" && <BackupTab />}
       </div>

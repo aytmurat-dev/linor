@@ -203,7 +203,7 @@ pub fn import(app: &App, path: &Path, name: &str) -> Result<ImportedList> {
 // ---- delivery ----
 
 /// One cycle: online computers whose room uses a list that they do not have. A computer that
-/// was installed again is forgotten when it is approved (`Db::forget_lists`).
+/// was installed again is forgotten when it is approved (`Db::forget_sync`).
 pub async fn sync(app: &App) -> Result<()> {
     let mut agents = app.db.agents()?;
     agents.retain(|a| a.state == ACTIVE);

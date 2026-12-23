@@ -46,6 +46,8 @@ export interface Settings {
   my_name: string;
   /** Limit of the demonstration in Mbit/s; null is the usual one. */
   demo_mbps: number | null;
+  /** The same for all pictures over the internet. */
+  net_mbps: number | null;
 }
 
 export interface LessonInfo {
@@ -64,6 +66,8 @@ export interface PcInfo {
   state: string;
   online: boolean;
   connected: boolean;
+  /** Network of the connection. */
+  path: "lan" | "net" | null;
   user: string | null;
   active: ActiveApp | null;
   layer_error: string | null;
@@ -129,6 +133,8 @@ export interface RoomSnapshot {
   demo: DemoInfo | null;
   /** Speed of all pictures. */
   kbps: number;
+  /** The relay of the room answers; null while the internet is off here. */
+  relay: boolean | null;
 }
 
 export interface DemoInfo {
@@ -140,7 +146,19 @@ export interface DemoInfo {
   kbps: number;
 }
 
-export type Preset = "fast" | "sharp";
+export type Preset = "economy" | "fast" | "sharp";
+
+export interface InternetInfo {
+  relay_url: string;
+  rooms: {
+    room_id: string;
+    name: string;
+    on: boolean;
+    total: number;
+    /** Computers that have the newest document of the room. */
+    synced: number;
+  }[];
+}
 
 export type LayerList = "allow" | "block";
 export type LayerChange =
@@ -341,8 +359,19 @@ export const roomDelete = (roomId: string) => invoke<void>("room_delete", { room
 export const roomExport = (roomId: string, path: string) =>
   invoke<void>("room_export", { roomId, path });
 export const settingsGet = () => invoke<Settings>("settings_get");
-export const settingsSet = ({ lang, my_name, demo_mbps }: Settings) =>
-  invoke<void>("settings_set", { lang, myName: my_name, demoMbps: demo_mbps });
+export const settingsSet = ({ lang, my_name, demo_mbps, net_mbps }: Settings) =>
+  invoke<void>("settings_set", {
+    lang,
+    myName: my_name,
+    demoMbps: demo_mbps,
+    netMbps: net_mbps,
+  });
+
+export const internetInfo = () => invoke<InternetInfo>("internet_info");
+export const internetCheck = (url: string) => invoke<void>("internet_check", { url });
+export const internetSave = (url: string) => invoke<void>("internet_save", { url });
+export const internetSet = (roomId: string, on: boolean) =>
+  invoke<void>("internet_set", { roomId, on });
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
@@ -371,6 +400,8 @@ export const thumbsOpen = (put: (agentPk: string, jpeg: Uint8Array<ArrayBuffer>)
   return invoke<void>("thumbs_open", { channel });
 };
 export const thumbsSet = (on: boolean) => invoke<void>("thumbs_set", { on });
+/** Computers whose cards are on the screen now. */
+export const thumbsVisible = (agentPks: string[]) => invoke<void>("thumbs_visible", { agentPks });
 export const viewWindow = (agentPk: string) => invoke<void>("view_window", { agentPk });
 /** Resolves when the stream is open. `onEnd` gets an error code. */
 export const viewOpen = (

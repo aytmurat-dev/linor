@@ -70,6 +70,7 @@ export function PcCard({ pc, selected, picture = false, onClick, onOpen, onMenu 
       type="button"
       aria-pressed={selected}
       data-state={state}
+      data-pk={pc.agent_pk}
       onClick={onClick}
       onDoubleClick={onOpen}
       onContextMenu={onMenu}
@@ -101,8 +102,11 @@ export function PcCard({ pc, selected, picture = false, onClick, onOpen, onMenu 
           <span className="font-medium">{pc.active.exe}</span> {pc.active.title}
         </span>
       )}
-      <span className="mt-auto w-full truncate pt-2 text-xs text-muted">
-        {pc.connected && (pc.user ?? t("pc.no_user"))}
+      <span className="mt-auto flex w-full items-baseline justify-between gap-2 pt-2 text-xs text-muted">
+        <span className="truncate">{pc.connected && (pc.user ?? t("pc.no_user"))}</span>
+        {pc.path && (
+          <span className={pc.path === "net" ? "font-medium text-warn" : ""}>{t(`net.path_${pc.path}`)}</span>
+        )}
       </span>
     </button>
   );

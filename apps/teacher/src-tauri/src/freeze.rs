@@ -38,7 +38,8 @@ pub async fn status(app: &App, room_id: Uuid) -> Result<Vec<PcFreeze>> {
     let args = &json!({});
     let answers = join_all(rows.iter().map(|row| async {
         let online = app.engine.address(&row.agent_pk).is_ok();
-        let answer = if online {
+        let answer = if online || app.engine.over_internet(&row.agent_pk) {
+            // Without the local network this only gives the reason.
             Some(admin_ask(app, &row.agent_pk, "freeze.get", args, GET_WAIT).await)
         } else {
             None

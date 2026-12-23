@@ -2,10 +2,11 @@
 //! Pictures stay in memory only (4.2.10).
 
 use crate::app::App;
-use crate::db::M_DEMO_MBPS;
+use crate::db::{M_DEMO_MBPS, M_NET_MBPS};
 use crate::engine::active_rows;
 use crate::error::{AppError, Result};
-use crate::pace;
+use crate::pace::{self, NET_MBPS};
+use crate::way::Path;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use linor_core::consts::{
     CHANNEL_BASE64, THUMB_DEFAULT_INTERVAL_MS, THUMB_MANY, THUMB_SLOW_INTERVAL_MS,
@@ -15,7 +16,7 @@ use linor_core::proto::{ThumbArgs, ThumbEvent};
 use linor_net::frame::{read_bin, read_json};
 use linor_net::rpc::RpcClient;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
@@ -23,6 +24,11 @@ use tokio::time::MissedTickBehavior;
 
 const MAX_W: u32 = 320;
 const QUALITY: u8 = 60;
+/// Smaller pictures over the internet (6.5.1).
+const NET_MAX_W: u32 = 240;
+const NET_QUALITY: u8 = 45;
+/// A card that is out of sight for this time gets no pictures over the internet (6.5.2).
+const HIDDEN: Duration = Duration::from_secs(5);
 /// Without news for this time the card fades (4.2.8).
 const OLD: Duration = Duration::from_secs(10);
 /// Pause after a stream that could not be opened or was lost.
@@ -38,6 +44,9 @@ struct State {
     /// Last news of every screen, or the time of the first question.
     news: HashMap<Pk, Instant>,
     page: Option<Channel>,
+    /// Cards on the page; the time is there since a card went out of sight. `None` until the
+    /// page has told it.
+    cards: Option<HashMap<Pk, Option<Instant>>>,
 }
 
 impl State {
@@ -106,6 +115,38 @@ impl Screens {
         }
     }
 
+    /// The card is out of sight: silence says nothing, and the last picture stays.
+    fn rest(&self, pk: &Pk) {
+        lock(&self.0).news.remove(pk);
+    }
+
+    /// Computers whose cards are on the screen now.
+    pub fn set_visible(&self, visible: &[Pk]) {
+        let mut state = lock(&self.0);
+        let mut cards = state.cards.take().unwrap_or_default();
+        for since in cards.values_mut() {
+            since.get_or_insert_with(Instant::now);
+        }
+        cards.extend(visible.iter().map(|pk| (pk.clone(), None)));
+        state.cards = Some(cards);
+    }
+
+    /// Forgets the cards that are out of sight for long. True when there were such.
+    fn hide_old(&self, limit: Duration) -> bool {
+        let mut state = lock(&self.0);
+        let Some(cards) = &mut state.cards else {
+            return false;
+        };
+        let before = cards.len();
+        cards.retain(|_, since| since.is_none_or(|at| at.elapsed() < limit));
+        cards.len() != before
+    }
+
+    fn in_sight(&self, pk: &Pk) -> bool {
+        let state = lock(&self.0);
+        state.cards.as_ref().is_none_or(|c| c.contains_key(pk))
+    }
+
     /// Pictures are wanted and there was no news for too long.
     pub fn is_old(&self, pk: &Pk) -> bool {
         let state = lock(&self.0);
@@ -114,6 +155,10 @@ impl Screens {
 }
 
 fn wanted(app: &App, pk: &Pk) -> bool {
+    in_lesson(app, pk) && (app.screens.in_sight(pk) || !app.engine.over_internet(pk))
+}
+
+fn in_lesson(app: &App, pk: &Pk) -> bool {
     let state = app.engine.state();
     let lesson = state.lesson.as_ref().filter(|l| l.desired.thumbs);
     lesson.is_some_and(|l| state.owns(pk, l.lesson_id))
@@ -127,7 +172,18 @@ fn interval_ms(computers: usize) -> u64 {
     }
 }
 
-fn thumb_args(app: &App) -> ThumbArgs {
+fn net_args(interval_ms: u64) -> ThumbArgs {
+    ThumbArgs {
+        interval_ms: interval_ms.try_into().unwrap_or(u32::MAX),
+        max_w: NET_MAX_W,
+        quality: NET_QUALITY,
+    }
+}
+
+fn thumb_args(app: &App, pk: &Pk) -> ThumbArgs {
+    if app.engine.over_internet(pk) {
+        return net_args(lock(&app.net_pace).interval_ms());
+    }
     let room = app.engine.state().selected;
     let rows = room.and_then(|room| active_rows(app, room).ok());
     let interval_ms = interval_ms(rows.map_or(0, |r| r.len()));
@@ -138,9 +194,8 @@ fn thumb_args(app: &App) -> ThumbArgs {
     }
 }
 
-async fn pictures(app: &App, pk: &Pk, rpc: &RpcClient) -> anyhow::Result<()> {
+async fn pictures(app: &App, pk: &Pk, rpc: &RpcClient, args: ThumbArgs) -> anyhow::Result<()> {
     app.screens.asked(pk);
-    let args = thumb_args(app);
     let (_, _send, mut recv) = rpc.open_stream::<Value>("screen.thumb", &args).await?;
     loop {
         match read_json(&mut recv).await? {
@@ -162,15 +217,27 @@ async fn pictures(app: &App, pk: &Pk, rpc: &RpcClient) -> anyhow::Result<()> {
 pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
     loop {
         app.engine.until(|| wanted(&app, &pk)).await;
+        let args = thumb_args(&app, &pk);
+        let interval = u64::from(args.interval_ms);
+        // Another interval over the internet needs a new stream.
+        let other =
+            || app.engine.over_internet(&pk) && lock(&app.net_pace).interval_ms() != interval;
         tokio::select! {
-            result = pictures(&app, &pk, &rpc) => {
+            result = pictures(&app, &pk, &rpc, args) => {
                 if let Err(e) = result {
                     tracing::debug!(agent = %pk, "small pictures: {e}");
                 }
                 tokio::time::sleep(RETRY).await;
             }
             // Dropping the stream ends it on the other side.
-            () = app.engine.until(|| !wanted(&app, &pk)) => app.screens.forget(&pk),
+            () = app.engine.until(|| !wanted(&app, &pk)) => {
+                if in_lesson(&app, &pk) {
+                    app.screens.rest(&pk);
+                } else {
+                    app.screens.forget(&pk);
+                }
+            }
+            () = app.engine.until(other) => {}
         }
     }
 }
@@ -198,6 +265,13 @@ pub enum Stream {
     Demo,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Speeds {
+    demo: u64,
+    /// Received over the internet.
+    from_net: u64,
+}
+
 /// Bytes of every picture stream since the last second.
 #[derive(Default)]
 pub struct Traffic {
@@ -211,21 +285,26 @@ impl Traffic {
         *lock(&self.bytes).entry((stream, pk.clone())).or_default() += bytes;
     }
 
-    /// Bits per second of all streams and of the demonstration.
-    fn take(&self, passed: Duration) -> (u64, u64) {
+    /// Bits per second. `net`: computers on the internet.
+    fn take(&self, passed: Duration, net: &HashSet<Pk>) -> Speeds {
         let bytes = std::mem::take(&mut *lock(&self.bytes));
         let millis = u64::try_from(passed.as_millis()).unwrap_or(u64::MAX).max(1);
         let speed = |bytes: usize| bytes as u64 * 8000 / millis;
-        let (mut all, mut demo) = (0, 0);
+        let (mut all, mut demo, mut from_net) = (0, 0, 0);
         for ((stream, pk), bytes) in bytes {
             tracing::trace!(agent = %pk, ?stream, bits = speed(bytes), "speed");
             all += bytes;
             if stream == Stream::Demo {
                 demo += bytes;
+            } else if net.contains(&pk) {
+                from_net += bytes;
             }
         }
         *lock(&self.total) = speed(all);
-        (speed(all), speed(demo))
+        Speeds {
+            demo: speed(demo),
+            from_net: speed(from_net),
+        }
     }
 
     /// Rounded, so that the page does not change without a reason.
@@ -241,16 +320,35 @@ pub async fn speed_loop(app: Arc<App>) {
     let mut last = Instant::now();
     loop {
         every.tick().await;
-        let (_, demo) = app.traffic.take(last.elapsed());
+        let net: HashSet<Pk> = {
+            let state = app.engine.state();
+            let links = state.links.iter().filter(|(_, l)| l.path() == Path::Net);
+            links.map(|(pk, _)| pk.clone()).collect()
+        };
+        let speeds = app.traffic.take(last.elapsed(), &net);
         last = Instant::now();
-        app.demo.second(demo);
+        app.demo.second(speeds.demo);
+        let slower = lock(&app.net_pace).second(speeds.from_net, net_limit(&app));
+        if app.screens.hide_old(HIDDEN) || slower {
+            app.engine.changed.send_replace(());
+        }
     }
+}
+
+/// Bits per second that the pictures may take over the internet (6.5.3).
+fn net_limit(app: &App) -> u64 {
+    let setting = app.db.meta(M_NET_MBPS).ok().flatten();
+    let mbps = setting.and_then(|v| v.parse().ok()).unwrap_or(NET_MBPS);
+    u64::from(mbps) * 1_000_000
 }
 
 /// Address of the first computer of the room that answers now; the demonstration goes there.
 pub fn demo_budget(app: &App) -> Result<u64> {
     let room = app.engine.state().selected;
     let rows = room.map_or_else(|| Ok(Vec::new()), |room| active_rows(app, room))?;
+    // The way out of the school or of the home is the narrow place.
+    let internet = rows.iter().any(|r| app.engine.over_internet(&r.agent_pk));
+    let limit = if internet { net_limit(app) } else { u64::MAX };
     let mut online = rows
         .iter()
         .filter_map(|r| app.engine.address(&r.agent_pk).ok());
@@ -259,7 +357,7 @@ pub fn demo_budget(app: &App) -> Result<u64> {
         std::net::IpAddr::V6(_) => None,
     });
     let setting = app.db.meta(M_DEMO_MBPS)?.and_then(|v| v.parse().ok());
-    Ok(pace::budget(&pace::interfaces(), student, setting))
+    Ok(pace::budget(&pace::interfaces(), student, setting).min(limit))
 }
 
 #[cfg(test)]
@@ -273,6 +371,30 @@ mod tests {
     }
 
     #[test]
+    fn pictures_over_the_internet() {
+        let args = net_args(3000);
+        assert_eq!(
+            (args.interval_ms, args.max_w, args.quality),
+            (3000, 240, 45)
+        );
+    }
+
+    #[test]
+    fn cards_out_of_sight() {
+        let pk = |n| KeyPair::from_seed(&[n; 32]).public();
+        let screens = Screens::default();
+        assert!(screens.in_sight(&pk(1)) && !screens.hide_old(Duration::ZERO));
+        screens.set_visible(&[pk(1), pk(2)]);
+        screens.set_visible(&[pk(2)]);
+        // It may come back at once.
+        assert!(!screens.hide_old(HIDDEN) && screens.in_sight(&pk(1)));
+        assert!(screens.hide_old(Duration::ZERO));
+        assert!(!screens.in_sight(&pk(1)) && screens.in_sight(&pk(2)));
+        screens.set_visible(&[pk(1)]);
+        assert!(screens.in_sight(&pk(1)));
+    }
+
+    #[test]
     fn speed_of_a_second() {
         let pk = |n| KeyPair::from_seed(&[n; 32]).public();
         let traffic = Traffic::default();
@@ -280,9 +402,11 @@ mod tests {
         traffic.add(Stream::Thumb, &pk(2), 15_000);
         traffic.add(Stream::Demo, &pk(1), 100_000);
         let two = Duration::from_secs(2);
-        assert_eq!(traffic.take(two), (500_000, 400_000));
+        let net = HashSet::from([pk(1)]);
+        let speeds = |demo, from_net| Speeds { demo, from_net };
+        assert_eq!(traffic.take(two, &net), speeds(400_000, 40_000));
         assert_eq!(traffic.shown_kbps(), 500);
-        assert_eq!(traffic.take(two), (0, 0));
+        assert_eq!(traffic.take(two, &net), speeds(0, 0));
         assert_eq!(traffic.shown_kbps(), 0);
     }
 

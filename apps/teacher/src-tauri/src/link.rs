@@ -1,10 +1,12 @@
-//! Connections to the computers of the selected room (1.9.4, 1.9.7).
+//! Connections to the computers of the selected room (1.9.4, 1.9.7, 6.3).
 
 use crate::app::App;
-use crate::engine::{active_rows, Lesson, Link};
+use crate::engine::{active_rows, Attempt, Lesson, Link, Seen};
 use crate::error::{AppError, Result};
+use crate::internet::relay_of;
 use crate::lesson::{apply_desired, claim, release, Claimed};
-use crate::{demo, journal, layer, rooms, screens};
+use crate::way::{Action, Event, Path};
+use crate::{demo, journal, layer, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -15,9 +17,11 @@ use linor_core::time::now_ms;
 use linor_net::endpoint::lan_addr;
 use linor_net::frame::read_json;
 use linor_net::iroh::endpoint::RecvStream;
+use linor_net::iroh::{Endpoint, EndpointAddr};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::Arc;
@@ -32,21 +36,33 @@ const MANAGE_EVERY: Duration = Duration::from_millis(500);
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 /// An open stream brings a status at least every five seconds.
 const EVENTS_SILENT: Duration = Duration::from_secs(20);
+/// For one attempt over the internet (6.3.2).
+const NET_LIMIT: Duration = Duration::from_secs(10);
 const CLOCK_LIMIT_MS: u64 = 10 * 60 * 1000;
 
-/// Connects and proves who we are.
+/// Connects over the local network and proves who we are.
 pub async fn open(
     app: &App,
     pk: &Pk,
     addr: SocketAddr,
     alpn: &[u8],
 ) -> Result<(RpcClient, HelloData)> {
+    let addr = lan_addr(pk, addr).map_err(AppError::internal)?;
+    let endpoint = app.engine.endpoint()?.clone();
+    open_at(app, (endpoint, addr), alpn).await
+}
+
+/// The same over any network.
+async fn open_at(
+    app: &App,
+    (endpoint, addr): (Endpoint, EndpointAddr),
+    alpn: &[u8],
+) -> Result<(RpcClient, HelloData)> {
     let permit = app
         .db
         .my_permit()?
         .ok_or_else(|| AppError::new("not_configured"))?;
-    let addr = lan_addr(pk, addr).map_err(AppError::internal)?;
-    let rpc = RpcClient::connect(app.engine.endpoint()?, addr, alpn).await?;
+    let rpc = RpcClient::connect(&endpoint, addr, alpn).await?;
     let args = HelloArgs {
         permit,
         app_ver: env!("CARGO_PKG_VERSION").into(),
@@ -129,6 +145,7 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
         .into_iter()
         .map(|r| r.agent_pk)
         .collect();
+    let relay = relay_of(app, room_id)?.filter(|url| app.internet.is_up(url));
     let mut guard = app.engine.state();
     let state = &mut *guard;
     // The room may have changed while the database was read.
@@ -153,27 +170,81 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
     });
     let now = Instant::now();
     for pk in wanted {
-        let Some(seen) = state.seen.get(&pk).filter(|s| s.online()) else {
+        let seen = state.seen.get(&pk);
+        if relay.is_none() && !seen.is_some_and(Seen::online) {
             // Switched off: nothing to report when it comes back.
             if let Some(link) = state.links.get_mut(&pk) {
                 link.unreachable = None;
             }
+            if !state.links.get(&pk).is_some_and(|l| l.way.on == Path::Net) {
+                continue;
+            }
+        }
+        let link = state.links.entry(pk.clone()).or_insert_with(|| {
+            let mut link = Link::default();
+            link.net_at = Some(now + app.engine.timing.net_wait);
+            link
+        });
+        let due = |at: Option<Instant>| at.is_none_or(|t| now >= t);
+        let event = Event::Tick {
+            sight: link.sight(seen),
+            relay: relay.is_some(),
+            lan_due: due(link.lan_at),
+            net_due: due(link.net_at),
+        };
+        let Some(path) = step(app, link, event) else {
             continue;
         };
-        let addr = seen.addr;
-        let link = state.links.entry(pk.clone()).or_default();
-        if link.task.is_some() || link.retry_at.is_some_and(|t| now < t) {
-            continue;
-        }
+        let to = match (path, &relay) {
+            (Path::Net, Some(relay)) => To::Net(relay.clone()),
+            // The last address also when it does not answer now.
+            _ => match seen {
+                Some(seen) => To::Lan(seen.addr),
+                None => To::Nowhere,
+            },
+        };
         let task = LinkTask {
             app: app.clone(),
             pk,
-            wake: link.wake.clone(),
+            wake: Arc::default(),
+            path,
         };
+        let wake = task.wake.clone();
         // The task needs the state mutex first, so it cannot finish before this line stores it.
-        link.task = Some(tokio::spawn(task.run(addr)).abort_handle());
+        let task = tokio::spawn(task.run(to)).abort_handle();
+        link.attempt = Some(Attempt { wake, task });
     }
     Ok(())
+}
+
+/// Applies the rules of the way to one link. Returns the network of the attempt to start.
+fn step(app: &App, link: &mut Link, event: Event) -> Option<Path> {
+    let before = link.way;
+    let (way, actions) = way::next(before, event, app.engine.timing.retry);
+    link.way = way;
+    let mut open = None;
+    for action in actions {
+        match action {
+            Action::Open(path) => open = Some(path),
+            Action::Close(path) if before.on == path => {
+                if let Some(task) = link.task.take() {
+                    task.abort();
+                }
+                link.disconnect();
+                app.engine.changed.send_replace(());
+            }
+            Action::Close(_) => link.stop_attempt(),
+            Action::Wait(path, pause) => {
+                let at = Some(Instant::now() + pause);
+                if path == Path::Net {
+                    link.net_at = at;
+                } else {
+                    link.lan_at = at;
+                }
+            }
+        }
+    }
+    open
 }
 
 pub async fn manage_loop(app: Arc<App>) {
@@ -186,11 +257,20 @@ pub async fn manage_loop(app: Arc<App>) {
     }
 }
 
+enum To {
+    Lan(SocketAddr),
+    /// Over this relay.
+    Net(String),
+    Nowhere,
+}
+
 struct LinkTask {
     app: Arc<App>,
     pk: Pk,
-    /// Also identifies the link: a stopped task must not touch its successor.
+    /// Also identifies the attempt and then the link: a stopped task must not touch its
+    /// successor.
     wake: Arc<Notify>,
+    path: Path,
 }
 
 impl LinkTask {
@@ -201,54 +281,151 @@ impl LinkTask {
         Arc::ptr_eq(&link.wake, &self.wake).then(|| f(link))
     }
 
-    async fn run(self, addr: SocketAddr) {
-        let started = Instant::now();
-        let error = match self.session(addr).await {
-            Ok(()) => return,
-            Err(e) => e,
-        };
-        tracing::info!(agent = %self.pk, "connection ended: {error}");
-        let retry = self.app.engine.timing.retry;
-        self.with(|link| {
-            if !["offline", "timeout"].contains(&error.code.as_str()) {
-                link.error = Some(error.code);
-            } else if link.rpc.is_none() {
-                // The first failure counts; a lost connection is judged by the next attempt.
-                link.unreachable.get_or_insert((started, error.code));
-            }
-            link.disconnect();
-            link.retry_at = Some(Instant::now() + retry);
-            link.task = None;
-        });
+    /// The same while the connection is being opened.
+    fn attempt<T>(&self, f: impl FnOnce(&mut Link) -> T) -> Option<T> {
+        let mut state = self.app.engine.state();
+        let link = state.links.get_mut(&self.pk)?;
+        let own = |a: &Attempt| Arc::ptr_eq(&a.wake, &self.wake);
+        link.attempt.as_ref().is_some_and(own).then(|| f(link))
     }
 
-    /// Returns `Ok` only when the link does not belong to this task any more.
-    async fn session(&self, addr: SocketAddr) -> Result<()> {
-        let (rpc, hello) = open(&self.app, &self.pk, addr, ALPN_SESSION).await?;
+    async fn run(self, to: To) {
+        let started = Instant::now();
+        let opened = match self.open(to).await {
+            Ok((rpc, hello)) => self.take_over(rpc, hello).await,
+            Err(e) => Err(e),
+        };
+        let error = match opened {
+            Ok(Some(rpc)) => self.session(&rpc).await,
+            // The link does not belong to this task any more.
+            Ok(None) => return,
+            Err(e) => {
+                tracing::info!(agent = %self.pk, path = ?self.path, "no connection: {e}");
+                self.attempt(|link| self.failed(link, started, e));
+                return;
+            }
+        };
+        tracing::info!(agent = %self.pk, path = ?self.path, "connection ended: {error}");
+        self.with(|link| {
+            if !error.is_network() {
+                link.error = Some(error.code);
+            }
+            step(&self.app, link, Event::Lost);
+            if self.path == Path::Lan {
+                link.lan_failed = Some(Instant::now());
+            }
+            link.disconnect();
+            link.task = None;
+        });
+        // A demonstration may need another distributor.
+        self.app.engine.changed.send_replace(());
+    }
+
+    fn failed(&self, link: &mut Link, started: Instant, error: AppError) {
+        step(&self.app, link, Event::Failed(self.path));
+        link.attempt = None;
+        if self.path == Path::Lan {
+            link.lan_failed = Some(Instant::now());
+        }
+        if link.rpc.is_some() {
+            // The other network still works.
+        } else if !error.is_network() {
+            link.error = Some(error.code);
+        } else if self.path == Path::Lan {
+            // The first failure counts; a lost connection is judged by the next attempt.
+            link.unreachable.get_or_insert((started, error.code));
+        }
+    }
+
+    async fn open(&self, to: To) -> Result<(RpcClient, HelloData)> {
+        match to {
+            To::Lan(addr) => open(&self.app, &self.pk, addr, ALPN_SESSION).await,
+            To::Net(relay) => {
+                let route = self.app.internet.route(&self.pk, &relay)?;
+                let opening = open_at(&self.app, route, ALPN_SESSION);
+                let opened = tokio::time::timeout(NET_LIMIT, opening).await;
+                opened.unwrap_or_else(|_| Err(AppError::new("timeout")))
+            }
+            To::Nowhere => Err(AppError::new("offline")),
+        }
+    }
+
+    /// Makes the new connection the one of the link. The computer accepts the running lesson
+    /// here before the old connection ends, so the lesson does not stop (6.3.3).
+    async fn take_over(&self, rpc: RpcClient, hello: HelloData) -> Result<Option<RpcClient>> {
         let me = self.app.teacher.public();
+        let old = self.attempt(|link| (link.claimed, link.lock_gate.clone()));
+        let Some((lesson, gate)) = old else {
+            rpc.close();
+            return Ok(None);
+        };
+        let mut claimed = None;
+        if let Some((id, _)) = lesson {
+            if let Claimed::Yes = claim(&rpc, id).await? {
+                claimed = Some((id, Instant::now()));
+            }
+        }
+        // Commands sent now wait for the state that goes over the new connection.
+        let _sending = gate.lock().await;
         let clock_bad = hello.time_ms.abs_diff(now_ms()) > CLOCK_LIMIT_MS;
-        let stored = self.with(|link| {
-            link.rpc = Some(rpc.clone());
+        let previous = self.attempt(|link| {
+            let previous = link.rpc.replace(rpc.clone());
+            if let Some(task) = link.task.take() {
+                task.abort();
+            }
+            // Its `Close` is done here: the state of the computer stays on the page.
+            link.way = way::next(link.way, Event::Opened(self.path), Duration::ZERO).0;
+            link.task = link.attempt.take().map(|a| a.task);
+            link.wake = self.wake.clone();
+            // The lesson may have ended meanwhile.
+            link.claimed = claimed.filter(|_| link.claimed.is_some());
+            link.demo = false;
             link.error = None;
             link.unreachable = None;
             link.clock_bad = clock_bad;
+            link.screen = hello.caps.iter().any(|c| c == "screen");
             link.busy = hello.lesson.clone().filter(|l| l.owner_pk != me);
+            previous
         });
-        if stored.is_none() {
+        let Some(previous) = previous else {
             rpc.close();
-            return Ok(());
+            return Ok(None);
+        };
+        tracing::info!(agent = %self.pk, path = ?self.path, "connected");
+        self.app.engine.changed.send_replace(());
+        if let Some((id, _)) = self.with(|link| link.claimed).flatten() {
+            let sent = apply_desired(&self.app, &self.pk, &rpc, id).await;
+            if let Err(e) = sent {
+                tracing::info!(agent = %self.pk, "state of the lesson: {e}");
+                self.with(|link| link.claimed = None);
+            }
         }
+        if let Some(previous) = previous {
+            previous.close();
+        }
+        Ok(Some(rpc))
+    }
+
+    /// Returns only with the error that ends the connection.
+    async fn session(&self, rpc: &RpcClient) -> AppError {
+        match self.work(rpc).await {
+            Ok(never) => match never {},
+            Err(e) => e,
+        }
+    }
+
+    async fn work(&self, rpc: &RpcClient) -> Result<Infallible> {
         // Tasks of their own, because they wait for the gate that this one also takes. They
         // end with the connection.
         let mut pictures = JoinSet::new();
-        if hello.caps.iter().any(|c| c == "screen") {
+        if self.with(|link| link.screen) == Some(true) {
             let (app, pk) = (&self.app, &self.pk);
             pictures.spawn(screens::run(app.clone(), pk.clone(), rpc.clone()));
             pictures.spawn(demo::run(app.clone(), pk.clone(), rpc.clone()));
         }
         // These two run beside the lesson; their frames must not be cut by another branch.
-        let mut live = pin!(self.follow(&rpc));
-        let mut logs = pin!(self.pull_logs(&rpc));
+        let mut live = pin!(self.follow(rpc));
+        let mut logs = pin!(self.pull_logs(rpc));
         let mut check = tokio::time::interval(self.app.engine.timing.renew.min(CHECK_EVERY));
         loop {
             tokio::select! {
@@ -261,7 +438,7 @@ impl LinkTask {
                     return Err(AppError::new("offline"));
                 }
             }
-            self.keep_lesson(&rpc).await?;
+            self.keep_lesson(rpc).await?;
         }
     }
 

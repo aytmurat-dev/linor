@@ -11,6 +11,8 @@ use linor_core::policy::Layer;
 use linor_core::proto::EventRow;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -79,6 +81,10 @@ pub const M_BACKUP_MS: &str = "backup_ms";
 pub const M_CHANGED_MS: &str = "changed_ms";
 /// Hashes of the category lists sent to the computers (5.4.8).
 const M_LIST_SYNC: &str = "list_sync";
+const M_ROOM_SYNC: &str = "room_sync";
+pub const M_RELAY_URL: &str = "relay_url";
+/// Limit of the pictures over the internet in Mbit/s (6.5.3).
+pub const M_NET_MBPS: &str = "net_mbps";
 /// `true` while the stored package goes to every computer by itself (3.3.5).
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
@@ -242,6 +248,8 @@ fn set_meta(c: &Connection, key: &str, value: &str) -> Result<()> {
 
 /// Hash of every list by its name, by computer.
 pub type ListSync = BTreeMap<String, BTreeMap<String, String>>;
+/// Hash of the last room document that every computer accepted.
+pub type RoomSync = BTreeMap<String, String>;
 
 /// Everything that `org_create` and `org_restore` write, in one transaction.
 pub struct NewOrg<'a> {
@@ -556,7 +564,7 @@ impl Db {
     /// Room, state and name together. The computer may have lost its policy and its lists on
     /// the way.
     pub fn move_agent(&self, pk: &Pk, room_id: Uuid, state: &str, name: &str) -> Result<()> {
-        self.forget_lists(pk)?;
+        self.forget_sync(pk)?;
         self.conn().execute(
             "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4, base_serial = 0
              WHERE agent_pk = ?1",
@@ -566,7 +574,7 @@ impl Db {
     }
 
     pub fn approve_agent(&self, pk: &Pk, name: &str, doc: &SignedDoc) -> Result<()> {
-        self.forget_lists(pk)?;
+        self.forget_sync(pk)?;
         self.conn().execute(
             "UPDATE agents SET state = 'active', pc_name = ?2, membership_doc = ?3
              WHERE agent_pk = ?1",
@@ -577,35 +585,58 @@ impl Db {
 
     // ---- category lists on the computers (5.4.8) ----
 
-    fn change_list_sync(&self, change: impl FnOnce(&mut ListSync)) -> Result<ListSync> {
+    /// Changes a map that is stored as text; returns it.
+    fn change_map<T>(&self, key: &str, change: impl FnOnce(&mut T)) -> Result<T>
+    where
+        T: Serialize + DeserializeOwned + Default + Clone + PartialEq,
+    {
         let conn = self.conn();
-        let text = meta(&conn, M_LIST_SYNC)?.unwrap_or_default();
-        // Damaged text only means that the lists are sent again.
-        let old: ListSync = serde_json::from_str(&text).unwrap_or_default();
-        let mut sync = old.clone();
-        change(&mut sync);
-        if sync != old {
-            set_meta(&conn, M_LIST_SYNC, &serde_json::to_string(&sync)?)?;
+        let text = meta(&conn, key)?.unwrap_or_default();
+        // Damaged text only means that everything is sent again.
+        let old: T = serde_json::from_str(&text).unwrap_or_default();
+        let mut map = old.clone();
+        change(&mut map);
+        if map != old {
+            set_meta(&conn, key, &serde_json::to_string(&map)?)?;
         }
-        Ok(sync)
+        Ok(map)
     }
 
-    /// Also forgets every computer for which `keep` is false.
+    /// Hashes of the lists that every computer has. Computers that `keep` refuses are
+    /// forgotten.
     pub fn list_sync(&self, keep: impl Fn(&str) -> bool) -> Result<ListSync> {
-        self.change_list_sync(|sync| sync.retain(|pk, _| keep(pk)))
+        self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
+            sync.retain(|pk, _| keep(pk));
+        })
     }
 
     pub fn list_sent(&self, pk: &Pk, name: &str, sha256: &str) -> Result<()> {
-        self.change_list_sync(|sync| {
+        self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
             let lists = sync.entry(pk.to_string()).or_default();
             lists.insert(name.to_owned(), sha256.to_owned());
         })?;
         Ok(())
     }
 
-    /// The computer may be without its files: every list goes there again.
-    pub fn forget_lists(&self, pk: &Pk) -> Result<()> {
-        self.change_list_sync(|sync| drop(sync.remove(pk.as_str())))?;
+    pub fn room_sync(&self) -> Result<RoomSync> {
+        self.change_map(M_ROOM_SYNC, |_| {})
+    }
+
+    pub fn room_sent(&self, pk: &Pk, sha256: &str) -> Result<()> {
+        self.change_map(M_ROOM_SYNC, |sync: &mut RoomSync| {
+            sync.insert(pk.to_string(), sha256.to_owned());
+        })?;
+        Ok(())
+    }
+
+    /// The computer may be without its files: the lists and the room document go there again.
+    pub fn forget_sync(&self, pk: &Pk) -> Result<()> {
+        self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
+            sync.remove(pk.as_str());
+        })?;
+        self.change_map(M_ROOM_SYNC, |sync: &mut RoomSync| {
+            sync.remove(pk.as_str());
+        })?;
         Ok(())
     }
 

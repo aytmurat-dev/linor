@@ -7,6 +7,7 @@ use crate::error::{AppError, Result};
 use crate::layer::WantedLayer;
 use crate::link::open;
 use crate::org::template_name;
+use crate::way::Path;
 use linor_core::consts::{ALPN_SESSION, TEMPLATES_PER_OWNER};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, SignedDoc, TemplateDoc};
@@ -113,7 +114,9 @@ async fn with_rpc<F: Future<Output = Result<()>>>(
     let addr = app.engine.address(pk)?;
     let linked = {
         let state = app.engine.state();
-        state.links.get(pk).and_then(|l: &Link| l.rpc.clone())
+        // The templates change only on the local network.
+        let link: Option<&Link> = state.links.get(pk).filter(|l| l.path() == Path::Lan);
+        link.and_then(|l| l.rpc.clone())
     };
     if let Some(rpc) = linked {
         return f(rpc).await;

@@ -10,6 +10,7 @@ import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { reportResults, useStore } from "../store";
 import { mbps } from "../text";
+import { useVisibleCards } from "../visible";
 
 const POWER: PowerAction[] = ["shutdown", "restart", "logoff"];
 /** Time for students to save their work after the notice on their screen. */
@@ -54,6 +55,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const thumbs = mine && current?.thumbs === true;
   const demo = current?.demo ?? null;
   const busyRoom = lesson !== null && !mine;
+  const cards = useVisibleCards(pcs.map((pc) => pc.agent_pk));
+  const overInternet = pcs.some((pc) => pc.path === "net");
+  const noRelay = current?.relay === false && pcs.length > 0 && !pcs.some((pc) => pc.online);
 
   // A computer may leave the room while it is selected.
   const selected = selection.filter((pk) => pcs.some((pc) => pc.agent_pk === pk));
@@ -145,6 +149,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {t("room.busy", { owner: lesson.owner_name ?? "" })}
         </p>
       )}
+      {overInternet && (
+        <p role="status" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          {t("net.mode_banner")}
+        </p>
+      )}
+      {noRelay && (
+        <p role="alert" className="border-b border-line bg-danger/10 px-6 py-2 text-danger">
+          {t("net.relay_down")}
+        </p>
+      )}
       {demo && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-accent px-6 py-2 text-white">
           <span className="font-medium">
@@ -214,6 +228,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       </div>
       <div className="flex min-h-0 flex-1">
         <div
+          ref={cards}
           className="min-w-0 flex-1 overflow-y-auto px-6 pt-1 pb-6"
           onClick={() => {
             setSelection([]);

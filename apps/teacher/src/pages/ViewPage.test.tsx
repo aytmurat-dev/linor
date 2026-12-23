@@ -72,3 +72,17 @@ test("an ended or refused stream can be opened again", async () => {
   act(() => opened()[1]!.ended.onmessage("no_lesson"));
   expect(screen.getByRole("alert")).toHaveTextContent("Dars boshlanmagan.");
 });
+
+test("over the internet the economical preset comes first", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(
+      command === "settings_get"
+        ? { lang: "uz-Latn", my_name: "U", demo_mbps: null, net_mbps: null }
+        : command === "room_state" ? snapshot({ lesson, pcs: [pc({ path: "net" })] }) : [],
+    ),
+  );
+  render(<ViewPage agentPk="a1" />);
+  await waitFor(() => expect(button("Yangilash")).toBeEnabled());
+  expect(opened().map((o) => o.preset)).toEqual(["economy"]);
+  expect(button("Tejamkor")).toHaveAttribute("aria-pressed", "true");
+});

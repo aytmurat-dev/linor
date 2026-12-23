@@ -152,3 +152,42 @@ test("the demonstration", async () => {
   fireEvent.click(button("To'xtatish"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_stop"));
 });
+
+test("computers on the internet", () => {
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: snapshot({ pcs: [pc({ path: "net" }), pc({ agent_pk: "a2", pc_name: "PC-02" })], relay: true }),
+  });
+  const { unmount } = render(<RoomPage roomId="r1" />);
+  expect(screen.getByText(/Ba'zi kompyuterlar internet orqali ulangan/)).toBeInTheDocument();
+  expect(button(/PC-01/)).toHaveTextContent("Internet");
+  expect(button(/PC-02/)).toHaveTextContent("LAN");
+  expect(screen.queryByText(/Linor Relay/)).toBeNull();
+  unmount();
+
+  const away = pc({ online: false, connected: false, path: null });
+  useStore.setState({ snapshot: snapshot({ pcs: [away], relay: false }) });
+  render(<RoomPage roomId="r1" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Linor Relay serveri ham javob bermayapti");
+});
+
+test("tells which cards are on the screen", async () => {
+  const observers: { callback: IntersectionObserverCallback; seen: Element[] }[] = [];
+  vi.stubGlobal("IntersectionObserver", class {
+    seen: Element[] = [];
+    constructor(public callback: IntersectionObserverCallback) {
+      observers.push(this);
+    }
+    observe(element: Element) {
+      this.seen.push(element);
+    }
+    disconnect() {}
+  });
+  show(mine);
+  const { callback, seen } = observers.at(-1)!;
+  expect(seen).toHaveLength(2);
+  const entries = seen.map((target, i) => ({ target, isIntersecting: i === 1 }));
+  callback(entries as unknown as IntersectionObserverEntry[], undefined as never);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("thumbs_visible", { agentPks: ["a2"] }));
+  vi.unstubAllGlobals();
+});

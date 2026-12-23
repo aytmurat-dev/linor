@@ -5,6 +5,7 @@ use crate::error::{AppError, Result};
 use crate::lesson::{lock_gate, lock_set, ActionResult, AllWord, Targets};
 use crate::pace::Pace;
 use crate::screens::{demo_budget, lock, Stream, RETRY};
+use crate::share::{on_internet, Share};
 use linor_core::crypto::Pk;
 use linor_core::proto::{DemoArgs, DemoMode, DemoStartArgs, Request};
 use linor_core::screen::{scale_cursor, Frame};
@@ -189,6 +190,7 @@ pub struct Demo {
     /// Start and stop never overlap.
     gate: tokio::sync::Mutex<()>,
     cast: Mutex<Option<(Uuid, Arc<Cast>)>>,
+    pub share: Mutex<Share>,
     /// Tests change it.
     pub screen: Mutex<Arc<OpenScreen>>,
 }
@@ -198,6 +200,7 @@ impl Default for Demo {
         Self {
             gate: tokio::sync::Mutex::default(),
             cast: Mutex::default(),
+            share: Mutex::default(),
             screen: Mutex::new(Arc::new(Box::new(primary_monitor))),
         }
     }
@@ -284,7 +287,8 @@ pub async fn start(app: &App, targets: &Targets, mode: DemoMode) -> Result<Vec<A
                 Targets::Some(list) => Some(list.clone()),
             },
         });
-        // Under the same lock: the end of the lesson finds both.
+        // Under the same lock: the end of the lesson finds all of this.
+        *lock(&app.demo.share) = Share::new(demo_id, on_internet(&state, demo_id).len());
         *lock(&app.demo.cast) = Some((demo_id, cast.clone()));
         Ok(results)
     });
@@ -310,7 +314,9 @@ fn wanted(app: &App, pk: &Pk) -> Option<WantedDemo> {
     let state = app.engine.state();
     let lesson = state.lesson.as_ref()?;
     let demo = lesson.desired.demo.as_ref().filter(|d| d.is_for(pk))?;
-    state.owns(pk, lesson.lesson_id).then(|| demo.clone())
+    let path = state.links.get(pk)?.path();
+    let allowed = lock(&app.demo.share).allows(pk, path);
+    (allowed && state.owns(pk, lesson.lesson_id)).then(|| demo.clone())
 }
 
 fn mark(app: &App, pk: &Pk, shown: bool) {
@@ -358,6 +364,7 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
             w,
             h,
         };
+        lock(&app.demo.share).started(&pk);
         // After the lock state: a locked computer refuses. Never cut off, so that `demo.stop`
         // cannot overtake it.
         let started = match lock_gate(&app, &pk) {
@@ -379,6 +386,7 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
         let stopped = rpc
             .call::<Value>("demo.stop", &DemoArgs { demo_id: id })
             .await;
+        lock(&app.demo.share).ended(&pk);
         if let Err(e) = result {
             tracing::info!(agent = %pk, "demonstration: {e:#}");
             tokio::time::sleep(RETRY).await;

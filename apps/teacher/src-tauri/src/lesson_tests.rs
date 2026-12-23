@@ -2,11 +2,12 @@
 
 use crate::app::App;
 use crate::engine::{snapshot, PcInfo, RoomSnapshot, Seen, Timing};
+use crate::internet::{self, Relays};
 use crate::lesson::{AllWord, Targets};
 use crate::testing::TempDir;
-use crate::{agents, lesson, link, org, rooms};
+use crate::{agents, lesson, link, org, rooms, share};
 use linor_agent::app::{App as AgentApp, Config};
-use linor_agent::net::RelayEndpoints;
+use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
@@ -19,11 +20,12 @@ use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
-use linor_net::endpoint::{bind_endpoint, lan_addr};
-use linor_net::iroh::Endpoint;
+use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
+use linor_net::iroh::{Endpoint, EndpointAddr};
 use linor_net::rpc::RpcClient;
 use linor_store::Db;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -123,6 +125,34 @@ impl Platform for FakePlatform {
     }
 }
 
+/// Stands in for the relay: tells where the endpoint of every computer is.
+static NET: Mutex<BTreeMap<Pk, SocketAddr>> = Mutex::new(BTreeMap::new());
+
+pub struct LocalNet;
+
+impl NetEndpoints for LocalNet {
+    fn build<'a>(&'a self, seed: [u8; 32], _relay_url: &'a str) -> Building<'a> {
+        Box::pin(async move {
+            let endpoint = bind_endpoint(&seed, LOOPBACK).await?;
+            let addr = endpoint.bound_sockets()[0];
+            let pk = KeyPair::from_seed(&seed).public();
+            NET.lock().unwrap().insert(pk, addr);
+            Ok(endpoint)
+        })
+    }
+}
+
+impl Relays for LocalNet {
+    fn build<'a>(&'a self, seed: [u8; 32], _relay_url: &'a str) -> internet::Building<'a> {
+        Box::pin(async move { bind_endpoint(&seed, LOOPBACK).await })
+    }
+
+    fn addr(&self, pk: &Pk, _relay_url: &str) -> Result<EndpointAddr, EndpointError> {
+        let known = NET.lock().unwrap().get(pk).copied();
+        lan_addr(pk, known.ok_or(EndpointError::Key)?)
+    }
+}
+
 /// One student computer; it can be stopped and started again.
 pub struct Pc {
     pub dir: PathBuf,
@@ -135,17 +165,22 @@ pub struct Pc {
 
 impl Pc {
     pub async fn start(dir: &Path) -> Self {
+        Self::start_near(dir, LOOPBACK, &[]).await
+    }
+
+    /// `peers`: where the discovery of this computer finds the others.
+    pub async fn start_near(dir: &Path, discovery: SocketAddrV4, peers: &[SocketAddr]) -> Self {
         let platform = Arc::new(FakePlatform::default());
         let cfg = Config {
             data_dir: dir.to_owned(),
             lan_addr: LOOPBACK,
-            discovery_addr: LOOPBACK,
+            discovery_addr: discovery,
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
             release_pk: release_key().public().to_string(),
-            net: Arc::new(RelayEndpoints),
-            peers: Vec::new(),
+            net: Arc::new(LocalNet),
+            peers: peers.to_vec(),
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
@@ -183,7 +218,9 @@ impl Room {
             renew: Duration::from_millis(100),
             retry: Duration::from_millis(100),
             logs: Duration::from_millis(100),
+            net_wait: Duration::from_millis(100),
         };
+        app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
         app.release_pk = release_key().public().to_string();
         org::create(&app, "O", "Ustoz", "password1").unwrap();
@@ -192,6 +229,7 @@ impl Room {
         app.engine.endpoint.set(endpoint).unwrap();
         link::select_room(&app, Some(room_id)).await.unwrap();
         let app = Arc::new(app);
+        tokio::spawn(share::share_loop(app.clone()));
         let manager = app.clone();
         tokio::spawn(async move {
             loop {
@@ -204,13 +242,17 @@ impl Room {
 
     /// Starts a computer and approves it through the administration connection.
     pub async fn add(&self, name: &str) -> Pc {
+        self.add_near(name, LOOPBACK, &[]).await
+    }
+
+    pub async fn add_near(&self, name: &str, discovery: SocketAddrV4, peers: &[SocketAddr]) -> Pc {
         let dir = self.dir.path().join(name);
         std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         for name in [BIN_DIR, UPDATES_DIR] {
             std::fs::create_dir(dir.join(name)).unwrap();
         }
         rooms::export(&self.app, self.room_id, &state_file(&dir, ROOM_FILE)).unwrap();
-        let pc = Pc::start(&dir).await;
+        let pc = Pc::start_near(&dir, discovery, peers).await;
         self.app
             .db
             .insert_agent(&pc.pk, self.room_id, "WIN", "pending")

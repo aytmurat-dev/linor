@@ -151,6 +151,17 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 6.6.2 | bitta tarqatuvchi | yangisi eskisining o'rnini oladi | tarqatuvchi o'chib qolsa, eski ulanish yana bir necha soniya ochiq ko'rinadi |
 | 6.6.4 | buyruqlar qayta uzatiladi | har kompyuter uchun alohida vazifa tarqatuvchining o'zidagi namoyishni takrorlaydi; uzilgan kompyuterga 3 soniyadan keyin qayta ulanadi | kech ulangan yoki sekin kompyuter to'liq kadrni o'zi oladi |
 | 6.6.2–4 | `audio.*` | 6.7 bilan birga qo'shiladi | 6.7 hali boshlanmagan |
+| 6.2.5 | xona uchun rele manzili | manzil hamma xonaga bitta; saqlanganda internet yoqilgan xonalarning hujjatlari qayta imzolanadi | xonalarda turli rele kerak emas; o'qituvchining `ep_net`i ham bitta relega ulanadi |
+| 6.2.5 | "Tekshirish" tugmasi | vaqtinchalik kalit bilan ulanadi, chegarasi 10 soniya | asosiy kalit bilan ikkinchi ulanish ishlab turgan dars ulanishini uzib qo'yishi mumkin |
+| 6.2.6 | `room.put` har 30 soniyada | rad etgan kompyuterga (eski agent) faqat uning versiyasi yoki hujjat o'zgarganda qayta yuboriladi | behuda takror va log to'lib ketmasin |
+| 6.3.2 | avval LAN, keyin internet | LAN birinchi marta 6 soniya kutiladi; uzilgan LAN yana bir marta sinaladi, keyin darhol internet | topish javobi kelguncha ortiqcha internet ulanishi ochilmasin |
+| 6.3.7 | internetda faqat andozalar | xonada bitta kompyuter ham internet orqali bo'lsa, qo'lda kiritish butun xona uchun o'chadi; "Tozalash" va olib tashlash (andoza) ishlaydi | xonada ikki xil qoida qolmasin |
+| 6.3.7 | admin buyruqlari | siyosat va muzlatish varag'ida internetdagi kompyuter `lan_only` xatosi bilan ko'rinadi | odam nega o'zgarmaganini ko'rsin |
+| 6.5.2 | faqat ko'rinayotgan kartochkalar | ko'rinmayotgan kartochka oxirgi rasmini saqlaydi | qaytganda bo'sh joy chiqmasin |
+| 6.5.4 | internet tezligi chegarasi | namoyishga ham amal qiladi (kamida bitta kompyuter internet orqali bo'lsa) | umumiy yuklash kanali bitta |
+| 6.6.6 | tarqatuvchi | to'g'ridan-to'g'ri ochilgan oqim shunday qoladi, kech ulangan kompyuter ham to'g'ridan-to'g'ri oqim oladi; tarqatuvchi LAN'ga o'tsa, oqimlar qayta taqsimlanadi | ishlab turgan oqimni ko'chirish tasvirni uzadi |
+| 6.4.4 | bekor qilish oynasi | `docs/SECURITY.md`da "keyin" deb yozilgan | oyna Stage 8.2 da qo'shiladi |
+| 6.7 | faqat `webcodecs_audio_ok` = `yes` bo'lsa | bajarilmadi, sinov natijasi kutilmoqda (B-1) | Stage sharti o'lchanmagan |
 | 5.4.3 | ro'yxatlar tayyor `.fst` fayl bo'lib keladi | ilova ochilganda matndan xotirada yig'iladi | alohida yig'ish qadami kerak emas |
 | 5.4.6 | `doh` yangi xonada `hard` | tashkilot zaxiradan tiklanganda ham; bazada bor qoralamalar o'zgarmaydi | tiklangan xonaning o'z qoralamasi yo'q |
 | 5.4.6 | "o'qituvchi ocha oladi" | faqat `block` darajasida belgilanadi | F.4 bo'yicha dars faqat `block` kategoriyani ocha oladi |

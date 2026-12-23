@@ -4,12 +4,13 @@ import * as api from "../api";
 import { LockModal, MessageModal } from "../components/ActionModals";
 import { reportResults, useStore } from "../store";
 
-const PRESETS: api.Preset[] = ["fast", "sharp"];
+const PRESETS: api.Preset[] = ["economy", "fast", "sharp"];
 
 /** Window with the screen of one computer (4.4.5, 4.4.6). */
 export function ViewPage({ agentPk }: { agentPk: string }) {
   const { snapshot, notice, run } = useStore();
-  const [preset, setPreset] = useState<api.Preset>("fast");
+  /** Known when the way to the computer is known. */
+  const [preset, setPreset] = useState<api.Preset>();
   /** Grows when the stream is opened again. */
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"opening" | "open" | { error: string }>("opening");
@@ -22,14 +23,18 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
       const settings = await api.settingsGet();
       setLang(settings.lang);
       // The room is the one of the main window.
-      useStore.setState({ settings, snapshot: await api.roomState() });
-    });
+      const snapshot = await api.roomState();
+      useStore.setState({ settings, snapshot });
+      const path = snapshot?.pcs.find((p) => p.agent_pk === agentPk)?.path;
+      setPreset(path === "net" ? "economy" : "fast");
+    }).then((ok) => ok || setPreset("fast"));
     return () => void stop.then((f) => f());
-  }, [run]);
+  }, [run, agentPk]);
 
   // A new function opens the stream again.
   const source = useMemo<TileSource>(
     () => (push) => {
+      if (preset === undefined) return () => undefined;
       let active = true;
       const end = (error: string) => active && setState({ error });
       api.viewOpen(agentPk, preset, push, end).then(
@@ -44,7 +49,7 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
   );
   const refresh = useCallback(() => void api.viewRefresh(agentPk), [agentPk]);
 
-  const reopen = (next: api.Preset) => {
+  const reopen = (next: api.Preset | undefined) => {
     setState("opening");
     setPreset(next);
     setAttempt((n) => n + 1);

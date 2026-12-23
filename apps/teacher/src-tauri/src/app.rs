@@ -5,14 +5,17 @@ use crate::db::{Db, M_ORG_PK};
 use crate::demo::Demo;
 use crate::engine::Engine;
 use crate::error::Result;
+use crate::internet::Internet;
 use crate::keys::load_teacher_key;
 use crate::lists::Lists;
+use crate::pace::NetPace;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
 use linor_core::consts::{RELEASE_PK, TEACHER_DB_FILE};
 use linor_core::crypto::{KeyPair, Pk};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub struct App {
     pub dir: PathBuf,
@@ -29,6 +32,9 @@ pub struct App {
     pub demo: Demo,
     pub traffic: Traffic,
     pub lists: Lists,
+    pub internet: Internet,
+    /// Speed of the pictures over the internet.
+    pub net_pace: Mutex<NetPace>,
 }
 
 impl App {
@@ -47,6 +53,8 @@ impl App {
             demo: Demo::default(),
             traffic: Traffic::default(),
             lists: Lists::open(dir)?,
+            internet: Internet::default(),
+            net_pace: Mutex::default(),
         })
     }
 

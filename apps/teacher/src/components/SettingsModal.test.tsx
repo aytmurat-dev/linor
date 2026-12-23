@@ -9,7 +9,7 @@ const { invoke } = await import("@tauri-apps/api/core");
 beforeEach(() => vi.mocked(invoke).mockClear());
 
 test.each([["25", 25], ["", null]])("speed limit %j", (text, demoMbps) => {
-  useStore.setState({ settings: { lang: "ru", my_name: "Ustoz", demo_mbps: 30 } });
+  useStore.setState({ settings: { lang: "ru", my_name: "Ustoz", demo_mbps: 30, net_mbps: 4 } });
   render(<SettingsModal onClose={vi.fn()} />);
   const field = screen.getByLabelText(/Namoyish tezligi/);
   const save = screen.getByRole("button", { name: "Saqlash" });
@@ -19,6 +19,15 @@ test.each([["25", 25], ["", null]])("speed limit %j", (text, demoMbps) => {
     expect(save).toBeDisabled();
   }
   fireEvent.change(field, { target: { value: text } });
+  const net = screen.getByLabelText(/Internet tezligi/);
+  fireEvent.change(net, { target: { value: "0" } });
+  expect(save).toBeDisabled();
+  fireEvent.change(net, { target: { value: "6" } });
   fireEvent.click(save);
-  expect(invoke).toHaveBeenCalledWith("settings_set", { lang: "ru", myName: "Ustoz", demoMbps });
+  expect(invoke).toHaveBeenCalledWith("settings_set", {
+    lang: "ru",
+    myName: "Ustoz",
+    demoMbps,
+    netMbps: 6,
+  });
 });

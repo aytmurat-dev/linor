@@ -12,13 +12,17 @@ const LANG_NAMES: Record<Lang, TextKey> = {
   ru: "lang.ru",
 };
 
+/** An empty field is the usual limit. */
+const wrong = (speed: string) =>
+  speed !== "" && !(/^\d{1,4}$/.test(speed) && +speed >= 1 && +speed <= 1000);
+
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const { settings, run, refresh } = useStore();
   const [lang, setLang] = useState(settings.lang);
   const [name, setName] = useState(settings.my_name);
 
   const [speed, setSpeed] = useState(settings.demo_mbps?.toString() ?? "");
-  const wrongSpeed = speed !== "" && !(/^\d{1,4}$/.test(speed) && +speed >= 1 && +speed <= 1000);
+  const [netSpeed, setNetSpeed] = useState(settings.net_mbps?.toString() ?? "");
 
   const save = async () => {
     onClose();
@@ -27,6 +31,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         lang,
         my_name: name,
         demo_mbps: speed === "" ? null : Number(speed),
+        net_mbps: netSpeed === "" ? null : Number(netSpeed),
       });
       await refresh();
     });
@@ -36,7 +41,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     <ConfirmModal
       title={t("settings.title")}
       action={t("common.save")}
-      disabled={name.trim() === "" || wrongSpeed}
+      disabled={name.trim() === "" || wrong(speed) || wrong(netSpeed)}
       onConfirm={() => void save()}
       onClose={onClose}
     >
@@ -61,7 +66,16 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         onChange={(text) => setSpeed(text.trim())}
         inputMode="numeric"
         hint={t("settings.demo_mbps_hint")}
-        error={wrongSpeed ? t("settings.demo_mbps_wrong") : undefined}
+        error={wrong(speed) ? t("settings.demo_mbps_wrong") : undefined}
+      />
+      <TextField
+        className="mt-3"
+        label={t("settings.net_mbps")}
+        value={netSpeed}
+        onChange={(text) => setNetSpeed(text.trim())}
+        inputMode="numeric"
+        hint={t("settings.net_mbps_hint")}
+        error={wrong(netSpeed) ? t("settings.demo_mbps_wrong") : undefined}
       />
     </ConfirmModal>
   );

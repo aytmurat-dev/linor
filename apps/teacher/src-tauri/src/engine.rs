@@ -6,8 +6,11 @@ use crate::app::App;
 use crate::db::{AgentRow, ACTIVE};
 use crate::demo::{DemoInfo, WantedDemo};
 use crate::error::{AppError, Result};
+use crate::internet::relay_of;
 use crate::layer::{Part, WantedLayer};
 use crate::policy::published;
+use crate::screens::lock;
+use crate::way::{Path, Sight, Way};
 use linor_core::consts::{
     AGENT_OFFLINE_AFTER_MS, APPLOCKER_OK, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS,
     LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
@@ -41,6 +44,8 @@ const BLOCKED_ROWS: usize = 100;
 const REQUESTS_PER_PC: usize = 10;
 /// A status sent before the layer was applied may come after it.
 const STALE_STATUS: Duration = Duration::from_secs(2);
+/// Code of the answer to an administration command for a computer on the internet.
+pub const LAN_ONLY: &str = "lan_only";
 /// `owner_name` of a computer that installs the updates of Windows (3.8.5).
 pub const MAINTENANCE: &str = "maintenance";
 /// Such a computer is asked again after this time.
@@ -55,6 +60,8 @@ pub struct Timing {
     pub renew: Duration,
     pub retry: Duration,
     pub logs: Duration,
+    /// The local network has this time to answer before the internet is tried.
+    pub net_wait: Duration,
 }
 
 impl Default for Timing {
@@ -64,6 +71,7 @@ impl Default for Timing {
             renew: Duration::from_millis(LESSON_RENEW_MS),
             retry: Duration::from_secs(3),
             logs: Duration::from_millis(LOG_SYNC_INTERVAL_MS),
+            net_wait: Duration::from_secs(6),
         }
     }
 }
@@ -134,13 +142,27 @@ pub struct LinkLayer {
     pub partial: Vec<Part>,
 }
 
+pub struct Attempt {
+    /// Becomes `Link::wake`: tells the attempt from its successor.
+    pub wake: Arc<Notify>,
+    pub task: AbortHandle,
+}
+
 /// Connection to one computer of the selected room.
 #[derive(Default)]
 pub struct Link {
+    /// Works with the open connection.
     pub task: Option<AbortHandle>,
     /// Present while connected.
     pub rpc: Option<RpcClient>,
-    pub retry_at: Option<Instant>,
+    pub way: Way,
+    /// Opens a connection. The other one stays until this one is ready.
+    pub attempt: Option<Attempt>,
+    /// No attempt over the local network, or over the internet, before this time.
+    pub lan_at: Option<Instant>,
+    pub net_at: Option<Instant>,
+    /// Older replies to the discovery prove nothing.
+    pub lan_failed: Option<Instant>,
     /// Lesson that this computer accepted, and the time of the last renewal.
     pub claimed: Option<(Uuid, Instant)>,
     /// Lesson of another teacher.
@@ -156,6 +178,8 @@ pub struct Link {
     /// Gets the pictures of the demonstration.
     pub demo: bool,
     pub clock_bad: bool,
+    /// The computer can send pictures.
+    pub screen: bool,
     pub frozen: bool,
     /// Marks of the `overlay` events (3.7.5). The computer sends every event once, so they
     /// stay after a lost connection. They end with a restart or a better `freeze.get`.
@@ -253,10 +277,33 @@ impl Link {
 
     /// Stops everything, also a connection attempt.
     pub fn stop(&mut self) {
+        self.stop_attempt();
         if let Some(task) = self.task.take() {
             task.abort();
         }
         self.disconnect();
+    }
+
+    pub fn stop_attempt(&mut self) {
+        if let Some(attempt) = self.attempt.take() {
+            attempt.task.abort();
+        }
+    }
+
+    /// Network of the open connection.
+    pub fn path(&self) -> Path {
+        match self.rpc {
+            Some(_) => self.way.on,
+            None => Path::None,
+        }
+    }
+
+    pub fn sight(&self, seen: Option<&Seen>) -> Sight {
+        match seen.filter(|s| s.online()) {
+            None => Sight::No,
+            Some(s) if self.lan_failed.is_some_and(|failed| s.at <= failed) => Sight::Old,
+            Some(_) => Sight::Fresh,
+        }
     }
 
     /// An unreachable computer that is just switched off gives no replies either. Only a
@@ -403,12 +450,19 @@ impl Engine {
 
     /// Address of a computer that answered lately.
     pub fn address(&self, pk: &Pk) -> Result<SocketAddr> {
-        self.state()
-            .seen
-            .get(pk)
-            .filter(|s| s.online())
-            .map(|s| s.addr)
-            .ok_or_else(|| AppError::new("offline"))
+        let state = self.state();
+        if let Some(seen) = state.seen.get(pk).filter(|s| s.online()) {
+            return Ok(seen.addr);
+        }
+        let over_internet = state.links.get(pk).is_some_and(|l| l.path() == Path::Net);
+        // It is there, but the administration works only on the local network (6.3.7).
+        let code = if over_internet { LAN_ONLY } else { "offline" };
+        Err(AppError::new(code))
+    }
+
+    pub fn over_internet(&self, pk: &Pk) -> bool {
+        let state = self.state();
+        state.links.get(pk).is_some_and(|l| l.path() == Path::Net)
     }
 }
 
@@ -431,6 +485,8 @@ pub struct PcInfo {
     pub state: String,
     pub online: bool,
     pub connected: bool,
+    /// Network of the connection.
+    pub path: Option<Path>,
     pub user: Option<String>,
     pub locked: bool,
     /// Program in use and its window title.
@@ -493,6 +549,8 @@ pub struct RoomSnapshot {
     pub demo: Option<DemoInfo>,
     /// Speed of all pictures (4.6.2).
     pub kbps: u64,
+    /// The relay of the room answers; `None` while the internet is off here.
+    pub relay: Option<bool>,
 }
 
 /// `PC-2` comes before `PC-10`; letter case does not matter.
@@ -606,6 +664,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
     };
     let rows = active_rows(app, room_id)?;
     let rights = rights(app, room_id)?;
+    let relay = relay_of(app, room_id)?.map(|url| app.internet.is_online(&url));
     let names: HashMap<Pk, String> = rows
         .iter()
         .map(|r| (r.agent_pk.clone(), r.pc_name.clone()))
@@ -627,6 +686,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             PcInfo {
                 online: connected || seen.is_some_and(Seen::online),
                 connected,
+                path: Some(link.path()).filter(|p| *p != Path::None),
                 user: link.user.clone(),
                 locked: link.locked,
                 busy_owner: link.busy.as_ref().map(|l| l.owner_name.clone()),
@@ -675,9 +735,14 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
     let wanted = state.lesson.as_ref().map(|l| &l.desired);
     let demo = wanted.and_then(|d| d.demo.as_ref()).map(|demo| {
         let (level, kbps) = app.demo.speed();
+        let share = lock(&app.demo.share);
         DemoInfo {
             mode: demo.mode,
-            shown: state.links.values().filter(|l| l.demo).count(),
+            shown: state
+                .links
+                .iter()
+                .filter(|(pk, l)| l.demo || (l.rpc.is_some() && share.covers(pk)))
+                .count(),
             targets: pcs.iter().filter(|p| demo.is_for(&p.agent_pk)).count(),
             level,
             kbps,
@@ -715,6 +780,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
         kbps: app.traffic.shown_kbps(),
+        relay,
     }))
 }
 

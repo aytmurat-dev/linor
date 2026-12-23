@@ -6,17 +6,23 @@ import { clock, reasonText } from "../text";
 
 export type Act = (action: () => Promise<api.ActionResult[]>) => Promise<void>;
 
+/** Computers of the lesson that take no rules written by hand (6.3.7). */
+export const overInternet = (snapshot: api.RoomSnapshot): boolean =>
+  snapshot.pcs.some((pc) => pc.path === "net");
+
 const SECTION = "mt-5 border-t border-line pt-4";
 
 /** Sites that the students ask for (E.5). */
 export function Requests({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
   const { requests, rights } = snapshot;
   const noAllow = rights?.may_allow === "none";
+  const templatesOnly = overInternet(snapshot);
   if (requests.length === 0) return null;
   return (
     <section aria-label={t("access.title")} className="mb-4 rounded-md border border-accent bg-accent/5 p-3">
       <h2 className="font-semibold">{`${t("access.title")} (${requests.length})`}</h2>
       {noAllow && <p className="mt-1 text-xs text-muted">{t("layer.no_allow")}</p>}
+      {templatesOnly && <p className="mt-1 text-xs text-muted">{t("net.templates_only")}</p>}
       <ul className="max-h-64 overflow-y-auto">
         {requests.map((r) => (
           <li key={`${r.agent_pk} ${r.host}`} className="border-b border-line py-2 last:border-0">
@@ -29,7 +35,7 @@ export function Requests({ snapshot, act }: { snapshot: api.RoomSnapshot; act: A
               <button
                 type="button"
                 aria-label={`${t("layer.add_allow")}: ${r.pc_name}, ${r.host}`}
-                disabled={noAllow || r.hard !== null}
+                disabled={noAllow || templatesOnly || r.hard !== null}
                 onClick={() => void act(() => api.layerSet({ t: "add", list: "allow", text: r.host }))}
                 className="shrink-0 text-accent hover:underline disabled:no-underline disabled:opacity-45"
               >
@@ -46,7 +52,7 @@ export function Requests({ snapshot, act }: { snapshot: api.RoomSnapshot; act: A
 
 /** Blocked categories that the teacher may open (5.4.9). */
 export function Categories({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
-  const mine = snapshot.lesson?.mine === true;
+  const mine = snapshot.lesson?.mine === true && !overInternet(snapshot);
   const opened = snapshot.layer?.layer.open_categories ?? [];
   const names = snapshot.rights?.may_open_categories ?? [];
   if (names.length === 0) return null;
@@ -76,7 +82,7 @@ export function Categories({ snapshot, act }: { snapshot: api.RoomSnapshot; act:
 /** Programs closed during the lesson and the programming mode (5.6.11). */
 export function Programs({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
   const { lesson, layer: info, rights, programs } = snapshot;
-  const mine = lesson?.mine === true;
+  const mine = lesson?.mine === true && !overInternet(snapshot);
   const denied = info?.layer.block_exe ?? [];
   const devMode = info?.layer.dev_mode === true;
   const noDevMode = rights?.may_dev_mode === false;

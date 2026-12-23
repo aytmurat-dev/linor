@@ -5,7 +5,7 @@ import * as api from "../api";
 import { useStore } from "../store";
 import { clock, reasonText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
-import { Categories, Programs, Requests, type Act } from "./LessonParts";
+import { Categories, overInternet, Programs, Requests, type Act } from "./LessonParts";
 import { NameModal } from "./NameModal";
 
 const MAX_TEMPLATE_NAME = 40;
@@ -186,6 +186,9 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
   const noAllowlist = rights?.may_allowlist === false;
   const parts = [...new Set(pcs.flatMap((pc) => pc.partial))];
   const failed = pcs.filter((pc) => pc.layer_error !== null);
+  // Over the internet a computer takes only templates (6.3.7).
+  const templatesOnly = overInternet(snapshot);
+  const manual = mine && !templatesOnly;
   return (
     <>
       <Requests snapshot={snapshot} act={act} />
@@ -221,10 +224,15 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
         </Button>
       </div>
       {!mine && <p className="mt-2 text-muted">{t("layer.need_lesson")}</p>}
-      <SiteField list="block" disabled={!mine} act={act} />
+      {mine && templatesOnly && (
+        <p role="note" className="mt-2 rounded-md bg-warn/10 p-3 text-warn">
+          {t("net.templates_only")}
+        </p>
+      )}
+      <SiteField list="block" disabled={!manual} act={act} />
       <SiteField
         list="allow"
-        disabled={!mine || noAllow}
+        disabled={!manual || noAllow}
         note={noAllow ? t("layer.no_allow") : undefined}
         act={act}
       />
@@ -232,7 +240,7 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
         kind={only ? "primary" : "secondary"}
         aria-pressed={only}
         className="mt-3 w-full"
-        disabled={!mine || (noAllowlist && !only)}
+        disabled={!manual || (noAllowlist && !only)}
         onClick={() =>
           void act(() => api.layerSet({ t: "mode", mode: only ? "inherit" : "allowlist" }))
         }
@@ -249,14 +257,14 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
             title={only ? t("layer.only_list") : t("layer.allowed_list")}
             list="allow"
             rules={layer.allow}
-            disabled={!mine}
+            disabled={!manual}
             act={act}
           />
           <Rules
             title={t("layer.blocked_list")}
             list="block"
             rules={layer.block}
-            disabled={!mine}
+            disabled={!manual}
             act={act}
           />
         </>
@@ -280,7 +288,7 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
                 <button
                   type="button"
                   aria-label={`${t("layer.add_allow")}: ${b.host}`}
-                  disabled={!mine || noAllow || b.rule.startsWith("hard")}
+                  disabled={!manual || noAllow || b.rule.startsWith("hard")}
                   onClick={() =>
                     void act(() => api.layerSet({ t: "add", list: "allow", text: b.host }))
                   }

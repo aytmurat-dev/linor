@@ -30,19 +30,22 @@ const REST: usize = 64 << 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
+    /// The usual one over the internet (6.5.1).
+    Economy,
     Fast,
     Sharp,
 }
 
 impl Preset {
     fn args(self) -> ViewArgs {
-        let (max_w, quality) = match self {
-            Self::Fast => (960, 50),
-            Self::Sharp => (1920, 75),
+        let (max_w, fps, quality) = match self {
+            Self::Economy => (960, 3, 45),
+            Self::Fast => (960, 5, 50),
+            Self::Sharp => (1920, 5, 75),
         };
         ViewArgs {
             max_w,
-            fps: 5,
+            fps,
             quality,
         }
     }

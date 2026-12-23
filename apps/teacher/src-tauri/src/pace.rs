@@ -159,6 +159,49 @@ impl Pace {
     }
 }
 
+// ---- small pictures over the internet (6.5) ----
+
+/// Usual limit of all pictures over the internet in Mbit/s.
+pub const NET_MBPS: u32 = 4;
+pub const NET_INTERVAL_MS: u64 = 3_000;
+const NET_INTERVAL_MAX_MS: u64 = 12_000;
+/// Seconds over the limit that double the interval.
+const NET_OVER_S: u32 = 10;
+/// Seconds under half of the limit that take one step back.
+const NET_CALM_S: u32 = 60;
+
+/// Chooses the interval of the small pictures by the received speed of every second.
+#[derive(Debug, Default)]
+pub struct NetPace {
+    step: u32,
+    over: u32,
+    calm: u32,
+}
+
+impl NetPace {
+    pub fn interval_ms(&self) -> u64 {
+        NET_INTERVAL_MS << self.step
+    }
+
+    /// One second has passed. True when the interval has changed.
+    pub fn second(&mut self, bits: u64, limit: u64) -> bool {
+        self.over = if bits > limit { self.over + 1 } else { 0 };
+        self.calm = if bits < limit / 2 { self.calm + 1 } else { 0 };
+        let before = self.step;
+        if self.over >= NET_OVER_S {
+            self.over = 0;
+            if self.interval_ms() < NET_INTERVAL_MAX_MS {
+                self.step += 1;
+            }
+        }
+        if self.calm >= NET_CALM_S {
+            self.calm = 0;
+            self.step = self.step.saturating_sub(1);
+        }
+        self.step != before
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,5 +286,28 @@ mod tests {
             pace.second(0);
         }
         assert_eq!(pace.number(), 0);
+    }
+
+    #[test]
+    fn small_pictures_follow_the_limit() {
+        const LIMIT: u64 = 4_000_000;
+        let mut pace = NetPace::default();
+        let mut run = |bits: u64, seconds: u32| {
+            let changes = (0..seconds).filter(|_| pace.second(bits, LIMIT)).count();
+            (pace.interval_ms(), changes)
+        };
+        assert_eq!(run(LIMIT + 1, 9), (3000, 0));
+        // A quiet second starts the count again.
+        assert_eq!(run(LIMIT, 1), (3000, 0));
+        assert_eq!(run(LIMIT + 1, 9), (3000, 0));
+        assert_eq!(run(LIMIT + 1, 1), (6000, 1));
+        assert_eq!(run(LIMIT + 1, 10), (12_000, 1));
+        assert_eq!(run(LIMIT + 1, 30), (12_000, 0));
+        // Between the half and the limit nothing changes.
+        assert_eq!(run(LIMIT / 2, 200), (12_000, 0));
+        assert_eq!(run(0, 59), (12_000, 0));
+        assert_eq!(run(0, 1), (6000, 1));
+        assert_eq!(run(0, 60), (3000, 1));
+        assert_eq!(run(0, 120), (3000, 0));
     }
 }

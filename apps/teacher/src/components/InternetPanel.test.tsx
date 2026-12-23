@@ -165,3 +165,23 @@ test("the programming mode needs a permission and a lesson", () => {
   expect(button("Dasturlash rejimi")).toBeDisabled();
   expect(button("Dasturni bloklash")).toBeDisabled();
 });
+
+test("over the internet only templates work", async () => {
+  show({
+    pcs: [pc({ path: "net" }), pc({ agent_pk: "a2", pc_name: "PC-02" })],
+    layer: { layer: layer({ block: ["x.uz"] }), template_id: null },
+    rights: rights({ may_open_categories: ["games"] }),
+    programs: ["a.exe"],
+    requests: [{ agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "y.uz", hard: null }],
+  });
+  expect(screen.getAllByText(/faqat saqlangan andozalarni/)).toHaveLength(2);
+  for (const name of [
+    "Ro'yxatdan olish: x.uz",
+    "games: Bloklangan",
+    "Dasturni bloklash",
+    "Dasturlash rejimi",
+    /y\.uz/,
+  ]) {
+    expect(button(name)).toBeDisabled();
+  }
+});

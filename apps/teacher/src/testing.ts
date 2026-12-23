@@ -7,6 +7,7 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   state: "active",
   online: true,
   connected: true,
+  path: "lan",
   user: "Student",
   active: null,
   layer_error: null,
@@ -44,6 +45,7 @@ export const snapshot = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
   thumbs: false,
   demo: null,
   kbps: 0,
+  relay: null,
   ...over,
 });
 

@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::db::{Published, ACTIVE, M_ORG_NAME};
-use crate::engine::{active_rows, Refusal};
+use crate::engine::{active_rows, Refusal, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
@@ -210,7 +210,8 @@ pub async fn publish(app: &App, room_id: Uuid) -> Result<Vec<ActionResult>> {
     let rows = active_rows(app, room_id)?;
     let calls = rows
         .into_iter()
-        .filter(|r| app.engine.address(&r.agent_pk).is_ok())
+        // A computer that is connected over the internet answers `lan_only`.
+        .filter(|r| !matches!(app.engine.address(&r.agent_pk), Err(e) if e.code == "offline"))
         .map(|r| async move {
             let result = deliver(app, &r.agent_pk, room_id).await;
             ActionResult {
@@ -246,7 +247,7 @@ async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
             }
         }
         // Tried again in the next cycle.
-        Err(e) if e.is_network() => Err(e),
+        Err(e) if e.is_network() || e.code == LAN_ONLY => Err(e),
         Err(e) => refused(&e.code),
     }
 }
@@ -429,7 +430,10 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
             PcPolicyInfo {
                 state,
                 serial: a.base_serial,
-                error: refused,
+                error: refused.or_else(|| {
+                    let away = state == PcPolicy::Offline && app.engine.over_internet(&a.agent_pk);
+                    away.then(|| LAN_ONLY.to_owned())
+                }),
                 agent_pk: a.agent_pk,
                 pc_name: a.pc_name,
             }

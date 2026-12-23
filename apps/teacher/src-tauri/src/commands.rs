@@ -1,10 +1,11 @@
 //! Commands of the pages (1.8.13, 1.9.10).
 
 use crate::app::App;
-use crate::db::{M_DEMO_MBPS, M_LANG, M_MY_NAME, M_ORG_NAME};
+use crate::db::{M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
+use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
 use crate::{
@@ -128,6 +129,8 @@ pub struct Settings {
     my_name: String,
     /// Mbit/s; `None` is the usual limit.
     demo_mbps: Option<u32>,
+    /// The same for all pictures over the internet.
+    net_mbps: Option<u32>,
 }
 
 #[tauri::command]
@@ -136,6 +139,7 @@ pub fn settings_get(app: AppState) -> Result<Settings> {
         lang: app.db.meta(M_LANG)?.unwrap_or_else(|| DEFAULT_LANG.into()),
         my_name: app.db.meta(M_MY_NAME)?.unwrap_or_default(),
         demo_mbps: app.db.meta(M_DEMO_MBPS)?.and_then(|v| v.parse().ok()),
+        net_mbps: app.db.meta(M_NET_MBPS)?.and_then(|v| v.parse().ok()),
     })
 }
 
@@ -145,18 +149,44 @@ pub async fn settings_set(
     lang: String,
     my_name: String,
     demo_mbps: Option<u32>,
+    net_mbps: Option<u32>,
 ) -> Result<()> {
     let limits = 1..=1000;
-    if !LANGS.contains(&lang.as_str()) || demo_mbps.is_some_and(|v| !limits.contains(&v)) {
+    let mut speeds = [demo_mbps, net_mbps].into_iter().flatten();
+    if !LANGS.contains(&lang.as_str()) || speeds.any(|v| !limits.contains(&v)) {
         return Err(AppError::new("bad_request"));
     }
     if app.db.meta(M_MY_NAME)?.is_some_and(|n| n != my_name.trim()) {
         org::rename_me(&app, &my_name)?;
         link::reopen(&app).await;
     }
-    let demo_mbps = demo_mbps.map(|v| v.to_string()).unwrap_or_default();
-    app.db.set_meta(M_DEMO_MBPS, &demo_mbps)?;
+    for (key, speed) in [(M_DEMO_MBPS, demo_mbps), (M_NET_MBPS, net_mbps)] {
+        let speed = speed.map(|v| v.to_string()).unwrap_or_default();
+        app.db.set_meta(key, &speed)?;
+    }
     app.db.set_meta(M_LANG, &lang)
+}
+
+// ---- internet ----
+
+#[tauri::command]
+pub fn internet_info(app: AppState) -> Result<InternetInfo> {
+    internet::info(&app)
+}
+
+#[tauri::command]
+pub async fn internet_check(app: AppState<'_>, url: String) -> Result<()> {
+    internet::check(&app, &url).await
+}
+
+#[tauri::command]
+pub fn internet_save(app: AppState, url: String) -> Result<()> {
+    internet::save_url(&app, &url)
+}
+
+#[tauri::command]
+pub fn internet_set(app: AppState, room_id: Uuid, on: bool) -> Result<()> {
+    internet::set_room(&app, room_id, on)
 }
 
 // ---- room and lesson ----
@@ -516,6 +546,12 @@ pub fn thumbs_open(app: AppState, channel: Channel) {
 #[tauri::command]
 pub fn thumbs_set(app: AppState, on: bool) -> Result<()> {
     screens::thumbs_set(&app, on)
+}
+
+#[tauri::command]
+pub fn thumbs_visible(app: AppState, agent_pks: Vec<Pk>) {
+    app.screens.set_visible(&agent_pks);
+    app.engine.changed.send_replace(());
 }
 
 /// Not blocking for the main thread: a window cannot be made inside its own events.
