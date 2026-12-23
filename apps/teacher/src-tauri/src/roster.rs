@@ -341,6 +341,45 @@ mod tests {
         );
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn delivery_to_the_computers() {
+        let room = crate::lesson_tests::Room::new().await;
+        let app = &room.app;
+        let pc = room.add("PC-01").await;
+        students::add(app, "Ali", "5-A").unwrap();
+        // Nothing to send yet.
+        sync(app).await.unwrap();
+        assert!(pc.app.roster.get().is_none());
+
+        publish(app).unwrap();
+        sync(app).await.unwrap();
+        assert_eq!(pc.app.roster.get().unwrap().serial, 1);
+        let state = info(app).unwrap();
+        assert_eq!((state.synced, state.total, state.stale), (1, 1, false));
+
+        // The computer keeps a newer roster, as after a restore of an older backup here.
+        let org = app.admin.key().unwrap();
+        let doc = sign_doc(DocKind::Roster, &payload(app, 9).unwrap(), &org, None).unwrap();
+        crate::agents::admin_ask::<Value>(
+            app,
+            &pc.pk,
+            "roster.put",
+            &DocArgs { doc },
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        // Sent again as if it had been lost.
+        app.db.roster_sent(&pc.pk, 0).unwrap();
+        sync(app).await.unwrap();
+        assert_eq!(serial(app).unwrap(), 9);
+        assert!(info(app).unwrap().stale);
+        assert_eq!(publish(app).unwrap(), 10);
+        sync(app).await.unwrap();
+        assert_eq!(pc.app.roster.get().unwrap().serial, 10);
+        assert!(info(app).unwrap().refused.is_empty());
+    }
+
     #[test]
     fn at_most_two_thousand_students() {
         let dir = TempDir::new();

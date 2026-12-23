@@ -109,6 +109,7 @@ pub static OPS: &[Op] = &[
     admin("lists.put", AgentState::Active),
     admin("freeze.get", AgentState::Active),
     admin("freeze.set", AgentState::Active),
+    admin("roster.put", AgentState::Active),
 ];
 
 /// Caller data needed for the checks.

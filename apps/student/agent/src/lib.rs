@@ -21,6 +21,7 @@ pub mod pipes;
 pub mod platform;
 pub mod policy;
 pub mod relay;
+pub mod roster;
 pub mod run;
 pub mod screen;
 pub mod state;

@@ -11,6 +11,7 @@ use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::relay::Relay;
+use crate::roster::Roster;
 use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
 use crate::update::Update;
@@ -144,6 +145,7 @@ pub struct App {
     pub revocations: watch::Sender<Arc<Revocations>>,
     /// Base policy and the rules built from it.
     pub guard: Guard,
+    pub roster: Roster,
     pub dns: Dns,
     /// Held while a list is received.
     pub(crate) lists: tokio::sync::Mutex<()>,
@@ -204,6 +206,7 @@ impl App {
             clock,
             revocations: watch::Sender::new(Arc::new(loaded.revocations)),
             guard: Guard::new(loaded.policy, loaded.layer, relay_host, lists_dir),
+            roster: Roster::new(loaded.roster),
             lists: tokio::sync::Mutex::default(),
             dns: Dns::default(),
             ensure: Notify::new(),

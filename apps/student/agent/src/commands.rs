@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{demo, events, freeze, layer, policy, relay, templates};
+use crate::{demo, events, freeze, layer, policy, relay, roster, templates};
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -130,6 +130,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,
         "policy.get" => data(&policy::policy_get(app)),
+        "roster.put" => roster::put(app, args).await,
         "revocations.put" => policy::revocations_put(app, args).await,
         "revocations.get" => data(&policy::revocations_get(app, parse(args)?)),
         _ => Err(CmdError::new(ErrCode::Unsupported, "unknown command")),

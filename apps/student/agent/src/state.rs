@@ -5,7 +5,7 @@ use crate::policy::{self, ActivePolicy, Revocations};
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, SignedDoc};
+use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, RosterDoc, SignedDoc};
 use linor_core::permit::{check_admin_signed, PermitError};
 use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
@@ -21,6 +21,7 @@ pub struct Loaded {
     pub policy: Option<ActivePolicy>,
     pub layer: Option<StoredLayer>,
     pub revocations: Revocations,
+    pub roster: Option<RosterDoc>,
 }
 
 pub fn agent_state(paired: bool, member: bool) -> AgentState {
@@ -51,8 +52,12 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
         .as_ref()
         .map(|room| policy::load_revocations(data_dir, &room.org_pk))
         .unwrap_or_default();
+    let roster = room
+        .as_ref()
+        .and_then(|room| crate::roster::load_roster(data_dir, room));
     let layer = load_layer(data_dir, now_ms);
     Ok(Loaded {
+        roster,
         identity,
         room,
         membership,

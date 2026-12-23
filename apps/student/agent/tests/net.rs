@@ -148,6 +148,7 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "lists.put",
     "freeze.get",
     "freeze.set",
+    "roster.put",
 ];
 
 #[tokio::test(flavor = "multi_thread")]
