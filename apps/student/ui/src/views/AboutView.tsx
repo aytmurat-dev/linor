@@ -1,4 +1,4 @@
-import { t } from "@linor/ui-kit";
+import { Licenses, t } from "@linor/ui-kit";
 import type { UiInfo } from "../api";
 
 export function AboutView({ info }: { info: UiInfo }) {
@@ -18,6 +18,7 @@ export function AboutView({ info }: { info: UiInfo }) {
         </dl>
       )}
       <p className="border-t border-line pt-3">{t("about.privacy")}</p>
+      <Licenses load={() => import("../../../../../THIRD_PARTY.md?raw")} />
     </main>
   );
 }

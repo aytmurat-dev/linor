@@ -1,4 +1,4 @@
-import { t } from "@linor/ui-kit";
+import { Licenses, Modal, t } from "@linor/ui-kit";
 import { useState, type ReactNode } from "react";
 import { useStore } from "../store";
 import { SettingsModal } from "./SettingsModal";
@@ -23,6 +23,8 @@ function Item({ current, onClick, children }: {
 export function Sidebar() {
   const { status, rooms, selectedRoom, page, run, selectRoom, openAdmin, openJournal, openReports } = useStore();
   const [settings, setSettings] = useState(false);
+  const [about, setAbout] = useState(false);
+  const version = t("about.version", { version: status?.version ?? "" });
   return (
     <nav className="flex w-60 shrink-0 flex-col border-r border-line bg-white p-3">
       <p className="truncate px-3 pt-1 pb-4 text-base font-semibold" title={status?.org_name ?? ""}>
@@ -55,10 +57,21 @@ export function Sidebar() {
         <Item current={false} onClick={() => setSettings(true)}>
           {t("settings.title")}
         </Item>
-        <p className="px-3 pt-2 text-xs text-muted">
-          {t("about.version", { version: status?.version ?? "" })}
-        </p>
+        <button
+          type="button"
+          title={t("about.title")}
+          onClick={() => setAbout(true)}
+          className="px-3 pt-2 text-xs text-muted hover:underline"
+        >
+          {version}
+        </button>
       </div>
+      {about && (
+        <Modal title={t("about.title")} onClose={() => setAbout(false)}>
+          <p>Linor Teacher. {version}</p>
+          <Licenses load={() => import("../../../../THIRD_PARTY.md?raw")} />
+        </Modal>
+      )}
       {settings && <SettingsModal onClose={() => setSettings(false)} />}
     </nav>
   );

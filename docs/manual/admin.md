@@ -1,0 +1,210 @@
+# Linor: administrator yo'riqnomasi
+
+Bu yo'riqnoma bitta kompyuter xonasini noldan ishga tushirishga yetadi. Bo'limlarni tartib bilan bajaring:
+muzlatish eng oxirida yoqiladi.
+
+Sizga kerak bo'ladi:
+
+- administrator (sizning) kompyuteringiz: Windows 11;
+- o'quvchi kompyuterlari: **Windows 11 Enterprise, Education yoki IoT Enterprise**, 64 bitli. Home va Pro mos kelmaydi;
+- hamma kompyuterlar bitta mahalliy tarmoqda, iloji bo'lsa kabel bilan;
+- ikkita fayl: `linor-student-setup.exe` va Linor Teacher o'rnatuvchisi;
+- ikkita flesh-disk: biri o'rnatish uchun, ikkinchisi zaxira uchun.
+
+## 1. O'quvchi kompyuterlarini tayyorlash
+
+Har kompyuterda:
+
+1. Windows'ni to'liq yangilang va darsga kerakli hamma dasturlarni o'rnating.
+2. Ikkita hisob bo'lsin:
+   - `Admin`: administrator, kuchli parolli. Parolni o'quvchilar bilmasligi kerak;
+   - `Student`: **oddiy foydalanuvchi** (administrator emas), u ham parolli.
+3. `Student` hisobiga avtomatik kirishni yoqing: kompyuter yoqilganda parol so'ramasin. Buning uchun Microsoft'ning
+   Autologon dasturidan foydalaning (Sysinternals to'plamida).
+4. BIOS sozlamalarini parol bilan yoping, flesh-disk va diskdan yuklashni o'chiring. Aks holda o'quvchi kompyuterni boshqa
+   tizimdan yuklab, himoyani chetlab o'tadi.
+5. Sana va soatni tekshiring. Soati noto'g'ri kompyuter ulanishda muammo qiladi.
+
+Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay oladi.
+
+## 2. O'qituvchi ilovasini o'rnatish
+
+1. O'z kompyuteringizda Linor Teacher o'rnatuvchisini ishga tushiring. U firewall ruxsatini ham qo'shadi.
+2. Ilovani oching va "Yangi tashkilot yaratish"ni tanlang.
+3. Tashkilot nomi, ismingiz va boshqaruv parolini kiriting. Parol kamida 8 belgi. "Boshqaruv" bo'limi shu parol bilan ochiladi.
+4. **Zaxira faylini** (`.lnrkey`) flesh-diskka saqlang. Uni shu kompyuterda qoldirmang.
+
+> Zaxira fayli va parol yo'qolsa, tashkilot kalitini tiklab bo'lmaydi: hamma kompyuterlarni qaytadan ulash kerak bo'ladi.
+
+5. Birinchi xona nomini kiriting, masalan `Informatika-1`.
+6. Xona paketini (`.lnrroom`) o'rnatish flesh-diskiga saqlang.
+
+## 3. Bitta kompyuterda sinash
+
+Avval faqat **bitta** o'quvchi kompyuterini o'rnating. 3–6-bo'limlarni unda tugatib, keyin qolganlariga o'ting.
+
+### Fayl bilan
+
+1. Flesh-diskda `linor-student-setup.exe` va bitta `.lnrroom` fayli yonma-yon tursin.
+2. O'quvchi kompyuterida `Admin` hisobiga kiring.
+3. `linor-student-setup.exe` ustiga sichqonchaning o'ng tugmasini bosib, "Administrator nomidan ishga tushirish"ni tanlang.
+   Dastur xona faylini o'zi topadi.
+4. Dastur qayta yuklashni so'rasa, rozi bo'ling.
+
+### Kod bilan
+
+Xona faylini tashimasdan ham ulash mumkin:
+
+1. Ilovada "Boshqaruv" → "Kompyuterlar" → "Kod bilan ulash". Xonani tanlab, "Kod yaratish"ni bosing. Oynani yopmang: kod
+   10 daqiqa ishlaydi.
+2. O'quvchi kompyuterida administrator nomidan ochilgan buyruq oynasida:
+
+   ```
+   linor-student-setup.exe install --pair
+   ```
+
+3. Dastur so'raganda kodni kiriting. Bitta kod bilan bir nechta kompyuterni ulash mumkin.
+
+Linor allaqachon o'rnatilgan bo'lsa, `linor-student-setup.exe pair` yetarli.
+
+## 4. Kompyuterni tasdiqlash
+
+1. O'quvchi kompyuterida "Kompyuter tasdiqlanishini kutmoqda" oynasi va kod chiqadi.
+2. Ilovada "Boshqaruv" → "Kompyuterlar" varag'ini oching. Kompyuter "Tasdiqlanishini kutmoqda" ro'yxatida turadi.
+3. **Ikkala koddagi belgilarni solishtiring.** Bir xil bo'lsa, nom bering (masalan `PC-01`) va "Tasdiqlash"ni bosing.
+4. Kod mos kelmasa yoki kompyuterni tanimasangiz, "Rad etish"ni bosing.
+
+Kompyuter ro'yxatda ko'rinmasa: [nosozliklar](troubleshooting.md#kompyuterlar-umuman-korinmayapti).
+
+## 5. Birinchi siyosat
+
+Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinmaguncha internet cheklanmaydi.
+
+1. "Boshqaruv" → "Xona siyosati" varag'ida xonani tanlang.
+2. Saytlar:
+   - "Qat'iy bloklangan saytlar": o'qituvchi ham ocha olmaydi;
+   - "Bloklangan saytlar": o'qituvchi dars vaqtida ochishi mumkin;
+   - "Ruxsat berilgan saytlar": bloklangan domen ichidagi istisnolar.
+3. "Kategoriyalar"da kerakli ro'yxatlarni yoqing. Katta tayyor ro'yxatlarni "Ro'yxat import qilish" bilan qo'shish mumkin.
+4. "Xavfsiz qidiruv" va "YouTube cheklovi"ni belgilang.
+5. "Jurnal" bo'limida nima yozilishi va necha kun saqlanishini tanlang. Tanlovingizni o'quvchilar va ota-onalarga
+   [yozma e'lon qiling](../privacy/notice.md).
+6. "Nashr qilish"ni bosing. Yoniq kompyuterlar qoidalarni darhol, o'chiqlari yoqilganda oladi.
+
+"Agent ishlamay qolsa" sozlamasi "Internet yopiladi" bo'lsa, Linor nosoz kompyuterda internet ham ishlamaydi. Bu ataylab
+shunday: aks holda o'quvchi dasturni ishdan chiqarib, qoidalarni chetlab o'tadi.
+
+### Tekshirish
+
+Sinov kompyuterida `Student` hisobida:
+
+- [ ] bloklangan sayt ochilmaydi, oddiy sayt ochiladi;
+- [ ] ilovada kompyuter "Onlayn";
+- [ ] darsni boshlab, "Hammasini qulflash" va "Hammasini ochish" ishlaydi;
+- [ ] kompyuter ekrani kartochkada ko'rinadi;
+- [ ] qayta yuklangandan keyin ham hammasi shunday qoladi.
+
+## 6. Qolgan kompyuterlar
+
+Sinov muvaffaqiyatli bo'lsa, 3-bo'limdagi usul bilan qolganlarini o'rnating. Ko'p kompyuterni birdan tasdiqlash uchun
+"Hammasini tasdiqlash"ni bosing: ular IP manzil tartibida nomlanadi. Oldin ro'yxatdagi sonni xonadagi haqiqiy kompyuterlar
+soni bilan solishtiring.
+
+### Disk obrazi bilan
+
+Kompyuterlar bir xil bo'lsa, bittasini tayyorlab, diskini ko'chirish tezroq:
+
+1. Namuna kompyuterda dasturlarni va Linor'ni o'rnating, `.lnrroom` faylini bering. Muzlatmang.
+2. Administrator nomidan `linor-student-setup.exe prepare-image` ni bajaring.
+3. Kompyuterni **o'chiring** (qayta yuklamang) va disk obrazini oling. Yoqib yuborsangiz, 2-qadamni takrorlang.
+4. Obrazdan tiklangan har kompyuter yangi kod bilan "Tasdiqlanishini kutmoqda" ro'yxatida chiqadi.
+
+## 7. O'qituvchilarni qo'shish
+
+Har o'qituvchi o'z kompyuteridan ishlaydi.
+
+1. O'qituvchi Linor Teacher'ni o'rnatadi, "Ruxsatnoma bilan qo'shilish"ni tanlaydi va so'rov faylini (`.lnrteacher`) sizga beradi.
+2. Siz "Boshqaruv" → "O'qituvchilar" → "O'qituvchi qo'shish"da shu faylni tanlaysiz. Ekrandagi kodni o'qituvchi bilan **og'zaki**
+   solishtiring.
+3. Rol, xonalar va muddatni belgilab, ruxsatnomani (`.lnrpermit`) saqlang va o'qituvchiga bering.
+
+Rollar:
+
+- "O'qituvchi": faqat dars o'tkazadi;
+- "O'qituvchi va yordamchi admin": siyosat, muzlatish va yangilashni ham boshqaradi, band xonani majburiy egallay oladi.
+
+O'qituvchi ketsa yoki kompyuteri yo'qolsa, shu varaqda "Ruxsatnomani bekor qilish"ni bosing. Bekor qilish kompyuterlarga siz yoki
+boshqa o'qituvchi ular bilan mahalliy tarmoqda bog'langanda yetib boradi.
+
+## 8. O'quvchilar ro'yxati (ixtiyoriy)
+
+Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
+
+1. "Boshqaruv" → "O'quvchilar" → "CSV fayldan yuklash". Har qatorda sinf va ism: `5-A;Aliyev Vali`.
+2. PIN bilan kirish kerak bo'lsa, o'quvchilarni belgilab "PIN yaratish"ni bosing va ro'yxatni **darhol** chop eting: u bir marta
+   ko'rsatiladi.
+3. "Ro'yxatni nashr qilish"ni bosing.
+4. "Xona siyosati" → "O'quvchi kirishi"da usulni tanlab, qoidalarni nashr qiling.
+
+## 9. Muzlatish
+
+Muzlatilgan kompyuterda C: diskdagi har qanday o'zgarish qayta yuklanganda yo'qoladi. Faqat `C:\LinorData` papkasi saqlanadi;
+o'quvchining ish stolida unga yorliq bor.
+
+> Muzlatishni avval bitta kompyuterda yoqing va bir necha kun kuzating.
+
+1. "Boshqaruv" → "Muzlatish"da kompyuterni tanlab, "Muzlatish"ni bosing.
+2. Tekshiruv ro'yxatidagi har bandni haqiqatan bajarib, belgilang.
+3. "Darhol qayta yuklash"ni belgilang yoki kompyuterni keyin o'zingiz qayta yuklang.
+4. Tekshiring: ish stoliga fayl qo'ying, qayta yuklang. Fayl yo'qolishi, `C:\LinorData` ichidagisi qolishi kerak.
+
+Dastur o'rnatish yoki sozlamani o'zgartirish uchun "Eritish"ni tanlang, necha marta yuklanguncha erigan turishini belgilang.
+Tugagach kompyuter o'zi yana muzlaydi.
+
+Windows yangilanishlari uchun "Xona siyosati" → "Muzlatish"da "Xizmat oynasi"ni yoqing: haftaning bir soatida kompyuterlar
+yangilanadi. O'sha vaqtda ular yoqilgan bo'lishi kerak. Brauzer va boshqa dasturlarni oyiga bir marta "doimiy" eritib yangilang,
+keyin qayta muzlating.
+
+## 10. Linor'ni yangilash
+
+1. "Boshqaruv" → "Yangilash" → "Paketni tanlash": yangi `.lnrpkg` faylini tanlang.
+2. "Avval bitta kompyuterda sinash" bilan bitta kompyuterga yuboring.
+3. U yangi versiyada 2 daqiqa onlayn tursa, "Hammasiga" tugmasi yoqiladi.
+
+Paket nosoz bo'lsa, kompyuter o'zi eski versiyaga qaytadi va ilova buni ko'rsatadi. Paket rad etilsa, o'sha versiyaning
+`linor-student-setup.exe` faylini har kompyuterda ishga tushiring: sozlamalar va xona saqlanib qoladi. Muzlatilgan kompyuterni
+avval "doimiy" eriting.
+
+## 11. Zaxira
+
+Ilova zaxira eskirganini yoki oxirgi zaxiradan 30 kun o'tganini aytsa, "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash"ni
+bosing. Fayl kompyuterdan tashqarida tursin. Unda tashkilot kaliti (parol bilan shifrlangan), xonalar, kompyuterlar,
+ruxsatnomalar, siyosatlar, andozalar va o'quvchilar ro'yxati bor. Jurnal zaxiraga kirmaydi.
+
+Kompyuteringiz almashganda:
+
+1. Yangi kompyuterda Linor Teacher'ni o'rnating va "Zaxiradan tiklash"ni tanlang.
+2. Zaxira fayli va boshqaruv parolini kiriting.
+3. Eski kompyuter yo'qolgan yoki o'g'irlangan bo'lsa, so'ralganda "ha" deb javob bering: uning ruxsatnomasi bekor qilinadi.
+
+## 12. Kompyuterni chiqarish yoki ko'chirish
+
+- **Boshqa xonaga:** o'sha kompyuterda `linor-student-setup.exe pair` ni yangi xona kodi bilan bajaring va yangi xonada tasdiqlang.
+- **Butunlay chiqarish:** kompyuterni eriting, tarmoqqa ulang va "Kompyuterlar" varag'ida "Ro'yxatdan olib tashlash"ni bosing.
+  Kompyuter xonani unutadi, internet qoidalari olib tashlanadi.
+- **Dasturni o'chirish:** administrator nomidan `linor-student-setup.exe uninstall`.
+
+## 13. Internet orqali dars (ixtiyoriy)
+
+O'qituvchi maktabdan tashqarida bo'lsa, unga Linor Relay serveri kerak. Uni o'rnatish texnik mutaxassis ishi:
+`deploy/relay/README.md`. Keyin "Boshqaruv" → "Internet orqali ulanish"da manzilni saqlang va xonalarni yoqing. Bu
+o'zgarish kompyuterlarga faqat mahalliy tarmoqda yetib boradi.
+
+## Muammo chiqsa
+
+[Nosozliklar yo'riqnomasi](troubleshooting.md)ga qarang. Yordam so'raganda diagnostika faylini qo'shing:
+
+- o'quvchi kompyuterida: administrator nomidan `linor-student-setup.exe diag`;
+- o'qituvchi ilovasida: "Sozlamalar" → "Diagnostika faylini saqlash".
+
+Faylda kalitlar, parollar va jurnal bazasi yo'q.

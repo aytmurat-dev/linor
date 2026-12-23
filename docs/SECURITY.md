@@ -63,14 +63,14 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   Tashkilot kaliti Boshqaruv paroli bilan shifrlangan (Argon2id, XChaCha20-Poly1305), shuning uchun parolsiz yangi
   siyosatni imzolab bo'lmaydi.
 - **Nima qilish kerak:** o'sha odamning ruxsatnomasini bekor qilish. Bekor qilish ro'yxati tashkilot kaliti bilan imzolangan
-  alohida hujjat bo'lib, kompyuterlarga faqat mahalliy tarmoqda boradi. Agent uni tekshirib qabul qiladi (tayyor);
-  ilovadagi bekor qilish oynasi — **keyin** (Stage 8.2).
+  alohida hujjat bo'lib, kompyuterlarga faqat mahalliy tarmoqda boradi. Agent uni tekshirib qabul qiladi;
+  "O'qituvchilar" varag'idagi "Ruxsatnomani bekor qilish" shu ro'yxatni yangilaydi (tayyor).
 - **Ochiq qoladi:** bekor qilinguncha yoki ruxsatnoma muddati tugaguncha sessiya amallari ishlaydi. Shuning uchun
   o'qituvchi noutbukida Windows paroli va BitLocker yoqilgan bo'lishi kerak.
 
 ## 6. Yordamchi admin yomon niyatli bo'lsa
 
-Yordamchi adminlar 8.2 da qo'shiladi (**keyin**); agentdagi chegaralar D.8 bo'yicha.
+Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegaralar D.8 bo'yicha.
 
 - **Nima bo'lishi mumkin:** u o'z xonalariga yomon siyosat nashr qiladi yoki raqamni juda katta qilib qo'yib, egasini to'sishga
   urinadi.
@@ -87,6 +87,7 @@ Yordamchi adminlar 8.2 da qo'shiladi (**keyin**); agentdagi chegaralar D.8 bo'yi
   imzosi kerak.
 - **Nima qilish kerak:** kompyuterni ilovada xonadan chiqarish. Jurnal saqlash muddatini (`logs.retention_days`)
   keragidan uzoq qilmaslik.
+- **Ochiq qoladi:** chiqarish buyrug'i faqat onlayn kompyuterga yetadi. O'g'irlangan kompyuter xona fayllarini saqlab qoladi.
 
 ## 8. Tashkilot kaliti zaxirasi yo'qolsa
 
@@ -136,6 +137,15 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
   o'chirishi mumkin.
 - PIN'i yo'q o'quvchi nomidan istalgan kishi kira oladi. `seat` rejimida "Ha" javobi tekshirilmaydi.
 - PIN 4 xonali: bitta o'quvchi uchun ketma-ket 5 xatodan keyin 60 soniya kutiladi. Hisob xotirada turadi.
+
+## 14. Kod bilan ulash
+
+- **Nima bo'lishi mumkin:** tarmoqdagi begona qurilma kodni topib, xona hujjatini oladi yoki o'quvchi kompyuterini soxta
+  tashkilotga ulamoqchi bo'ladi.
+- **Himoya:** kod 8 belgili, 10 daqiqa ishlaydi; javob kod bilan shifrlangan (Argon2id, XChaCha20-Poly1305), javoblar soni
+  cheklangan. Xona hujjatida maxfiy kalit yo'q. Kompyuter baribir administrator tasdig'ini kutadi.
+- **Ochiq qoladi:** kod oynasi ochiq paytda uni ko'rgan odam o'z qurilmasini kutish ro'yxatiga qo'sha oladi. Shuning uchun
+  tasdiqlashda ekrandagi kod solishtiriladi.
 
 ## Zaiflik topilsa
 

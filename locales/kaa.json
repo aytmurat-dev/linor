@@ -1,8 +1,10 @@
 {
+  "about.licenses": "Uchinchi tomon dasturlari va litsenziyalari",
   "about.pc_code": "Kompyuter kodi",
   "about.pc_code_long": "To'liq kod",
   "about.pc_name": "Kompyuter",
   "about.privacy": "Bu kompyuter o'quv xonasiga ulangan. Dars vaqtida o'qituvchi ekranni ko'rishi, qulflashi va xabar yuborishi mumkin. Ekran ko'rilayotganda belgi to'q sariq rangda bo'ladi.",
+  "about.title": "Dastur haqida",
   "about.version": "Versiya {{version}}",
   "access.title": "Ruxsat so'rovlari",
   "action.failed": "{{count}} ta kompyuterda bajarilmadi: {{list}}",

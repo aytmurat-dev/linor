@@ -3,6 +3,7 @@
 
 mod dev;
 mod gen_ts;
+mod licenses;
 mod package;
 mod screen;
 mod sign;
@@ -57,6 +58,8 @@ enum Cmd {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Generate THIRD_PARTY.md from the packages that the programs use.
+    Licenses,
     /// Generate uz-Cyrl.json from uz-Latn.json.
     Translit,
     /// Development-only commands.
@@ -97,6 +100,7 @@ fn main() -> Result<()> {
         Cmd::Sign { files } => sign::sign(&root, &files),
         Cmd::SetVersion { version } => version::set(&root, &version),
         Cmd::BuildLists { input, out } => build_list(&input, &out),
+        Cmd::Licenses => licenses::run(&root),
         Cmd::Translit => translit::run(&root),
     }
 }

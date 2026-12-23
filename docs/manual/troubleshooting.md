@@ -1,0 +1,127 @@
+# Linor: nosozliklar
+
+Har bo'limdagi qadamlarni tartib bilan bajaring: birinchilari eng ko'p uchraydigan sabablar.
+
+Ko'p joyda "holat buyrug'i" so'raladi. U o'quvchi kompyuterida, administrator nomidan ochilgan buyruq oynasida bajariladi:
+
+```
+linor-student-setup.exe status
+```
+
+U versiya, xona, service holati va kompyuter kodini chiqaradi.
+
+## Bitta kompyuter oflayn
+
+1. Kompyuter yoqilganmi va tarmoq kabeli (yoki Wi-Fi) ulanganmi? Unda biror sayt ochilib ko'rilsin.
+2. Boshqa kompyuterlar onlaynmi? Hammasi oflayn bo'lsa, [keyingi bo'limga](#kompyuterlar-umuman-korinmayapti) o'ting.
+3. Kompyuterni qayta yoqing va 1 daqiqa kuting.
+4. Holat buyrug'ini bajaring:
+   - "Linor bu kompyuterda o'rnatilmagan": o'rnatuvchini ishga tushiring;
+   - service to'xtagan: o'rnatuvchini qayta ishga tushiring, sozlamalar saqlanadi;
+   - holati "xonaga ulanmagan": `import-room` yoki `pair` bilan ulang va ilovada tasdiqlang;
+   - holati "tasdiqlanishini kutmoqda": "Boshqaruv" → "Kompyuterlar"da tasdiqlang.
+5. Kompyuter soati to'g'rimi? Kartochkada "Soati noto'g'ri" chiqsa, soatni tuzating. Har yoqilganda adashsa, BIOS batareyasini
+   almashtiring.
+
+## Kompyuterlar umuman ko'rinmayapti
+
+1. O'qituvchi kompyuteri shu maktab tarmog'idami? Telefon tarqatgan yoki mehmonlar uchun ochilgan Wi-Fi mos kelmaydi.
+2. **Boshqa subnet yoki VLAN.** O'qituvchi va o'quvchi kompyuterlarining IP manzillarini solishtiring (`ipconfig`). Boshlari
+   farq qilsa (masalan `10.1.5.x` va `10.1.9.x`), "Boshqaruv" → "Kompyuterlar" → "Manzillar"ga o'quvchi kompyuterlari
+   manzilini yozing, masalan `10.1.5.0/24`, saqlang va "Qidirish"ni bosing. Bu ham yordam bermasa, tarmoq mutaxassisi ikki tarmoq
+   orasida UDP ulanishga ruxsat berishi kerak.
+3. **Wi-Fi'da qurilmalar bir-biridan ajratilgan.** Bunday tarmoqda internet ishlaydi, lekin kompyuterlar bir-birini
+   ko'rmaydi. O'qituvchi kompyuterini kabel bilan ulang yoki routerda "client isolation" ("AP isolation") sozlamasini
+   o'chiring.
+4. **Ichki tarmoq odatdagi manzillarda emas.** Linor faqat ichki tarmoq manzillaridan ulanishni qabul qiladi (`10.x.x.x`,
+   `172.16.x.x`–`172.31.x.x`, `192.168.x.x`). Maktab boshqa manzil ishlatsa, har o'quvchi kompyuterida administrator nomidan:
+
+   ```
+   linor-student-setup.exe set-lan-ranges 192.0.2.0/24
+   ```
+
+   Misoldagi manzil o'rniga o'z tarmog'ingiznikini yozing. Bu buyruq avvalgi ro'yxatni almashtiradi.
+5. **Antivirus yoki begona firewall.** Uni o'qituvchi kompyuterida vaqtincha o'chirib tekshiring. Sabab shu bo'lsa, Linor
+   Teacher'ga ruxsat qo'shing va himoyani qayta yoqing.
+6. "Internet orqali ulangan" yozuvi ko'rinsa, siz mahalliy tarmoqda emassiz: siyosat, muzlatish va yangilash ishlamaydi.
+
+## Kod bilan ulanmayapti
+
+1. Ilovadagi kod oynasi ochiq va vaqti tugamaganmi? Oyna yopilsa kod ishlamaydi.
+2. Kodda `I`, `O`, `0`, `1` bo'lmaydi: `L`, `Q`, `2`, `7` kabilarga o'xshatmang.
+3. Ikkala kompyuter bitta subnetda bo'lishi shart. Boshqa subnetda `.lnrroom` faylidan foydalaning.
+
+## Xona band
+
+1. Yozuvda dars egasining ismi turadi. U bilan gaplashing: dars tugatilmay qolgan bo'lishi mumkin.
+2. Uning kompyuteri o'chgan yoki tarmoqdan uzilgan bo'lsa, 2 daqiqa kuting: xona o'zi bo'shaydi.
+3. Javob bo'lmasa, administrator yoki yordamchi admin "Majburiy egallash"ni bosadi. Avvalgi dars to'xtaydi.
+
+## Saytlar ochilmayapti
+
+Bitta sayt yopiq bo'lsa:
+
+1. Sahifada "yopiq" degan Linor yozuvi bormi yoki "Internet" → "Bloklangan urinishlar"da sabab ko'rinadimi? Sabab dars
+   qoidasi bo'lsa, uni panelda olib tashlang. Xona qoidasi bo'lsa, administrator "Xona siyosati"da ruxsat beradi.
+2. Sahifaning bir qismi (rasm, video) yuklanmasa, u boshqa domenda turadi. "Bloklangan urinishlar"dan o'sha nomni toping.
+3. "Faqat shu saytlar" rejimi yoqilib qolmaganmi?
+4. Ruxsatdan keyin ham ochilmasa, brauzerni to'liq yopib oching.
+
+Hech qaysi sayt ochilmasa:
+
+1. Boshqa kompyuterda internet bormi? Yo'q bo'lsa, muammo maktab internetida.
+2. Faqat bitta kompyuterda bo'lsa, uni qayta yoqing. Agent ishlamayotgan bo'lsa, "Internet yopiladi" sozlamasi internetni
+   ataylab to'xtatadi: holat buyrug'ini bajaring, keyin o'rnatuvchini qayta ishga tushiring.
+3. Hamma kompyuterda bo'lsa, "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni tekshiring. Bo'sh qoldirib, qayta nashr qiling.
+
+## Muzlatilgan kompyuterda fayl yo'qoldi
+
+1. Muzlatilgan kompyuterda faqat `C:\LinorData` saqlanadi. Ish stoli, "Hujjatlar" va "Yuklamalar"dagi fayllar qayta
+   yuklanganda o'chadi va **tiklanmaydi**.
+2. `C:\LinorData` ichini va o'qituvchi kompyuteridagi "Ishlarni yig'ish" papkasini qarang.
+3. Takrorlanmasligi uchun o'quvchilarga ish stolidagi "Linor - saqlanadigan fayllar" yorlig'ini ko'rsating va dars oxirida
+   ishlarni yig'ing.
+4. O'rnatilgan dastur ham yo'qolgan bo'lsa, kompyuter eritilmagan holda o'rnatilgan. Avval eriting, keyin qayta o'rnating.
+
+## Muzlatib yoki eritib bo'lmayapti
+
+1. O'zgarish faqat qayta yuklangandan keyin kuchga kiradi.
+2. "Muzlatib bo'lmaydi" yozuvi: Windows nashri mos emas (Enterprise, Education yoki IoT Enterprise kerak) yoki o'rnatishdan
+   keyin kompyuter qayta yuklanmagan.
+
+## Disk to'lib qoldi
+
+"Diskda joy kam" yozuvi chiqsa:
+
+1. `C:\LinorData` ichidagi eski ishlarni ko'chirib oling va o'chiring. Kompyuter muzlatilgan bo'lsa ham bu papka to'lib boradi.
+2. Muzlatilmagan kompyuterda "Yuklamalar" papkasi va savatni tozalang.
+
+"Vaqtinchalik xotira to'lib bormoqda" yozuvi chiqsa (faqat muzlatilgan kompyuterda):
+
+1. Ishni saqlab, kompyuterni qayta yuklang: xotira bo'shaydi.
+2. Tez-tez takrorlansa, "Xona siyosati" → "Muzlatish"da hajmini oshiring. U keyingi muzlatishda qo'llanadi: kompyuterni eritib,
+   qayta muzlating.
+
+## Ruxsatnoma muddati tugagan
+
+O'qituvchi:
+
+1. Administratordan yangi `.lnrpermit` faylini so'raydi.
+2. "Sozlamalar" → "Ruxsatnomani yangilash"da shu faylni yuklaydi.
+
+Administrator: "Boshqaruv" → "O'qituvchilar"da o'qituvchi yonidagi "Uzaytirish"ni bosadi va yangi faylni beradi.
+
+Muddat tugamagan, lekin ulanish rad etilsa: ruxsatnoma bekor qilinganmi yoki o'qituvchi kompyuterining soati noto'g'rimi,
+tekshiring.
+
+## Boshqaruv paroli unutilgan
+
+Parolni tiklab bo'lmaydi va u zaxira faylini ham ochadi. Parolni eslaydigan ikkinchi odam bo'lmasa, yangi tashkilot yaratib,
+hamma kompyuterlarni qayta ulash kerak: har kompyuterda `uninstall`, keyin yangi xona fayli bilan `install`.
+
+## Yordam so'rash
+
+Diagnostika faylini oling va muammo qachon, qaysi kompyuterda chiqqanini yozing:
+
+- o'quvchi kompyuteri: `linor-student-setup.exe diag`;
+- o'qituvchi ilovasi: "Sozlamalar" → "Diagnostika faylini saqlash".
