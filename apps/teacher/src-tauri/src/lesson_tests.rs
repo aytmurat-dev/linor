@@ -815,3 +815,86 @@ async fn a_late_computer_is_silent_too() {
     silent(&pc1, false).await;
     silent(&pc2, false).await;
 }
+
+/// Waits until the application was told who took its room.
+async fn taken_by(room: &Room) -> String {
+    for _ in 0..200 {
+        let taken = room.app.engine.taken_over.lock().unwrap().take();
+        if let Some(owner) = taken {
+            return owner;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("nobody took the room: {:#?}", room.snapshot());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_administrator_takes_the_room() {
+    let room = Room::new().await;
+    let (pc1, pc2) = (room.add("PC-01").await, room.add("PC-02").await);
+    let karim = room.other("Karim", false).await;
+    let vali = room.other("Vali", false).await;
+    let boss = room.other("Boss", true).await;
+    for teacher in [&karim, &vali, &boss] {
+        teacher.see(&pc1);
+        teacher.see(&pc2);
+        teacher.wait_pcs("connected", |p| p.connected).await;
+    }
+    let id = room.room_id;
+    lesson::start(&karim.app, id, None).await.unwrap();
+    lesson::lock_set(&karim.app, &ALL, true, String::new())
+        .await
+        .unwrap();
+    let busy = |s: &RoomSnapshot| {
+        let lesson = s.lesson.as_ref();
+        lesson.is_some_and(|l| l.owner_name.as_deref() == Some("Karim"))
+    };
+    boss.wait("busy", busy).await;
+    let refused = lesson::start(&boss.app, id, None).await.unwrap_err();
+    assert_eq!(refused.code, "busy");
+    // The computers look at the permit, not only at the wish.
+    let refused = lesson::force(&vali.app, id, None).await.unwrap_err();
+    assert_eq!(
+        (refused.code.as_str(), pc1.app.inner().locked),
+        ("busy", true)
+    );
+
+    lesson::force(&boss.app, id, None).await.unwrap();
+    assert_eq!(boss.app.db.audit_actions(), ["lesson_force"]);
+    assert_eq!(taken_by(&karim).await, "Boss");
+    assert!(!karim.app.engine.lesson_active());
+    for pc in [&pc1, &pc2] {
+        assert!(!pc.app.inner().locked);
+        assert_eq!(owner(pc, &room).await.as_deref(), Some("Boss"));
+    }
+    karim
+        .wait("busy", |s| s.lesson.as_ref().is_some_and(|l| !l.mine))
+        .await;
+    // Told once.
+    assert_eq!(*karim.app.engine.taken_over.lock().unwrap(), None);
+    lesson::end(&boss.app).await.unwrap();
+    assert_eq!(*boss.app.engine.taken_over.lock().unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_room_is_taken_while_the_teacher_is_away() {
+    let room = Room::new().await;
+    let pc = room.add("PC-01").await;
+    let karim = room.other("Karim", false).await;
+    let boss = room.other("Boss", true).await;
+    for teacher in [&karim, &boss] {
+        teacher.see(&pc);
+        teacher.wait_pcs("connected", |p| p.connected).await;
+    }
+    lesson::start(&karim.app, room.room_id, None).await.unwrap();
+    {
+        let mut state = karim.app.engine.state();
+        state.seen.clear();
+        let rpc = state.links[&pc.pk].rpc.clone().unwrap();
+        rpc.close();
+    }
+    karim.wait_pcs("away", |p| !p.connected).await;
+    lesson::force(&boss.app, room.room_id, None).await.unwrap();
+    karim.see(&pc);
+    assert_eq!(taken_by(&karim).await, "Boss");
+}

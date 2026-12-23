@@ -658,8 +658,9 @@ export const studentsImport = (path: string) => invoke<ImportResult>("students_i
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
-export const lessonStart = (roomId: string, cls: string | null) =>
-  invoke<void>("lesson_start", { roomId, class: cls });
+/** `force` takes the room from another teacher; only for administrators. */
+export const lessonStart = (roomId: string, cls: string | null, force: boolean) =>
+  invoke<void>("lesson_start", { roomId, class: cls, force });
 export const lessonEnd = () => invoke<void>("lesson_end");
 export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
   invoke<ActionResult[]>("lock_set", { targets, on, text });
@@ -802,6 +803,8 @@ export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
 export const onRevocationsStale = (f: (stale: boolean) => void) =>
   listen<boolean>("revocations_stale", (e) => f(e.payload));
+export const onTakenOver = (f: (owner: string) => void) =>
+  listen<string>("taken_over", (e) => f(e.payload));
 export const onCloseAsked = (f: () => void) => listen("close_asked", f);
 
 const BACKUP = { name: "linor-org-backup.lnrkey", ext: "lnrkey" };

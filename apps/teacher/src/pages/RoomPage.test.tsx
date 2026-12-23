@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LessonInfo, Seating } from "../api";
 import { useStore } from "../store";
-import { pc, snapshot } from "../testing";
+import { pc, snapshot, status } from "../testing";
 import { elapsed, RoomPage } from "./RoomPage";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -39,6 +39,7 @@ test("a busy room cannot be taken", () => {
   show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null });
   expect(screen.getByText(/Karimov/)).toBeInTheDocument();
   expect(button("Darsni boshlash")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Majburiy egallash" })).toBeNull();
 });
 
 test("a lesson begins with a class, or without the question when there are no students", async () => {
@@ -52,12 +53,12 @@ test("a lesson begins with a class, or without the question when there are no st
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-A");
   fireEvent.click(within(dialog).getByRole("button", { name: "Darsni boshlash" }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: "5-A" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: "5-A", force: false }));
   await waitFor(() => expect(button("Darsni boshlash")).toBeEnabled());
 
   seating = { students: [], seats: {}, last_class: null };
   fireEvent.click(button("Darsni boshlash"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, force: false }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -290,4 +291,19 @@ test("tells which cards are on the screen", async () => {
   callback(entries as unknown as IntersectionObserverEntry[], undefined as never);
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("thumbs_visible", { agentPks: ["a2"] }));
   vi.unstubAllGlobals();
+});
+
+test("an administrator takes a busy room after a question", async () => {
+  useStore.setState({ status: status({ access: "deputy" }) });
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === "seats_get" ? { students: [], seats: {}, last_class: null } : []),
+  );
+  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null });
+  fireEvent.click(button("Majburiy egallash"));
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toHaveTextContent("Karimov");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Majburiy egallash" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, force: true }),
+  );
 });

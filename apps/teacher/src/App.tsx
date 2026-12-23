@@ -88,6 +88,7 @@ export function App() {
       api.onRevocationsStale((stale) =>
         useStore.setState((s) => ({ status: s.status && { ...s.status, revocations_stale: stale } })),
       ),
+      api.onTakenOver((name) => useStore.getState().notify(t("lesson.taken_over", { name }), "error")),
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];
     void run(() => api.thumbsOpen(putPicture));

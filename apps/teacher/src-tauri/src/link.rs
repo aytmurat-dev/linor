@@ -1,17 +1,17 @@
 //! Connections to the computers of the selected room (1.9.4, 1.9.7, 6.3).
 
 use crate::app::App;
-use crate::engine::{active_rows, Attempt, Lesson, Link, Seen};
+use crate::engine::{active_rows, Attempt, Lesson, Link, Seen, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::internet::relay_of;
-use crate::lesson::{apply_desired, assign_seat, claim, release, Claimed};
+use crate::lesson::{apply_desired, assign_seat, claim, release, taken_over, Claimed};
 use crate::way::{Action, Event, Path};
 use crate::{attendance, demo, exam, journal, layer, quiz, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
     AgentEvent, ErrCode, GuardNowData, HelloArgs, HelloData, LessonIdArgs, LessonRenewData,
-    StatusData,
+    LessonState, StatusData,
 };
 use linor_core::time::now_ms;
 use linor_net::endpoint::lan_addr;
@@ -362,7 +362,7 @@ impl LinkTask {
         };
         let mut claimed = None;
         if let Some((id, _)) = lesson {
-            if let Claimed::Yes = claim(&rpc, id).await? {
+            if let Claimed::Yes = claim(&rpc, id, false).await? {
                 claimed = Some((id, Instant::now()));
             }
         }
@@ -543,6 +543,7 @@ impl LinkTask {
         };
         let id = lesson.lesson_id;
         let claimed = self.with(|link| link.claimed).flatten();
+        let lost = claimed.is_some();
         if let Some((_, at)) = claimed.filter(|(claimed, _)| *claimed == id) {
             layer::keep(&self.app, &self.pk, rpc, id).await?;
             assign_seat(&self.app, &self.pk, rpc, id).await?;
@@ -565,17 +566,41 @@ impl LinkTask {
                 }
                 Err(e) => return Err(e.into()),
             }
-        } else if self.with(|link| link.busy.is_some()) == Some(true) {
+        } else if let Some(foreign) = self.with(|link| link.busy.clone()).flatten() {
             // Another teacher's computer is left alone until its lesson ends.
+            if self.is_over(id) {
+                self.give_up(id, foreign);
+            }
             return Ok(());
         }
-        self.join(rpc, &lesson).await
+        self.join(rpc, &lesson, lost).await
     }
 
-    async fn join(&self, rpc: &RpcClient, lesson: &Lesson) -> Result<()> {
+    /// This computer was in the lesson and no other one is left in it, for example after the
+    /// network was away.
+    fn is_over(&self, lesson_id: Uuid) -> bool {
+        let state = self.app.engine.state();
+        let lesson = state.lesson.as_ref();
+        lesson.is_some_and(|l| l.lesson_id == lesson_id && l.joined.contains(&self.pk))
+            && state.links.values().all(|l| l.claimed.is_none())
+    }
+
+    fn give_up(&self, lesson_id: Uuid, foreign: LessonState) {
+        if foreign.owner_name != MAINTENANCE {
+            // On its own: the end of the lesson may stop this task.
+            let app = self.app.clone();
+            tokio::spawn(async move { taken_over(&app, lesson_id, foreign.owner_name).await });
+        }
+    }
+
+    /// `lost`: the computer was in the lesson a moment ago.
+    async fn join(&self, rpc: &RpcClient, lesson: &Lesson, lost: bool) -> Result<()> {
         let id = lesson.lesson_id;
-        match claim(rpc, id).await? {
+        match claim(rpc, id, false).await? {
             Claimed::Busy(foreign) => {
+                if lost || self.is_over(id) {
+                    self.give_up(id, foreign.clone());
+                }
                 self.with(|link| link.refused_lesson(foreign));
                 return Ok(());
             }
@@ -594,6 +619,9 @@ impl LinkTask {
                 Some(link) if running && Arc::ptr_eq(&link.wake, &self.wake) => {
                     link.claimed = Some((id, Instant::now()));
                     link.busy = None;
+                    if let Some(lesson) = &mut state.lesson {
+                        lesson.joined.insert(self.pk.clone());
+                    }
                     true
                 }
                 _ => false,

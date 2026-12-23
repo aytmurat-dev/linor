@@ -128,6 +128,8 @@ pub struct Lesson {
     pub requests: VecDeque<Request>,
     /// Students who are already in the attendance.
     pub present: HashSet<Uuid>,
+    /// Computers that were in the lesson.
+    pub joined: HashSet<Pk>,
 }
 
 /// A student asks to open a site (E.5).
@@ -444,6 +446,8 @@ pub struct Engine {
     pub publish_gate: Mutex<()>,
     /// Policies of other administrators that stopped a publication.
     pub elsewhere: Mutex<HashMap<Uuid, SignedDoc>>,
+    /// The administrator who has just taken the room; the page tells about it once (8.3.2).
+    pub taken_over: Mutex<Option<String>>,
     /// The lesson, its computers or the wanted pictures have changed.
     pub changed: watch::Sender<()>,
 }

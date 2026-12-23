@@ -6,6 +6,7 @@ use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
 use crate::policy::published;
+use crate::screens::lock;
 use linor_core::crypto::Pk;
 use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
@@ -30,12 +31,17 @@ pub enum Claimed {
     Busy(LessonState),
 }
 
-pub async fn claim(rpc: &RpcClient, lesson_id: Uuid) -> std::result::Result<Claimed, RpcError> {
+/// `force` takes the computer from another teacher; only for administrators (8.3).
+pub async fn claim(
+    rpc: &RpcClient,
+    lesson_id: Uuid,
+    force: bool,
+) -> std::result::Result<Claimed, RpcError> {
     let args = LessonClaimArgs {
         lesson_id,
         // The computer takes the name from the permit.
         owner_name: String::new(),
-        force: false,
+        force,
     };
     match rpc.call::<Value>("lesson.claim", &args).await {
         Ok(_) => Ok(Claimed::Yes),
@@ -140,8 +146,12 @@ async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
 }
 
 /// Claims a computer and opens its screen, which an interrupted lesson may have left locked.
-async fn claim_fresh(rpc: &RpcClient, lesson_id: Uuid) -> std::result::Result<Claimed, RpcError> {
-    let claimed = claim(rpc, lesson_id).await?;
+async fn claim_fresh(
+    rpc: &RpcClient,
+    lesson_id: Uuid,
+    force: bool,
+) -> std::result::Result<Claimed, RpcError> {
+    let claimed = claim(rpc, lesson_id, force).await?;
     if matches!(claimed, Claimed::Yes) {
         let args = DesiredState::default().lock_args();
         if let Err(e) = rpc.call::<Value>("lock.set", &args).await {
@@ -153,6 +163,22 @@ async fn claim_fresh(rpc: &RpcClient, lesson_id: Uuid) -> std::result::Result<Cl
 }
 
 pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()> {
+    begin(app, room_id, class, false).await
+}
+
+/// Starts a lesson in a room that another teacher keeps busy (8.3.1).
+pub async fn force(app: &App, room_id: Uuid, class: Option<String>) -> Result<()> {
+    let owner = {
+        let state = app.engine.state();
+        let mut busy = state.links.values().filter_map(|l| l.busy.as_ref());
+        busy.next().map(|l| l.owner_name.clone())
+    };
+    begin(app, room_id, class, true).await?;
+    app.db
+        .audit("lesson_force", Some(&room_id.to_string()), owner.as_deref())
+}
+
+async fn begin(app: &App, room_id: Uuid, class: Option<String>, force: bool) -> Result<()> {
     let _gate = app.engine.lesson_gate.lock().await;
     let targets: Vec<(Pk, RpcClient)> = {
         let state = app.engine.state();
@@ -181,7 +207,9 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
     let last = class.as_deref().unwrap_or("");
     app.db.set_meta(&last_class_key(room_id), last)?;
     let lesson_id = Uuid::new_v4();
-    let calls = targets.iter().map(|(_, rpc)| claim_fresh(rpc, lesson_id));
+    let calls = targets
+        .iter()
+        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, force));
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), None, None);
     let mut waiting = Vec::new();
@@ -228,6 +256,7 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
         },
         requests: VecDeque::new(),
         present: HashSet::new(),
+        joined: taken.iter().map(|(pk, _)| pk.clone()).collect(),
     });
     for (pk, _) in taken {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {
@@ -251,10 +280,26 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
 }
 
 pub async fn end(app: &App) -> Result<()> {
+    finish(app, None).await
+}
+
+/// An administrator took the room: what is left of the lesson ends here (8.3.2).
+pub async fn taken_over(app: &App, lesson_id: Uuid, owner: String) {
+    match finish(app, Some(lesson_id)).await {
+        Ok(()) => *lock(&app.engine.taken_over) = Some(owner),
+        // Another computer told it first.
+        Err(e) if e.code == "no_lesson" => {}
+        Err(e) => tracing::error!("lesson: {e}"),
+    }
+}
+
+/// `only`: not a later lesson.
+async fn finish(app: &App, only: Option<Uuid>) -> Result<()> {
     let _gate = app.engine.lesson_gate.lock().await;
     let (lesson_id, rpcs) = {
         let mut state = app.engine.state();
-        let Some(lesson) = state.lesson.take() else {
+        let wanted = |l: &mut Lesson| only.is_none_or(|id| l.lesson_id == id);
+        let Some(lesson) = state.lesson.take_if(wanted) else {
             return Err(AppError::new("no_lesson"));
         };
         let mut rpcs = Vec::new();

@@ -4,6 +4,7 @@ import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
 import { AttendanceModal } from "../components/AttendanceModal";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Menu, type MenuItem } from "../components/Menu";
 import { ExamModal, ExamResults } from "../components/ExamModals";
 import { FilesModal } from "../components/FilesModal";
@@ -30,7 +31,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating; force: boolean } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -52,6 +53,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const { rooms, snapshot, run } = useStore();
   const [selection, setSelection] = useState<string[]>([]);
   /** Computer shown in the side panel (2.8.8). */
+  const admin = useStore((s) => s.status !== null && s.status.access !== "none");
   const [opened, setOpened] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
@@ -125,20 +127,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setMenu({ x: rect.left, y: rect.bottom + 4, items });
   };
 
-  const toggleLesson = async () => {
+  const toggleLesson = async (force = false) => {
+    setDialog(undefined);
     setWorking(true);
     await run(async () => {
       if (mine) return api.lessonEnd();
       const seating = await api.seatsGet(roomId);
-      if (seating.students.length === 0) return api.lessonStart(roomId, null);
-      show({ kind: "start", seating });
+      if (seating.students.length === 0) return api.lessonStart(roomId, null, force);
+      show({ kind: "start", seating, force });
     });
     setWorking(false);
   };
-  const startLesson = async (cls: string | null) => {
+  const startLesson = async (cls: string | null, force: boolean) => {
     setDialog(undefined);
     setWorking(true);
-    await run(() => api.lessonStart(roomId, cls));
+    await run(() => api.lessonStart(roomId, cls, force));
     setWorking(false);
   };
   const openView = (pk: string) => {
@@ -218,9 +221,14 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </div>
       </header>
       {busyRoom && (
-        <p role="status" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
-          {t("room.busy", { owner: lesson.owner_name ?? "" })}
-        </p>
+        <div role="status" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          <p className="flex-1">{t("room.busy", { owner: lesson.owner_name ?? "" })}</p>
+          {admin && (
+            <Button kind="secondary" disabled={working} onClick={() => show({ kind: "force" })}>
+              {t("lesson.force")}
+            </Button>
+          )}
+        </div>
       )}
       {overInternet && (
         <p role="status" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
@@ -408,10 +416,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {dialog?.kind === "force" && (
+        <ConfirmModal
+          title={t("lesson.force")}
+          action={t("lesson.force")}
+          danger
+          onConfirm={() => void toggleLesson(true)}
+          onClose={() => setDialog(undefined)}
+        >
+          <p>{t("lesson.force_confirm", { owner: lesson?.owner_name ?? "" })}</p>
+        </ConfirmModal>
+      )}
       {dialog?.kind === "start" && (
         <StartModal
           seating={dialog.seating}
-          onStart={(cls) => void startLesson(cls)}
+          onStart={(cls) => void startLesson(cls, dialog.force)}
           onClose={() => setDialog(undefined)}
         />
       )}

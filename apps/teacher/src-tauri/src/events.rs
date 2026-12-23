@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::engine::{snapshot, RoomSnapshot};
+use crate::screens::lock;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -12,6 +13,8 @@ const ROOM_STATE: &str = "room_state";
 const ADMIN_LOCKED: &str = "admin_locked";
 /// `bool`: the list of revoked permits has to be signed again.
 const REVOCATIONS_STALE: &str = "revocations_stale";
+/// Name of the administrator who took the room.
+const TAKEN_OVER: &str = "taken_over";
 /// The person closes the window while a lesson is running.
 const CLOSE_ASKED: &str = "close_asked";
 const EVERY: Duration = Duration::from_millis(250);
@@ -40,6 +43,10 @@ pub async fn run(handle: AppHandle, app: Arc<App>) {
             }
             Ok(_) => {}
             Err(e) => tracing::error!("snapshot: {e}"),
+        }
+        let taken = lock(&app.engine.taken_over).take();
+        if let Some(owner) = taken {
+            emit(&handle, TAKEN_OVER, owner);
         }
         if app.revocations.is_stale() != stale {
             stale = !stale;
