@@ -13,7 +13,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 /// `now` is still inside the window that began at `last`. A clock set back ends the window.
-fn within(last: i64, now: i64, window: i64) -> bool {
+pub(crate) fn within(last: i64, now: i64, window: i64) -> bool {
     (0..window).contains(&now.saturating_sub(last))
 }
 
@@ -104,7 +104,7 @@ struct State {
 pub struct Activity(Mutex<State>);
 
 impl App {
-    fn log_settings(&self) -> LogsPolicy {
+    pub(crate) fn log_settings(&self) -> LogsPolicy {
         let policy = self.guard.policy();
         policy
             .map(|p| p.base.settings.logs.clone())

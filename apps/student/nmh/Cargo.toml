@@ -1,0 +1,12 @@
+[package]
+name = "linor-nmh"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde_json = "1.0.157"
+
+[target.'cfg(windows)'.dependencies]
+linor-core = { path = "../../../crates/linor-core" }
+linor-win = { path = "../../../crates/linor-win" }

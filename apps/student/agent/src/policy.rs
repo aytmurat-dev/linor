@@ -40,6 +40,8 @@ pub struct Guard {
     relay_host: Option<String>,
     /// Serial of the policy, for those who wait for a change.
     serials: watch::Sender<Option<u64>>,
+    /// Grows by one with every new engine.
+    versions: watch::Sender<u32>,
     /// Held from the serial check to the end of the change.
     write: Mutex<()>,
 }
@@ -55,6 +57,7 @@ impl Guard {
             current: RwLock::default(),
             relay_host,
             serials: watch::Sender::new(serial),
+            versions: watch::Sender::new(0),
             write: Mutex::new(()),
         };
         guard.change(|c| {
@@ -78,6 +81,13 @@ impl Guard {
         };
         let engine = current.policy.as_ref().map(build);
         current.engine = engine;
+        drop(current);
+        self.versions.send_modify(|v| *v = v.wrapping_add(1));
+    }
+
+    /// Changes together with the engine.
+    pub fn versions(&self) -> watch::Receiver<u32> {
+        self.versions.subscribe()
     }
 
     fn replace(&self, policy: ActivePolicy) {

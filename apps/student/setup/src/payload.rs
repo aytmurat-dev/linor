@@ -1,7 +1,8 @@
 //! Programs packed into the installer.
 
 use crate::fail::{Fail, OrFail, Result, NO_PAYLOAD};
-use linor_core::consts::{AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, STUDENT_UI_EXE};
+use linor_core::consts::LAUNCHER_EXE;
+use linor_core::update::REQUIRED;
 use semver::Version;
 use std::io::{Cursor, Read};
 use zip::ZipArchive;
@@ -39,7 +40,7 @@ fn read(bytes: &[u8]) -> Result<Payload> {
     // The version becomes a directory name.
     Version::parse(&version).or_fail(VERSION_FILE)?;
     let mut programs = Vec::new();
-    for name in [AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE] {
+    for name in REQUIRED {
         programs.push((name, file(name)?));
     }
     Ok(Payload {
@@ -71,12 +72,12 @@ mod tests {
 
     #[test]
     fn payload_contents() {
-        let all = [LAUNCHER_EXE, AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE];
+        let all = [&[LAUNCHER_EXE], &REQUIRED[..]].concat();
         let p = read(&pack("0.1.0\n", &all)).unwrap();
         assert_eq!(p.version, "0.1.0");
         assert_eq!(p.launcher, LAUNCHER_EXE.as_bytes());
-        assert_eq!(p.programs.len(), 3);
-        assert!(read(&pack("0.1.0", &all[..3])).is_err());
+        assert_eq!(p.programs.len(), REQUIRED.len());
+        assert!(read(&pack("0.1.0", &all[..REQUIRED.len()])).is_err());
         assert!(read(&pack("..\\x", &all)).is_err());
         assert!(read(b"not a zip").is_err());
     }

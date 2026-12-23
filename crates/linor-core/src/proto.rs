@@ -3,8 +3,8 @@
 use crate::consts::THAW_BOOTS_MAX;
 use crate::crypto::Pk;
 use crate::doc::SignedDoc;
-use crate::policy::base::OverlayType;
-use crate::policy::{Action, Effective, Layer};
+use crate::policy::base::{GuardMode, OverlayType};
+use crate::policy::{Action, Effective, Layer, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -459,6 +459,13 @@ pub enum AgentEvent {
     Status(Box<StatusData>),
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
+    AccessRequest(AccessRequest),
+}
+
+/// A student asks the teacher to open a site.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AccessRequest {
+    pub host: String,
 }
 
 // ---- Screen (Phase 4) ----
@@ -709,6 +716,51 @@ pub enum HelperMsg {
     CapViewRefresh,
     #[serde(rename = "cap.view.stop")]
     CapViewStop,
+    #[serde(other)]
+    Unknown,
+}
+
+/// Messages of the browser extension (E.7). All of them come from an untrusted side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum NmhMsg {
+    Hello {
+        browser: String,
+        ext_ver: String,
+    },
+    Rules {
+        version: u32,
+        mode: GuardMode,
+        #[ts(type = "string[]")]
+        block: Vec<Rule>,
+        #[ts(type = "string[]")]
+        allow: Vec<Rule>,
+        lang: String,
+    },
+    Page {
+        host: String,
+        path: String,
+        title: String,
+        #[ts(type = "number")]
+        tab_id: i64,
+        #[ts(type = "number")]
+        ts_ms: i64,
+        active: bool,
+    },
+    RequestAccess {
+        host: String,
+    },
+    Check {
+        rid: Uuid,
+        host: String,
+        path: String,
+    },
+    Re {
+        rid: Uuid,
+        ok: bool,
+        action: Action,
+        reason: String,
+    },
     #[serde(other)]
     Unknown,
 }

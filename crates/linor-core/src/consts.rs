@@ -85,6 +85,7 @@ pub const PIPE_NMH: &str = r"\\.\pipe\linor-nmh";
 pub const SDDL_HELPER: &str = "D:P(A;;GA;;;SY)";
 pub const SDDL_UI: &str = "D:P(A;;GA;;;SY)(A;;0x12018b;;;IU)";
 pub const SDDL_NMH: &str = SDDL_UI;
+pub const NMH_MAX_CLIENTS: usize = 8;
 /// `FILE_GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES`.
 pub const PIPE_CLIENT_ACCESS: u32 = 0x0012_018b;
 
@@ -173,6 +174,14 @@ pub const DNS_OK_LOG_MS: i64 = 300_000;
 pub const DNS_BLOCK_LOG_MS: i64 = 10_000;
 pub const DNS_LOG_HOSTS: usize = 5_000;
 pub const APP_LOG_MS: i64 = 5_000;
+pub const PAGE_LOG_MS: i64 = 30_000;
+/// Different pages of one browser that are logged within `PAGE_LOG_MS`. The messages come from
+/// the side of the student, so the log is protected from a flood.
+pub const PAGE_LOG_MAX: usize = 200;
+pub const PAGE_PATH_MAX: usize = 200;
+pub const ACCESS_REQUEST_MS: i64 = 60_000;
+/// Different hosts asked for within `ACCESS_REQUEST_MS`.
+pub const ACCESS_REQUEST_MAX: usize = 30;
 pub const APP_TITLE_MAX: usize = 120;
 pub const ACTIVE_WINDOW_MS: u64 = 1_000;
 pub const IDLE_AFTER_MS: u32 = 120_000;
@@ -271,6 +280,11 @@ pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTT
 
 // 1.5.13 policy value that removes "Lock" from Windows
 pub const REG_POLICY_SYSTEM: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";
+/// The default value of each key is the path of the manifest of the native host.
+pub const REG_NATIVE_HOSTS: [&str; 2] = [
+    r"SOFTWARE\Google\Chrome\NativeMessagingHosts\uz.linor.guard",
+    r"SOFTWARE\Microsoft\Edge\NativeMessagingHosts\uz.linor.guard",
+];
 pub const REG_DISABLE_LOCK: &str = "DisableLockWorkstation";
 
 // 3.4–3.8 freezing

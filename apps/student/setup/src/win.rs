@@ -10,8 +10,8 @@ use linor_core::consts::{
     AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
     FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, NMH_EXE, PREVIOUS_FILE, PRODUCT,
     REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION,
-    REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE,
-    TASK_WATCHDOG, UPSTREAM_DNS_FILE,
+    REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE,
+    TASK_MAINTENANCE, TASK_WATCHDOG, UPSTREAM_DNS_FILE,
 };
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
@@ -502,6 +502,9 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
     step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
     step("encrypted DNS", browsers::forbid_encrypted_dns(false));
+    for key in REG_NATIVE_HOSTS {
+        step(key, registry::delete_tree(key));
+    }
     let rules = [FW_LAN, FW_DISCOVERY, FW_NET, FW_BLOCK_DOT, FW_BLOCK_DNS];
     step("firewall", firewall::remove_rules(&rules));
     step(

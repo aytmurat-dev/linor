@@ -132,8 +132,15 @@ pub fn session_of(pid: u32) -> Result<u32> {
     Ok(session)
 }
 
-/// `(pid, file name)` of every running process.
-pub fn list_processes() -> Result<Vec<(u32, String)>> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Process {
+    pub pid: u32,
+    pub parent: u32,
+    /// File name of the program.
+    pub name: String,
+}
+
+pub fn list_processes() -> Result<Vec<Process>> {
     // SAFETY: plain call; the snapshot handle is owned by the wrapper.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }
         .ctx("CreateToolhelp32Snapshot")?;
@@ -146,11 +153,34 @@ pub fn list_processes() -> Result<Vec<(u32, String)>> {
     // SAFETY: `entry.dwSize` is set and the snapshot is open.
     let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) }.is_ok();
     while more {
-        out.push((entry.th32ProcessID, from_wide(&entry.szExeFile)));
+        out.push(Process {
+            pid: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+            name: from_wide(&entry.szExeFile),
+        });
         // SAFETY: as above.
         more = unsafe { Process32NextW(snapshot.0, &mut entry) }.is_ok();
     }
     Ok(out)
+}
+
+/// The browser that started a native messaging host: `edge` or `chrome`. Some versions start
+/// it through the command interpreter.
+pub fn browser_of(pid: u32) -> &'static str {
+    let list = list_processes().unwrap_or_default();
+    let mut current = pid;
+    for _ in 0..3 {
+        let parent = list
+            .iter()
+            .find(|p| p.pid == current)
+            .and_then(|own| list.iter().find(|p| p.pid == own.parent));
+        match parent {
+            Some(p) if p.name.eq_ignore_ascii_case("cmd.exe") => current = p.pid,
+            Some(p) if p.name.eq_ignore_ascii_case("msedge.exe") => return "edge",
+            _ => break,
+        }
+    }
+    "chrome"
 }
 
 fn kill_pid(pid: u32) -> Result<()> {
@@ -163,7 +193,7 @@ fn kill_pid(pid: u32) -> Result<()> {
 pub fn stop_programs_in(dir: &Path, names: &[&str]) -> Result<usize> {
     let prefix = dir.to_string_lossy().to_lowercase() + "\\";
     let mut stopped = 0;
-    for (pid, name) in list_processes()? {
+    for Process { pid, name, .. } in list_processes()? {
         if !names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
             continue;
         }
@@ -201,7 +231,8 @@ mod tests {
         assert_eq!(path.file_name(), exe.file_name());
         let name = exe.file_name().unwrap().to_string_lossy().into_owned();
         let listed = list_processes().unwrap();
-        assert!(listed.iter().any(|(p, n)| *p == pid && *n == name));
+        assert!(listed.iter().any(|p| p.pid == pid && p.name == name));
+        assert_eq!(browser_of(pid), "chrome");
         process_is_system(pid).unwrap();
         is_elevated().unwrap();
         session_of(pid).unwrap();

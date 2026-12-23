@@ -2835,6 +2835,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "linor-nmh"
+version = "0.3.0"
+dependencies = [
+ "linor-core",
+ "linor-win",
+ "serde_json",
+]
+
+[[package]]
 name = "linor-store"
 version = "0.3.0"
 dependencies = [

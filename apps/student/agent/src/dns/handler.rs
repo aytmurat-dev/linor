@@ -41,7 +41,8 @@ fn host_of(name: &Name) -> String {
     host
 }
 
-fn is_local(host: &str) -> bool {
+/// A name of the local network, which the policy does not touch.
+pub(crate) fn is_local(host: &str) -> bool {
     !host.contains('.') || DNS_LOCAL_SUFFIXES.iter().any(|s| host.ends_with(s))
 }
 

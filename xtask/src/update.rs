@@ -4,12 +4,11 @@ use crate::package::{build_student, require_windows_target, warn_gnu};
 use crate::version;
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{
-    AGENT_EXE, HELPER_EXE, MIN_LAUNCHER, RELEASE_PK, STUDENT_UI_EXE, UPDATE_EXTENSION,
-    UPDATE_MAX_BYTES, UPDATE_PRODUCT,
+    MIN_LAUNCHER, RELEASE_PK, STUDENT_UI_EXE, UPDATE_EXTENSION, UPDATE_MAX_BYTES, UPDATE_PRODUCT,
 };
 use linor_core::crypto::KeyPair;
 use linor_core::time::now_ms;
-use linor_core::update::{describe, verify_package, write_package, UpdateManifest};
+use linor_core::update::{describe, verify_package, write_package, UpdateManifest, REQUIRED};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
@@ -50,7 +49,7 @@ pub fn package(root: &Path, key: &Path, crash_on_start: bool) -> Result<()> {
     let version = version::current(root)?;
     let release = build_student(root, crash_on_start)?;
 
-    let files: Vec<(String, Vec<u8>)> = [AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE]
+    let files: Vec<(String, Vec<u8>)> = REQUIRED
         .iter()
         .map(|name| {
             let bytes = std::fs::read(release.join(name)).with_context(|| (*name).to_owned())?;

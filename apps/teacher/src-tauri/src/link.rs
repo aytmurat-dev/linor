@@ -314,6 +314,8 @@ impl LinkTask {
                         state.add_blocked(&self.pk, event);
                     }
                 }
+                // Shown in Stage 5.6.
+                Ok(AgentEvent::AccessRequest(_)) => {}
                 // An event of a later version.
                 Err(e) => tracing::debug!("unknown event: {e}"),
             }

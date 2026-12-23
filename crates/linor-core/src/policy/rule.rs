@@ -31,6 +31,44 @@ impl Rule {
     }
 }
 
+/// The text of a path with its `%xx` parts decoded, in lower case. A path that is not valid
+/// UTF-8 stays as it is.
+fn plain_path(path: &str) -> String {
+    let mut out = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let hex = |b: &u8| char::from(*b).to_digit(16);
+        let code = match tail {
+            [a, b, ..] if *first == b'%' => hex(a).zip(hex(b)).map(|(a, b)| a * 16 + b),
+            _ => None,
+        };
+        let code = code.and_then(|c| u8::try_from(c).ok());
+        out.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &tail[2..] } else { tail };
+    }
+    match String::from_utf8(out) {
+        Ok(text) => text.to_lowercase(),
+        Err(_) => path.to_lowercase(),
+    }
+}
+
+impl Rule {
+    /// F.3, step 3: a path rule and the page of a browser. `path` begins with `/`.
+    pub fn matches_page(&self, host: &str, path: &str) -> bool {
+        let Self::Path { domain, path: rule } = self else {
+            return false;
+        };
+        let in_domain = host
+            .strip_suffix(domain.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'));
+        in_domain
+            && plain_path(path)
+                .strip_prefix('/')
+                .and_then(|page| page.strip_prefix(&plain_path(rule)))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+}
+
 impl fmt::Display for Rule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -205,6 +243,26 @@ mod tests {
         ] {
             assert!(normalize_rule(input).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn pages_of_a_path_rule() {
+        let is = |rule: &str, host: &str, path: &str| {
+            rule.parse::<Rule>().unwrap().matches_page(host, path)
+        };
+        let shorts = "youtube.com/shorts";
+        for path in ["/shorts", "/shorts/", "/Shorts/abc", "/%73horts/1"] {
+            assert!(is(shorts, "youtube.com", path), "{path}");
+            assert!(is(shorts, "m.youtube.com", path), "{path}");
+            assert!(!is(shorts, "notyoutube.com", path), "{path}");
+        }
+        for path in ["/", "", "/shortsabc", "/a/shorts", "shorts", "/%", "/%7"] {
+            assert!(!is(shorts, "youtube.com", path), "{path}");
+        }
+        assert!(!is("youtube.com", "youtube.com", "/shorts"));
+        assert!(is("a.uz/ўйин", "a.uz", "/%D1%9E%D0%B9%D0%B8%D0%BD/1"));
+        assert!(is("a.uz/100%", "a.uz", "/100%"));
+        assert!(is("a.uz/%ff", "a.uz", "/%FF/x"));
     }
 
     #[test]

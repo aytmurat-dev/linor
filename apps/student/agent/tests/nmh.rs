@@ -1,0 +1,199 @@
+//! Browser extension (Stage 5.2).
+
+mod common;
+
+use common::*;
+use linor_agent::nmh::serve_browser;
+use linor_core::doc::Role;
+use linor_core::policy::base::GuardMode;
+use linor_core::policy::Action;
+use linor_core::proto::{AgentEvent, NmhMsg};
+use linor_net::frame::{read_json, write_json};
+use serde_json::{json, Value};
+use std::time::Duration;
+use tokio::io::DuplexStream;
+use uuid::Uuid;
+
+fn browser(a: &TestAgent) -> DuplexStream {
+    let (ours, theirs) = tokio::io::duplex(1 << 16);
+    let app = a.app.clone();
+    tokio::spawn(async move { serve_browser(&app, theirs).await });
+    ours
+}
+
+async fn read(pipe: &mut DuplexStream) -> NmhMsg {
+    tokio::time::timeout(Duration::from_secs(8), read_json(pipe))
+        .await
+        .expect("no message")
+        .unwrap()
+}
+
+/// `(version, mode, block)`
+async fn rules(pipe: &mut DuplexStream) -> (u32, GuardMode, Vec<String>) {
+    match read(pipe).await {
+        NmhMsg::Rules {
+            version,
+            mode,
+            block,
+            allow,
+            lang,
+        } => {
+            assert!(allow.is_empty() && !lang.is_empty());
+            (
+                version,
+                mode,
+                block.iter().map(ToString::to_string).collect(),
+            )
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn check(pipe: &mut DuplexStream, host: &str, path: &str) -> (bool, Action, String) {
+    let rid = Uuid::new_v4();
+    write_json(
+        pipe,
+        &json!({"t": "check", "rid": rid, "host": host, "path": path}),
+    )
+    .await
+    .unwrap();
+    match read(pipe).await {
+        NmhMsg::Re {
+            rid: re,
+            ok,
+            action,
+            reason,
+        } => {
+            assert_eq!(re, rid);
+            (ok, action, reason)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn rules_and_decisions() {
+    let a = TestAgent::start(true, 60_000).await;
+    let mut pipe = browser(&a);
+    write_json(
+        &mut pipe,
+        &json!({"t": "hello", "browser": "chrome", "ext_ver": "1"}),
+    )
+    .await
+    .unwrap();
+    let (first, mode, block) = rules(&mut pipe).await;
+    assert_eq!((mode, block.len()), (GuardMode::Blocklist, 0));
+    assert_eq!(check(&mut pipe, "a.uz", "/").await.1, Action::Allow);
+
+    a.put_policy(
+        1,
+        json!({"guard": {"block": ["youtube.com/shorts", "bad.uz"], "hard": ["worst.uz"]}}),
+    )
+    .await;
+    let (second, _, block) = rules(&mut pipe).await;
+    assert!(second > first);
+    assert_eq!(block, ["youtube.com/shorts"]);
+
+    let allow = (true, Action::Allow, String::new());
+    let block = |reason: &str| (true, Action::Block, reason.to_owned());
+    for (host, path, expected) in [
+        ("www.youtube.com", "/", allow.clone()),
+        ("www.youtube.com", "/shorts/1", block("path")),
+        ("WWW.youtube.com.", "/Shorts", block("path")),
+        ("bad.uz", "/", block("base")),
+        ("x.worst.uz", "/a", block("hard")),
+        ("localhost", "/", allow.clone()),
+        ("a b", "/", (false, Action::Allow, String::new())),
+    ] {
+        assert_eq!(check(&mut pipe, host, path).await, expected, "{host}{path}");
+    }
+
+    a.put_policy(
+        2,
+        json!({"guard": {"mode": "allowlist", "allow": ["a.uz"]}}),
+    )
+    .await;
+    assert_eq!(rules(&mut pipe).await.1, GuardMode::Allowlist);
+    assert_eq!(check(&mut pipe, "b.uz", "/").await, block("base_allowlist"));
+    // The rules of DNS do not reach an address without a name, the extension does.
+    assert_eq!(
+        check(&mut pipe, "93.184.216.34", "/").await,
+        block("base_allowlist")
+    );
+    assert_eq!(check(&mut pipe, "127.0.0.1", "/").await, allow);
+    assert_eq!(check(&mut pipe, "server.lan", "/").await, allow);
+}
+
+#[tokio::test]
+async fn pages_in_the_log() {
+    let a = TestAgent::start(true, 60_000).await;
+    let mut pipe = browser(&a);
+    let page = |tab: i64, path: &str| {
+        json!({"t": "page", "host": "a.uz", "path": path, "title": "T".repeat(500),
+               "tab_id": tab, "ts_ms": 1, "active": true})
+    };
+    let logged = |a: &TestAgent| -> Vec<Value> {
+        let events = a.events();
+        events
+            .into_iter()
+            .filter(|(k, _)| k == "page")
+            .map(|(_, d)| d)
+            .collect()
+    };
+    a.put_policy(1, json!({"logs": {"sites": false}})).await;
+    write_json(&mut pipe, &page(1, "/hidden")).await.unwrap();
+    check_barrier(&mut pipe).await;
+    assert!(logged(&a).is_empty());
+
+    a.put_policy(2, json!({"logs": {"sites": true, "titles": true}}))
+        .await;
+    let mut pipe = browser(&a);
+    for (tab, path) in [(1, "/x?secret=1"), (1, "/x"), (2, "/x"), (1, "/y")] {
+        write_json(&mut pipe, &page(tab, path)).await.unwrap();
+    }
+    write_json(&mut pipe, &json!({"t": "later_version", "x": 1}))
+        .await
+        .unwrap();
+    check_barrier(&mut pipe).await;
+    let rows = logged(&a);
+    let paths: Vec<_> = rows.iter().map(|d| d["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["/x", "/x", "/y"]);
+    assert_eq!(rows[0]["title"].as_str().unwrap().len(), 120);
+}
+
+/// Everything sent before was handled when the answer arrives.
+async fn check_barrier(pipe: &mut DuplexStream) {
+    write_json(
+        pipe,
+        &json!({"t": "hello", "browser": "edge", "ext_ver": "1"}),
+    )
+    .await
+    .unwrap();
+    rules(pipe).await;
+    assert!(check(pipe, "a.uz", "/").await.0);
+}
+
+#[tokio::test]
+async fn access_requests_reach_the_teacher() {
+    let a = TestAgent::start(true, 60_000).await;
+    let teacher = a.teacher("T", &[Role::Teacher]).await;
+    let rpc = a.session(&teacher).await;
+    let (_, _, mut events) = rpc
+        .open_stream::<Value>("events.sub", &json!({}))
+        .await
+        .unwrap();
+    let mut pipe = browser(&a);
+    for host in ["Bad.uz", "bad.uz", "b/ad", "other.uz"] {
+        write_json(&mut pipe, &json!({"t": "request_access", "host": host}))
+            .await
+            .unwrap();
+    }
+    let mut hosts = Vec::new();
+    while hosts.len() < 2 {
+        let event = tokio::time::timeout(Duration::from_secs(8), read_json(&mut events));
+        if let AgentEvent::AccessRequest(request) = event.await.expect("no event").unwrap() {
+            hosts.push(request.host);
+        }
+    }
+    assert_eq!(hosts, ["bad.uz", "other.uz"]);
+}

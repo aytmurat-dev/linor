@@ -122,6 +122,16 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.3.3 | `...<domen>/<yo'l>...` | domendan keyin ixtiyoriy `.` va `:port` | aks holda `youtube.com./shorts` qoidani chetlab o'tardi; ASCII bo'lmagan yo'l foizli yozuvga o'tkaziladi |
 | 5.3.2 | hamma yo'l qoidasi qo'shiladi | brauzer qabul qilmagan naqsh tashlab ketiladi (sahifa baribir `check` bilan ushlanadi) | bitta yaroqsiz naqsh butun almashtirishni bekor qiladi |
 | 5.3.6 | tugma har doim `blocked.requested`ga almashadi | agent bilan aloqa bo'lmasa `blocked.offline` chiqadi | yuborilmagan so'rov yuborildi deb ko'rsatilmaydi |
+| 4.4.7 | `view.limit` | `error.view_limit` | hamma buyruq xatosi `error.<kod>` kalitidan olinadi |
+| 4.5.3 | 10 soniya ketma-ket yarmidan kam | oxirgi 10 soniyaning o'rtachasi yarmidan kam | har 10 soniyadagi to'liq kadr darajaning qaytishiga to'sqinlik qilardi |
+| 4.5.3 | — | 4-darajada ham chegara oshsa, rasmlar o'rtacha sig'guncha, ko'pi bilan 9 soniya to'xtaydi | o'quvchi oynasi 30 soniya jimlikda yopiladi |
+| 4.5.8 | — | birinchi kadr ekran ochilishidan oldin olinadi; olinmasa qulf qoladi (`demo_screen`) | namoyish boshlanmasa ekranlar ochilib qolmaydi |
+| 4.2.8 | — | karta 10 soniya xabar kelmasa xiralashadi; `nouser` eski rasmni o'chiradi | eski rasm joriydek ko'rinmaydi |
+| 4.4.5 | — | dars tugasa ko'rish oynasi ochiq qoladi, rasm o'rnida xabar va "Qayta ulanish" chiqadi | A.5: darssiz ekran ko'rsatilmaydi |
+| 5.2.1 | faqat `serde_json` va `linor-win` | `linor-core` ham (konstantalar) | `linor-win` uni baribir olib keladi; nomlar ikki joyda yozilmaydi |
+| 5.2.3 | ota jarayon | ota jarayon `cmd.exe` bo'lsa, uning otasi | Chrome'ning ba'zi versiyalari hostni `cmd.exe` orqali ishga tushiradi |
+| 5.2.9 | `decide(host)` | `localhost`, `127.*`, `[::1]` va mahalliy nomlar (`.lan` va h.k.) tekshirilmaydi | DNS ham ularni siyosatsiz o'tkazadi; dasturlash darsida mahalliy server ochiladi |
+| 5.2.10 | — | bitta brauzerdan 30 soniyada 200 tagacha turli sahifa, hamma brauzerdan 60 soniyada 30 tagacha turli host so'rovi; `logs.titles` `false` bo'lsa sarlavha yozilmaydi | pipe'dan ishonchsiz ma'lumot keladi, u jurnalni to'ldirib yuborolmasligi kerak |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

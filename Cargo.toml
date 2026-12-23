@@ -6,6 +6,7 @@ members = [
   "apps/student/launcher",
   "apps/student/agent",
   "apps/student/helper",
+  "apps/student/nmh",
   "apps/student/setup",
   "apps/student/ui/src-tauri",
   "apps/teacher/src-tauri",

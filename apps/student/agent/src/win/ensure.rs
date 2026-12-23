@@ -1,15 +1,18 @@
 //! Settings of Windows that the agent keeps in place (1.5.13).
 
 use crate::app::App;
+use crate::nmh::manifest_text;
 use crate::platform::Platform;
 use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
-    ENSURE_STATE_INTERVAL_MS, KF_STATIC, LAUNCHER_EXE, LINOR_DATA_DIR, REG_DISABLE_LOCK,
-    REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
+    ENSURE_STATE_INTERVAL_MS, KF_STATIC, LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST,
+    REG_DISABLE_LOCK, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
 };
+use linor_core::state::atomic_write;
 use linor_win::paths::install_dir;
 use linor_win::{browsers, firewall, registry, tasks};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,15 +23,32 @@ fn disable_lock_workstation() -> Result<()> {
     Ok(())
 }
 
+/// Tells the browsers where the native messaging host is (5.2.6).
+fn native_host(bin: &Path) -> Result<()> {
+    let manifest = bin.join(format!("{NMH_HOST}.json"));
+    let text = manifest_text(&bin.join(NMH_EXE))?;
+    if std::fs::read(&manifest).ok().as_deref() != Some(text.as_bytes()) {
+        atomic_write(&manifest, text.as_bytes())?;
+    }
+    let path = manifest.to_string_lossy();
+    for key in REG_NATIVE_HOSTS {
+        if registry::get_string(key, "")?.as_deref() != Some(&*path) {
+            registry::set_string(key, "", &path)?;
+        }
+    }
+    Ok(())
+}
+
 /// The steps do not depend on each other: a failed one is logged and the rest still run.
-pub fn ensure_state(has_policy: bool) {
-    let steps: [(&str, &dyn Fn() -> Result<()>); 5] = [
+pub fn ensure_state(bin: &Path, has_policy: bool) {
+    let steps: [(&str, &dyn Fn() -> Result<()>); 6] = [
         ("DisableLockWorkstation", &disable_lock_workstation),
         ("firewall", &|| Ok(firewall::ensure_lan_rules()?)),
         ("Keyboard Filter", &|| super::set_keys(KF_STATIC, true)),
         (TASK_WATCHDOG, &|| {
             Ok(tasks::ensure_watchdog(&install_dir().join(LAUNCHER_EXE))?)
         }),
+        (NMH_HOST, &|| native_host(bin)),
         ("encrypted DNS", &|| {
             Ok(browsers::forbid_encrypted_dns(has_policy)?)
         }),
@@ -62,7 +82,7 @@ fn ensure_maintenance(window: Window) -> Result<()> {
 }
 
 /// Repeats the steps every ten minutes and after every accepted policy.
-pub async fn ensure_loop(app: Arc<App>) {
+pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
     let mut every = tokio::time::interval(Duration::from_millis(ENSURE_STATE_INTERVAL_MS));
     let _ = tokio::task::spawn_blocking(shared_dir).await;
     let mut task: Option<Window> = None;
@@ -84,6 +104,7 @@ pub async fn ensure_loop(app: Arc<App>) {
                 Err(e) => tracing::error!("{TASK_MAINTENANCE}: {e}"),
             }
         }
-        let _ = tokio::task::spawn_blocking(move || ensure_state(has_policy)).await;
+        let bin = bin.clone();
+        let _ = tokio::task::spawn_blocking(move || ensure_state(&bin, has_policy)).await;
     }
 }

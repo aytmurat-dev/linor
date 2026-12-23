@@ -75,13 +75,13 @@ async fn serve(app: Arc<App>) -> Result<()> {
     ) {
         tracing::error!("old processes: {e}");
     }
-    let pipes = Pipes::create().context("pipes")?;
+    let pipes = Pipes::create(dir).context("pipes")?;
     let children = Arc::new(Children::new(dir, &pipes.helper_name, &pipes.ui_name));
     let expected = children.clone();
     let check: Check = Arc::new(move |role, pid| expected.is_expected(role, pid));
     let mut tasks = vec![
         tokio::spawn(pipes.serve(app.clone(), check)),
-        tokio::spawn(ensure_loop(app.clone())),
+        tokio::spawn(ensure_loop(app.clone(), dir.into())),
     ];
     if !is_servicing_session(&app).await {
         tasks.push(tokio::spawn(supervise(children.clone())));

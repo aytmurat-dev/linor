@@ -1,8 +1,10 @@
 //! The decision for one host (F.4).
 
 use super::base::{BasePolicy, CategoryLevel, GuardMode, MayAllow};
+use super::effective::effective_path_rules;
 use super::layer::{Layer, LayerMode};
 use super::matcher::DomainSet;
+use super::rule::Rule;
 use super::safesearch::SafeSearch;
 use crate::consts::SYSTEM_ALLOW;
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,7 @@ pub struct Engine {
     may_allow: MayAllow,
     lesson: Option<LessonLists>,
     safe_search: SafeSearch,
+    paths: Vec<Rule>,
 }
 
 impl Engine {
@@ -121,6 +124,7 @@ impl Engine {
                 allowlist: layer.mode == LayerMode::Allowlist && lesson.may_allowlist,
             }),
             safe_search: SafeSearch::new(guard.safe_search, guard.youtube),
+            paths: effective_path_rules(base, layer),
         }
     }
 
@@ -169,6 +173,30 @@ impl Engine {
         }
         // 8, 9
         base.map_or(Decision::ALLOW, Decision::block)
+    }
+
+    /// The decision for a page of a browser: the host first, then the path rules (5.2.9).
+    pub fn decide_page(&self, host: &str, path: &str) -> Decision {
+        let decision = self.decide(host);
+        if decision.action == Action::Allow
+            && self.paths.iter().any(|rule| rule.matches_page(host, path))
+        {
+            return Decision::block("path");
+        }
+        decision
+    }
+
+    pub fn path_rules(&self) -> &[Rule] {
+        &self.paths
+    }
+
+    /// The mode in force: a lesson can only make it stricter.
+    pub fn mode(&self) -> GuardMode {
+        if self.base_allowlist || self.lesson.as_ref().is_some_and(|l| l.allowlist) {
+            GuardMode::Allowlist
+        } else {
+            GuardMode::Blocklist
+        }
     }
 
     /// Host whose addresses replace those of `host` (step 6 of the DNS answer).

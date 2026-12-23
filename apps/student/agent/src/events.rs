@@ -8,7 +8,8 @@ use linor_core::consts::{
     LOG_PULL_MAX, LOG_PULL_NET_MAX, MAX_JSON_FRAME, STATUS_DEBOUNCE_MS, STATUS_EVERY_MS,
 };
 use linor_core::proto::{
-    AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData, OverlayEvent,
+    AccessRequest, AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData,
+    OverlayEvent,
 };
 use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
@@ -28,6 +29,7 @@ pub enum Event {
     Changed,
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
+    Access(AccessRequest),
 }
 
 impl App {
@@ -85,6 +87,9 @@ pub async fn stream(
                 }
                 Ok(Event::Overlay(overlay)) => {
                     write_json(send, &AgentEvent::Overlay(overlay)).await?;
+                }
+                Ok(Event::Access(request)) => {
+                    write_json(send, &AgentEvent::AccessRequest(request)).await?;
                 }
                 // A slow reader lost some events; the state is what matters.
                 Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {

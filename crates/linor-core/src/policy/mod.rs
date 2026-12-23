@@ -10,7 +10,7 @@ pub mod safesearch;
 
 pub use base::BasePolicy;
 pub use decide::{Action, Decision, Engine};
-pub use effective::{effective, Effective};
+pub use effective::{effective, effective_path_rules, Effective};
 pub use layer::{Layer, StoredLayer};
 pub use matcher::DomainSet;
 pub use rule::{normalize_rule, Rule, RuleError};

@@ -3,7 +3,7 @@
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{
-    AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, SETUP_EXE, STUDENT_UI_EXE, TEACHER_EXE,
+    AGENT_EXE, HELPER_EXE, LAUNCHER_EXE, NMH_EXE, SETUP_EXE, STUDENT_UI_EXE, TEACHER_EXE,
 };
 use std::ffi::OsStr;
 use std::io::Write;
@@ -12,7 +12,7 @@ use std::process::Command;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-const PROGRAMS: [&str; 4] = [LAUNCHER_EXE, AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE];
+const PROGRAMS: [&str; 5] = [LAUNCHER_EXE, AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE, NMH_EXE];
 
 /// Runs a command of the repository root and requires success.
 pub fn run(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> Result<()> {
@@ -78,6 +78,8 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
         "linor-agent",
         "-p",
         "linor-helper",
+        "-p",
+        "linor-nmh",
     ];
     let mut args = vec!["build", "--release"];
     args.extend(packages);

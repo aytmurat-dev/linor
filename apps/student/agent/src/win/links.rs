@@ -1,15 +1,22 @@
 //! Agent side of the helper and UI pipes (1.5.5).
 
 use crate::app::App;
+use crate::nmh::serve_browser;
 use crate::pipes::{serve_helper, serve_ui};
 use crate::supervisor::Role;
 use anyhow::Result;
-use linor_core::consts::{PIPE_HELPER, PIPE_UI, SDDL_HELPER, SDDL_UI};
+use linor_core::consts::{
+    NMH_EXE, NMH_MAX_CLIENTS, NMH_PIPE_FILE, PIPE_HELPER, PIPE_NMH, PIPE_UI, SDDL_HELPER, SDDL_NMH,
+    SDDL_UI,
+};
 use linor_core::crypto::random_bytes;
-use linor_win::pipe::{client_pid, PipeServer};
+use linor_core::state::atomic_write;
+use linor_win::pipe::{client_exe_path, client_pid, PipeServer};
 use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Semaphore;
 
 /// Decides whether a client process may use the pipe of a role.
 pub type Check = Arc<dyn Fn(Role, u32) -> bool + Send + Sync>;
@@ -17,6 +24,9 @@ pub type Check = Arc<dyn Fn(Role, u32) -> bool + Send + Sync>;
 pub struct Pipes {
     helper: PipeServer,
     ui: PipeServer,
+    nmh: PipeServer,
+    /// The only program that may use the pipe of the browsers.
+    nmh_exe: PathBuf,
     pub helper_name: String,
     pub ui_name: String,
 }
@@ -30,10 +40,16 @@ fn random_name(prefix: &str) -> Result<String> {
 }
 
 impl Pipes {
-    pub fn create() -> Result<Self> {
+    /// Also writes the name of the browsers' pipe into `bin`, the directory of the programs.
+    pub fn create(bin: &Path) -> Result<Self> {
         let helper_name = random_name(PIPE_HELPER)?;
         let ui_name = random_name(PIPE_UI)?;
+        let nmh_name = random_name(PIPE_NMH)?;
+        let nmh = PipeServer::create(&nmh_name, SDDL_NMH)?;
+        atomic_write(&bin.join(NMH_PIPE_FILE), nmh_name.as_bytes())?;
         Ok(Self {
+            nmh,
+            nmh_exe: bin.join(NMH_EXE),
             helper: PipeServer::create(&helper_name, SDDL_HELPER)?,
             ui: PipeServer::create(&ui_name, SDDL_UI)?,
             helper_name,
@@ -41,12 +57,13 @@ impl Pipes {
         })
     }
 
-    /// Serves both pipes for ever.
+    /// Serves the pipes for ever.
     pub fn serve(self, app: Arc<App>, check: Check) -> impl Future<Output = ()> + Send {
         let helper = accept_loop(self.helper, app.clone(), Role::Helper, check.clone());
-        let ui = accept_loop(self.ui, app, Role::Ui, check);
+        let ui = accept_loop(self.ui, app.clone(), Role::Ui, check);
+        let nmh = accept_browsers(self.nmh, app, self.nmh_exe);
         async {
-            tokio::join!(helper, ui);
+            tokio::join!(helper, ui, nmh);
         }
     }
 }
@@ -100,5 +117,42 @@ async fn accept_loop(mut server: PipeServer, app: Arc<App>, role: Role, check: C
                 });
             }
         }
+    }
+}
+
+/// Browsers start these clients, so the agent knows only the path of their program (5.2.5).
+async fn accept_browsers(mut server: PipeServer, app: Arc<App>, exe: PathBuf) {
+    let slots = Arc::new(Semaphore::new(NMH_MAX_CLIENTS));
+    loop {
+        let pipe = match server.accept().await {
+            Ok(pipe) => pipe,
+            Err(e) => {
+                tracing::error!("pipe of the browsers: {e}");
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        match client_exe_path(&pipe) {
+            Ok(path) if path.as_os_str().eq_ignore_ascii_case(&exe) => {}
+            Ok(path) => {
+                tracing::warn!(path = %path.display(), "unexpected program on the pipe of the browsers");
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!("client of the browsers' pipe: {e}");
+                continue;
+            }
+        }
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            tracing::warn!("too many browsers");
+            continue;
+        };
+        let app = app.clone();
+        tokio::spawn(async move {
+            if let Err(e) = serve_browser(&app, pipe).await {
+                tracing::info!("browser is gone: {e}");
+            }
+            drop(slot);
+        });
     }
 }

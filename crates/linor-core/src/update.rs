@@ -1,7 +1,8 @@
 //! Update packages of the student programs (F.8).
 
 use crate::consts::{
-    AGENT_EXE, HELPER_EXE, MAX_JSON_FRAME, STUDENT_UI_EXE, UPDATE_MAX_BYTES, UPDATE_PRODUCT,
+    AGENT_EXE, HELPER_EXE, MAX_JSON_FRAME, NMH_EXE, STUDENT_UI_EXE, UPDATE_MAX_BYTES,
+    UPDATE_PRODUCT,
 };
 use crate::crypto::KeyPair;
 use crate::doc::{sign_doc, DocKind, SignedDoc};
@@ -20,7 +21,7 @@ use zip::{ZipArchive, ZipWriter};
 const MANIFEST: &str = "manifest.json";
 const FILES: &str = "files/";
 /// Programs that every package holds (rule 8).
-pub const REQUIRED: [&str; 3] = [AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE];
+pub const REQUIRED: [&str; 4] = [AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE, NMH_EXE];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct UpdateFile {

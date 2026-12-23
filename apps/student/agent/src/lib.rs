@@ -12,6 +12,7 @@ pub mod events;
 pub mod freeze;
 pub mod layer;
 pub mod lesson;
+pub mod nmh;
 pub mod ops;
 pub mod pipes;
 pub mod platform;

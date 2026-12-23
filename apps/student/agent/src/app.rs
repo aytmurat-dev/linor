@@ -6,14 +6,15 @@ use crate::dns::Dns;
 use crate::events::Event;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
+use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
-    DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS, LESSON_TTL_MS, MAX_EVENT_STREAMS,
-    PORT_DISCOVERY, PORT_LAN, RELEASE_PK, REVOKED_CHECK_MS,
+    ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS,
+    LESSON_TTL_MS, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK, REVOKED_CHECK_MS,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc};
@@ -140,6 +141,8 @@ pub struct App {
     pub freeze: Freeze,
     pub screen: Screen,
     pub demo: Demo,
+    /// Hosts that the student asked for.
+    pub(crate) access: Mutex<Seen<String>>,
     inner: Mutex<Inner>,
 }
 
@@ -191,6 +194,7 @@ impl App {
             freeze: Freeze::default(),
             screen: Screen::default(),
             demo: Demo::default(),
+            access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,
