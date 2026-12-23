@@ -25,6 +25,11 @@ impl AppError {
         self
     }
 
+    /// The computer was not reached; everything else is an answer.
+    pub fn is_network(&self) -> bool {
+        ["offline", "timeout"].contains(&self.code.as_str())
+    }
+
     /// Unexpected failure: details go to the log only.
     pub fn internal(e: impl std::fmt::Display) -> Self {
         tracing::error!("internal: {e}");

@@ -15,7 +15,7 @@ interface Store {
   adminUnlocked: boolean;
   snapshot: api.RoomSnapshot | null;
   selectedRoom: string | null;
-  page: "room" | "admin";
+  page: "room" | "admin" | "journal";
   /** Set while the password is asked. */
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
@@ -24,6 +24,7 @@ interface Store {
   refresh: () => Promise<void>;
   selectRoom: (roomId: string) => Promise<void>;
   openAdmin: () => void;
+  openJournal: () => void;
   notify: (text: string, kind?: Notice["kind"]) => void;
   /**
    * Runs a command and shows its error. When the administration section is closed, asks for
@@ -70,6 +71,8 @@ export const useStore = create<Store>()((set, get) => ({
     if (get().adminUnlocked) show();
     else set({ unlocking: { done: show, cancelled: () => undefined } });
   },
+
+  openJournal: () => set({ page: "journal" }),
 
   notify: (text, kind = "info") =>
     set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, kind } })),

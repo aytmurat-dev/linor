@@ -5,14 +5,20 @@
 use crate::app::App;
 use crate::db::{AgentRow, ACTIVE};
 use crate::error::{AppError, Result};
-use linor_core::consts::{AGENT_OFFLINE_AFTER_MS, LESSON_RENEW_MS, STATUS_POLL_MS};
+use crate::layer::{Part, WantedLayer};
+use crate::policy::published;
+use linor_core::consts::{
+    AGENT_OFFLINE_AFTER_MS, LESSON_RENEW_MS, LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
+};
 use linor_core::crypto::Pk;
-use linor_core::proto::{LessonState, LockSetArgs};
+use linor_core::policy::base::MayAllow;
+use linor_core::policy::Layer;
+use linor_core::proto::{ActiveApp, BlockedEvent, LessonState, LockSetArgs, StatusData};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
 use serde::Serialize;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -20,12 +26,18 @@ use tokio::sync::Notify;
 use tokio::task::AbortHandle;
 use uuid::Uuid;
 
+/// Refused hosts kept for the panel (2.8.7).
+const BLOCKED_ROWS: usize = 100;
+/// A status sent before the layer was applied may come after it.
+const STALE_STATUS: Duration = Duration::from_secs(2);
+
 /// Periods; tests shorten them.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     pub status: Duration,
     pub renew: Duration,
     pub retry: Duration,
+    pub logs: Duration,
 }
 
 impl Default for Timing {
@@ -34,6 +46,7 @@ impl Default for Timing {
             status: Duration::from_millis(STATUS_POLL_MS),
             renew: Duration::from_millis(LESSON_RENEW_MS),
             retry: Duration::from_secs(3),
+            logs: Duration::from_millis(LOG_SYNC_INTERVAL_MS),
         }
     }
 }
@@ -51,11 +64,15 @@ impl Seen {
     }
 }
 
-/// What every computer of the lesson must look like (1.9.8). Later phases add fields.
+/// What every computer of the lesson must look like (1.9.8, 2.8.2). Later phases
+/// add fields.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesiredState {
     pub locked: bool,
     pub lock_text: String,
+    pub layer: WantedLayer,
+    /// Grows with every change of `layer`.
+    pub layer_rev: u64,
 }
 
 impl DesiredState {
@@ -74,6 +91,20 @@ pub struct Lesson {
     pub desired: DesiredState,
 }
 
+/// What is known about the layer of one computer; the answer to the last attempt.
+#[derive(Debug, Clone, Default)]
+pub struct LinkLayer {
+    /// `layer_rev` of the last attempt that got an answer.
+    pub rev: Option<u64>,
+    /// Base policy of the computer at that moment: another one means other rights.
+    pub serial: Option<u64>,
+    pub at: Option<Instant>,
+    /// The computer says that a layer is in force.
+    pub active: bool,
+    pub error: Option<String>,
+    pub partial: Vec<Part>,
+}
+
 /// Connection to one computer of the selected room.
 #[derive(Default)]
 pub struct Link {
@@ -87,6 +118,10 @@ pub struct Link {
     pub busy: Option<LessonState>,
     pub user: Option<String>,
     pub locked: bool,
+    pub active: Option<ActiveApp>,
+    /// Serial of the base policy; unknown before the first status.
+    pub base_serial: Option<u64>,
+    pub layer: LinkLayer,
     pub clock_bad: bool,
     /// Refused by the computer; stays until a `hello` succeeds.
     pub error: Option<String>,
@@ -107,6 +142,25 @@ impl Link {
         self.busy = None;
         self.user = None;
         self.locked = false;
+        self.active = None;
+        self.base_serial = None;
+        self.layer = LinkLayer::default();
+    }
+
+    pub fn status(&mut self, status: StatusData, me: &Pk) {
+        self.user = status.user;
+        self.locked = status.locked;
+        self.active = status.active;
+        self.busy = status.lesson.filter(|l| l.owner_pk != *me);
+        let serial = Some(status.guard.base_serial);
+        self.base_serial = serial;
+        if self.layer.serial.is_none() {
+            self.layer.serial = serial;
+        }
+        let fresh = |at: Instant| at.elapsed() < STALE_STATUS;
+        if status.guard.lesson_active || !self.layer.at.is_some_and(fresh) {
+            self.layer.active = status.guard.lesson_active;
+        }
     }
 
     /// Stops everything, also a connection attempt.
@@ -135,6 +189,13 @@ pub struct Refusal {
     pub code: String,
 }
 
+/// What a teacher may change in this room, from the published policy (2.8.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Rights {
+    pub may_allow: MayAllow,
+    pub may_allowlist: bool,
+}
+
 #[derive(Default)]
 pub struct State {
     pub selected: Option<Uuid>,
@@ -144,6 +205,10 @@ pub struct State {
     /// Connections must be opened again when the lesson ends.
     pub reopen: bool,
     pub refused: HashMap<Pk, Refusal>,
+    /// Refused hosts of the selected room, newest first.
+    pub blocked: VecDeque<(Pk, BlockedEvent)>,
+    /// Room and serial of the policy from which the rights were read.
+    rights: Option<(Uuid, u64, Option<Rights>)>,
 }
 
 impl State {
@@ -154,6 +219,11 @@ impl State {
         }
         self.links.clear();
         self.reopen = false;
+    }
+
+    pub fn add_blocked(&mut self, pk: &Pk, event: BlockedEvent) {
+        self.blocked.truncate(BLOCKED_ROWS - 1);
+        self.blocked.push_front((pk.clone(), event));
     }
 }
 
@@ -213,10 +283,31 @@ pub struct PcInfo {
     pub connected: bool,
     pub user: Option<String>,
     pub locked: bool,
+    /// Program in use and its window title.
+    pub active: Option<ActiveApp>,
+    /// Why the rules of the lesson are not in force here.
+    pub layer_error: Option<String>,
+    /// Parts of these rules that the base policy does not let through.
+    pub partial: Vec<Part>,
     pub agent_ver: Option<String>,
     pub busy_owner: Option<String>,
     pub clock_bad: bool,
     pub error: Option<String>,
+}
+
+/// The wanted rules of the lesson.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LayerInfo {
+    pub layer: Layer,
+    pub template_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockedInfo {
+    pub ts_ms: i64,
+    pub pc_name: String,
+    pub host: String,
+    pub rule: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -224,6 +315,10 @@ pub struct RoomSnapshot {
     pub room_id: Uuid,
     pub lesson: Option<LessonInfo>,
     pub pcs: Vec<PcInfo>,
+    pub layer: Option<LayerInfo>,
+    /// `None` until a policy is published here.
+    pub rights: Option<Rights>,
+    pub blocked: Vec<BlockedInfo>,
 }
 
 /// `PC-2` comes before `PC-10`; letter case does not matter.
@@ -266,12 +361,33 @@ pub fn active_rows(app: &App, room_id: Uuid) -> Result<Vec<AgentRow>> {
     Ok(rows)
 }
 
+/// Rights of the room. The policy is large, so it is read only after a publication.
+fn rights(app: &App, room_id: Uuid) -> Result<Option<Rights>> {
+    let serial = app.db.published_serial(room_id)?;
+    if let Some((room, known, rights)) = app.engine.state().rights {
+        if (room, known) == (room_id, serial) {
+            return Ok(rights);
+        }
+    }
+    let rights = published(app, room_id)?.map(|p| Rights {
+        may_allow: p.settings.lesson.may_allow,
+        may_allowlist: p.settings.lesson.may_allowlist,
+    });
+    app.engine.state().rights = Some((room_id, serial, rights));
+    Ok(rights)
+}
+
 /// State of the selected room; `None` when no room is selected.
 pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
     let Some(room_id) = app.engine.state().selected else {
         return Ok(None);
     };
     let rows = active_rows(app, room_id)?;
+    let rights = rights(app, room_id)?;
+    let names: HashMap<Pk, String> = rows
+        .iter()
+        .map(|r| (r.agent_pk.clone(), r.pc_name.clone()))
+        .collect();
     let state = app.engine.state();
     let none = Link::default();
     let mut foreign = None;
@@ -292,6 +408,9 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 busy_owner: link.busy.as_ref().map(|l| l.owner_name.clone()),
                 clock_bad: link.clock_bad,
                 error: link.shown_error(seen),
+                active: link.active.clone(),
+                layer_error: link.layer.error.clone(),
+                partial: link.layer.partial.clone(),
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,
                 state: row.state,
@@ -314,10 +433,32 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         }),
         (None, None) => None,
     };
+    let layer = state.lesson.as_ref().and_then(|l| {
+        let want = &l.desired.layer;
+        Some(LayerInfo {
+            layer: want.layer()?.clone(),
+            template_id: want.template_id(),
+        })
+    });
+    let blocked = state
+        .blocked
+        .iter()
+        .filter_map(|(pk, e)| {
+            Some(BlockedInfo {
+                ts_ms: e.ts_ms,
+                pc_name: names.get(pk)?.clone(),
+                host: e.host.clone(),
+                rule: e.rule.clone(),
+            })
+        })
+        .collect();
     Ok(Some(RoomSnapshot {
         room_id,
         lesson,
         pcs,
+        layer,
+        rights,
+        blocked,
     }))
 }
 

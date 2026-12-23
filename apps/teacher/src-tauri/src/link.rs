@@ -4,22 +4,33 @@ use crate::app::App;
 use crate::engine::{active_rows, Lesson, Link};
 use crate::error::{AppError, Result};
 use crate::lesson::{apply_desired, claim, release, Claimed};
-use crate::rooms;
+use crate::{journal, layer, rooms};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
-use linor_core::proto::{HelloArgs, HelloData, LessonIdArgs, LessonRenewData, StatusData};
+use linor_core::proto::{
+    AgentEvent, ErrCode, GuardNowData, HelloArgs, HelloData, LessonIdArgs, LessonRenewData,
+    StatusData,
+};
 use linor_core::time::now_ms;
 use linor_net::endpoint::lan_addr;
+use linor_net::frame::read_json;
+use linor_net::iroh::endpoint::RecvStream;
 use linor_net::rpc::{RpcClient, RpcError};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::net::SocketAddr;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
 const MANAGE_EVERY: Duration = Duration::from_millis(500);
+/// The lesson is renewed when it is due, checked this often.
+const CHECK_EVERY: Duration = Duration::from_secs(5);
+/// An open stream brings a status at least every five seconds.
+const EVENTS_SILENT: Duration = Duration::from_secs(20);
 const CLOCK_LIMIT_MS: u64 = 10 * 60 * 1000;
 
 /// Connects and proves who we are.
@@ -49,6 +60,15 @@ pub async fn open(
     }
 }
 
+pub async fn guard_now(app: &App, pk: &Pk) -> Result<GuardNowData> {
+    let rpc = {
+        let state = app.engine.state();
+        state.links.get(pk).and_then(|l| l.rpc.clone())
+    };
+    let rpc = rpc.ok_or_else(|| AppError::new("offline"))?;
+    Ok(rpc.call("guard.now", &json!({})).await?)
+}
+
 /// Selects the room whose computers stay connected.
 pub async fn select_room(app: &App, room_id: Option<Uuid>) -> Result<()> {
     let _gate = app.engine.lesson_gate.lock().await;
@@ -63,6 +83,7 @@ pub async fn select_room(app: &App, room_id: Option<Uuid>) -> Result<()> {
         return Err(AppError::new("lesson_active"));
     }
     state.drop_links();
+    state.blocked.clear();
     state.selected = room_id;
     Ok(())
 }
@@ -215,10 +236,15 @@ impl LinkTask {
             rpc.close();
             return Ok(());
         }
-        let mut poll = tokio::time::interval(self.app.engine.timing.status);
+        // These two run beside the lesson; their frames must not be cut by another branch.
+        let mut live = pin!(self.follow(&rpc));
+        let mut logs = pin!(self.pull_logs(&rpc));
+        let mut check = tokio::time::interval(self.app.engine.timing.renew.min(CHECK_EVERY));
         loop {
             tokio::select! {
-                _ = poll.tick() => self.poll_status(&rpc).await?,
+                error = &mut live => return Err(error),
+                () = &mut logs => {}
+                _ = check.tick() => {}
                 () = self.wake.notified() => {}
                 reason = rpc.connection().closed() => {
                     tracing::debug!("closed: {reason}");
@@ -229,15 +255,77 @@ impl LinkTask {
         }
     }
 
-    async fn poll_status(&self, rpc: &RpcClient) -> Result<()> {
-        let status: StatusData = rpc.call("status.get", &json!({})).await?;
+    fn status(&self, status: StatusData) {
         let me = self.app.teacher.public();
-        self.with(|link| {
-            link.user = status.user;
-            link.locked = status.locked;
-            link.busy = status.lesson.filter(|l| l.owner_pk != me);
-        });
-        Ok(())
+        self.with(|link| link.status(status, &me));
+        self.wake.notify_one();
+    }
+
+    /// Keeps the live state: a stream of events, or questions to an agent without them.
+    /// Returns only with the error that ends the connection.
+    async fn follow(&self, rpc: &RpcClient) -> AppError {
+        let mut every = tokio::time::interval(self.app.engine.timing.status);
+        every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut streams = true;
+        loop {
+            every.tick().await;
+            if streams {
+                match rpc.open_stream::<Value>("events.sub", &json!({})).await {
+                    Ok((_, _, recv)) => {
+                        self.read_events(recv).await;
+                        continue;
+                    }
+                    Err(RpcError::Remote {
+                        code: ErrCode::Unsupported,
+                        ..
+                    }) => streams = false,
+                    // All places are taken; asked again at the next tick.
+                    Err(RpcError::Remote { code, .. }) => {
+                        tracing::info!(agent = %self.pk, code = code.as_str(), "events.sub");
+                    }
+                    Err(e) => return e.into(),
+                }
+            }
+            match rpc.call("status.get", &json!({})).await {
+                Ok(status) => self.status(status),
+                Err(e) => return e.into(),
+            }
+        }
+    }
+
+    /// Reads the stream to its end.
+    async fn read_events(&self, mut recv: RecvStream) {
+        loop {
+            let frame = tokio::time::timeout(EVENTS_SILENT, read_json::<_, Value>(&mut recv));
+            let value = match frame.await {
+                Ok(Ok(value)) => value,
+                Ok(Err(e)) => return tracing::debug!(agent = %self.pk, "events: {e}"),
+                Err(_) => return tracing::info!(agent = %self.pk, "events are silent"),
+            };
+            match serde_json::from_value(value) {
+                Ok(AgentEvent::Status(status)) => self.status(*status),
+                Ok(AgentEvent::Blocked(event)) => {
+                    let mut state = self.app.engine.state();
+                    let link = state.links.get(&self.pk);
+                    if link.is_some_and(|l| Arc::ptr_eq(&l.wake, &self.wake)) {
+                        state.add_blocked(&self.pk, event);
+                    }
+                }
+                // An event of a later version.
+                Err(e) => tracing::debug!("unknown event: {e}"),
+            }
+        }
+    }
+
+    async fn pull_logs(&self, rpc: &RpcClient) {
+        let mut every = tokio::time::interval(self.app.engine.timing.logs);
+        every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            if let Err(e) = journal::pull(&self.app, &self.pk, rpc).await {
+                tracing::info!(agent = %self.pk, "log: {e}");
+            }
+        }
     }
 
     /// Claims this computer for the running lesson, or renews the claim.
@@ -248,6 +336,7 @@ impl LinkTask {
         let id = lesson.lesson_id;
         let claimed = self.with(|link| link.claimed).flatten();
         if let Some((_, at)) = claimed.filter(|(claimed, _)| *claimed == id) {
+            layer::keep(&self.app, &self.pk, rpc, id).await?;
             if at.elapsed() < self.app.engine.timing.renew {
                 return Ok(());
             }

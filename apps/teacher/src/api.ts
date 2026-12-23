@@ -1,5 +1,15 @@
 // The only place that talks to the backend.
-import type { BasePolicy, LockSetArgs, PowerAction } from "@linor/proto";
+import type {
+  ActiveApp,
+  BasePolicy,
+  GuardNowData,
+  Layer,
+  LayerMode,
+  LockSetArgs,
+  MayAllow,
+  PowerAction,
+  TemplateInfo,
+} from "@linor/proto";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -35,6 +45,9 @@ export interface LessonInfo {
   started_ms: number | null;
 }
 
+/** Part of the lesson rules that the policy of the room does not let through. */
+export type LayerPart = "mode" | "allow" | "open_categories" | "dev_mode";
+
 export interface PcInfo {
   agent_pk: string;
   pc_name: string;
@@ -42,6 +55,9 @@ export interface PcInfo {
   online: boolean;
   connected: boolean;
   user: string | null;
+  active: ActiveApp | null;
+  layer_error: string | null;
+  partial: LayerPart[];
   locked: boolean;
   agent_ver: string | null;
   busy_owner: string | null;
@@ -49,10 +65,64 @@ export interface PcInfo {
   error: string | null;
 }
 
+export interface LayerInfo {
+  layer: Layer;
+  template_id: string | null;
+}
+
+export interface Rights {
+  may_allow: MayAllow;
+  may_allowlist: boolean;
+}
+
+export interface BlockedInfo {
+  ts_ms: number;
+  pc_name: string;
+  host: string;
+  rule: string;
+}
+
 export interface RoomSnapshot {
   room_id: string;
   lesson: LessonInfo | null;
   pcs: PcInfo[];
+  layer: LayerInfo | null;
+  /** Null until a policy is published for the room. */
+  rights: Rights | null;
+  blocked: BlockedInfo[];
+}
+
+export type LayerList = "allow" | "block";
+export type LayerChange =
+  | { t: "add"; list: LayerList; text: string }
+  | { t: "remove"; list: LayerList; rule: string }
+  | { t: "mode"; mode: LayerMode };
+
+export type EventGroup = "sites" | "blocks" | "apps" | "system";
+
+export interface LogFilter {
+  room_id: string;
+  agent_pk: string | null;
+  from_ms: number | null;
+  to_ms: number | null;
+  group: EventGroup | null;
+  host: string;
+  offset: number;
+}
+
+export interface JournalRow {
+  id: number;
+  ts_ms: number;
+  pc_name: string;
+  kind: string;
+  host: string | null;
+  detail: string | null;
+}
+
+export interface JournalPage {
+  rows: JournalRow[];
+  more: boolean;
+  pcs: { agent_pk: string; pc_name: string }[];
 }
 
 export interface AgentInfo {
@@ -170,6 +240,17 @@ export const policyPublish = (roomId: string) =>
 export const policyStatus = (roomId: string) => invoke<PolicyStatus>("policy_status", { roomId });
 export const policyCopyFrom = (roomId: string, fromRoomId: string) =>
   invoke<void>("policy_copy_from", { roomId, fromRoomId });
+
+export const layerSet = (change: LayerChange) => invoke<ActionResult[]>("layer_set", { change });
+export const layerClear = () => invoke<ActionResult[]>("layer_clear");
+export const templateSave = (name: string) => invoke<string>("template_save", { name });
+export const templateList = () => invoke<TemplateInfo[]>("template_list");
+export const templateDelete = (templateId: string) =>
+  invoke<void>("template_delete", { templateId });
+export const templateApply = (templateId: string) =>
+  invoke<ActionResult[]>("template_apply", { templateId });
+export const guardNow = (agentPk: string) => invoke<GuardNowData>("guard_now", { agentPk });
+export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query", { filter });
 
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));

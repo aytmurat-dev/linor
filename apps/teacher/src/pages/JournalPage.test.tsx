@@ -1,0 +1,62 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { JournalRow } from "../api";
+import { useStore } from "../store";
+import { dayStart, detailText, JournalPage } from "./JournalPage";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const { invoke } = await import("@tauri-apps/api/core");
+
+const row = (over: Partial<JournalRow> = {}): JournalRow => ({
+  id: 1,
+  ts_ms: 0,
+  pc_name: "PC-01",
+  kind: "dns_block",
+  host: "a.uz",
+  detail: '{"rule":"base"}',
+  ...over,
+});
+const none = { room_id: "r1", agent_pk: null, from_ms: null, to_ms: null, group: null, host: "", offset: 0 };
+
+beforeEach(() => {
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1 }], selectedRoom: "r1" });
+  vi.mocked(invoke)
+    .mockReset()
+    .mockResolvedValue({ rows: [row()], more: true, pcs: [{ agent_pk: "a1", pc_name: "PC-01" }] });
+});
+
+test("filters and pages", async () => {
+  render(<JournalPage />);
+  expect(await screen.findByText("Xona qoidalarida bloklangan")).toBeInTheDocument();
+  expect(invoke).toHaveBeenLastCalledWith("logs_query", { filter: none });
+  fireEvent.click(screen.getByRole("button", { name: "Eskiroq" }));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith("logs_query", { filter: { ...none, offset: 200 } }),
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Yangiroq" })).toBeEnabled());
+
+  const fill = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fill("Kompyuter", "a1");
+  fill("Sanadan", "2026-03-01");
+  fill("Sanagacha", "2026-03-01");
+  fill("Turi", "blocks");
+  fill("Sayt nomi", " a.uz ");
+  // Every question is audited, so typing asks nothing.
+  expect(invoke).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button", { name: "Ko'rsatish" }));
+  const from = new Date(2026, 2, 1).getTime();
+  const to = new Date(2026, 2, 2).getTime();
+  await waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith("logs_query", {
+      filter: { ...none, agent_pk: "a1", from_ms: from, to_ms: to, group: "blocks", host: "a.uz" },
+    }),
+  );
+});
+
+test("details", () => {
+  expect(detailText(row({ kind: "app", detail: '{"exe":"a.exe","title":"Dars"}' }))).toBe("a.exe - Dars");
+  expect(detailText(row({ kind: "power", detail: '{"action":"restart","by":"x"}' }))).toBe("Qayta yuklash");
+  expect(detailText(row({ kind: "dns_ok", detail: null }))).toBe("");
+  expect(dayStart("")).toBeNull();
+});

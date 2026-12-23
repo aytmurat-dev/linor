@@ -23,3 +23,9 @@ test("a wrong clock is shown", () => {
   render(<PcCard pc={pc({ clock_bad: true })} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />);
   expect(screen.getByText(/Soati noto'g'ri/)).toBeInTheDocument();
 });
+
+test("the active program is shown", () => {
+  const active = { exe: "chrome.exe", title: "Dars" };
+  render(<PcCard pc={pc({ active })} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />);
+  expect(screen.getByRole("button")).toHaveTextContent("chrome.exe Dars");
+});

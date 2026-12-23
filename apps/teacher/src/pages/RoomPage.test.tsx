@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { LessonInfo } from "../api";
 import { useStore } from "../store";
-import { pc } from "../testing";
+import { pc, snapshot } from "../testing";
 import { elapsed, RoomPage } from "./RoomPage";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -13,13 +13,20 @@ const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started
 function show(lesson: LessonInfo | null) {
   useStore.setState({
     rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
-    snapshot: { room_id: "r1", lesson, pcs: [pc(), pc({ agent_pk: "a2", pc_name: "PC-02", online: false, connected: false })] },
+    snapshot: snapshot({
+      lesson,
+      pcs: [pc(), pc({ agent_pk: "a2", pc_name: "PC-02", online: false, connected: false })],
+    }),
   });
   render(<RoomPage roomId="r1" />);
 }
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
-beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
+beforeEach(() =>
+  vi.mocked(invoke).mockReset().mockImplementation((command) =>
+    Promise.resolve(command === "guard_now" ? { active: null, hosts: [] } : []),
+  ),
+);
 
 test("tools need a lesson", () => {
   show(null);
@@ -54,11 +61,22 @@ test("locking all, then a selection", async () => {
   );
 });
 
+test("a card opens the side panel", async () => {
+  show(mine);
+  fireEvent.click(button(/PC-01/), { ctrlKey: true });
+  expect(screen.getByRole("heading", { name: "Internet" })).toBeInTheDocument();
+  fireEvent.click(button(/PC-01/));
+  expect(await screen.findByText("Faol dastur yo'q.")).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("guard_now", { agentPk: "a1" });
+  fireEvent.click(button("Yopish"));
+  expect(screen.getByRole("heading", { name: "Internet" })).toBeInTheDocument();
+});
+
 test("power asks first", async () => {
   show(mine);
   fireEvent.contextMenu(button(/PC-01/));
   fireEvent.click(screen.getByRole("menuitem", { name: "Qayta yuklash" }));
-  expect(invoke).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalledWith("power_send", expect.anything());
   fireEvent.click(button("Qayta yuklash"));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("power_send", { targets: ["a1"], action: "restart", delayS: 30 }),

@@ -4,7 +4,9 @@ import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
 import { LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { Menu, type MenuItem } from "../components/Menu";
+import { InternetPanel } from "../components/InternetPanel";
 import { PcCard } from "../components/PcCard";
+import { PcPanel } from "../components/PcPanel";
 import { reportResults, useStore } from "../store";
 
 const POWER: PowerAction[] = ["shutdown", "restart", "logoff"];
@@ -32,6 +34,8 @@ function Elapsed({ from }: { from: number }) {
 export function RoomPage({ roomId }: { roomId: string }) {
   const { rooms, snapshot, run } = useStore();
   const [selection, setSelection] = useState<string[]>([]);
+  /** Computer shown in the side panel (2.8.8). */
+  const [opened, setOpened] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [working, setWorking] = useState(false);
@@ -45,6 +49,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   // A computer may leave the room while it is selected.
   const selected = selection.filter((pk) => pcs.some((pc) => pc.agent_pk === pk));
+  const openedPc = pcs.find((pc) => pc.agent_pk === opened);
   const targets: api.Targets = selected.length > 0 ? selected : "all";
   const count = selected.length > 0 ? selected.length : pcs.filter((pc) => pc.connected).length;
 
@@ -76,8 +81,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
 
   const select = (e: MouseEvent, pk: string) => {
     e.stopPropagation();
-    if (!e.ctrlKey) setSelection([pk]);
-    else if (selected.includes(pk)) setSelection(selected.filter((x) => x !== pk));
+    if (!e.ctrlKey) {
+      setSelection([pk]);
+      setOpened(pk);
+    } else if (selected.includes(pk)) setSelection(selected.filter((x) => x !== pk));
     else setSelection([...selected, pk]);
   };
   const openMenu = (e: MouseEvent, pc: api.PcInfo) => {
@@ -148,25 +155,41 @@ export function RoomPage({ roomId }: { roomId: string }) {
         </Button>
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
-      <div
-        className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6"
-        onClick={() => setSelection([])}
-      >
-        {pcs.length === 0 ? (
-          <p className="max-w-prose pt-4 text-muted">{t("room.empty")}</p>
-        ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
-            {pcs.map((pc) => (
-              <PcCard
-                key={pc.agent_pk}
-                pc={pc}
-                selected={selected.includes(pc.agent_pk)}
-                onClick={(e) => select(e, pc.agent_pk)}
-                onMenu={(e) => openMenu(e, pc)}
-              />
-            ))}
-          </div>
-        )}
+      <div className="flex min-h-0 flex-1">
+        <div
+          className="min-w-0 flex-1 overflow-y-auto px-6 pt-1 pb-6"
+          onClick={() => {
+            setSelection([]);
+            setOpened(undefined);
+          }}
+        >
+          {pcs.length === 0 ? (
+            <p className="max-w-prose pt-4 text-muted">{t("room.empty")}</p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-3">
+              {pcs.map((pc) => (
+                <PcCard
+                  key={pc.agent_pk}
+                  pc={pc}
+                  selected={selected.includes(pc.agent_pk)}
+                  onClick={(e) => select(e, pc.agent_pk)}
+                  onMenu={(e) => openMenu(e, pc)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {/* The key makes every panel start at its top. */}
+        <aside
+          key={openedPc?.agent_pk ?? ""}
+          className="w-80 shrink-0 overflow-y-auto border-l border-line bg-white p-4"
+        >
+          {openedPc ? (
+            <PcPanel key={openedPc.agent_pk} pc={openedPc} onClose={() => setOpened(undefined)} />
+          ) : (
+            current && <InternetPanel snapshot={current} act={act} />
+          )}
+        </aside>
       </div>
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}

@@ -11,7 +11,9 @@ mod discovery;
 mod engine;
 mod error;
 mod events;
+mod journal;
 mod keys;
+mod layer;
 mod lesson;
 #[cfg(test)]
 mod lesson_tests;
@@ -20,8 +22,11 @@ mod org;
 mod policy;
 #[cfg(test)]
 mod policy_tests;
+#[cfg(test)]
+mod room_tests;
 mod rooms;
 mod scan;
+mod templates;
 #[cfg(test)]
 mod testing;
 
@@ -60,7 +65,13 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     let handle = tauri_app.handle().clone();
     tauri::async_runtime::spawn(events::run(handle, app.clone()));
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
-    tauri::async_runtime::spawn(policy::queue_loop(app));
+    tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
+    tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = journal::prune(&app) {
+            tracing::error!("old events: {e}");
+        }
+    });
     Ok(())
 }
 
@@ -112,6 +123,14 @@ fn main() -> anyhow::Result<()> {
             commands::policy_publish,
             commands::policy_status,
             commands::policy_copy_from,
+            commands::layer_set,
+            commands::layer_clear,
+            commands::template_save,
+            commands::template_list,
+            commands::template_delete,
+            commands::template_apply,
+            commands::guard_now,
+            commands::logs_query,
         ])
         .setup(|app| Ok(setup(app)?))
         .on_window_event(|window, event| {

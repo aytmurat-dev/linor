@@ -1,11 +1,16 @@
 //! Teacher database (F.9).
 
+use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
+use crate::journal::{EventGroup, JournalPc, JournalRow, LogFilter};
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
 use linor_core::policy::base::PolicySettings;
+use linor_core::policy::Layer;
+use linor_core::proto::EventRow;
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use std::collections::HashSet;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -110,6 +115,16 @@ pub struct PolicyRow {
 pub struct Published {
     pub serial: u64,
     pub doc: SignedDoc,
+}
+
+/// A saved lesson layer and its document for the computers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateRow {
+    pub template_id: Uuid,
+    pub name: String,
+    pub layer: Layer,
+    pub doc: SignedDoc,
+    pub updated_ms: i64,
 }
 
 pub struct Db(Mutex<Connection>);
@@ -306,6 +321,16 @@ impl Db {
     }
 
     #[cfg(test)]
+    pub fn audit_rows(&self, action: &str) -> Vec<(String, String)> {
+        let conn = self.conn();
+        let mut stmt = conn
+            .prepare("SELECT target, detail FROM audit WHERE action = ?1 ORDER BY id")
+            .unwrap();
+        let rows = stmt.query_map([action], |r| Ok((r.get(0)?, r.get(1)?)));
+        rows.unwrap().map(rusqlite::Result::unwrap).collect()
+    }
+
+    #[cfg(test)]
     pub fn audit_actions(&self) -> Vec<String> {
         let conn = self.conn();
         let mut stmt = conn
@@ -345,11 +370,25 @@ impl Db {
         Ok(tx.commit()?)
     }
 
-    /// Replaces the permit of this application after its holder changed the name.
-    pub fn replace_my_permit(&self, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
+    /// Replaces the permit of this application after its holder changed the name. The
+    /// templates signed with it go to every computer again.
+    pub fn replace_my_permit(
+        &self,
+        permit: &PermitDoc,
+        doc: &SignedDoc,
+        templates: &[(Uuid, SignedDoc)],
+    ) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         insert_my_permit(&tx, permit, doc)?;
+        for (id, doc) in templates {
+            tx.execute(
+                "UPDATE templates SET doc = ?2, updated_ms = MAX(?3, updated_ms + 1)
+                 WHERE template_id = ?1",
+                params![id.to_string(), serde_json::to_string(doc)?, now_ms()],
+            )?;
+        }
+        tx.execute("DELETE FROM template_sync", [])?;
         set_meta(&tx, M_MY_NAME, &permit.holder_name)?;
         Ok(tx.commit()?)
     }
@@ -421,6 +460,15 @@ impl Db {
         )?;
         if active > 0 {
             return Err(AppError::new("room_in_use").with("count", active));
+        }
+        for table in ["events", "template_sync"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE agent_pk IN
+                     (SELECT agent_pk FROM agents WHERE room_id = ?1)"
+                ),
+                [&id],
+            )?;
         }
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
@@ -540,6 +588,18 @@ impl Db {
             .ok_or_else(|| AppError::new("not_found"))
     }
 
+    pub fn published_serial(&self, room_id: Uuid) -> Result<u64> {
+        let serial = self
+            .conn()
+            .query_row(
+                "SELECT published_serial FROM policies WHERE room_id = ?1",
+                [room_id.to_string()],
+                |row| read_serial(row, 0),
+            )
+            .optional()?;
+        Ok(serial.unwrap_or(0))
+    }
+
     pub fn set_draft(&self, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
         let changed = self.conn().execute(
             "UPDATE policies SET draft = ?2, updated_ms = ?3 WHERE room_id = ?1",
@@ -591,6 +651,209 @@ impl Db {
         }
         self.set_meta(&foreign_name_key(room_id), name)?;
         self.set_meta(&foreign_key(room_id), &serial.to_string())
+    }
+
+    // ---- templates ----
+
+    /// Sorted by name.
+    pub fn templates(&self) -> Result<Vec<TemplateRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT template_id, name, layer, doc, updated_ms FROM templates ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(TemplateRow {
+                template_id: text(row, 0, Uuid::parse_str)?,
+                name: row.get(1)?,
+                layer: text(row, 2, |s| serde_json::from_str(s))?,
+                doc: text(row, 3, |s| serde_json::from_str(s))?,
+                updated_ms: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn template(&self, id: Uuid) -> Result<TemplateRow> {
+        self.templates()?
+            .into_iter()
+            .find(|t| t.template_id == id)
+            .ok_or_else(|| AppError::new("not_found"))
+    }
+
+    /// Adds or replaces a template; the computers have to get it again.
+    pub fn save_template(
+        &self,
+        id: Uuid,
+        name: &str,
+        layer: &Layer,
+        doc: &SignedDoc,
+    ) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let key = id.to_string();
+        tx.execute(
+            "INSERT INTO templates (template_id, name, layer, doc, updated_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (template_id) DO UPDATE SET name = excluded.name,
+             layer = excluded.layer, doc = excluded.doc,
+             updated_ms = MAX(excluded.updated_ms, updated_ms + 1)",
+            params![
+                key,
+                name,
+                serde_json::to_string(layer)?,
+                serde_json::to_string(doc)?,
+                now_ms()
+            ],
+        )?;
+        tx.execute("DELETE FROM template_sync WHERE template_id = ?1", [&key])?;
+        Ok(tx.commit()?)
+    }
+
+    /// Returns the computers that have the template.
+    pub fn delete_template(&self, id: Uuid) -> Result<Vec<Pk>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let key = id.to_string();
+        let holders = tx
+            .prepare("SELECT agent_pk FROM template_sync WHERE template_id = ?1")?
+            .query_map([&key], |row| text(row, 0, |s| Pk::new(s)))?
+            .collect::<rusqlite::Result<_>>()?;
+        tx.execute("DELETE FROM template_sync WHERE template_id = ?1", [&key])?;
+        if tx.execute("DELETE FROM templates WHERE template_id = ?1", [&key])? == 0 {
+            return Err(AppError::new("not_found"));
+        }
+        tx.commit()?;
+        Ok(holders)
+    }
+
+    /// `updated_ms` of the document that was sent: a newer one is still missing there.
+    pub fn template_synced(&self, id: Uuid, pk: &Pk, updated_ms: i64) -> Result<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO template_sync (template_id, agent_pk, updated_ms)
+             SELECT template_id, ?2, updated_ms FROM templates
+             WHERE template_id = ?1 AND updated_ms = ?3",
+            params![id.to_string(), pk.as_str(), updated_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn synced_templates(&self, pk: &Pk) -> Result<HashSet<Uuid>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT template_id FROM template_sync WHERE agent_pk = ?1")?;
+        let rows = stmt.query_map([pk.as_str()], |row| text(row, 0, Uuid::parse_str))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // ---- logs of the computers ----
+
+    pub fn last_log_id(&self, pk: &Pk) -> Result<i64> {
+        Ok(self.conn().query_row(
+            "SELECT last_log_id FROM agents WHERE agent_pk = ?1",
+            [pk.as_str()],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Rows that are here already are skipped.
+    pub fn add_events(&self, pk: &Pk, events: &[EventRow], last_id: i64) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        {
+            let mut insert = tx.prepare(
+                "INSERT OR IGNORE INTO events
+                 (agent_pk, src_id, ts_ms, kind, host, detail, student_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for e in events {
+                insert.execute(params![
+                    pk.as_str(),
+                    e.id,
+                    e.ts_ms,
+                    e.kind,
+                    e.host,
+                    e.detail,
+                    e.student_id
+                ])?;
+            }
+        }
+        tx.execute(
+            "UPDATE agents SET last_log_id = MAX(last_log_id, ?2) WHERE agent_pk = ?1",
+            params![pk.as_str(), last_id],
+        )?;
+        Ok(tx.commit()?)
+    }
+
+    /// Newest first.
+    pub fn events(&self, filter: &LogFilter, limit: usize) -> Result<Vec<JournalRow>> {
+        let kinds = match filter.group {
+            None => "",
+            Some(EventGroup::Sites) => "AND e.kind IN ('dns_ok', 'page')",
+            Some(EventGroup::Blocks) => "AND e.kind IN ('dns_block', 'app_block')",
+            Some(EventGroup::Apps) => "AND e.kind = 'app'",
+            Some(EventGroup::System) => {
+                "AND e.kind NOT IN ('dns_ok', 'page', 'dns_block', 'app_block', 'app')"
+            }
+        };
+        let conn = self.conn();
+        // `instr` takes the text as it is, without the wildcards of LIKE.
+        let mut stmt = conn.prepare(&format!(
+            "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail
+             FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
+             WHERE a.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
+             AND (?3 IS NULL OR e.ts_ms >= ?3) AND (?4 IS NULL OR e.ts_ms < ?4)
+             AND (?5 = '' OR instr(e.host, ?5) > 0) {kinds}
+             ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?6 OFFSET ?7"
+        ))?;
+        let rows = stmt.query_map(
+            params![
+                filter.room_id.to_string(),
+                filter.agent_pk.as_ref().map(Pk::as_str),
+                filter.from_ms,
+                filter.to_ms,
+                filter.host.trim().to_lowercase(),
+                i64::try_from(limit).map_err(AppError::internal)?,
+                filter.offset
+            ],
+            |row| {
+                Ok(JournalRow {
+                    id: row.get(0)?,
+                    ts_ms: row.get(1)?,
+                    pc_name: row.get(2)?,
+                    kind: row.get(3)?,
+                    host: row.get(4)?,
+                    detail: row.get(5)?,
+                })
+            },
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Active computers of a room and the removed ones that left a log.
+    pub fn journal_pcs(&self, room_id: Uuid) -> Result<Vec<JournalPc>> {
+        let mut pcs: Vec<JournalPc> = {
+            let conn = self.conn();
+            let mut stmt = conn.prepare(
+                "SELECT agent_pk, pc_name FROM agents a WHERE room_id = ?1 AND (state = 'active'
+                 OR EXISTS (SELECT 1 FROM events e WHERE e.agent_pk = a.agent_pk))",
+            )?;
+            let rows = stmt.query_map([room_id.to_string()], |row| {
+                Ok(JournalPc {
+                    agent_pk: text(row, 0, |s| Pk::new(s))?,
+                    pc_name: row.get(1)?,
+                })
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        pcs.sort_by(|a, b| natural_cmp(&a.pc_name, &b.pc_name));
+        Ok(pcs)
+    }
+
+    pub fn prune_events(&self, room_id: Uuid, before_ms: i64) -> Result<usize> {
+        Ok(self.conn().execute(
+            "DELETE FROM events WHERE ts_ms < ?2 AND agent_pk IN
+             (SELECT agent_pk FROM agents WHERE room_id = ?1)",
+            params![room_id.to_string(), before_ms],
+        )?)
     }
 
     // ---- lessons ----

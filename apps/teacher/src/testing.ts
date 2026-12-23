@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcInfo, PolicyDraft, PolicyStatus } from "./api";
+import type { AgentInfo, PcInfo, PolicyDraft, PolicyStatus, RoomSnapshot } from "./api";
 
 export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   agent_pk: "a1",
@@ -8,11 +8,24 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   online: true,
   connected: true,
   user: "Student",
+  active: null,
+  layer_error: null,
+  partial: [],
   locked: false,
   agent_ver: "0.1.0",
   busy_owner: null,
   clock_bad: false,
   error: null,
+  ...over,
+});
+
+export const snapshot = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
+  room_id: "r1",
+  lesson: null,
+  pcs: [],
+  layer: null,
+  rights: { may_allow: "soft", may_allowlist: true },
+  blocked: [],
   ...over,
 });
 

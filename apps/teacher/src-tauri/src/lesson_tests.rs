@@ -9,7 +9,7 @@ use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
-use linor_core::consts::{AGENT_DB_FILE, ALPN_SESSION, ROOM_FILE, STATE_DIR};
+use linor_core::consts::{AGENT_DB_FILE, ALPN_SESSION, ROOM_FILE, STATE_DIR, TEMPLATES_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction};
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const LOOPBACK: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
-const ALL: Targets = Targets::All(AllWord::All);
+pub const ALL: Targets = Targets::All(AllWord::All);
 
 #[derive(Default)]
 struct FakePlatform(Mutex<Vec<PowerAction>>);
@@ -109,6 +109,7 @@ impl Room {
             status: Duration::from_millis(100),
             renew: Duration::from_millis(100),
             retry: Duration::from_millis(100),
+            logs: Duration::from_millis(100),
         };
         org::create(&app, "O", "Ustoz", "password1").unwrap();
         let room_id = rooms::create(&app, "R").unwrap();
@@ -129,7 +130,7 @@ impl Room {
     /// Starts a computer and approves it through the administration connection.
     pub async fn add(&self, name: &str) -> Pc {
         let dir = self.dir.path().join(name);
-        std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
+        std::fs::create_dir_all(dir.join(STATE_DIR).join(TEMPLATES_DIR)).unwrap();
         rooms::export(&self.app, self.room_id, &state_file(&dir, ROOM_FILE)).unwrap();
         let pc = Pc::start(&dir).await;
         self.app
@@ -152,11 +153,11 @@ impl Room {
         self.app.engine.state().seen.insert(pc.pk.clone(), seen);
     }
 
-    fn snapshot(&self) -> RoomSnapshot {
+    pub fn snapshot(&self) -> RoomSnapshot {
         snapshot(&self.app).unwrap().unwrap()
     }
 
-    async fn wait(&self, what: &str, ok: impl Fn(&RoomSnapshot) -> bool) {
+    pub async fn wait(&self, what: &str, ok: impl Fn(&RoomSnapshot) -> bool) {
         for _ in 0..200 {
             if ok(&self.snapshot()) {
                 return;
@@ -166,12 +167,12 @@ impl Room {
         panic!("{what}: {:#?}", self.snapshot());
     }
 
-    async fn wait_pcs(&self, what: &str, ok: impl Fn(&PcInfo) -> bool) {
+    pub async fn wait_pcs(&self, what: &str, ok: impl Fn(&PcInfo) -> bool) {
         self.wait(what, |s| s.pcs.iter().all(&ok)).await;
     }
 
     /// Another teacher of the same organization.
-    async fn colleague(&self, pc: &Pc) -> (Endpoint, RpcClient) {
+    pub async fn colleague(&self, pc: &Pc) -> (Endpoint, RpcClient) {
         let key = KeyPair::generate().unwrap();
         let permit = PermitDoc {
             serial: Uuid::new_v4(),
@@ -350,7 +351,7 @@ async fn lost_lesson_is_claimed_again() {
 }
 
 /// Waits for a state inside a student computer.
-async fn wait_pc(pc: &Pc, what: &str, ok: impl Fn(&AgentApp) -> bool) {
+pub async fn wait_pc(pc: &Pc, what: &str, ok: impl Fn(&AgentApp) -> bool) {
     for _ in 0..200 {
         if ok(&pc.app) {
             return;

@@ -5,6 +5,7 @@ import { ConfirmModal } from "./components/ConfirmModal";
 import { PasswordModal } from "./components/PasswordModal";
 import { Sidebar } from "./components/Sidebar";
 import { AdminPage } from "./pages/AdminPage";
+import { JournalPage } from "./pages/JournalPage";
 import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
 import { useStore } from "./store";
@@ -26,6 +27,8 @@ function Main() {
         <Sidebar />
         {page === "admin" && adminUnlocked ? (
           <AdminPage />
+        ) : page === "journal" ? (
+          <JournalPage />
         ) : selectedRoom === null ? (
           <main className="p-6 text-muted">{t("room.none")}</main>
         ) : (
@@ -45,7 +48,12 @@ export function App() {
   useEffect(() => {
     const stops = [
       api.onRoomState((snapshot) => useStore.setState({ snapshot })),
-      api.onAdminLocked(() => useStore.setState({ adminUnlocked: false, page: "room" })),
+      api.onAdminLocked(() => 
+        useStore.setState((s) => ({
+          adminUnlocked: false,
+          page: s.page === "admin" ? "room" : s.page,
+        })),
+      ),
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];
     void run(async () => {

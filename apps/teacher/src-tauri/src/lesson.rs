@@ -1,8 +1,9 @@
 //! The lesson and the actions on computers (1.9.6–1.9.10).
 
 use crate::app::App;
-use crate::engine::{DesiredState, Lesson};
+use crate::engine::{DesiredState, Lesson, LinkLayer};
 use crate::error::{AppError, Result};
+use crate::layer;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
     ErrCode, LessonClaimArgs, LessonIdArgs, LessonState, LockSetArgs, MsgShowArgs, PowerAction,
@@ -13,6 +14,7 @@ use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::future::Future;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -75,10 +77,30 @@ async fn send_lock(app: &App, pk: &Pk, rpc: &RpcClient, args: &LockSetArgs) -> R
     Ok(())
 }
 
+/// Held while the state of one computer is sent.
+pub fn lock_gate(app: &App, pk: &Pk) -> Result<Arc<tokio::sync::Mutex<()>>> {
+    let state = app.engine.state();
+    let gate = state.links.get(pk).map(|l| l.lock_gate.clone());
+    gate.ok_or_else(|| AppError::new("offline"))
+}
+
 /// Brings one computer to the desired state of the lesson (`resync`). Sent also when nothing
-/// is wanted: the computer may still be locked. The caller holds `lock_gate` of the link, so a
-/// later change of the state is sent after this one.
+/// is wanted: the computer may still be locked or have an old layer. The caller holds
+/// `lock_gate` of the link, so a later change of the state is sent after this one.
 pub async fn apply_desired(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
+    apply_lock(app, pk, rpc, lesson_id).await?;
+    match layer::apply(app, pk, rpc, lesson_id).await {
+        // A refused layer does not end the connection; the panel shows it.
+        Err(e) if !e.is_network() => {
+            tracing::info!(agent = %pk, "layer: {e}");
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// The lock part of the desired state.
+async fn apply_lock(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
     let want = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref();
@@ -179,6 +201,7 @@ pub async fn end(app: &App) -> Result<()> {
         for link in state.links.values_mut() {
             if link.claimed.take().is_some() {
                 link.locked = false;
+                link.layer = LinkLayer::default();
                 rpcs.extend(link.rpc.clone());
             }
         }
@@ -215,7 +238,7 @@ pub struct ActionResult {
 }
 
 /// Runs one action for every target in parallel.
-async fn each<F: Future<Output = Result<()>>>(
+pub async fn each<F: Future<Output = Result<()>>>(
     app: &App,
     targets: &Targets,
     action: impl Fn(Pk, RpcClient) -> F,
@@ -290,25 +313,18 @@ pub async fn lock_set(
             return Err(AppError::new("no_lesson"));
         };
         if all {
-            lesson.desired = DesiredState {
-                locked: on,
-                lock_text: if on { args.text.clone() } else { String::new() },
-            };
+            lesson.desired.locked = on;
+            lesson.desired.lock_text = if on { args.text.clone() } else { String::new() };
         }
         lesson.lesson_id
     };
     let args = &args;
     each(app, targets, |pk, rpc| async move {
-        let gate = {
-            let state = app.engine.state();
-            let link = state.links.get(&pk);
-            link.map(|l| l.lock_gate.clone())
-        };
-        let gate = gate.ok_or_else(|| AppError::new("offline"))?;
+        let gate = lock_gate(app, &pk)?;
         let _sending = gate.lock().await;
         if all {
             // The newest state, also when another command overtook this one.
-            apply_desired(app, &pk, &rpc, lesson_id).await
+            apply_lock(app, &pk, &rpc, lesson_id).await
         } else {
             send_lock(app, &pk, &rpc, args).await
         }

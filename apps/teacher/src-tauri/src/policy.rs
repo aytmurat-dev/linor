@@ -206,7 +206,7 @@ async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
             }
         }
         // Tried again in the next cycle.
-        Err(e) if ["offline", "timeout"].contains(&e.code.as_str()) => Err(e),
+        Err(e) if e.is_network() => Err(e),
         Err(e) => refused(&e.code),
     }
 }

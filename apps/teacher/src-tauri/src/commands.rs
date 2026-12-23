@@ -6,11 +6,11 @@ use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
 use crate::lesson::{ActionResult, Targets};
-use crate::{agents, lesson, link, org, policy, rooms, scan};
+use crate::{agents, journal, layer, lesson, link, org, policy, rooms, scan, templates};
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
-use linor_core::proto::PowerAction;
+use linor_core::proto::{GuardNowData, PowerAction, TemplateInfo};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -321,4 +321,50 @@ pub fn policy_status(app: AppState, room_id: Uuid) -> Result<policy::PolicyStatu
 #[tauri::command]
 pub fn policy_copy_from(app: AppState, room_id: Uuid, from_room_id: Uuid) -> Result<()> {
     policy::copy_from(&app, room_id, from_room_id)
+}
+
+// ---- rules of the lesson and the journal; open to the teacher ----
+
+#[tauri::command]
+pub async fn layer_set(app: AppState<'_>, change: layer::LayerChange) -> Result<Vec<ActionResult>> {
+    layer::set(&app, change).await
+}
+
+#[tauri::command]
+pub async fn layer_clear(app: AppState<'_>) -> Result<Vec<ActionResult>> {
+    layer::clear(&app).await
+}
+
+#[tauri::command]
+pub fn template_save(app: AppState, name: String) -> Result<Uuid> {
+    templates::save(&app, &name)
+}
+
+#[tauri::command]
+pub fn template_list(app: AppState) -> Result<Vec<TemplateInfo>> {
+    templates::list(&app)
+}
+
+#[tauri::command]
+pub async fn template_delete(app: AppState<'_>, template_id: Uuid) -> Result<()> {
+    templates::delete(&app, template_id).await
+}
+
+#[tauri::command]
+pub async fn template_apply(app: AppState<'_>, template_id: Uuid) -> Result<Vec<ActionResult>> {
+    layer::use_template(&app, template_id).await
+}
+
+/// The program in use and the last hosts of one connected computer.
+#[tauri::command]
+pub async fn guard_now(app: AppState<'_>, agent_pk: Pk) -> Result<GuardNowData> {
+    link::guard_now(&app, &agent_pk).await
+}
+
+#[tauri::command]
+pub async fn logs_query(
+    app: AppState<'_>,
+    filter: journal::LogFilter,
+) -> Result<journal::JournalPage> {
+    blocking(&app, move |app| journal::query(app, &filter)).await
 }

@@ -49,6 +49,14 @@ export function PcCard({ pc, selected, onClick, onMenu }: {
         <span className="line-clamp-2">{stateText(pc, state)}</span>
       </span>
       {pc.clock_bad && <span className="mt-1 text-xs text-danger">{t("pc.clock_bad")}</span>}
+      {pc.active && (
+        <span
+          className="mt-1 w-full truncate text-xs"
+          title={`${pc.active.exe} ${pc.active.title}`.trim()}
+        >
+          <span className="font-medium">{pc.active.exe}</span> {pc.active.title}
+        </span>
+      )}
       <span className="mt-auto w-full truncate pt-2 text-xs text-muted">
         {pc.connected && (pc.user ?? t("pc.no_user"))}
       </span>

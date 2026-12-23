@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::db::{AgentRow, NewOrg, ACTIVE, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::keys::OrgKeyFile;
+use crate::templates;
 use linor_core::consts::ORG_KEY_FILE;
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
@@ -32,6 +33,10 @@ fn name(text: &str, max: usize) -> Result<String> {
 
 pub fn my_name(text: &str) -> Result<String> {
     name(text, MAX_MY_NAME)
+}
+
+pub fn template_name(text: &str) -> Result<String> {
+    name(text, MAX_ROOM_NAME)
 }
 
 pub fn room_name(text: &str) -> Result<String> {
@@ -80,11 +85,12 @@ fn check_new(app: &App) -> Result<()> {
     Ok(())
 }
 
-/// The name is part of the permit, so a new one is signed.
+/// The name is part of the permit, so a new one is signed, and with it the templates.
 pub fn rename_me(app: &App, teacher: &str) -> Result<()> {
     let teacher = my_name(teacher)?;
     let (permit, doc) = my_permit(app.teacher.public(), &teacher, &app.admin.key()?)?;
-    app.db.replace_my_permit(&permit, &doc)
+    let templates = templates::signed_with(app, &doc)?;
+    app.db.replace_my_permit(&permit, &doc, &templates)
 }
 
 pub fn read_key_file(app: &App) -> Result<OrgKeyFile> {
