@@ -330,9 +330,14 @@ async fn server_answers_over_udp_and_tcp() {
 
 /// A DNS server that sends an answer with a wrong id before the right one.
 async fn real_server() -> SocketAddr {
-    let tcp = TcpListener::bind(LOOPBACK).await.unwrap();
+    // Windows may keep the port of one protocol from the other.
+    let (tcp, udp) = loop {
+        let tcp = TcpListener::bind(LOOPBACK).await.unwrap();
+        if let Ok(udp) = UdpSocket::bind(tcp.local_addr().unwrap()).await {
+            break (tcp, udp);
+        }
+    };
     let addr = tcp.local_addr().unwrap();
-    let udp = UdpSocket::bind(addr).await.unwrap();
     let in_range = |port: u16| (DNS_SOURCE_PORTS.0..=DNS_SOURCE_PORTS.1).contains(&port);
     tokio::spawn(async move {
         let mut buf = [0; 4096];

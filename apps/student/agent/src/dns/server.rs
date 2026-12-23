@@ -61,9 +61,14 @@ fn no_address(e: &std::io::Error) -> bool {
 
 /// Both protocols on the same port, also when the port is chosen by the system.
 async fn bind(addr: SocketAddr) -> Result<(UdpSocket, TcpListener)> {
-    let tcp = TcpListener::bind(addr).await?;
-    let udp = UdpSocket::bind(tcp.local_addr()?).await?;
-    Ok((udp, tcp))
+    loop {
+        let tcp = TcpListener::bind(addr).await?;
+        match UdpSocket::bind(tcp.local_addr()?).await {
+            // Windows may keep the chosen port from UDP; the next one is different.
+            Err(_) if addr.port() == 0 => {}
+            udp => return Ok((udp?, tcp)),
+        }
+    }
 }
 
 async fn serve_udp<R: Rules, U: Resolver>(socket: Arc<UdpSocket>, handler: Arc<Handler<R, U>>) {

@@ -157,12 +157,11 @@ async fn a_lesson_moves_between_the_networks() {
 
 /// Addresses of the discovery that every computer of a test knows.
 fn discovery_ports(count: usize) -> Vec<SocketAddrV4> {
-    let any = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
-    let sockets: Vec<UdpSocket> = (0..count).map(|_| UdpSocket::bind(any).unwrap()).collect();
-    let port = |s: &UdpSocket| s.local_addr().unwrap().port();
-    sockets
-        .iter()
-        .map(|s| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port(s)))
+    // Below the ports that the system gives to the other tests meanwhile.
+    (20_000..30_000)
+        .map(|port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
+        .filter(|addr| UdpSocket::bind(addr).is_ok())
+        .take(count)
         .collect()
 }
 
