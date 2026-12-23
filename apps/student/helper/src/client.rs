@@ -1,6 +1,7 @@
 //! Pipe client: receives commands from the agent.
 
 use crate::screen::{self, Job};
+use crate::tools::{self, Tools};
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{ACTIVE_WINDOW_MS, AGENT_EXE, IDLE_AFTER_MS};
 use linor_core::proto::HelperMsg;
@@ -12,6 +13,7 @@ use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
 use linor_win::window::{active_window, idle_ms};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc as jobs, Arc};
 use std::time::Duration;
@@ -94,11 +96,21 @@ async fn serve(pipe: NamedPipeClient, screen: &mut Option<LockScreen>) -> Result
     std::thread::Builder::new()
         .name("camera".into())
         .spawn(move || screen::run(covered, &work, &pictures))?;
+    let tools = RefCell::default();
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
-        result = obey(reader, screen, &locked, &jobs) => result,
+        result = obey(reader, screen, &locked, &jobs, &tools) => result,
+        never = every_second(&tools) => never,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
+    }
+}
+
+async fn every_second(tools: &RefCell<Tools>) -> Result<()> {
+    let mut every = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        every.tick().await;
+        tools.borrow().every_second();
     }
 }
 
@@ -126,6 +138,7 @@ async fn obey(
     screen: &mut Option<LockScreen>,
     locked: &AtomicBool,
     jobs: &jobs::Sender<Job>,
+    tools: &RefCell<Tools>,
 ) -> Result<()> {
     loop {
         let job = match read_json(&mut pipe).await? {
@@ -160,6 +173,28 @@ async fn obey(
             HelperMsg::CapViewStart(args) => Job::ViewStart(args),
             HelperMsg::CapViewRefresh => Job::ViewRefresh,
             HelperMsg::CapViewStop => Job::ViewStop,
+            HelperMsg::SoundMute { on } => {
+                tools.borrow_mut().mute(on);
+                continue;
+            }
+            HelperMsg::AppClose { exe } => {
+                tools::close_program(exe);
+                continue;
+            }
+            HelperMsg::InputMode { mode } => {
+                tools.borrow_mut().input_mode(mode);
+                continue;
+            }
+            HelperMsg::InputEv(event) => {
+                tools.borrow_mut().input(&event);
+                continue;
+            }
+            HelperMsg::ClipboardGuard { on } => {
+                let mut tools = tools.borrow_mut();
+                tools.guard_clipboard = on;
+                tools.every_second();
+                continue;
+            }
             _ => continue,
         };
         jobs.send(job).ok().context("the camera has ended")?;

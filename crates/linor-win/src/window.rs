@@ -2,10 +2,13 @@
 
 use crate::process::process_exe_path;
 use crate::util::from_wide;
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    PostMessageW, WM_CLOSE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +57,27 @@ pub fn idle_ms() -> Option<u32> {
     Some(now.wrapping_sub(info.dwTime))
 }
 
+/// Asks the windows of a program on this desktop to close.
+pub fn close_windows(pids: &[u32]) {
+    unsafe extern "system" fn visit(window: HWND, pids: LPARAM) -> BOOL {
+        let mut pid = 0u32;
+        // SAFETY: `pids` points to the slice below, which outlives the enumeration. A window
+        // that closes meanwhile only makes the calls fail.
+        unsafe {
+            let pids = &*(pids.0 as *const &[u32]);
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            // Hidden windows belong to the program itself and are not meant to be closed.
+            if pids.contains(&pid) && IsWindowVisible(window).as_bool() {
+                let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        true.into()
+    }
+    let data = std::ptr::from_ref(&pids) as isize;
+    // SAFETY: `visit` is called only during this call, while `pids` lives.
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(data)) };
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +89,6 @@ mod tests {
             assert!(window.pid != 0);
         }
         let _ = idle_ms();
+        close_windows(&[]);
     }
 }

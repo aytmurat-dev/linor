@@ -4,6 +4,7 @@ use crate::error::{Ctx, Result, WinError};
 use crate::pipe::SecurityDescriptor;
 use crate::util::wide;
 use std::fs::File;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::path::Path;
@@ -18,9 +19,11 @@ use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, GetDiskFreeSpaceExW, GetFileInformationByHandle, MoveFileExW,
     RemoveDirectoryW, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     MOVEFILE_DELAY_UNTIL_REBOOT, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
+use windows::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
+use windows::Win32::System::IO::DeviceIoControl;
 
 /// Free bytes on the disk that holds the directory.
 pub fn free_space(dir: &Path) -> Result<u64> {
@@ -134,6 +137,88 @@ pub fn ensure_root_dir(path: &Path, sddl: &str) -> Result<()> {
     )))
 }
 
+/// Makes `link` a junction to the directory `target`. An older junction is replaced; a real
+/// directory is an error unless it is empty.
+pub fn set_junction(link: &Path, target: &Path) -> Result<()> {
+    remove_junction(link)?;
+    std::fs::create_dir(link)?;
+    let result = write_junction(link, target);
+    if result.is_err() {
+        let _ = std::fs::remove_dir(link);
+    }
+    result
+}
+
+/// Removes a junction and not its target. Without one it does nothing.
+pub fn remove_junction(link: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(link) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+        // Works for a link and for an empty directory only.
+        Ok(_) => Ok(std::fs::remove_dir(link)?),
+    }
+}
+
+fn write_junction(link: &Path, target: &Path) -> Result<()> {
+    let link = wide(link);
+    let data = junction_data(target);
+    let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+    // SAFETY: `link` is zero-terminated. The new handle is owned by `File`, which closes it.
+    let file = unsafe {
+        let handle = CreateFileW(
+            PCWSTR(link.as_ptr()),
+            FILE_GENERIC_WRITE.0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            None,
+        )
+        .ctx("CreateFileW")?;
+        File::from_raw_handle(handle.0)
+    };
+    // SAFETY: `data` is a complete REPARSE_DATA_BUFFER of `length` bytes.
+    unsafe {
+        DeviceIoControl(
+            HANDLE(file.as_raw_handle()),
+            FSCTL_SET_REPARSE_POINT,
+            Some(data.as_ptr().cast()),
+            length,
+            None,
+            0,
+            None,
+            None,
+        )
+    }
+    .ctx("FSCTL_SET_REPARSE_POINT")
+}
+
+/// REPARSE_DATA_BUFFER of a mount point: the name for the kernel and the name to show.
+fn junction_data(target: &Path) -> Vec<u8> {
+    const MOUNT_POINT: u32 = 0xA000_0003;
+    let shown: Vec<u16> = target.as_os_str().encode_wide().collect();
+    let kernel: Vec<u16> = r"\??\"
+        .encode_utf16()
+        .chain(shown.iter().copied())
+        .collect();
+    let short = |n: usize| u16::try_from(n).unwrap_or(u16::MAX).to_le_bytes();
+    let (kernel_bytes, shown_bytes) = (kernel.len() * 2, shown.len() * 2);
+    // Both names have a terminating zero that the lengths leave out.
+    let names = kernel_bytes + shown_bytes + 4;
+    let mut data = MOUNT_POINT.to_le_bytes().to_vec();
+    data.extend(short(8 + names));
+    data.extend([0; 2]);
+    data.extend([0; 2]);
+    data.extend(short(kernel_bytes));
+    data.extend(short(kernel_bytes + 2));
+    data.extend(short(shown_bytes));
+    for name in [kernel, shown] {
+        data.extend(name.iter().flat_map(|c| c.to_le_bytes()));
+        data.extend([0; 2]);
+    }
+    data
+}
+
 /// The file is deleted during the next start of Windows.
 pub fn delete_on_reboot(path: &Path) -> Result<()> {
     let path = wide(path);
@@ -182,6 +267,35 @@ mod tests {
         assert!(create_dir(&dir.join("x").join("y"), sddl).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn junction_is_moved_and_removed() {
+        if system_exe("wineboot.exe").exists() {
+            eprintln!("skipped: Wine cannot make junctions this way");
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("linor-link-{}", std::process::id()));
+        let (link, a, b) = (base.join("Mening papkam"), base.join("a"), base.join("b"));
+        for dir in [&a, &b] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        remove_junction(&link).unwrap();
+        set_junction(&link, &a).unwrap();
+        assert!(!is_plain_dir(&link).unwrap());
+        std::fs::write(link.join("1"), "1").unwrap();
+        assert!(a.join("1").exists());
+        set_junction(&link, &b).unwrap();
+        assert!(!link.join("1").exists());
+        remove_junction(&link).unwrap();
+        assert!(!link.exists() && a.join("1").exists() && b.exists());
+        // Somebody's own folder stays.
+        std::fs::create_dir(&link).unwrap();
+        std::fs::write(link.join("own"), "1").unwrap();
+        assert!(set_junction(&link, &a).is_err());
+        assert!(link.join("own").exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
     #[test]
     fn root_directory_is_repaired() {
         if system_exe("wineboot.exe").exists() {

@@ -966,7 +966,7 @@ mod tests {
         });
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v, json!({"t":"linor-probe","v":1,"nonce":"00","org":"11"}));
-        let m: UiMsg = serde_json::from_value(json!({"t":"poll.show","x":1})).unwrap();
+        let m: UiMsg = serde_json::from_value(json!({"t":"x.future","x":1})).unwrap();
         assert_eq!(m, UiMsg::Unknown);
         let v = serde_json::to_value(UiMsg::Tray {
             state: TrayState::Lesson,

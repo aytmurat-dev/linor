@@ -17,6 +17,8 @@
 mod client;
 #[cfg(windows)]
 mod screen;
+#[cfg(windows)]
+mod tools;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
