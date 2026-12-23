@@ -8,6 +8,7 @@ pub mod error;
 pub mod event;
 pub mod firewall;
 pub mod fs;
+pub mod input;
 pub mod kf;
 pub mod lock;
 pub mod net;

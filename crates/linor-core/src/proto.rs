@@ -290,6 +290,58 @@ pub struct PollAnswer {
     pub option: u32,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum InputMode {
+    #[default]
+    None,
+    Shared,
+    /// The mouse and the keyboard of the student do nothing.
+    Exclusive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputStartArgs {
+    pub mode: InputMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+/// Frames of `input.events` (7.8.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "k", rename_all = "snake_case")]
+pub enum InputEvent {
+    /// Place on the screen: 0 to 65535 in both directions.
+    Move {
+        x: u16,
+        y: u16,
+    },
+    Down {
+        b: MouseButton,
+    },
+    Up {
+        b: MouseButton,
+    },
+    /// 120 is one step up; 0 is only a sign of life.
+    Wheel {
+        dy: i32,
+    },
+    /// Virtual key of Windows.
+    Key {
+        vk: u16,
+        down: bool,
+    },
+    Text {
+        s: String,
+    },
+}
+
 /// The bytes of the file follow in binary frames (7.4.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilesPushArgs {
@@ -705,6 +757,26 @@ impl SiteOpenArgs {
     }
 }
 
+impl InputStartArgs {
+    pub fn check(&self) -> ArgCheck {
+        if self.mode == InputMode::None {
+            return Err("mode");
+        }
+        Ok(())
+    }
+}
+
+impl InputEvent {
+    pub fn check(&self) -> ArgCheck {
+        match self {
+            Self::Wheel { dy } => within(dy, -1200..=1200, "dy"),
+            Self::Key { vk, .. } => within(vk, 1..=254, "vk"),
+            Self::Text { s } => within(&s.chars().count(), 1..=100, "s"),
+            _ => Ok(()),
+        }
+    }
+}
+
 impl PollStartArgs {
     pub fn check(&self) -> ArgCheck {
         let text = |text: &str, max: usize, name: &'static str| {
@@ -896,6 +968,10 @@ pub enum HelperMsg {
     /// File name of the program in small letters.
     #[serde(rename = "app.close")]
     AppClose { exe: String },
+    #[serde(rename = "input.mode")]
+    InputMode { mode: InputMode },
+    #[serde(rename = "input.ev")]
+    InputEv(InputEvent),
     #[serde(other)]
     Unknown,
 }
@@ -1194,6 +1270,41 @@ mod tests {
         ] {
             assert!(!exe(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn input_events() {
+        let read = |v: serde_json::Value| serde_json::from_value::<InputEvent>(v);
+        let good = |v| read(v).is_ok_and(|e| e.check().is_ok());
+        for event in [
+            json!({"k": "move", "x": 0, "y": 65535}),
+            json!({"k": "down", "b": "left"}),
+            json!({"k": "up", "b": "middle"}),
+            json!({"k": "wheel", "dy": -120}),
+            json!({"k": "key", "vk": 65, "down": true}),
+            json!({"k": "text", "s": "ў"}),
+        ] {
+            let mut msg = event.clone();
+            msg["t"] = json!("input.ev");
+            let ev = HelperMsg::InputEv(read(event.clone()).unwrap());
+            assert_eq!(serde_json::to_value(&ev).unwrap(), msg);
+            assert_eq!(serde_json::from_value::<HelperMsg>(msg).unwrap(), ev);
+            assert!(good(event));
+        }
+        for bad in [
+            json!({"k": "move", "x": -1, "y": 0}),
+            json!({"k": "move", "x": 0, "y": 65536}),
+            json!({"k": "down", "b": "x"}),
+            json!({"k": "wheel", "dy": 1201}),
+            json!({"k": "key", "vk": 0, "down": true}),
+            json!({"k": "key", "vk": 255, "down": true}),
+            json!({"k": "text", "s": ""}),
+            json!({"k": "other"}),
+        ] {
+            assert!(!good(bad.clone()), "{bad}");
+        }
+        let mode = |mode| InputStartArgs { mode }.check().is_ok();
+        assert!(mode(InputMode::Shared) && !mode(InputMode::None));
     }
 
     #[test]

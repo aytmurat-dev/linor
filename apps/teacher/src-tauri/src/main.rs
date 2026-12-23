@@ -21,6 +21,9 @@ mod files_tests;
 mod freeze;
 #[cfg(test)]
 mod freeze_tests;
+mod input;
+#[cfg(test)]
+mod input_tests;
 mod internet;
 #[cfg(test)]
 mod internet_tests;
@@ -153,6 +156,9 @@ fn main() -> anyhow::Result<()> {
             commands::view_window,
             commands::view_open,
             commands::view_refresh,
+            commands::input_start,
+            commands::input_send,
+            commands::input_stop,
             commands::demo_start,
             commands::demo_stop,
             commands::agent_list,
@@ -249,7 +255,10 @@ fn main() -> anyhow::Result<()> {
                     events::ask_close(window.app_handle());
                 }
                 WindowEvent::Destroyed => match view {
-                    Some(pk) => app.views.close(&pk),
+                    Some(pk) => {
+                        app.inputs.stop(&pk);
+                        app.views.close(&pk);
+                    }
                     // The windows of the students' screens do not stay alone.
                     None => window.app_handle().exit(0),
                 },

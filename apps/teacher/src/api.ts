@@ -6,6 +6,8 @@ import type {
   FreezeGetData,
   FreezeSetArgs,
   GuardNowData,
+  InputEvent,
+  InputMode,
   Layer,
   LayerMode,
   LockSetArgs,
@@ -601,6 +603,32 @@ export const viewOpen = (
     ended: new Channel(onEnd),
   });
 export const viewRefresh = (agentPk: string) => invoke<void>("view_refresh", { agentPk });
+/** Control of a student's computer. Resolves when it has begun; `onEnd`: it stopped by itself. */
+export const inputStart = (agentPk: string, mode: InputMode, onEnd: () => void) =>
+  invoke<void>("input_start", { agentPk, mode, ended: new Channel(onEnd) });
+export const inputStop = (agentPk: string) => invoke<void>("input_stop", { agentPk });
+
+/** Sends the events one after another: two calls at once could change places. */
+export function inputSender(agentPk: string): (event: InputEvent) => void {
+  let waiting: InputEvent[] = [];
+  let busy = false;
+  const flush = async () => {
+    if (busy) return;
+    busy = true;
+    while (waiting.length > 0) {
+      const events = waiting;
+      waiting = [];
+      // `onEnd` tells about the end of the control.
+      await invoke("input_send", { agentPk, events }).catch(() => undefined);
+    }
+    busy = false;
+  };
+  return (event) => {
+    waiting.push(event);
+    void flush();
+  };
+}
+
 export const demoStart = (targets: Targets, mode: DemoMode) =>
   invoke<ActionResult[]>("demo_start", { targets, mode });
 export const demoStop = () => invoke<void>("demo_stop");

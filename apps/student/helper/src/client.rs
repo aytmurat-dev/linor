@@ -3,12 +3,13 @@
 use crate::screen::{self, Job};
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{
-    ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, IDLE_AFTER_MS, MUTE_INTERVAL_MS,
+    ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, IDLE_AFTER_MS, INPUT_SILENCE_MS, MUTE_INTERVAL_MS,
 };
-use linor_core::proto::HelperMsg;
+use linor_core::proto::{HelperMsg, InputEvent, InputMode};
 use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_bin, write_json};
 use linor_net::tiles::{write_tile_frame, TileFrame};
+use linor_win::input::Control;
 use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText};
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
@@ -87,6 +88,42 @@ fn cut(text: &str) -> String {
     text.chars().take(MAX_USER_TEXT).collect()
 }
 
+/// Work of the thread that holds the mouse and the keyboard.
+enum Input {
+    Mode(InputMode),
+    Event(InputEvent),
+}
+
+/// Remote control (7.8). It ends with the connection and after a time without events, so the
+/// student never loses the computer for good.
+fn control(work: &jobs::Receiver<Input>) {
+    let mut control = Control::default();
+    let mut last = std::time::Instant::now();
+    loop {
+        let next = if control.is_on() {
+            work.recv_timeout(Duration::from_secs(1))
+        } else {
+            work.recv().map_err(Into::into)
+        };
+        match next {
+            Ok(work) => {
+                last = std::time::Instant::now();
+                match work {
+                    Input::Mode(mode) => control.set(mode),
+                    Input::Event(event) => control.event(&event),
+                }
+            }
+            Err(jobs::RecvTimeoutError::Timeout) => {}
+            // `control` gives the computer back.
+            Err(jobs::RecvTimeoutError::Disconnected) => return,
+        }
+        if last.elapsed() >= Duration::from_millis(INPUT_SILENCE_MS) {
+            control.set(InputMode::None);
+        }
+        control.hold();
+    }
+}
+
 /// Keeps the sound off while it is wanted (7.5.4). The state outlives the connection, and the
 /// sound comes back when the agent is gone for good.
 fn keep_muted(wanted: &jobs::Receiver<bool>) {
@@ -135,9 +172,13 @@ async fn serve(
     std::thread::Builder::new()
         .name("camera".into())
         .spawn(move || screen::run(covered, &work, &pictures))?;
+    let (input, work) = jobs::channel();
+    std::thread::Builder::new()
+        .name("input".into())
+        .spawn(move || control(&work))?;
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
-        result = obey(reader, screen, &locked, &jobs, mute) => result,
+        result = obey(reader, screen, &locked, &jobs, mute, &input) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -168,6 +209,7 @@ async fn obey(
     locked: &AtomicBool,
     jobs: &jobs::Sender<Job>,
     mute: &jobs::Sender<bool>,
+    input: &jobs::Sender<Input>,
 ) -> Result<()> {
     loop {
         let job = match read_json(&mut pipe).await? {
@@ -192,6 +234,18 @@ async fn obey(
             }
             HelperMsg::SoundMute { on } => {
                 mute.send(on).ok().context("the sound thread has ended")?;
+                continue;
+            }
+            msg @ (HelperMsg::InputMode { .. } | HelperMsg::InputEv(_)) => {
+                let work = match msg {
+                    HelperMsg::InputMode { mode } => Input::Mode(mode),
+                    HelperMsg::InputEv(event) => Input::Event(event),
+                    _ => continue,
+                };
+                input
+                    .send(work)
+                    .ok()
+                    .context("the input thread has ended")?;
                 continue;
             }
             HelperMsg::AppClose { exe } => {

@@ -1,4 +1,6 @@
+import type { InputEvent } from "@linor/proto";
 import { useEffect, useRef } from "react";
+import { listenInput } from "../control";
 import { FrameGate, parseTiles, TILE_SIZE, type TileBuffer } from "../tiles";
 
 /** Starts to deliver buffers and returns the function that ends it. */
@@ -12,11 +14,13 @@ async function openTiles(tiles: { jpeg: Uint8Array<ArrayBuffer> }[]): Promise<Im
 
 /**
  * Shows a tile stream (4.3.7). The picture fills its container and keeps its proportions.
- * `source` and `onNeedRefresh` must stay the same function between renders.
+ * The functions must stay the same between renders. With `onInput` the picture takes the mouse
+ * and the keyboard for the computer that it shows (7.8.5).
  */
-export function TileCanvas({ source, onNeedRefresh }: {
+export function TileCanvas({ source, onNeedRefresh, onInput }: {
   source: TileSource;
   onNeedRefresh?: () => void;
+  onInput?: (event: InputEvent) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -73,9 +77,15 @@ export function TileCanvas({ source, onNeedRefresh }: {
     };
   }, [source, onNeedRefresh]);
 
+  useEffect(() => {
+    if (!onInput || !boxRef.current) return;
+    boxRef.current.focus();
+    return listenInput(boxRef.current, onInput);
+  }, [onInput]);
+
   return (
     <div className="flex h-full w-full items-center justify-center overflow-hidden [container-type:size]">
-      <div ref={boxRef} className="relative">
+      <div ref={boxRef} tabIndex={onInput && 0} className="relative outline-none">
         <canvas ref={canvasRef} width={0} height={0} className="block h-full w-full" />
         <span
           ref={cursorRef}

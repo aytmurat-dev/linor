@@ -6,6 +6,7 @@ use crate::dns::Dns;
 use crate::events::Event;
 use crate::files::Files;
 use crate::freeze::Freeze;
+use crate::input::Control;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::login::Login;
 use crate::net::{NetEndpoints, RelayEndpoints};
@@ -93,6 +94,8 @@ pub struct Inner {
     pub lock_text: String,
     pub muted: bool,
     pub hand: bool,
+    /// The teacher uses the mouse and the keyboard.
+    pub control: Option<Control>,
     /// The last question of the teacher.
     pub poll: Option<Poll>,
     /// Open streams that show the screen to the teacher.
@@ -351,6 +354,7 @@ impl App {
         };
         self.set_lock(inner, false, "", &lesson.owner_name);
         self.set_mute(inner, false);
+        self.stop_input(inner);
         self.poll_after_lesson(inner);
         self.hand_after_lesson(inner);
         self.layer_after_lesson(inner, &lesson.owner_name);
@@ -373,6 +377,7 @@ impl App {
         self.expire_demo(&inner);
         self.tick_login(&mut inner);
         self.tick_poll(&mut inner);
+        self.tick_input(&mut inner);
         drop(inner);
         self.log_window();
     }

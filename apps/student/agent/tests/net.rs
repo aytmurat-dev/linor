@@ -136,6 +136,9 @@ const NET: &[&str] = &[
     "sound.mute",
     "poll.start",
     "poll.stop",
+    "input.start",
+    "input.stop",
+    "input.events",
 ];
 const LAN_ONLY: &[&str] = &[
     "files.push",

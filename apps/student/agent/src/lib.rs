@@ -13,6 +13,7 @@ pub mod events;
 pub mod files;
 pub mod freeze;
 mod hand;
+pub mod input;
 pub mod layer;
 pub mod lesson;
 pub mod lists;

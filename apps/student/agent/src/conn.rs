@@ -5,6 +5,7 @@ use crate::commands::{check_caller, dispatch, hello_data, CmdError};
 use crate::demo;
 use crate::events;
 use crate::files;
+use crate::input;
 use crate::lists;
 use crate::ops::Via;
 use crate::relay;
@@ -282,6 +283,7 @@ async fn answer(
             let args = req.args.clone();
             Some(screen::view_stream(&app, &ctx, id, args, &mut send, &mut recv).await)
         }
+        "input.events" => Some(input::events(&app, &ctx, id, &mut send, &mut recv).await),
         "files.collect" => Some(files::collect(&app, &ctx, id, req.args.clone(), &mut send).await),
         _ => None,
     };

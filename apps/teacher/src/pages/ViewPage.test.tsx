@@ -86,3 +86,28 @@ test("over the internet the economical preset comes first", async () => {
   expect(opened().map((o) => o.preset)).toEqual(["economy"]);
   expect(button("Tejamkor")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("the mouse and the keyboard go to the student", async () => {
+  render(<ViewPage agentPk="a1" />);
+  await waitFor(() => expect(button("Boshqarish")).toBeEnabled());
+  fireEvent.click(button("To'liq boshqarish"));
+  await waitFor(() => expect(button("To'liq boshqarish")).toHaveAttribute("aria-pressed", "true"));
+  const [, args] = vi.mocked(invoke).mock.calls.find(([c]) => c === "input_start")!;
+  expect(args).toMatchObject({ agentPk: "a1", mode: "exclusive" });
+  const events = () =>
+    vi.mocked(invoke).mock.calls.filter(([c]) => c === "input_send").flatMap(([, a]) => (a as { events: unknown[] }).events);
+  const box = screen.getByTestId("cursor").parentElement!;
+  fireEvent.keyDown(box, { code: "KeyA", key: "a" });
+  fireEvent.keyUp(box, { code: "KeyA", key: "a" });
+  await waitFor(() =>
+    expect(events()).toEqual([
+      { k: "key", vk: 65, down: true },
+      { k: "key", vk: 65, down: false },
+    ]),
+  );
+  // The computer has ended the control.
+  act(() => (args as { ended: { onmessage: () => void } }).ended.onmessage());
+  expect(button("To'liq boshqarish")).toHaveAttribute("aria-pressed", "false");
+  fireEvent.keyDown(box, { code: "KeyB", key: "b" });
+  expect(events()).toHaveLength(2);
+});

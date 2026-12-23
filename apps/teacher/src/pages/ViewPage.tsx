@@ -1,19 +1,25 @@
 import { Button, errorText, setLang, t, TileCanvas, Toast, type TileSource } from "@linor/ui-kit";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { InputMode } from "@linor/proto";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import { LockModal, MessageModal } from "../components/ActionModals";
 import { reportResults, useStore } from "../store";
 
+const MODES = ["shared", "exclusive"] as const;
 const PRESETS: api.Preset[] = ["economy", "fast", "sharp"];
 
 /** Window with the screen of one computer (4.4.5, 4.4.6). */
 export function ViewPage({ agentPk }: { agentPk: string }) {
-  const { snapshot, notice, run } = useStore();
+  const { snapshot, notice, run, notify } = useStore();
   /** Known when the way to the computer is known. */
   const [preset, setPreset] = useState<api.Preset>();
   /** Grows when the stream is opened again. */
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"opening" | "open" | { error: string }>("opening");
+  /** The mouse and the keyboard go to the student's computer. */
+  const [control, setControl] = useState<InputMode>("none");
+  const [starting, setStarting] = useState(false);
+  const controls = useRef(0);
   const [dialog, setDialog] = useState<"lock" | "message">();
   const hideNotice = useCallback(() => useStore.setState({ notice: null }), []);
 
@@ -36,7 +42,14 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
     () => (push) => {
       if (preset === undefined) return () => undefined;
       let active = true;
-      const end = (error: string) => active && setState({ error });
+      const end = (error: string) => {
+        if (!active) return;
+        setState({ error });
+        // Nobody controls a computer without seeing it.
+        controls.current++;
+        setControl("none");
+        void api.inputStop(agentPk);
+      };
       api.viewOpen(agentPk, preset, push, end).then(
         () => active && setState((s) => (s === "opening" ? "open" : s)),
         (e: unknown) => end(api.toAppError(e).code),
@@ -48,6 +61,25 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
     [agentPk, preset, attempt],
   );
   const refresh = useCallback(() => void api.viewRefresh(agentPk), [agentPk]);
+
+  const send = useMemo(() => api.inputSender(agentPk), [agentPk]);
+  const steer = (mode: InputMode) => {
+    const mine = ++controls.current;
+    setControl("none");
+    if (mode === "none") return void run(() => api.inputStop(agentPk));
+    const end = () => {
+      if (mine !== controls.current) return;
+      setControl("none");
+      notify(t("control.ended"));
+    };
+    setStarting(true);
+    void run(async () => {
+      await api.inputStart(agentPk, mode, end);
+      // The picture ended meanwhile.
+      if (mine !== controls.current) return api.inputStop(agentPk);
+      setControl(mode);
+    }).then(() => setStarting(false));
+  };
 
   const reopen = (next: api.Preset | undefined) => {
     setState("opening");
@@ -100,11 +132,26 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
         <Button kind="secondary" disabled={!mine} onClick={() => setDialog("message")}>
           {t("room.message")}
         </Button>
+        <div role="group" className="flex gap-2">
+          {MODES.map((mode) => (
+            <Button
+              key={mode}
+              kind={control === mode ? "danger" : "secondary"}
+              aria-pressed={control === mode}
+              title={t(`control.${mode}_help`)}
+              disabled={!mine || starting || state !== "open"}
+              onClick={() => steer(control === mode ? "none" : mode)}
+            >
+              {t(`control.${mode}`)}
+            </Button>
+          ))}
+        </div>
+        {control !== "none" && <span role="status" className="text-danger">{t("control.on")}</span>}
         {pc?.locked === true && <span className="text-accent">{t("pc.locked")}</span>}
       </div>
       <main className="min-h-0 flex-1 bg-black">
         {error === undefined ? (
-          <TileCanvas source={source} onNeedRefresh={refresh} />
+          <TileCanvas source={source} onNeedRefresh={refresh} onInput={control === "none" ? undefined : send} />
         ) : (
           <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 text-white">
             <p>{errorText(error)}</p>

@@ -133,6 +133,10 @@ pub const SITE_URL_MAX: usize = 2000;
 pub const APP_CLOSE_MS: u64 = 5_000;
 /// The sound is turned off again so often (7.5.4).
 pub const MUTE_INTERVAL_MS: u64 = 2_000;
+/// Without an event for this time the remote control ends (7.8.4).
+pub const INPUT_SILENCE_MS: u64 = 10_000;
+/// The teacher application sends a sign of life so often.
+pub const INPUT_ALIVE_MS: u64 = 3_000;
 pub const APP_GUARD_INTERVAL_MS: u64 = 2_000;
 /// One program is written to the log and shown to the student once in this time.
 pub const APP_BLOCK_LOG_MS: i64 = 30_000;

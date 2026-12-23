@@ -12,13 +12,15 @@ use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, files, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms,
-    roster, scan, screens, seats, students, templates, update, view,
+    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, policy, reports,
+    rooms, roster, scan, screens, seats, students, templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
-use linor_core::proto::{DemoMode, FreezeSetArgs, GuardNowData, PowerAction, TemplateInfo};
+use linor_core::proto::{
+    DemoMode, FreezeSetArgs, GuardNowData, InputEvent, InputMode, PowerAction, TemplateInfo,
+};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -815,6 +817,31 @@ pub async fn view_open(
 #[tauri::command]
 pub fn view_refresh(app: AppState, agent_pk: Pk) {
     app.views.refresh(&agent_pk);
+}
+
+/// `ended` gets a message when the control stops by itself.
+#[tauri::command]
+pub async fn input_start(
+    app: AppState<'_>,
+    agent_pk: Pk,
+    mode: InputMode,
+    ended: Channel<()>,
+) -> Result<()> {
+    let ended = move || {
+        // Fails only when the page has gone.
+        let _ = ended.send(());
+    };
+    input::start(&app, &agent_pk, mode, ended).await
+}
+
+#[tauri::command]
+pub fn input_send(app: AppState, agent_pk: Pk, events: Vec<InputEvent>) -> Result<()> {
+    app.inputs.send(&agent_pk, events)
+}
+
+#[tauri::command]
+pub fn input_stop(app: AppState, agent_pk: Pk) {
+    app.inputs.stop(&agent_pk);
 }
 
 #[tauri::command]
