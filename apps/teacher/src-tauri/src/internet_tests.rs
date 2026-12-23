@@ -178,6 +178,8 @@ async fn one_stream_for_the_whole_room() {
         pcs.push(room.add_near(&format!("PC-{n}"), *port, &peers).await);
     }
     internet_on(&room).await;
+    // A connection that is still being opened would come back over the local network.
+    on_path(&room, Path::Lan).await;
     pcs.iter().for_each(|pc| leave(&room, pc));
     on_path(&room, Path::Net).await;
     lesson::start(app, room.room_id).await.unwrap();
