@@ -389,6 +389,14 @@ export const studentEdit = (studentId: string, name: string, cls: string) =>
 export const studentSetActive = (studentId: string, active: boolean) =>
   invoke<void>("student_set_active", { studentId, active });
 
+export interface ImportResult {
+  added: number;
+  duplicates: number;
+  errors: number;
+}
+
+export const studentsImport = (path: string) => invoke<ImportResult>("students_import", { path });
+
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
 export const lessonStart = (roomId: string) => invoke<void>("lesson_start", { roomId });
@@ -524,5 +532,6 @@ export const chooseReportTarget = (name: string) =>
   save({ defaultPath: `${name}.xlsx`, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
 
 export const chooseRuleFile = () => open({});
+export const chooseCsv = () => open({ filters: [{ name: "CSV", extensions: ["csv", "txt"] }] });
 export const choosePackage = () =>
   open({ filters: [{ name: "lnrpkg", extensions: ["lnrpkg"] }] });

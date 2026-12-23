@@ -50,3 +50,20 @@ test("adds, edits and deactivates", async () => {
     expect(invoke).toHaveBeenCalledWith("student_set_active", { studentId: "s2", active: false }),
   );
 });
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(() => Promise.resolve("C:\\s.csv")) }));
+
+test("imports a CSV file", async () => {
+  const { useStore } = await import("../store");
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(
+      command === "students_import" ? { added: 28, duplicates: 1, errors: 2 } : command === "students_list" ? [] : null,
+    ),
+  );
+  render(<StudentsTab />);
+  fireEvent.click(await screen.findByRole("button", { name: "CSV fayldan yuklash" }));
+  await waitFor(() =>
+    expect(useStore.getState().notice?.text).toBe("Qo'shildi: 28, takror: 1, xato qatorlar: 2"),
+  );
+  expect(invoke).toHaveBeenCalledWith("students_import", { path: "C:\\s.csv" });
+});

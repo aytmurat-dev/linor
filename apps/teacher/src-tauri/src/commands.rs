@@ -8,7 +8,7 @@ use crate::error::{AppError, Result};
 use crate::internet::{self, InternetInfo};
 use crate::lesson::{ActionResult, Targets};
 use crate::reports::ReportFilter;
-use crate::students::StudentInfo;
+use crate::students::{ImportResult, StudentInfo};
 use crate::{
     agents, demo, freeze, journal, layer, lesson, link, lists, org, policy, reports, rooms, scan,
     screens, students, templates, update, view,
@@ -210,6 +210,11 @@ pub fn student_edit(app: AppState, student_id: Uuid, name: String, class: String
 #[tauri::command]
 pub fn student_set_active(app: AppState, student_id: Uuid, active: bool) -> Result<()> {
     students::set_active(&app, student_id, active)
+}
+
+#[tauri::command]
+pub fn students_import(app: AppState, path: PathBuf) -> Result<ImportResult> {
+    students::import_csv(&app, &path)
 }
 
 // ---- room and lesson ----

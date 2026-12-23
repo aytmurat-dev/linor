@@ -189,6 +189,7 @@ fn main() -> anyhow::Result<()> {
             commands::student_add,
             commands::student_edit,
             commands::student_set_active,
+            commands::students_import,
             commands::thumbs_visible,
             commands::update_load_package,
             commands::update_status,

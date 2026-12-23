@@ -42,7 +42,7 @@ function StudentModal({ edit, onSave, onClose }: {
 
 /** Classes and students of the organization (7.1.2). */
 export function StudentsTab() {
-  const run = useStore((s) => s.run);
+  const { run, notify } = useStore();
   const [students, setStudents] = useState<api.StudentInfo[]>();
   const [cls, setCls] = useState<string>();
   const [edit, setEdit] = useState<Edit>();
@@ -64,6 +64,14 @@ export function StudentsTab() {
       student ? api.studentEdit(student.student_id, name, value) : api.studentAdd(name, value),
     );
   };
+
+  const importCsv = () =>
+    act(async () => {
+      const path = await api.chooseCsv();
+      if (path === null) return;
+      const result = await api.studentsImport(path);
+      notify(t("students.imported", { ...result }));
+    });
 
   return (
     <div className="flex items-start gap-4">
@@ -87,10 +95,14 @@ export function StudentsTab() {
       <Card className="min-w-0 flex-1">
         <div className="mb-3 flex items-center gap-2">
           <Button onClick={() => setEdit({ cls: cls ?? "" })}>{t("students.add")}</Button>
+          <Button kind="secondary" onClick={() => void importCsv()}>
+            {t("students.import")}
+          </Button>
           <span className="ml-auto text-muted tabular-nums">
             {t("students.count", { count: shown.length })}
           </span>
         </div>
+        <p className="mb-3 text-xs text-muted">{t("students.import_hint")}</p>
         {shown.length === 0 ? (
           <p className="text-muted">{t("students.none")}</p>
         ) : (
