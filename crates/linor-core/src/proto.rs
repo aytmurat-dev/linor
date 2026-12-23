@@ -550,6 +550,13 @@ pub enum AgentEvent {
     Overlay(OverlayEvent),
     AccessRequest(AccessRequest),
     PollAnswer(PollAnswer),
+    Hand(HandEvent),
+}
+
+/// The student has raised or lowered the hand (7.7.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct HandEvent {
+    pub on: bool,
 }
 
 /// A student asks the teacher to open a site.
@@ -1056,6 +1063,9 @@ pub enum UiMsg {
     PollStop { poll_id: Uuid },
     #[serde(rename = "poll.answer")]
     PollAnswer(PollAnswer),
+    /// Goes both ways: a wish of the student, and what holds now.
+    #[serde(rename = "hand")]
+    Hand { on: bool },
     /// A program of the policy.
     #[serde(rename = "run")]
     Run { path: String, args: String },

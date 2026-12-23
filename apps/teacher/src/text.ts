@@ -1,4 +1,5 @@
 import { t, type TextKey } from "@linor/ui-kit";
+import type { PcInfo } from "./api";
 
 /** Text for the rule that refused a host (F.4), such as `base` or `hard_cat:games`. */
 export function reasonText(rule: string): string {
@@ -15,6 +16,9 @@ export function reasonText(rule: string): string {
 export function busyText(owner: string, place: "pc" | "room"): string {
   return owner === "maintenance" ? t(`${place}.maintenance`) : t(`${place}.busy`, { owner });
 }
+
+/** Whom the teacher knows at this computer. */
+export const personText = (pc: PcInfo): string => (pc.student ? `${pc.student.name} (${pc.pc_name})` : pc.pc_name);
 
 /** Mbit/s with one digit after the point. */
 export const mbps = (kbps: number): string => (kbps / 1000).toFixed(1);

@@ -22,6 +22,7 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   disk_low: false,
   picture_old: false,
   student: null,
+  hand_ms: null,
   seat: null,
   ...over,
 });

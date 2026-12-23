@@ -5,13 +5,14 @@ use crate::{files, windows};
 use linor_core::i18n::t;
 use linor_core::proto::{DemoMode, TrayState, UiMsg};
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
 const ID: &str = "linor";
 const ABOUT: &str = "about";
 const DEMO: &str = "demo";
+const HAND: &str = "hand";
 const LOGOUT: &str = "logout";
 const SUBMIT: &str = "submit";
 const SIZE: u32 = 32;
@@ -54,16 +55,29 @@ fn image(state: TrayState) -> Image<'static> {
 }
 
 /// `demo`: a demonstration in a window is running, so the student can open it again.
+/// `hand`: whether it is up; `None` without a lesson.
 /// `student`: the name of the present one, who may leave.
 fn menu(
     app: &AppHandle,
     lang: &str,
     demo: bool,
+    hand: Option<bool>,
     student: Option<&str>,
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let about = MenuItem::with_id(app, ABOUT, t(lang, "tray.about", &[]), true, None::<&str>)?;
     let submit = MenuItem::with_id(app, SUBMIT, t(lang, "tray.submit", &[]), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&submit, &about])?;
+    if let Some(on) = hand {
+        let text = t(lang, "tray.hand", &[]);
+        menu.prepend(&CheckMenuItem::with_id(
+            app,
+            HAND,
+            text,
+            true,
+            on,
+            None::<&str>,
+        )?)?;
+    }
     if demo {
         let text = t(lang, "tray.demo", &[]);
         menu.prepend(&MenuItem::with_id(app, DEMO, text, true, None::<&str>)?)?;
@@ -80,7 +94,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(ID)
         .icon(image(TrayState::Normal))
         .tooltip(t(&lang, "tray.normal", &[]))
-        .menu(&menu(app, &lang, false, None)?)
+        .menu(&menu(app, &lang, false, None, None)?)
         .on_menu_event(|app, event| {
             if event.id() == ABOUT {
                 windows::open(app, windows::About);
@@ -88,6 +102,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 windows::open(app, windows::Demo);
             } else if event.id() == SUBMIT {
                 files::submit(app);
+            } else if event.id() == HAND {
+                let state = app.state::<UiState>();
+                let state = state.lock();
+                state.send(UiMsg::Hand { on: !state.hand });
             } else if event.id() == LOGOUT {
                 let state = app.state::<UiState>();
                 state.lock().send(UiMsg::LoginConfirm { ok: false });
@@ -99,13 +117,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 
 /// Shows the current state, language and computer name.
 pub fn update(app: &AppHandle) -> tauri::Result<()> {
-    let (state, lang, pc_name, demo, student) = {
+    let (state, lang, pc_name, demo, hand, student) = {
         let state = app.state::<UiState>();
         let inner = state.lock();
         let name = inner.config.as_ref().map(|c| c.pc_name.clone());
         let demo = inner.demo_mode() == Some(DemoMode::Window);
         let student = inner.student.as_ref().map(|s| s.name.clone());
-        (inner.tray, inner.lang().to_owned(), name, demo, student)
+        let hand = (inner.tray != TrayState::Normal).then_some(inner.hand);
+        let lang = inner.lang().to_owned();
+        (inner.tray, lang, name, demo, hand, student)
     };
     let Some(tray) = app.tray_by_id(ID) else {
         return Ok(());
@@ -116,7 +136,7 @@ pub fn update(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.set_icon(Some(image(state)))?;
     tray.set_tooltip(Some(tooltip))?;
-    tray.set_menu(Some(menu(app, &lang, demo, student.as_deref())?))
+    tray.set_menu(Some(menu(app, &lang, demo, hand, student.as_deref())?))
 }
 
 #[cfg(test)]

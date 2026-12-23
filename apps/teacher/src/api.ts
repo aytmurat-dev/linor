@@ -88,6 +88,8 @@ export interface PcInfo {
   picture_old: boolean;
   /** The student who works there. */
   student: StudentRef | null;
+  /** The student calls the teacher since then. */
+  hand_ms: number | null;
   /** Place in the layout of the room, pixels. */
   seat: [number, number] | null;
 }
@@ -410,6 +412,30 @@ export interface LauncherInfo {
   id: string;
   name: string;
 }
+
+/** A lesson with a class. */
+export interface ClassLesson {
+  lesson_id: string;
+  class: string;
+  started_ms: number;
+}
+
+export interface Presence {
+  student_id: string;
+  name: string;
+  present: boolean;
+  /** Where and when the student came; null when the teacher has marked it. */
+  pc_name: string | null;
+  ts_ms: number | null;
+}
+
+/** Newest first. */
+export const attendanceLessons = (roomId: string) => invoke<ClassLesson[]>("attendance_lessons", { roomId });
+export const attendanceList = (lessonId: string) => invoke<Presence[]>("attendance_list", { lessonId });
+export const attendanceSet = (lessonId: string, studentId: string, present: boolean) =>
+  invoke<void>("attendance_set", { lessonId, studentId, present });
+export const attendanceExport = (lessonId: string, path: string) =>
+  invoke<void>("attendance_export", { lessonId, tzOffsetMin: -new Date().getTimezoneOffset(), path });
 
 /** `correct`: number of the right option, from 0. */
 export interface Question {

@@ -2,7 +2,7 @@
 import { Button, t } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
-import { clock, reasonText } from "../text";
+import { clock, personText, reasonText } from "../text";
 
 export type Act = (action: () => Promise<api.ActionResult[]>) => Promise<void>;
 
@@ -46,6 +46,24 @@ export function Requests({ snapshot, act }: { snapshot: api.RoomSnapshot; act: A
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Students who call the teacher, the first one on top (7.7.4). */
+export function Hands({ pcs }: { pcs: api.PcInfo[] }) {
+  const up = pcs.filter((pc) => pc.hand_ms !== null).sort((a, b) => (a.hand_ms ?? 0) - (b.hand_ms ?? 0));
+  if (up.length === 0) return null;
+  return (
+    <section aria-label={t("hand.title")} className="mb-4 rounded-md border border-warn bg-warn/5 p-3">
+      <h2 className="font-semibold">{`${t("hand.title")} (${up.length})`}</h2>
+      <ol className="mt-1 max-h-48 list-decimal overflow-y-auto pl-5">
+        {up.map((pc) => (
+          <li key={pc.agent_pk}>
+            {personText(pc)} <span className="text-xs text-muted tabular-nums">{clock(pc.hand_ms ?? 0)}</span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

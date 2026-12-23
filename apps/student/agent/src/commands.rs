@@ -222,6 +222,7 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
                 // Left by an interrupted lesson; nobody would turn the sound on again.
                 app.set_mute(&mut inner, false);
                 app.poll_after_lesson(&mut inner);
+                app.hand_after_lesson(&mut inner);
             }
             let until = app.new_deadline();
             if let Some(lesson) = inner.lesson.as_mut() {

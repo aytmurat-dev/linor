@@ -1,7 +1,7 @@
 import { errorText, setLang, t } from "@linor/ui-kit";
 import { create } from "zustand";
 import * as api from "./api";
-import { busyText } from "./text";
+import { busyText, personText } from "./text";
 
 export interface Notice {
   id: number;
@@ -106,6 +106,16 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 }));
+
+/** The new state of the room; tells about the hands that have just gone up (7.7.4). */
+export function showRoom(snapshot: api.RoomSnapshot | null): void {
+  const { snapshot: old, notify } = useStore.getState();
+  useStore.setState({ snapshot });
+  if (snapshot === null || old?.room_id !== snapshot.room_id) return;
+  const before = new Set(old.pcs.filter((pc) => pc.hand_ms !== null).map((pc) => pc.agent_pk));
+  const up = snapshot.pcs.filter((pc) => pc.hand_ms !== null && !before.has(pc.agent_pk));
+  if (up.length > 0) notify(t("hand.notice", { name: up.map(personText).join(", ") }));
+}
 
 /** Tells which computers refused an action. */
 export function reportResults(results: api.ActionResult[], name: (pk: string) => string): void {

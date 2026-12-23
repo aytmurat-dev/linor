@@ -16,7 +16,7 @@ use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -209,7 +209,10 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
         return Err(failed.map_or_else(|| AppError::new("no_agents"), AppError::from));
     }
     let started_ms = now_ms();
-    if let Err(e) = app.db.lesson_started(lesson_id, room_id, started_ms) {
+    if let Err(e) = app
+        .db
+        .lesson_started(lesson_id, room_id, class.as_deref(), started_ms)
+    {
         release_all(rpcs(taken), lesson_id).await;
         return Err(e);
     }
@@ -224,6 +227,7 @@ pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
             ..DesiredState::default()
         },
         requests: VecDeque::new(),
+        present: HashSet::new(),
     });
     for (pk, _) in taken {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {

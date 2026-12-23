@@ -1,0 +1,106 @@
+//! Attendance and raised hands with real agents (7.7).
+
+use crate::attendance::{self, Presence};
+use crate::lesson_tests::Room;
+use crate::{lesson, roster, students};
+use std::io::Read;
+use std::time::Duration;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn everybody_is_written_once() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let ali = students::add(app, "Ali", "5-A").unwrap();
+    let vali = students::add(app, "Vali", "5-A").unwrap();
+    let guli = students::add(app, "Guli", "5-B").unwrap();
+    students::add(app, "Soli", "5-B").unwrap();
+    let (pc1, pc2) = (room.add("PC-01").await, room.add("PC-02").await);
+    room.wait_pcs("connected", |p| p.connected).await;
+    roster::publish(app).unwrap();
+    roster::sync(app).await.unwrap();
+    let come = async |pc: &crate::lesson_tests::Pc, i: usize, id| {
+        lesson::student_assign(app, &pc.pk, id).await.unwrap();
+        pc.app.login_confirm(true);
+        let there = move |s: &crate::engine::RoomSnapshot| {
+            s.pcs[i].student.as_ref().is_some_and(|s| s.id == id)
+        };
+        room.wait("the student", there).await;
+    };
+    // Without a class nothing is written.
+    lesson::start(app, room.room_id, None).await.unwrap();
+    come(&pc1, 0, ali).await;
+    lesson::end(app).await.unwrap();
+    assert_eq!(attendance::lessons(app, room.room_id).unwrap(), []);
+
+    // The student is there from before; then changes the computer.
+    lesson::start(app, room.room_id, Some("5-A".into()))
+        .await
+        .unwrap();
+    let lesson_id = attendance::lessons(app, room.room_id).unwrap()[0].lesson_id;
+    let list = || attendance::list(app, lesson_id).unwrap();
+    let count = || {
+        let conn = app.db.conn();
+        conn.query_row("SELECT COUNT(*) FROM attendance", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    room.wait("Ali", |_| count() == 1).await;
+    come(&pc2, 1, ali).await;
+    come(&pc1, 0, guli).await;
+    room.wait("Guli", |_| count() == 2).await;
+    let short = |rows: Vec<Presence>| -> Vec<(String, bool, Option<String>)> {
+        let rows = rows.into_iter();
+        rows.map(|r| (r.name, r.present, r.pc_name)).collect()
+    };
+    let pc = || Some("PC-01".to_owned());
+    assert_eq!(
+        short(list()),
+        [
+            ("Ali".into(), true, pc()),
+            ("Guli".into(), true, pc()),
+            ("Vali".into(), false, None)
+        ]
+    );
+
+    // What the teacher says is stronger, also while the student is at the computer.
+    attendance::set(app, lesson_id, vali, true).unwrap();
+    attendance::set(app, lesson_id, guli, false).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let marks: Vec<_> = list().into_iter().map(|r| (r.name, r.present)).collect();
+    let marks: Vec<_> = marks.iter().map(|(n, p)| (n.as_str(), *p)).collect();
+    assert_eq!(marks, [("Ali", true), ("Guli", false), ("Vali", true)]);
+    lesson::end(app).await.unwrap();
+
+    let path = room.dir.path().join("a.xlsx");
+    attendance::export(app, lesson_id, 300, &path).unwrap();
+    let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    let mut texts = String::new();
+    let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
+    strings.read_to_string(&mut texts).unwrap();
+    assert!(texts.contains("Vali") && texts.contains("bor") && texts.contains("PC-01"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hands_are_up_until_the_end_of_the_lesson() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let (pc1, pc2) = (room.add("PC-01").await, room.add("PC-02").await);
+    room.wait_pcs("connected", |p| p.connected).await;
+    pc1.app.hand(true);
+    assert!(!pc1.app.inner().hand);
+    lesson::start(app, room.room_id, None).await.unwrap();
+    let hand = |s: &crate::engine::RoomSnapshot, i: usize| s.pcs[i].hand_ms;
+    pc2.app.hand(true);
+    room.wait("the second hand", |s| hand(s, 1).is_some()).await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    pc1.app.hand(true);
+    room.wait("the first hand", |s| hand(s, 0).is_some()).await;
+    let now = room.snapshot();
+    assert!(hand(&now, 1) < hand(&now, 0));
+    pc2.app.hand(false);
+    room.wait("down", |s| hand(s, 1).is_none()).await;
+    lesson::end(app).await.unwrap();
+    room.wait("the end", |s| hand(s, 0).is_none()).await;
+    assert!(!pc1.app.inner().hand);
+}

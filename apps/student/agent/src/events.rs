@@ -8,8 +8,8 @@ use linor_core::consts::{
     LOG_PULL_MAX, LOG_PULL_NET_MAX, MAX_JSON_FRAME, STATUS_DEBOUNCE_MS, STATUS_EVERY_MS,
 };
 use linor_core::proto::{
-    AccessRequest, AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData,
-    OverlayEvent, PollAnswer,
+    AccessRequest, AgentEvent, BlockedEvent, ErrCode, EventRow, HandEvent, LogPullArgs,
+    LogPullData, OverlayEvent, PollAnswer,
 };
 use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
@@ -31,6 +31,7 @@ pub enum Event {
     Overlay(OverlayEvent),
     Access(AccessRequest),
     PollAnswer(PollAnswer),
+    Hand(HandEvent),
 }
 
 impl App {
@@ -73,6 +74,8 @@ pub async fn stream(
     for overlay in app.overlay_now() {
         write_json(send, &AgentEvent::Overlay(overlay)).await?;
     }
+    let on = app.inner().hand;
+    write_json(send, &AgentEvent::Hand(HandEvent { on })).await?;
     if let Some(answer) = app.poll_answered() {
         write_json(send, &AgentEvent::PollAnswer(answer)).await?;
     }
@@ -98,6 +101,7 @@ pub async fn stream(
                 Ok(Event::PollAnswer(answer)) => {
                     write_json(send, &AgentEvent::PollAnswer(answer)).await?;
                 }
+                Ok(Event::Hand(hand)) => write_json(send, &AgentEvent::Hand(hand)).await?,
                 // A slow reader lost some events; the state is what matters.
                 Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {
                     due = due.min(Instant::now() + debounce);

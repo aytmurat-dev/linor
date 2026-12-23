@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, Claimed};
 use crate::way::{Action, Event, Path};
-use crate::{demo, journal, layer, quiz, rooms, screens, way};
+use crate::{attendance, demo, journal, layer, quiz, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -445,6 +445,7 @@ impl LinkTask {
     fn status(&self, status: StatusData) {
         let me = self.app.teacher.public();
         self.with(|link| link.status(status, &me));
+        attendance::seen(&self.app, &self.pk);
         self.wake.notify_one();
     }
 
@@ -504,6 +505,9 @@ impl LinkTask {
                 Ok(AgentEvent::AccessRequest(request)) => {
                     let mut state = self.app.engine.state();
                     state.add_request(&self.pk, &request.host);
+                }
+                Ok(AgentEvent::Hand(hand)) => {
+                    self.with(|link| link.hand(hand.on));
                 }
                 Ok(AgentEvent::PollAnswer(answer)) => quiz::answer(&self.app, &self.pk, &answer),
                 // An event of a later version.

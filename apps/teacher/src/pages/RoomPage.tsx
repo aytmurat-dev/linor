@@ -2,11 +2,12 @@ import type { PowerAction } from "@linor/proto";
 import { Button, t } from "@linor/ui-kit";
 import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
+import { AttendanceModal } from "../components/AttendanceModal";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { Menu, type MenuItem } from "../components/Menu";
 import { FilesModal } from "../components/FilesModal";
 import { InternetPanel } from "../components/InternetPanel";
-import { Requests } from "../components/LessonParts";
+import { Hands, Requests } from "../components/LessonParts";
 import { PcCard } from "../components/PcCard";
 import { PcPanel } from "../components/PcPanel";
 import { QuizModal, QuizProgress, QuizResults } from "../components/QuizModals";
@@ -28,7 +29,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -325,6 +326,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <Button kind="secondary" disabled={pcs.length === 0} onClick={() => show({ kind: "seating" })}>
           {t("seats.button")}
         </Button>
+        <Button kind="secondary" onClick={() => show({ kind: "attendance" })}>
+          {t("attendance.title")}
+        </Button>
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
@@ -362,6 +366,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           key={openedPc?.agent_pk ?? ""}
           className="w-80 shrink-0 overflow-y-auto border-l border-line bg-white p-4"
         >
+          <Hands pcs={pcs} />
           {openedPc ? (
             <>
               {current && <Requests snapshot={current} act={act} />}
@@ -392,6 +397,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
           seating={dialog.seating}
           cls={lesson?.class ?? null}
           onAssign={(id) => void act(() => api.studentAssign(dialog.pc.agent_pk, id))}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {dialog?.kind === "attendance" && (
+        <AttendanceModal
+          roomId={roomId}
+          news={pcs.map((pc) => pc.student?.id).join()}
           onClose={() => setDialog(undefined)}
         />
       )}

@@ -31,7 +31,7 @@ use linor_net::rpc::RpcClient;
 use serde::Serialize;
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -124,6 +124,8 @@ pub struct Lesson {
     pub desired: DesiredState,
     /// Sites that the students ask for, newest first; they end with the lesson.
     pub requests: VecDeque<Request>,
+    /// Students who are already in the attendance.
+    pub present: HashSet<Uuid>,
 }
 
 /// A student asks to open a site (E.5).
@@ -179,6 +181,8 @@ pub struct Link {
     pub locked: bool,
     pub active: Option<ActiveApp>,
     pub student: Option<StudentRef>,
+    /// The hand is up since then.
+    pub hand_ms: Option<i64>,
     /// Serial of the base policy; unknown before the first status.
     pub base_serial: Option<u64>,
     pub layer: LinkLayer,
@@ -217,9 +221,14 @@ impl Link {
         self.locked = false;
         self.active = None;
         self.student = None;
+        self.hand_ms = None;
         self.base_serial = None;
         self.layer = LinkLayer::default();
         self.demo = false;
+    }
+
+    pub fn hand(&mut self, on: bool) {
+        self.hand_ms = on.then(|| self.hand_ms.unwrap_or_else(now_ms));
     }
 
     pub fn status(&mut self, status: StatusData, me: &Pk) {
@@ -517,6 +526,8 @@ pub struct PcInfo {
     pub picture_old: bool,
     /// The student who works there.
     pub student: Option<StudentRef>,
+    /// The student calls the teacher since then.
+    pub hand_ms: Option<i64>,
     /// Place in the layout of the room.
     pub seat: Option<(i64, i64)>,
 }
@@ -720,6 +731,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 disk_low: connected && link.disk_low,
                 picture_old: app.screens.is_old(&row.agent_pk),
                 student: link.student.clone(),
+                hand_ms: link.hand_ms.filter(|_| link.claimed.is_some()),
                 seat: row.seat,
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,

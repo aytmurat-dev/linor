@@ -45,8 +45,14 @@ async fn subscribe(rpc: &RpcClient) -> RecvStream {
 }
 
 async fn next(recv: &mut RecvStream) -> AgentEvent {
-    let frame = tokio::time::timeout(Duration::from_secs(8), read_json(recv));
-    frame.await.expect("no event").unwrap()
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(8), read_json(recv));
+        let event = frame.await.expect("no event").unwrap();
+        // Every stream begins with the state of the hand.
+        if !matches!(event, AgentEvent::Hand(_)) {
+            return event;
+        }
+    }
 }
 
 async fn next_status(recv: &mut RecvStream) -> StatusData {

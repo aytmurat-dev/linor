@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { useStore } from "./store";
+import { showRoom, useStore } from "./store";
+import { pc, snapshot } from "./testing";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 beforeEach(() => useStore.setState({ unlocking: null, notice: null, adminUnlocked: true }));
@@ -30,4 +31,19 @@ test("errors show their parameters", async () => {
   const busy = () => Promise.reject({ code: "busy", params: { owner_name: "Karimov" } });
   await useStore.getState().run(busy);
   expect(useStore.getState().notice?.text).toContain("Karimov");
+});
+
+test("a hand is told once", () => {
+  const room = (...hands: (number | null)[]) =>
+    snapshot({ pcs: hands.map((hand_ms, i) => pc({ agent_pk: `a${i}`, pc_name: `PC-${i}`, hand_ms })) });
+  const notice = () => useStore.getState().notice?.text;
+  useStore.setState({ snapshot: null });
+  // What was there before the room was opened is not news.
+  showRoom(room(1, null));
+  expect(notice()).toBeUndefined();
+  showRoom(room(1, 2));
+  expect(notice()).toBe("PC-1 qo'l ko'tardi.");
+  useStore.setState({ notice: null });
+  showRoom(room(null, 2));
+  expect(notice()).toBeUndefined();
 });

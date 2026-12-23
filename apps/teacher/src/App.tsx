@@ -10,7 +10,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
-import { useStore } from "./store";
+import { showRoom, useStore } from "./store";
 
 function Main() {
   const { status, page, adminUnlocked, selectedRoom, openAdmin } = useStore();
@@ -51,7 +51,7 @@ export function App() {
 
   useEffect(() => {
     const stops = [
-      api.onRoomState((snapshot) => useStore.setState({ snapshot })),
+      api.onRoomState(showRoom),
       api.onAdminLocked(() => 
         useStore.setState((s) => ({
           adminUnlocked: false,

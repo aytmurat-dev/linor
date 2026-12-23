@@ -61,7 +61,7 @@ function Answer({ quiz, pk }: { quiz: QuizInfo; pk: string }) {
   if (answer === undefined) return null;
   const { correct } = quiz.question;
   const color = correct === null ? "bg-accent/10 text-accent" : answer === correct ? "bg-ok/10 text-ok" : "bg-danger/10 text-danger";
-  return <span className={`mt-1 text-xs ${BADGE} ${color}`}>{t("quiz.card", { option: letter(answer) })}</span>;
+  return <span className={`mt-1 self-start text-xs ${BADGE} ${color}`}>{t("quiz.card", { option: letter(answer) })}</span>;
 }
 
 export function PcCard({ pc, quiz = null, selected, picture = false, onClick, onOpen, onMenu }: {
@@ -94,6 +94,9 @@ export function PcCard({ pc, quiz = null, selected, picture = false, onClick, on
         <span className="w-full truncate font-medium text-accent" title={pc.student.name}>
           {pc.student.name}
         </span>
+      )}
+      {pc.hand_ms !== null && (
+        <span className={`mt-1 self-start text-xs ${BADGE} bg-warn/10 text-warn`}>✋ {t("hand.up")}</span>
       )}
       {quiz && <Answer quiz={quiz} pk={pc.agent_pk} />}
       <span className="mt-1 flex items-start gap-2">

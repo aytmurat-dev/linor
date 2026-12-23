@@ -12,6 +12,7 @@ pub mod dns;
 pub mod events;
 pub mod files;
 pub mod freeze;
+mod hand;
 pub mod layer;
 pub mod lesson;
 pub mod lists;

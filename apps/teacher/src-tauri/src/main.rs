@@ -5,6 +5,9 @@
 mod admin;
 mod agents;
 mod app;
+mod attendance;
+#[cfg(test)]
+mod attendance_tests;
 mod commands;
 mod db;
 mod demo;
@@ -200,6 +203,10 @@ fn main() -> anyhow::Result<()> {
             commands::student_assign,
             commands::student_logout,
             commands::site_open,
+            commands::attendance_lessons,
+            commands::attendance_list,
+            commands::attendance_set,
+            commands::attendance_export,
             commands::quiz_start,
             commands::quiz_next,
             commands::quiz_stop,

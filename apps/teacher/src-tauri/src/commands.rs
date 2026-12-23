@@ -1,6 +1,7 @@
 //! Commands of the pages (1.8.13, 1.9.10).
 
 use crate::app::App;
+use crate::attendance;
 use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
@@ -298,6 +299,38 @@ pub async fn files_collect(
 #[tauri::command]
 pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
     files::open(&documents(&handle)?, &dir)
+}
+
+// ---- attendance ----
+
+#[tauri::command]
+pub fn attendance_lessons(app: AppState, room_id: Uuid) -> Result<Vec<attendance::ClassLesson>> {
+    attendance::lessons(&app, room_id)
+}
+
+#[tauri::command]
+pub fn attendance_list(app: AppState, lesson_id: Uuid) -> Result<Vec<attendance::Presence>> {
+    attendance::list(&app, lesson_id)
+}
+
+#[tauri::command]
+pub fn attendance_set(
+    app: AppState,
+    lesson_id: Uuid,
+    student_id: Uuid,
+    present: bool,
+) -> Result<()> {
+    attendance::set(&app, lesson_id, student_id, present)
+}
+
+#[tauri::command]
+pub fn attendance_export(
+    app: AppState,
+    lesson_id: Uuid,
+    tz_offset_min: i32,
+    path: PathBuf,
+) -> Result<()> {
+    attendance::export(&app, lesson_id, tz_offset_min, &path)
 }
 
 // ---- questions ----

@@ -50,6 +50,8 @@ pub struct Inner {
     pub asked: Option<Asked>,
     pub student: Option<StudentState>,
     pub poll: Option<Poll>,
+    /// The student calls the teacher.
+    pub hand: bool,
     /// The connection to the agent.
     pub agent: Option<UnboundedSender<UiMsg>>,
     /// Requests without an answer.
@@ -70,6 +72,7 @@ impl Default for UiState {
             asked: None,
             student: None,
             poll: None,
+            hand: false,
             agent: None,
             waiting: HashMap::new(),
             message: None,
@@ -125,6 +128,7 @@ impl Inner {
     pub fn disconnected(&mut self) {
         self.agent = None;
         self.poll = None;
+        self.hand = false;
         self.waiting.clear();
     }
 

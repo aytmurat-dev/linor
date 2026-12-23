@@ -92,6 +92,7 @@ pub struct Inner {
     pub locked: bool,
     pub lock_text: String,
     pub muted: bool,
+    pub hand: bool,
     /// The last question of the teacher.
     pub poll: Option<Poll>,
     /// Open streams that show the screen to the teacher.
@@ -351,6 +352,7 @@ impl App {
         self.set_lock(inner, false, "", &lesson.owner_name);
         self.set_mute(inner, false);
         self.poll_after_lesson(inner);
+        self.hand_after_lesson(inner);
         self.layer_after_lesson(inner, &lesson.owner_name);
         self.screen.lesson_over();
         self.stop_demo(inner);
@@ -455,6 +457,7 @@ impl App {
             state: self.state_of(&inner),
         }));
         self.send_tray(&inner);
+        self.ui.send(UiMsg::Hand { on: inner.hand });
         self.resend_poll(&inner);
     }
 }

@@ -351,6 +351,12 @@ pub fn number(n: i64) -> Cell {
 }
 
 #[allow(clippy::cast_precision_loss)]
+pub fn local_time(ms: i64, tz_offset_min: i32) -> Cell {
+    let local = ms + i64::from(tz_offset_min) * MINUTE_MS;
+    Cell::Time(local as f64 / 86_400_000.0 + 25_569.0)
+}
+
+#[allow(clippy::cast_precision_loss)]
 fn minutes(ms: i64) -> Cell {
     Cell::Number((ms as f64 / MINUTE_MS as f64 * 10.0).round() / 10.0)
 }
@@ -391,11 +397,7 @@ pub fn export(app: &App, filter: &ReportFilter, tz_offset_min: i32, path: &Path)
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
     let t = |key: &str| i18n::t(lang, &format!("report.{key}"), &[]);
-    #[allow(clippy::cast_precision_loss)]
-    let time = |ms: i64| {
-        let local = ms + i64::from(tz_offset_min) * MINUTE_MS;
-        Cell::Time(local as f64 / 86_400_000.0 + 25_569.0)
-    };
+    let time = |ms: i64| local_time(ms, tz_offset_min);
     let mut book = Workbook::new();
 
     let sites = top_sites(app, filter, FILE_ROWS)?;

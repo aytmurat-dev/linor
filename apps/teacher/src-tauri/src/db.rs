@@ -83,6 +83,11 @@ CREATE TABLE attendance (
   ts_ms INTEGER NOT NULL, PRIMARY KEY (lesson_id, student_id)
 );
 ",
+    // `present` = 0: the teacher has said so (7.7.2).
+    "
+ALTER TABLE lessons ADD COLUMN class TEXT;
+ALTER TABLE attendance ADD COLUMN present INTEGER NOT NULL DEFAULT 1;
+",
 ];
 
 pub const M_ORG_PK: &str = "org_pk";
@@ -185,7 +190,7 @@ pub struct TemplateRow {
 pub struct Db(Mutex<Connection>);
 
 /// Values stored as text are written by this program; damage is reported as an SQL error.
-fn text<T, E>(
+pub fn text<T, E>(
     row: &Row,
     index: usize,
     parse: impl Fn(&str) -> std::result::Result<T, E>,
@@ -1150,10 +1155,16 @@ impl Db {
 
     // ---- lessons ----
 
-    pub fn lesson_started(&self, lesson_id: Uuid, room_id: Uuid, at_ms: i64) -> Result<()> {
+    pub fn lesson_started(
+        &self,
+        lesson_id: Uuid,
+        room_id: Uuid,
+        class: Option<&str>,
+        at_ms: i64,
+    ) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO lessons (lesson_id, room_id, started_ms) VALUES (?1, ?2, ?3)",
-            params![lesson_id.to_string(), room_id.to_string(), at_ms],
+            "INSERT INTO lessons (lesson_id, room_id, class, started_ms) VALUES (?1, ?2, ?3, ?4)",
+            params![lesson_id.to_string(), room_id.to_string(), class, at_ms],
         )?;
         Ok(())
     }
@@ -1202,7 +1213,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("3"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("4"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -1231,7 +1242,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("3"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("4"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);

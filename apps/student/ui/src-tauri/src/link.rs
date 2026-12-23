@@ -203,6 +203,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             state.lock().poll = Some(poll.into());
             windows::update_poll(app);
         }
+        UiMsg::Hand { on } => state.lock().hand = on,
         UiMsg::PollStop { poll_id } => {
             state.lock().poll.take_if(|p| p.poll_id == poll_id);
             windows::update_poll(app);
