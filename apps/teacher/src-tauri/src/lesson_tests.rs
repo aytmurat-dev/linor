@@ -337,3 +337,210 @@ async fn lost_lesson_is_claimed_again() {
     assert!(pc.app.inner().locked);
     assert_eq!(owner(&pc, &room).await.as_deref(), Some("Ustoz"));
 }
+
+/// Waits for a state inside a student computer.
+async fn wait_pc(pc: &Pc, what: &str, ok: impl Fn(&AgentApp) -> bool) {
+    for _ in 0..200 {
+        if ok(&pc.app) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{what}");
+}
+
+fn lock_now(room: &Room, pc: &Pc) -> bool {
+    room.app.engine.state().links[&pc.pk].claimed.is_some() && pc.app.inner().locked
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unlock_reaches_a_computer_that_was_away() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(app, room.room_id).await.unwrap();
+    let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
+    lock(true).await.unwrap();
+    assert!(lock_now(&room, &pc));
+
+    // The connection breaks and the agent keeps the lesson and the lock.
+    app.engine.state().seen.clear();
+    let rpc = app.engine.state().links[&pc.pk].rpc.clone().unwrap();
+    rpc.close();
+    room.wait_pcs("away", |p| !p.connected).await;
+    assert!(lock(false).await.unwrap().is_empty());
+    assert!(pc.app.inner().locked);
+    room.see(&pc);
+    wait_pc(&pc, "unlocked", |a| !a.inner().locked).await;
+
+    // The same after an application that died: its lesson is replaced by a new one.
+    lock(true).await.unwrap();
+    app.engine.state().lesson = None;
+    lesson::start(app, room.room_id).await.unwrap();
+    assert!(!pc.app.inner().locked);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lock_state_is_never_reversed() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc1 = room.add("PC-01").await;
+    let pc2 = room.add("PC-02").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(app, room.room_id).await.unwrap();
+    let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
+    for round in 0..20u64 {
+        let last = round % 2 == 0;
+        // One computer joins again while the teacher changes the state.
+        let rpc = app.engine.state().links[&pc2.pk].rpc.clone();
+        if let Some(rpc) = rpc {
+            rpc.close();
+        }
+        tokio::time::sleep(Duration::from_millis(round * 11)).await;
+        room.see(&pc1);
+        room.see(&pc2);
+        let (a, b, c) = tokio::join!(lock(last), lock(!last), lock(last));
+        for result in [a, b, c] {
+            result.unwrap();
+        }
+        for pc in [&pc1, &pc2] {
+            wait_pc(pc, "joined", |_| {
+                app.engine.state().links[&pc.pk].claimed.is_some()
+            })
+            .await;
+            wait_pc(pc, "last state", |a| a.inner().locked == last).await;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(
+            (pc1.app.inner().locked, pc2.app.inner().locked),
+            (last, last)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removed_computer_is_released() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(app, room.room_id).await.unwrap();
+    lesson::lock_set(app, &ALL, true, String::new())
+        .await
+        .unwrap();
+    assert!(lock_now(&room, &pc));
+    agents::remove(app, &pc.pk).unwrap();
+    wait_pc(&pc, "released", |a| {
+        let inner = a.inner();
+        inner.lesson.is_none() && !inner.locked
+    })
+    .await;
+    assert!(room.snapshot().pcs.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_name_is_used_by_the_next_lesson() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    let rename = |name: &'static str| async move {
+        org::rename_me(app, name).unwrap();
+        link::reopen(app).await;
+    };
+    rename("Birinchi").await;
+    room.wait_pcs("connected again", |p| p.connected).await;
+    lesson::start(app, room.room_id).await.unwrap();
+    assert_eq!(owner(&pc, &room).await.as_deref(), Some("Birinchi"));
+
+    // A running lesson is not disturbed.
+    rename("Ikkinchi").await;
+    assert!(room.snapshot().pcs[0].connected);
+    lesson::end(app).await.unwrap();
+    room.see(&pc);
+    room.wait_pcs("connected again", |p| p.connected).await;
+    lesson::start(app, room.room_id).await.unwrap();
+    assert_eq!(owner(&pc, &room).await.as_deref(), Some("Ikkinchi"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_connection_is_shown() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let good = room.add("PC-01").await;
+    let error = |s: &RoomSnapshot, i: usize| s.pcs[i].error.clone();
+    room.wait("connected without an error", |s| {
+        assert_eq!(error(s, 0), None);
+        s.pcs[0].connected
+    })
+    .await;
+
+    // Somebody else answers at this address, so the connection fails.
+    let ghost = KeyPair::generate().unwrap().public();
+    let add = |pk: &Pk, name| {
+        app.db
+            .insert_agent(pk, room.room_id, name, "active")
+            .unwrap();
+    };
+    let see = |pk: &Pk, addr| {
+        let at = Instant::now();
+        app.engine
+            .state()
+            .seen
+            .insert(pk.clone(), Seen { addr, at });
+    };
+    add(&ghost, "PC-02");
+    see(&ghost, good.addr);
+    for _ in 0..200 {
+        // It may have been switched off after its last reply.
+        assert_eq!(error(&room.snapshot(), 1), None);
+        let failed = {
+            let state = app.engine.state();
+            let link = state.links.get(&ghost);
+            link.is_some_and(|l| l.unreachable.is_some())
+        };
+        if failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    see(&ghost, good.addr);
+    assert_eq!(error(&room.snapshot(), 1).as_deref(), Some("offline"));
+    app.engine.state().seen.remove(&ghost);
+    room.wait("off", |s| !s.pcs[1].online && s.pcs[1].error.is_none())
+        .await;
+
+    // A computer of another organization refuses, later without telling why (D.6).
+    let foreign = Room::new().await;
+    let other = foreign.add("PC-03").await;
+    add(&other.pk, "PC-03");
+    see(&other.pk, other.addr);
+    room.wait("refused", |s| s.pcs[2].error.is_some()).await;
+    for _ in 0..30 {
+        assert_eq!(error(&room.snapshot(), 2).as_deref(), Some("unauthorized"));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(app.engine.state().links[&other.pk].unreachable.is_some());
+}
+
+#[tokio::test]
+async fn only_a_deleted_room_is_deselected() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let selected = || app.engine.state().selected;
+    let delete = || link::delete_room(app, room.room_id);
+    app.admin.lock();
+    assert_eq!(delete().await.unwrap_err().code, "admin_locked");
+    assert_eq!(selected(), Some(room.room_id));
+    org::unlock(app, "password1").unwrap();
+    let pk = KeyPair::generate().unwrap().public();
+    app.db
+        .insert_agent(&pk, room.room_id, "PC", "active")
+        .unwrap();
+    assert_eq!(delete().await.unwrap_err().code, "room_in_use");
+    assert_eq!(selected(), Some(room.room_id));
+    app.db.set_agent_state(&pk, "removed").unwrap();
+    delete().await.unwrap();
+    assert_eq!(selected(), None);
+}

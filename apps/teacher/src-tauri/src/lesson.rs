@@ -12,6 +12,7 @@ use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::future::Future;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -65,29 +66,43 @@ async fn release_all(rpcs: Vec<RpcClient>, lesson_id: Uuid) {
     futures_util::future::join_all(rpcs.iter().map(|rpc| release(rpc, lesson_id))).await;
 }
 
-/// Brings one computer to the desired state of the lesson (`resync`).
+/// Sends the lock state to one computer. The caller holds `lock_gate` of the link.
+async fn send_lock(app: &App, pk: &Pk, rpc: &RpcClient, args: &LockSetArgs) -> Result<()> {
+    rpc.call::<Value>("lock.set", args).await?;
+    if let Some(link) = app.engine.state().links.get_mut(pk) {
+        link.locked = args.on;
+    }
+    Ok(())
+}
+
+/// Brings one computer to the desired state of the lesson (`resync`). Sent also when nothing
+/// is wanted: the computer may still be locked. The caller holds `lock_gate` of the link, so a
+/// later change of the state is sent after this one.
 pub async fn apply_desired(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
-    let desired = || {
+    let want = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref();
         lesson
             .filter(|l| l.lesson_id == lesson_id)
             .map(|l| l.desired.clone())
     };
-    let mut sent = DesiredState::default();
-    // Repeats when the teacher changed the state while the request was on its way.
-    while let Some(want) = desired().filter(|d| *d != sent) {
-        let args = LockSetArgs {
-            on: want.locked,
-            text: want.lock_text.clone(),
-        };
-        rpc.call::<Value>("lock.set", &args).await?;
-        if let Some(link) = app.engine.state().links.get_mut(pk) {
-            link.locked = want.locked;
-        }
-        sent = want;
+    match want {
+        Some(want) => send_lock(app, pk, rpc, &want.lock_args()).await,
+        None => Ok(()),
     }
-    Ok(())
+}
+
+/// Claims a computer and opens its screen, which an interrupted lesson may have left locked.
+async fn claim_fresh(rpc: &RpcClient, lesson_id: Uuid) -> std::result::Result<Claimed, RpcError> {
+    let claimed = claim(rpc, lesson_id).await?;
+    if matches!(claimed, Claimed::Yes) {
+        let args = DesiredState::default().lock_args();
+        if let Err(e) = rpc.call::<Value>("lock.set", &args).await {
+            release(rpc, lesson_id).await;
+            return Err(e);
+        }
+    }
+    Ok(claimed)
 }
 
 pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
@@ -109,7 +124,7 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
         return Err(AppError::new("no_agents"));
     }
     let lesson_id = Uuid::new_v4();
-    let calls = targets.iter().map(|(_, rpc)| claim(rpc, lesson_id));
+    let calls = targets.iter().map(|(_, rpc)| claim_fresh(rpc, lesson_id));
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), None, None);
     for ((pk, rpc), result) in targets.into_iter().zip(claims) {
@@ -143,6 +158,7 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<()> {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {
             link.claimed = Some((lesson_id, Instant::now()));
             link.busy = None;
+            link.locked = false;
         }
     }
     // Computers that connected meanwhile join by themselves.
@@ -169,6 +185,11 @@ pub async fn end(app: &App) -> Result<()> {
         (lesson.lesson_id, rpcs)
     };
     release_all(rpcs, lesson_id).await;
+    let mut state = app.engine.state();
+    if state.reopen {
+        state.drop_links();
+    }
+    drop(state);
     app.db.lesson_ended(lesson_id, now_ms())
 }
 
@@ -193,12 +214,11 @@ pub struct ActionResult {
     pub error: Option<String>,
 }
 
-/// Sends one command to every target in parallel.
-async fn send(
+/// Runs one action for every target in parallel.
+async fn each<F: Future<Output = Result<()>>>(
     app: &App,
     targets: &Targets,
-    op: &str,
-    args: &impl Serialize,
+    action: impl Fn(Pk, RpcClient) -> F,
 ) -> Result<Vec<ActionResult>> {
     let list: Vec<(Pk, std::result::Result<RpcClient, &str>)> = {
         let state = app.engine.state();
@@ -223,17 +243,29 @@ async fn send(
             }
         }
     };
+    let action = &action;
     let calls = list.into_iter().map(|(agent_pk, rpc)| async move {
         let error = match rpc {
-            Ok(rpc) => match rpc.call::<Value>(op, args).await {
-                Ok(_) => None,
-                Err(e) => Some(AppError::from(e).code),
-            },
+            Ok(rpc) => action(agent_pk.clone(), rpc).await.err().map(|e| e.code),
             Err(code) => Some(code.to_owned()),
         };
         ActionResult { agent_pk, error }
     });
     Ok(futures_util::future::join_all(calls).await)
+}
+
+/// Sends one command to every target.
+async fn send(
+    app: &App,
+    targets: &Targets,
+    op: &str,
+    args: &impl Serialize,
+) -> Result<Vec<ActionResult>> {
+    each(app, targets, |_, rpc| async move {
+        rpc.call::<Value>(op, args).await?;
+        Ok(())
+    })
+    .await
 }
 
 fn checked(result: std::result::Result<(), &'static str>) -> Result<()> {
@@ -251,20 +283,37 @@ pub async fn lock_set(
 ) -> Result<Vec<ActionResult>> {
     let args = LockSetArgs { on, text };
     checked(args.check())?;
-    if let (Targets::All(_), Some(lesson)) = (targets, &mut app.engine.state().lesson) {
-        lesson.desired = DesiredState {
-            locked: on,
-            lock_text: if on { args.text.clone() } else { String::new() },
+    let all = matches!(targets, Targets::All(_));
+    let lesson_id = {
+        let mut state = app.engine.state();
+        let Some(lesson) = &mut state.lesson else {
+            return Err(AppError::new("no_lesson"));
         };
-    }
-    let results = send(app, targets, "lock.set", &args).await?;
-    let mut state = app.engine.state();
-    for r in results.iter().filter(|r| r.error.is_none()) {
-        if let Some(link) = state.links.get_mut(&r.agent_pk) {
-            link.locked = on;
+        if all {
+            lesson.desired = DesiredState {
+                locked: on,
+                lock_text: if on { args.text.clone() } else { String::new() },
+            };
         }
-    }
-    Ok(results)
+        lesson.lesson_id
+    };
+    let args = &args;
+    each(app, targets, |pk, rpc| async move {
+        let gate = {
+            let state = app.engine.state();
+            let link = state.links.get(&pk);
+            link.map(|l| l.lock_gate.clone())
+        };
+        let gate = gate.ok_or_else(|| AppError::new("offline"))?;
+        let _sending = gate.lock().await;
+        if all {
+            // The newest state, also when another command overtook this one.
+            apply_desired(app, &pk, &rpc, lesson_id).await
+        } else {
+            send_lock(app, &pk, &rpc, args).await
+        }
+    })
+    .await
 }
 
 pub async fn msg_send(

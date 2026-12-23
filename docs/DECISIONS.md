@@ -32,7 +32,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.3.2, B.7 | eng yangi `windows` | `windows` 0.62.2 | iroh ishlatadigan versiya bilan bir xil, ikki nusxa yig'ilmaydi |
 | 1.3.6 | hodisa yaratiladi | hodisa allaqachon bo'lsa, avval eski agentga to'xtash signali beriladi | yiqilgan launcher'dan qolgan agent portlarni band qilib turmasin |
 | 1.3.6 | hodisa nomi `Global\LinorAgentStop` | nom begona akkaunt qo'lida bo'lsa yoki eski agent to'xtamasa, launcher tasodifiy `Global\LinorAgentStop-<hex>` nomini oladi va agentga `--stop-event` bilan beradi | bu nomni istalgan foydalanuvchi oldindan egallab, agentni to'xtatib qo'yishi mumkin |
-| 1.3.7 | `sc failure` | qo'shimcha `sc failureflag 1` | usiz Windows xato kodi bilan tugagan service'ni qayta ishga tushirmaydi |
+| 1.3.5 | `sc failure` | qo'shimcha `sc failureflag 1` | usiz Windows xato kodi bilan tugagan service'ni qayta ishga tushirmaydi |
 | 1.4.9, E.1 | ko'pi bilan 16 ulanish | 16 ga faqat `hello`dan o'tganlar kiradi; `hello`gacha bitta manzildan ko'pi bilan 4 ta | jim turgan ulanishlar o'qituvchini siqib chiqarmasin |
 | 1.5.8 | ochishda `SwitchDesktop` | kirish desktopi haqiqatan qaytguncha takrorlanadi | Winlogon ekrani ochiq payt Windows almashtirishni rad etadi |
 | 1.4.4 | egalik xatosi | `lesson.renew` dars yo'qligida `not_found` qaytaradi, boshqa buyruqlar `not_owner` | 1.9.7 o'qituvchi dasturi qayta egallashi uchun shu farqqa tayanadi |

@@ -46,12 +46,13 @@ pub fn expand(entries: &[String]) -> Result<Vec<Ipv4Addr>> {
     Ok(all.into_iter().collect())
 }
 
-/// How many of `total` probes must have been sent after `elapsed` of `period`.
+/// How many of `total` probes must have been sent after `elapsed` of `period`. Rounded up:
+/// the first one goes out at once.
 pub fn due(total: usize, elapsed: Duration, period: Duration) -> usize {
     if elapsed >= period {
         return total;
     }
-    let part = elapsed.as_millis() * total as u128 / period.as_millis().max(1);
+    let part = (elapsed.as_millis() * total as u128).div_ceil(period.as_millis().max(1));
     usize::try_from(part).unwrap_or(total)
 }
 
@@ -106,6 +107,7 @@ mod tests {
         let s = Duration::from_secs;
         assert_eq!(due(100, s(0), s(60)), 0);
         assert_eq!(due(100, s(30), s(60)), 50);
+        assert_eq!(due(1, Duration::from_millis(200), s(60)), 1);
         assert_eq!(due(100, s(61), s(60)), 100);
         assert_eq!(due(0, s(30), s(60)), 0);
     }

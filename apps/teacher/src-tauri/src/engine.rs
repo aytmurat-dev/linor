@@ -7,7 +7,7 @@ use crate::db::{AgentRow, ACTIVE};
 use crate::error::{AppError, Result};
 use linor_core::consts::{AGENT_OFFLINE_AFTER_MS, LESSON_RENEW_MS, STATUS_POLL_MS};
 use linor_core::crypto::Pk;
-use linor_core::proto::LessonState;
+use linor_core::proto::{LessonState, LockSetArgs};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
 use serde::Serialize;
@@ -58,6 +58,15 @@ pub struct DesiredState {
     pub lock_text: String,
 }
 
+impl DesiredState {
+    pub fn lock_args(&self) -> LockSetArgs {
+        LockSetArgs {
+            on: self.locked,
+            text: self.lock_text.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Lesson {
     pub lesson_id: Uuid,
@@ -79,13 +88,18 @@ pub struct Link {
     pub user: Option<String>,
     pub locked: bool,
     pub clock_bad: bool,
+    /// Refused by the computer; stays until a `hello` succeeds.
     pub error: Option<String>,
+    /// Start of the first attempt that did not reach the computer, and its error.
+    pub unreachable: Option<(Instant, String)>,
+    /// Held while the lock state is sent, so that the newest one always arrives last.
+    pub lock_gate: Arc<tokio::sync::Mutex<()>>,
     /// Makes the connection task look at the state now.
     pub wake: Arc<Notify>,
 }
 
 impl Link {
-    pub fn disconnect(&mut self, error: Option<String>) {
+    pub fn disconnect(&mut self) {
         if let Some(rpc) = self.rpc.take() {
             rpc.close();
         }
@@ -93,7 +107,6 @@ impl Link {
         self.busy = None;
         self.user = None;
         self.locked = false;
-        self.error = error;
     }
 
     /// Stops everything, also a connection attempt.
@@ -101,7 +114,17 @@ impl Link {
         if let Some(task) = self.task.take() {
             task.abort();
         }
-        self.disconnect(None);
+        self.disconnect();
+    }
+
+    /// An unreachable computer that is just switched off gives no replies either. Only a
+    /// reply after the failed attempt shows that it runs and cannot be reached.
+    fn shown_error(&self, seen: Option<&Seen>) -> Option<String> {
+        let unreachable = || {
+            let (since, code) = self.unreachable.as_ref()?;
+            seen.is_some_and(|s| s.at > *since).then(|| code.clone())
+        };
+        self.error.clone().or_else(unreachable)
     }
 }
 
@@ -111,6 +134,19 @@ pub struct State {
     pub seen: HashMap<Pk, Seen>,
     pub links: HashMap<Pk, Link>,
     pub lesson: Option<Lesson>,
+    /// Connections must be opened again when the lesson ends.
+    pub reopen: bool,
+}
+
+impl State {
+    /// Closes every connection; `manage` opens the needed ones again.
+    pub fn drop_links(&mut self) {
+        for link in self.links.values_mut() {
+            link.stop();
+        }
+        self.links.clear();
+        self.reopen = false;
+    }
 }
 
 #[derive(Default)]
@@ -234,17 +270,18 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         .map(|row| {
             let link = state.links.get(&row.agent_pk).unwrap_or(&none);
             let connected = link.rpc.is_some();
+            let seen = state.seen.get(&row.agent_pk);
             if foreign.is_none() {
                 foreign = link.busy.as_ref();
             }
             PcInfo {
-                online: connected || state.seen.get(&row.agent_pk).is_some_and(Seen::online),
+                online: connected || seen.is_some_and(Seen::online),
                 connected,
                 user: link.user.clone(),
                 locked: link.locked,
                 busy_owner: link.busy.as_ref().map(|l| l.owner_name.clone()),
                 clock_bad: link.clock_bad,
-                error: link.error.clone(),
+                error: link.shown_error(seen),
                 agent_pk: row.agent_pk,
                 pc_name: row.pc_name,
                 state: row.state,

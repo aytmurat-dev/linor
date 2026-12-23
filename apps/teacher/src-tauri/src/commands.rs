@@ -108,10 +108,7 @@ pub fn room_rename(app: AppState, room_id: Uuid, name: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn room_delete(app: AppState<'_>, room_id: Uuid) -> Result<()> {
-    if app.engine.state().selected == Some(room_id) {
-        link::select_room(&app, None).await?;
-    }
-    rooms::delete(&app, room_id)
+    link::delete_room(&app, room_id).await
 }
 
 #[tauri::command]
@@ -134,12 +131,13 @@ pub fn settings_get(app: AppState) -> Result<Settings> {
 }
 
 #[tauri::command]
-pub fn settings_set(app: AppState, lang: String, my_name: String) -> Result<()> {
+pub async fn settings_set(app: AppState<'_>, lang: String, my_name: String) -> Result<()> {
     if !LANGS.contains(&lang.as_str()) {
         return Err(AppError::new("bad_request"));
     }
     if app.db.meta(M_MY_NAME)?.is_some_and(|n| n != my_name.trim()) {
         org::rename_me(&app, &my_name)?;
+        link::reopen(&app).await;
     }
     app.db.set_meta(M_LANG, &lang)
 }

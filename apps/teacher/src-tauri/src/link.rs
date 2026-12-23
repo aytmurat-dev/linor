@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::engine::{active_rows, Lesson, Link};
 use crate::error::{AppError, Result};
 use crate::lesson::{apply_desired, claim, release, Claimed};
+use crate::rooms;
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{HelloArgs, HelloData, LessonIdArgs, LessonRenewData, StatusData};
@@ -61,12 +62,40 @@ pub async fn select_room(app: &App, room_id: Option<Uuid>) -> Result<()> {
     if state.lesson.is_some() {
         return Err(AppError::new("lesson_active"));
     }
-    for link in state.links.values_mut() {
-        link.stop();
-    }
-    state.links.clear();
+    state.drop_links();
     state.selected = room_id;
     Ok(())
+}
+
+/// Deletes a room; only a deleted room stops being the selected one.
+pub async fn delete_room(app: &App, room_id: Uuid) -> Result<()> {
+    let _gate = app.engine.lesson_gate.lock().await;
+    let selected = {
+        let state = app.engine.state();
+        let selected = state.selected == Some(room_id);
+        if selected && state.lesson.is_some() {
+            return Err(AppError::new("lesson_active"));
+        }
+        selected
+    };
+    rooms::delete(app, room_id)?;
+    if selected {
+        let mut state = app.engine.state();
+        state.drop_links();
+        state.selected = None;
+    }
+    Ok(())
+}
+
+/// Connects again with the new permit: now, or when the running lesson ends.
+pub async fn reopen(app: &App) {
+    let _gate = app.engine.lesson_gate.lock().await;
+    let mut state = app.engine.state();
+    if state.lesson.is_some() {
+        state.reopen = true;
+    } else {
+        state.drop_links();
+    }
 }
 
 /// Starts missing connections and stops the ones that are not needed any more.
@@ -84,9 +113,17 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
     if state.selected != Some(room_id) {
         return Ok(());
     }
+    let lesson_id = state.lesson.as_ref().map(|l| l.lesson_id);
     state.links.retain(|pk, link| {
         let keep = wanted.contains(pk);
         if !keep {
+            // Taken out of the room during a lesson: it must not stay locked.
+            if let Some((id, rpc)) = lesson_id.zip(link.rpc.take()) {
+                tokio::spawn(async move {
+                    release(&rpc, id).await;
+                    rpc.close();
+                });
+            }
             link.stop();
         }
         keep
@@ -94,6 +131,10 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
     let now = Instant::now();
     for pk in wanted {
         let Some(seen) = state.seen.get(&pk).filter(|s| s.online()) else {
+            // Switched off: nothing to report when it comes back.
+            if let Some(link) = state.links.get_mut(&pk) {
+                link.unreachable = None;
+            }
             continue;
         };
         let addr = seen.addr;
@@ -138,16 +179,21 @@ impl LinkTask {
     }
 
     async fn run(self, addr: SocketAddr) {
+        let started = Instant::now();
         let error = match self.session(addr).await {
             Ok(()) => return,
             Err(e) => e,
         };
         tracing::info!(agent = %self.pk, "connection ended: {error}");
         let retry = self.app.engine.timing.retry;
-        // An unreachable computer is simply offline, that is not worth an error mark.
-        let shown = (!["offline", "timeout"].contains(&error.code.as_str())).then_some(error.code);
         self.with(|link| {
-            link.disconnect(shown);
+            if !["offline", "timeout"].contains(&error.code.as_str()) {
+                link.error = Some(error.code);
+            } else if link.rpc.is_none() {
+                // The first failure counts; a lost connection is judged by the next attempt.
+                link.unreachable.get_or_insert((started, error.code));
+            }
+            link.disconnect();
             link.retry_at = Some(Instant::now() + retry);
             link.task = None;
         });
@@ -161,6 +207,7 @@ impl LinkTask {
         let stored = self.with(|link| {
             link.rpc = Some(rpc.clone());
             link.error = None;
+            link.unreachable = None;
             link.clock_bad = clock_bad;
             link.busy = hello.lesson.clone().filter(|l| l.owner_pk != me);
         });
@@ -235,6 +282,12 @@ impl LinkTask {
             }
             Claimed::Yes => {}
         }
+        let Some(gate) = self.with(|link| link.lock_gate.clone()) else {
+            release(rpc, id).await;
+            return Ok(());
+        };
+        // Taken before the computer counts as claimed: commands of the teacher come later.
+        let _sending = gate.lock().await;
         let still_running = {
             let mut state = self.app.engine.state();
             let running = state.lesson.as_ref().is_some_and(|l| l.lesson_id == id);

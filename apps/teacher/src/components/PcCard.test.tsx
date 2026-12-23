@@ -9,6 +9,8 @@ test.each([
   ["locked", pc({ locked: true }), "Qulflangan"],
   ["busy", pc({ busy_owner: "Karimov" }), "Band: Karimov"],
   ["error", pc({ error: "unauthorized" }), "Xato: Ruxsatnoma qabul qilinmadi."],
+  ["error", pc({ connected: false, error: "offline" }), "Xato: Kompyuterga ulanib bo'lmadi."],
+  ["offline", pc({ online: false, connected: false, error: "offline" }), "Oflayn"],
 ])("card is %s", (state, data, text) => {
   render(<PcCard pc={data} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />);
   const card = screen.getByRole("button");

@@ -65,23 +65,34 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<()> {
     }
     let pk = &here.agent_pk;
     let name = clean(&here.pc_name);
-    match app.db.find_agent(pk)? {
+    let known = app.db.find_agent(pk)?;
+    // Set when the active computers, which the backup holds, become different.
+    let mut changed = false;
+    match &known {
         None => {
             app.db.insert_agent(pk, room_id, &name, state)?;
             tracing::info!(agent = %pk, state, "new computer");
+            changed = state == ACTIVE;
         }
         // Moved to another room by the installer.
         Some(row) if row.room_id != room_id && [PENDING, ACTIVE].contains(&row.state.as_str()) => {
             app.db.move_agent(pk, room_id, state, &name)?;
+            changed = row.state == ACTIVE || state == ACTIVE;
         }
         Some(row) => match (row.state.as_str(), state) {
             // Also a removed computer that was installed again.
             (PENDING | REMOVED, PENDING) => app.db.move_agent(pk, room_id, state, &name)?,
             // Approved from another teacher application.
-            (PENDING, ACTIVE) => app.db.move_agent(pk, room_id, state, &name)?,
+            (PENDING, ACTIVE) => {
+                app.db.move_agent(pk, room_id, state, &name)?;
+                changed = true;
+            }
             // `ignored` stays. An active row is never changed by an unsigned datagram.
             _ => {}
         },
+    }
+    if changed {
+        app.db.mark_changed()?;
     }
     app.db.agent_seen(pk, ip, &clean(&here.ver))?;
     let seen = Seen {
@@ -162,10 +173,8 @@ impl Discovery {
                     SCAN_SWEEP_IDLE_MS
                 });
                 let sweep = sweeps.entry(room.room_id).or_default();
-                if !sweep.is_current(&ranges, period) {
-                    *sweep = Sweep::new(ranges, period, &known_ips(&self.app).unwrap_or_default());
-                }
-                for ip in sweep.take_due() {
+                let known = || known_ips(&self.app).unwrap_or_default();
+                for ip in sweep.step(ranges, period, known, Instant::now()) {
                     let _ = self.client.probe_more(&org, target(ip)).await;
                 }
             }
@@ -194,29 +203,36 @@ struct Sweep {
 }
 
 impl Sweep {
-    fn new(ranges: Vec<String>, period: Duration, known: &HashSet<Ipv4Addr>) -> Self {
+    fn new(ranges: Vec<String>, period: Duration, known: &HashSet<Ipv4Addr>, now: Instant) -> Self {
         let mut addrs = expand(&ranges).unwrap_or_default();
         addrs.retain(|ip| !known.contains(ip));
         Self {
             ranges,
             period,
-            started: Some(Instant::now()),
+            started: Some(now),
             addrs,
             sent: 0,
         }
     }
 
-    fn is_current(&self, ranges: &[String], period: Duration) -> bool {
-        self.ranges == ranges
-            && self.period == period
-            && self.started.is_some_and(|t| t.elapsed() < period)
-    }
-
-    fn take_due(&mut self) -> Vec<Ipv4Addr> {
-        let elapsed = self.started.map(|t| t.elapsed()).unwrap_or_default();
-        let until = due(self.addrs.len(), elapsed, self.period).max(self.sent);
+    /// Addresses to ask now. A finished pass gives its last addresses before a new one starts.
+    fn step(
+        &mut self,
+        ranges: Vec<String>,
+        period: Duration,
+        known: impl Fn() -> HashSet<Ipv4Addr>,
+        now: Instant,
+    ) -> Vec<Ipv4Addr> {
+        if self.started.is_none() || self.ranges != ranges || self.period != period {
+            *self = Self::new(ranges.clone(), period, &known(), now);
+        }
+        let elapsed = self.started.map(|t| now - t).unwrap_or_default();
+        let until = due(self.addrs.len(), elapsed, period).max(self.sent);
         let out = self.addrs[self.sent..until].to_vec();
         self.sent = until;
+        if elapsed >= period {
+            *self = Self::new(ranges, period, &known(), now);
+        }
         out
     }
 }
@@ -299,10 +315,56 @@ mod tests {
     }
 
     #[test]
-    fn sweep_skips_known_addresses() {
-        let known = HashSet::from(["10.0.0.1".parse().unwrap()]);
-        let mut sweep = Sweep::new(vec!["10.0.0.0/29".into()], Duration::ZERO, &known);
-        assert_eq!(sweep.take_due().len(), 5);
-        assert!(sweep.take_due().is_empty());
+    fn sweep_asks_every_unknown_address_once() {
+        let known = || HashSet::from(["10.0.0.1".parse().unwrap()]);
+        let period = Duration::from_millis(SCAN_SWEEP_MS);
+        for (range, count) in [
+            ("10.1.5.20", 1),
+            ("10.0.0.0/29", 5),
+            ("10.1.0.0-10.1.3.255", 1024),
+        ] {
+            let mut sweep = Sweep::default();
+            let start = Instant::now();
+            let mut asked = Vec::new();
+            let mut now = start;
+            // Ticks as in `sweep_loop`, until the one that ends the pass.
+            loop {
+                asked.extend(sweep.step(vec![range.into()], period, known, now));
+                if now - start >= period {
+                    break;
+                }
+                now += SWEEP_TICK;
+            }
+            assert_eq!(asked.len(), count, "{range}");
+            assert_eq!(asked.iter().collect::<HashSet<_>>().len(), count);
+            // The next pass starts again.
+            let next = sweep.step(vec![range.into()], period, known, now + SWEEP_TICK);
+            assert_eq!(next[0], asked[0]);
+        }
+    }
+
+    #[test]
+    fn active_computers_make_the_backup_stale() {
+        use AgentState::{Active, Pending};
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "password1").unwrap();
+        let room = rooms::create(&app, "R").unwrap();
+        let other = rooms::create(&app, "S").unwrap();
+        let ip: IpAddr = "10.0.0.5".parse().unwrap();
+        let pk = KeyPair::generate().unwrap().public();
+        let stale_after = |pk: &Pk, room, state| {
+            app.db.mark_backup().unwrap();
+            on_here(&app, &here(pk, Some(room), state, "PC"), ip).unwrap();
+            app.db.backup_stale().unwrap()
+        };
+        assert!(!stale_after(&pk, room, Pending));
+        assert!(!stale_after(&pk, other, Pending));
+        assert!(stale_after(&pk, other, Active));
+        assert!(!stale_after(&pk, other, Active));
+        assert!(stale_after(&pk, room, Pending));
+        assert!(!stale_after(&pk, room, Pending));
+        let new = KeyPair::generate().unwrap().public();
+        assert!(stale_after(&new, room, Active));
     }
 }

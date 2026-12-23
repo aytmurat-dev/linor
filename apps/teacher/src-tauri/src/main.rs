@@ -30,13 +30,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
-/// `%LOCALAPPDATA%\Linor\Teacher`
+/// `%APPDATA%\Linor\Teacher`
 fn data_dir(app: &tauri::App) -> anyhow::Result<PathBuf> {
     let parts = TEACHER_DIR.split('\\');
-    Ok(app
-        .path()
-        .local_data_dir()?
-        .join(parts.collect::<PathBuf>()))
+    Ok(app.path().data_dir()?.join(parts.collect::<PathBuf>()))
 }
 
 fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
