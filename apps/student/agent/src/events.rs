@@ -11,6 +11,7 @@ use linor_core::proto::{
     AccessRequest, AgentEvent, BlockedEvent, ErrCode, EventRow, LogPullArgs, LogPullData,
     OverlayEvent,
 };
+use linor_core::tools::{HandEvent, PollAnswer};
 use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
 use linor_net::rpc::reply_ok;
@@ -30,6 +31,8 @@ pub enum Event {
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
     Access(AccessRequest),
+    Hand(HandEvent),
+    Poll(PollAnswer),
 }
 
 impl App {
@@ -56,6 +59,18 @@ async fn send_status(app: &Arc<App>, send: &mut SendStream) -> Result<(), FrameE
     }
 }
 
+/// The message of an event; a change of the state has none of its own.
+fn once(event: Event) -> Option<AgentEvent> {
+    Some(match event {
+        Event::Changed => return None,
+        Event::Blocked(blocked) => AgentEvent::Blocked(blocked),
+        Event::Overlay(overlay) => AgentEvent::Overlay(overlay),
+        Event::Access(request) => AgentEvent::AccessRequest(request),
+        Event::Hand(hand) => AgentEvent::Hand(hand),
+        Event::Poll(answer) => AgentEvent::PollAnswer(answer),
+    })
+}
+
 /// Runs until the other side leaves.
 pub async fn stream(
     app: &Arc<App>,
@@ -72,6 +87,11 @@ pub async fn stream(
     for overlay in app.overlay_now() {
         write_json(send, &AgentEvent::Overlay(overlay)).await?;
     }
+    for event in app.tools_now() {
+        if let Some(event) = once(event) {
+            write_json(send, &event).await?;
+        }
+    }
     let mut due = Instant::now() + every;
     loop {
         let stopped = send.stopped();
@@ -82,19 +102,12 @@ pub async fn stream(
                 send_status(app, send).await?;
             }
             event = events.recv() => match event {
-                Ok(Event::Blocked(blocked)) => {
-                    write_json(send, &AgentEvent::Blocked(blocked)).await?;
-                }
-                Ok(Event::Overlay(overlay)) => {
-                    write_json(send, &AgentEvent::Overlay(overlay)).await?;
-                }
-                Ok(Event::Access(request)) => {
-                    write_json(send, &AgentEvent::AccessRequest(request)).await?;
-                }
+                Ok(event) => match once(event) {
+                    Some(event) => write_json(send, &event).await?,
+                    None => due = due.min(Instant::now() + debounce),
+                },
                 // A slow reader lost some events; the state is what matters.
-                Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {
-                    due = due.min(Instant::now() + debounce);
-                }
+                Err(RecvError::Lagged(_)) => due = due.min(Instant::now() + debounce),
                 Err(RecvError::Closed) => return Ok(()),
             },
         }

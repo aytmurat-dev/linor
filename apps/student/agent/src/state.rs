@@ -1,6 +1,7 @@
 //! State files of the agent and the state derived from them (D.5).
 
 use crate::layer::load_layer;
+use crate::login::load_roster;
 use crate::policy::{self, ActivePolicy, Revocations};
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
@@ -10,6 +11,7 @@ use linor_core::permit::{check_admin_signed, PermitError};
 use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, mark_bad, read_json_opt};
+use linor_core::tools::RosterDoc;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +23,7 @@ pub struct Loaded {
     pub policy: Option<ActivePolicy>,
     pub layer: Option<StoredLayer>,
     pub revocations: Revocations,
+    pub roster: Option<RosterDoc>,
 }
 
 pub fn agent_state(paired: bool, member: bool) -> AgentState {
@@ -52,6 +55,7 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
         .map(|room| policy::load_revocations(data_dir, &room.org_pk))
         .unwrap_or_default();
     let layer = load_layer(data_dir, now_ms);
+    let roster = room.as_ref().and_then(|room| load_roster(data_dir, room));
     Ok(Loaded {
         identity,
         room,
@@ -59,6 +63,7 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
         policy,
         layer,
         revocations,
+        roster,
     })
 }
 

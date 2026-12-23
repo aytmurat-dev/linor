@@ -102,6 +102,8 @@ impl App {
         self.resend_ui_state();
         lock(&self.freeze.cache).ui_session = Some(session_id);
         self.tell_frozen();
+        self.login_ready(session_id);
+        self.tools_ui_ready();
     }
 
     /// Warnings about the overlay and the disk that still hold.

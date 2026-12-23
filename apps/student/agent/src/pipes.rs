@@ -2,11 +2,14 @@
 
 use crate::app::App;
 use crate::demo::{DemoOut, DemoOutput};
+use crate::files::FileOut;
 use crate::screen::Thumb;
 use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
-use linor_net::frame::{read_bin, read_json, write_json, FrameError};
+use linor_core::tools::{CollectDone, CollectFile};
+use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
 use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
 use serde_json::Value;
+use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -65,16 +68,62 @@ pub async fn serve_helper(
 
 /// Serves one connected student UI.
 pub async fn serve_ui(
-    app: &App,
+    app: &Arc<App>,
     pipe: impl AsyncRead + AsyncWrite,
     mut rx: UnboundedReceiver<UiMsg>,
 ) -> Result<(), TileError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
+    let (_attached, mut files) = app.files.attach();
     let read = async {
         loop {
-            if let UiMsg::Ready { session_id } = read_json(&mut reader).await? {
-                tracing::info!(session_id, "student UI is ready");
-                app.ui_ready(session_id);
+            match read_json(&mut reader).await? {
+                UiMsg::Ready { session_id } => {
+                    tracing::info!(session_id, "student UI is ready");
+                    app.ui_ready(session_id);
+                }
+                UiMsg::Hand(hand) => app.hand(hand.on),
+                UiMsg::PollAnswer(answer) => app.poll_answer(answer),
+                UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
+                UiMsg::LoginTry {
+                    rid,
+                    student_id,
+                    pin,
+                } => {
+                    let trying = app.clone();
+                    let result =
+                        tokio::task::spawn_blocking(move || trying.login_try(student_id, &pin));
+                    let error = match result.await {
+                        Ok(Ok(())) => None,
+                        Ok(Err(reason)) => Some(reason),
+                        Err(_) => Some("internal"),
+                    };
+                    app.ui.send(UiMsg::Re {
+                        rid,
+                        ok: error.is_none(),
+                        msg: error.unwrap_or_default().into(),
+                        count: 0,
+                        skipped: 0,
+                    });
+                }
+                UiMsg::Re {
+                    rid,
+                    ok,
+                    msg,
+                    count,
+                    skipped,
+                } => {
+                    let done = CollectDone { count, skipped };
+                    app.files.answered(rid, (!ok).then_some(msg), done).await;
+                }
+                UiMsg::FileData {
+                    rid,
+                    rel_path,
+                    size,
+                } => {
+                    let file = CollectFile { rel_path, size };
+                    app.files.receive(&mut reader, rid, file).await?;
+                }
+                _ => {}
             }
         }
     };
@@ -88,6 +137,13 @@ pub async fn serve_ui(
                 msg = rx.recv() => match msg {
                     Some(msg) => write_json(&mut writer, &msg).await?,
                     None => return Ok(()),
+                },
+                Some(out) = files.recv() => match out {
+                    FileOut::Msg(msg) => write_json(&mut writer, &msg).await?,
+                    FileOut::Chunk(rid, bytes) => {
+                        write_json(&mut writer, &UiMsg::FileChunk { rid }).await?;
+                        write_bin(&mut writer, &bytes).await?;
+                    }
                 },
                 _ = changed.changed() => {
                     let Some(next) = demo.next(&app.demo) else { continue };

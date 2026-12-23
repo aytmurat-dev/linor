@@ -4,8 +4,10 @@ use crate::activity::Activity;
 use crate::demo::Demo;
 use crate::dns::Dns;
 use crate::events::Event;
+use crate::files::Files;
 use crate::freeze::Freeze;
 use crate::lesson::{deadline, EndReason, Lesson};
+use crate::login::{Login, Roster};
 use crate::net::{NetEndpoints, RelayEndpoints};
 use crate::nmh::Seen;
 use crate::platform::Platform;
@@ -13,6 +15,7 @@ use crate::policy::{Guard, Revocations};
 use crate::relay::Relay;
 use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
+use crate::tools::Tools;
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS,
@@ -89,6 +92,8 @@ pub struct Inner {
     pub lock_text: String,
     /// Open streams that show the screen to the teacher.
     pub watchers: u32,
+    pub login: Login,
+    pub tools: Tools,
 }
 
 /// Connection to a local process: the newest accepted client wins.
@@ -162,6 +167,8 @@ pub struct App {
     pub screen: Screen,
     pub demo: Demo,
     pub relay: Relay,
+    pub roster: Roster,
+    pub files: Files,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     inner: Mutex<Inner>,
@@ -217,6 +224,8 @@ impl App {
             screen: Screen::default(),
             demo: Demo::default(),
             relay: Relay::default(),
+            roster: Roster::new(loaded.roster),
+            files: Files::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
@@ -341,6 +350,8 @@ impl App {
         self.screen.lesson_over();
         self.stop_demo(inner);
         self.relay.stop(None);
+        self.tools_after_lesson(inner);
+        self.login_after_lesson(inner);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
@@ -354,6 +365,8 @@ impl App {
         self.current_lesson(&mut inner);
         self.expire_layer(&mut inner);
         self.expire_demo(&inner);
+        self.tools_tick(&mut inner);
+        self.login_tick(&mut inner);
         drop(inner);
         self.log_window();
     }
@@ -376,9 +389,9 @@ impl App {
         }
     }
 
-    /// The keys are blocked during a lock and a full-screen demonstration.
+    /// The keys are blocked during a lock, a full-screen demonstration and the login.
     pub(crate) fn apply_focus_keys(&self, inner: &Inner) {
-        let on = inner.locked || self.demo.is_full();
+        let on = inner.locked || self.demo.is_full() || inner.login.is_open();
         self.focus_keys
             .send_if_modified(|old| std::mem::replace(old, on) != on);
     }
@@ -399,7 +412,9 @@ impl App {
     /// told the current state whatever it is.
     pub fn helper_ready(&self) {
         self.screen_lost();
-        self.send_lock(&self.inner());
+        let inner = self.inner();
+        self.send_lock(&inner);
+        self.tools_helper_ready(&inner);
     }
 
     // ---- student UI ----

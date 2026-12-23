@@ -5,7 +5,7 @@ use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
 use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
-use crate::{demo, events, freeze, layer, policy, relay, templates};
+use crate::{demo, events, freeze, layer, login, policy, relay, templates, tools};
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
@@ -14,7 +14,7 @@ use linor_core::permit::check_admin_signed;
 use linor_core::proto::{
     valid_pc_name, AgentRenameArgs, DocArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs,
     LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
-    StatusData, UiMsg,
+    StatusData, StudentRef, UiMsg,
 };
 use linor_core::state::atomic_write;
 use serde::de::DeserializeOwned;
@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard", "screen", "ext"];
+const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools"];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -123,6 +123,17 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "relay.stop" => relay::stop(app, ctx, args),
         "demo.start" => demo::start(app, ctx, args),
         "demo.stop" => demo::stop(app, ctx, args),
+        "student.assign" => login::assign(app, ctx, args),
+        "student.logout" => login::logout(app, ctx),
+        "site.open" => tools::site_open(app, args),
+        "app.run" => tools::app_run(app, args),
+        "app.close" => tools::app_close(app, args),
+        "sound.mute" => tools::sound_mute(app, ctx, args),
+        "poll.start" => tools::poll_start(app, ctx, args),
+        "poll.stop" => tools::poll_stop(app, ctx, args),
+        "input.start" => tools::input_start(app, ctx, args),
+        "input.stop" => tools::input_stop(app, ctx),
+        "roster.put" => login::roster_put(app, args).await,
         "membership.put" => membership_put(app, args).await,
         "room.put" => room_put(app, args).await,
         "agent.rename" => agent_rename(app, args).await,
@@ -172,7 +183,10 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
             lesson_active: app.guard.layer().is_some(),
         },
         freeze: app.freeze_status(),
-        student: None,
+        student: inner.login.student().map(|s| StudentRef {
+            id: s.id,
+            name: s.name.clone(),
+        }),
         active: app.active_app(),
         revocations_serial: app.revoked().serial,
     })

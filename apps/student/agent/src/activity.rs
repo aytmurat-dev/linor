@@ -94,7 +94,8 @@ fn remember(recent: &mut VecDeque<RecentHost>, entry: RecentHost) {
 #[derive(Default)]
 struct State {
     active: Option<(i64, Window)>,
-    idle: bool,
+    /// Since when nobody uses the computer.
+    idle: Option<i64>,
     recent: VecDeque<RecentHost>,
     dns: DnsLog,
     apps: AppLog,
@@ -175,11 +176,19 @@ impl App {
     }
 
     pub fn idle_changed(&self, idle: bool) {
-        lock(&self.activity.0).idle = idle;
+        let now = idle.then(|| self.clock.now_ms());
+        let mut state = lock(&self.activity.0);
+        // A new helper reports the same again.
+        state.idle = now.map(|now| state.idle.unwrap_or(now));
     }
 
     /// Nobody uses the computer for two minutes.
     pub fn idle(&self) -> bool {
+        self.idle_since().is_some()
+    }
+
+    /// When the helper reported it; the last use was two minutes earlier.
+    pub(crate) fn idle_since(&self) -> Option<i64> {
         lock(&self.activity.0).idle
     }
 
@@ -188,7 +197,7 @@ impl App {
         self.screen_lost();
         let had = {
             let mut state = lock(&self.activity.0);
-            state.idle = false;
+            state.idle = None;
             state.active.take().is_some()
         };
         if had {

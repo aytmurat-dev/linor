@@ -84,7 +84,7 @@ async fn serve(app: Arc<App>) -> Result<()> {
         tokio::spawn(ensure_loop(app.clone(), dir.into())),
     ];
     if !is_servicing_session(&app).await {
-        tasks.push(tokio::spawn(supervise(children.clone())));
+        tasks.push(tokio::spawn(supervise(app.clone(), children.clone())));
     }
     Agent::run(app).await;
     for task in tasks {

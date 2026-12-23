@@ -177,8 +177,15 @@ impl Guard {
     }
 }
 
-fn bad(msg: impl Into<String>) -> CmdError {
+pub(crate) fn bad(msg: impl Into<String>) -> CmdError {
     CmdError::new(ErrCode::BadRequest, msg)
+}
+
+pub(crate) fn serial_error(e: SerialError, stored: Option<u64>) -> CmdError {
+    match e {
+        SerialError::Conflict => conflict(stored.unwrap_or(0)),
+        e => bad(e.to_string()),
+    }
 }
 
 fn conflict(stored: u64) -> CmdError {
@@ -245,10 +252,7 @@ fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), Cm
     let _write = lock(&guard.write);
     let serial = policy.base.serial;
     let stored = guard.serial();
-    check_serial(serial, stored, by_org).map_err(|e| match e {
-        SerialError::Conflict => conflict(stored.unwrap_or(0)),
-        e => bad(e.to_string()),
-    })?;
+    check_serial(serial, stored, by_org).map_err(|e| serial_error(e, stored))?;
     let bytes = serde_json::to_vec(&policy.doc).map_err(CmdError::internal)?;
     atomic_write(&state_file(&app.cfg.data_dir, POLICY_BASE_FILE), &bytes)
         .map_err(CmdError::internal)?;

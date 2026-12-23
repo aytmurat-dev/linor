@@ -1,7 +1,7 @@
 //! `cargo xtask gen-ts`: TypeScript types generated from linor-core.
 
 use anyhow::{Context, Result};
-use linor_core::{doc, policy, proto};
+use linor_core::{doc, policy, proto, tools};
 use std::fs;
 use std::path::Path;
 use ts_rs::{Config, TS};
@@ -83,6 +83,23 @@ pub fn run(root: &Path) -> Result<()> {
         proto::TilesEv,
         proto::TilesHeader,
         proto::OverlayUse,
+        tools::RosterDoc,
+        tools::StudentInfo,
+        tools::LoginStudent,
+        tools::StudentArgs,
+        tools::FilesPushArgs,
+        tools::FilesCollectArgs,
+        tools::CollectEvent,
+        tools::SiteOpenArgs,
+        tools::AppRunArgs,
+        tools::AppCloseArgs,
+        tools::SoundMuteArgs,
+        tools::Poll,
+        tools::PollArgs,
+        tools::PollAnswer,
+        tools::HandEvent,
+        tools::InputStartArgs,
+        tools::InputEvent,
         policy::BasePolicy,
         policy::Layer,
     );

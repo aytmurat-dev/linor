@@ -85,6 +85,7 @@ fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyDat
     atomic_write(&state_file(&app.cfg.data_dir, POLICY_LESSON_FILE), &bytes)
         .map_err(CmdError::internal)?;
     app.guard.set_layer(Some(stored));
+    app.guard_clipboard();
     let detail = json!({"template_id": args.template_id, "by": ctx.holder_name});
     app.db.log_event("layer_on", None, Some(&detail));
     app.flush.notify_one();
@@ -110,6 +111,7 @@ impl App {
         };
         remove_file(&state_file(&self.cfg.data_dir, POLICY_LESSON_FILE));
         self.guard.set_layer(None);
+        self.guard_clipboard();
         let detail = json!({"template_id": layer.template_id, "by": by});
         self.db.log_event("layer_off", None, Some(&detail));
         self.flush.notify_one();

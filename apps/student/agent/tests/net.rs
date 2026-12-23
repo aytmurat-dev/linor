@@ -128,12 +128,25 @@ const NET: &[&str] = &[
     "demo.frames",
     "relay.start",
     "relay.stop",
+    "student.assign",
+    "student.logout",
+    "site.open",
+    "app.run",
+    "app.close",
+    "sound.mute",
+    "poll.start",
+    "poll.stop",
+    "input.start",
+    "input.stop",
+    "input.events",
 ];
 const LAN_ONLY: &[&str] = &[
     "template.put",
     "template.delete",
     "revocations.get",
     "revocations.put",
+    "files.push",
+    "files.collect",
 ];
 /// Between two computers of a room.
 const PEER_LAN_ONLY: &[&str] = &["hello", "demo.start", "demo.stop", "demo.frames"];
@@ -146,6 +159,7 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "room.put",
     "update.put",
     "lists.put",
+    "roster.put",
     "freeze.get",
     "freeze.set",
 ];

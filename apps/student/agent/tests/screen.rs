@@ -4,7 +4,6 @@
 mod common;
 
 use common::{claim, code, ok, Teacher, TestAgent};
-use linor_agent::pipes::{serve_helper, serve_ui};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::doc::Role;
 use linor_core::proto::{
@@ -46,31 +45,11 @@ async fn lesson() -> Room {
 
 impl Room {
     async fn helper(&self) -> DuplexStream {
-        let (mut ours, theirs) = tokio::io::duplex(1 << 20);
-        let app = self.agent.app.clone();
-        let rx = app.helper.attach();
-        tokio::spawn(async move {
-            if serve_helper(&app, theirs, rx).await.is_err() {
-                app.helper_gone();
-            }
-        });
-        let ready = HelperMsg::Ready {
-            session_id: 1,
-            user: "Student".into(),
-        };
-        write_json(&mut ours, &ready).await.unwrap();
-        assert!(matches!(next(&mut ours).await, HelperMsg::Lock { .. }));
-        ours
+        self.agent.helper().await
     }
 
     async fn ui(&self) -> DuplexStream {
-        let (mut ours, theirs) = tokio::io::duplex(1 << 20);
-        let app = self.agent.app.clone();
-        let rx = app.ui.attach();
-        tokio::spawn(async move { serve_ui(&app, theirs, rx).await.map_err(|_| ()) });
-        let ready = UiMsg::Ready { session_id: 1 };
-        write_json(&mut ours, &ready).await.unwrap();
-        ours
+        self.agent.ui().await
     }
 
     async fn thumbs(&self) -> RecvStream {

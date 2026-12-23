@@ -3,6 +3,7 @@
 
 use linor_agent::app::{App, Config};
 use linor_agent::net::{Building, NetEndpoints};
+use linor_agent::pipes::{serve_helper, serve_ui};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
@@ -14,19 +15,22 @@ use linor_core::crypto::{KeyPair, Pk};
 use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::freeze::{UwfCmd, UwfStatus};
-use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
+use linor_core::proto::{ErrCode, HelloArgs, HelloData, HelperMsg, PowerAction, UiMsg};
 use linor_core::time::{now_ms, FakeClock};
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
+use linor_net::frame::{read_json, write_json};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
 use linor_store::Db;
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::DuplexStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -209,6 +213,8 @@ pub struct TestAgent {
     pub addr: std::net::SocketAddr,
     pub discovery: std::net::SocketAddr,
     pub task: JoinHandle<()>,
+    /// Endpoints of the teachers: a connection ends with its endpoint.
+    endpoints: Mutex<Vec<Endpoint>>,
 }
 
 impl TestAgent {
@@ -310,6 +316,7 @@ impl TestAgent {
             platform,
             clock,
             net,
+            endpoints: Mutex::default(),
         }
     }
 
@@ -335,8 +342,10 @@ impl TestAgent {
             not_before_ms: not_after_ms - 60 * DAY,
             not_after_ms,
         };
+        let endpoint = bind_endpoint(&key.seed(), LOOPBACK).await.unwrap();
+        self.endpoints.lock().unwrap().push(endpoint.clone());
         Teacher {
-            endpoint: bind_endpoint(&key.seed(), LOOPBACK).await.unwrap(),
+            endpoint,
             permit: sign_doc(DocKind::Permit, &permit, org, None).unwrap(),
             key,
         }
@@ -422,6 +431,37 @@ impl TestAgent {
         ok(&self.admin(&t).await, "policy.put", json!({ "doc": doc })).await;
     }
 
+    /// A helper that has said that it is ready.
+    pub async fn helper(&self) -> DuplexStream {
+        let (mut ours, theirs) = tokio::io::duplex(1 << 20);
+        let app = self.app.clone();
+        let rx = app.helper.attach();
+        tokio::spawn(async move {
+            if serve_helper(&app, theirs, rx).await.is_err() {
+                app.helper_gone();
+            }
+        });
+        let ready = HelperMsg::Ready {
+            session_id: 1,
+            user: "Student".into(),
+        };
+        write_json(&mut ours, &ready).await.unwrap();
+        let first: HelperMsg = next(&mut ours).await;
+        assert!(matches!(first, HelperMsg::Lock { .. }));
+        ours
+    }
+
+    /// A student UI that has said that it is ready.
+    pub async fn ui(&self) -> DuplexStream {
+        let (mut ours, theirs) = tokio::io::duplex(1 << 20);
+        let app = self.app.clone();
+        let rx = app.ui.attach();
+        tokio::spawn(async move { serve_ui(&app, theirs, rx).await.map_err(|_| ()) });
+        let ready = UiMsg::Ready { session_id: 1 };
+        write_json(&mut ours, &ready).await.unwrap();
+        ours
+    }
+
     pub fn events(&self) -> Vec<(String, Value)> {
         self.app.db.flush().unwrap();
         let rows = self.app.db.events_after(0, 1000).unwrap();
@@ -460,6 +500,30 @@ pub async fn wait_for(what: &str, ready: impl Fn() -> bool) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("{what}");
+}
+
+/// The next message on a pipe.
+pub async fn next<T: DeserializeOwned>(pipe: &mut DuplexStream) -> T {
+    let message = tokio::time::timeout(Duration::from_secs(10), read_json(pipe));
+    message.await.unwrap().unwrap()
+}
+
+/// Passes over other messages of the UI until `pick` accepts one.
+pub async fn ui_until<T>(ui: &mut DuplexStream, pick: impl Fn(&UiMsg) -> Option<T>) -> T {
+    loop {
+        let message = next(ui).await;
+        if let Some(found) = pick(&message) {
+            return found;
+        }
+    }
+}
+
+/// Without a message for a moment.
+pub async fn quiet(pipe: &mut DuplexStream) {
+    let read = read_json::<_, Value>(pipe);
+    if let Ok(message) = tokio::time::timeout(Duration::from_millis(300), read).await {
+        panic!("unexpected {message:?}");
+    }
 }
 
 pub async fn code(rpc: &RpcClient, op: &str, args: Value) -> ErrCode {

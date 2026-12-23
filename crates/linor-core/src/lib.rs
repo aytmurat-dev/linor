@@ -19,5 +19,6 @@ pub mod proto;
 pub mod screen;
 pub mod state;
 pub mod time;
+pub mod tools;
 pub mod update;
 pub mod updaters;

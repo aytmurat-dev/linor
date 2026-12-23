@@ -5,6 +5,9 @@ use crate::crypto::Pk;
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
 use crate::policy::{Action, Effective, Layer, Rule};
+use crate::tools::{
+    HandEvent, InputEvent, InputMode, LoginStudent, Poll, PollAnswer, PollArgs, StudentInfo,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -472,6 +475,8 @@ pub enum AgentEvent {
     Blocked(BlockedEvent),
     Overlay(OverlayEvent),
     AccessRequest(AccessRequest),
+    Hand(HandEvent),
+    PollAnswer(PollAnswer),
 }
 
 /// A student asks the teacher to open a site.
@@ -759,6 +764,17 @@ pub enum HelperMsg {
     CapViewRefresh,
     #[serde(rename = "cap.view.stop")]
     CapViewStop,
+    /// `on`: the sound stays off until the opposite message.
+    #[serde(rename = "sound.mute")]
+    SoundMute { on: bool },
+    #[serde(rename = "app.close")]
+    AppClose { exe: String },
+    #[serde(rename = "input.mode")]
+    InputMode { mode: InputMode },
+    #[serde(rename = "input.ev")]
+    InputEv(InputEvent),
+    #[serde(rename = "clipboard.guard")]
+    ClipboardGuard { on: bool },
     #[serde(other)]
     Unknown,
 }
@@ -848,6 +864,73 @@ pub enum UiMsg {
     DemoStart { mode: DemoMode, w: u32, h: u32 },
     #[serde(rename = "demo.stop")]
     DemoStop,
+    #[serde(rename = "hand")]
+    Hand(HandEvent),
+    #[serde(rename = "login.show")]
+    LoginShow {
+        classes: Vec<String>,
+        students: Vec<LoginStudent>,
+    },
+    #[serde(rename = "login.try")]
+    LoginTry {
+        rid: Uuid,
+        student_id: Uuid,
+        pin: String,
+    },
+    #[serde(rename = "login.assign")]
+    LoginAssign { student_id: Uuid, name: String },
+    /// The answer to `login.assign`; `false` without a question: the student leaves.
+    #[serde(rename = "login.confirm")]
+    LoginConfirm { ok: bool },
+    /// Closes the login window and the question; `login.show` follows when it is still needed.
+    #[serde(rename = "login.state")]
+    LoginState { student: Option<StudentInfo> },
+    /// The answer to a message with `rid`; `msg` is the reason of a refusal.
+    #[serde(rename = "re")]
+    Re {
+        rid: Uuid,
+        ok: bool,
+        #[serde(default)]
+        msg: String,
+        #[serde(default)]
+        count: u32,
+        #[serde(default)]
+        skipped: u32,
+    },
+    #[serde(rename = "file.save")]
+    FileSave {
+        rid: Uuid,
+        folder: String,
+        name: String,
+        #[ts(type = "number")]
+        size: u64,
+        sha256: String,
+    },
+    /// A binary frame follows.
+    #[serde(rename = "file.chunk")]
+    FileChunk { rid: Uuid },
+    #[serde(rename = "file.end")]
+    FileEnd { rid: Uuid, commit: bool },
+    #[serde(rename = "file.collect")]
+    FileCollect { rid: Uuid, folder: String },
+    /// Binary frames with `size` bytes follow.
+    #[serde(rename = "file.data")]
+    FileData {
+        rid: Uuid,
+        rel_path: String,
+        #[ts(type = "number")]
+        size: u64,
+    },
+    #[serde(rename = "open")]
+    Open { url: String },
+    #[serde(rename = "run")]
+    Run { path: String, args: String },
+    #[serde(rename = "poll.show")]
+    PollShow(Poll),
+    #[serde(rename = "poll.stop")]
+    PollStop(PollArgs),
+    #[serde(rename = "poll.answer")]
+    PollAnswer(PollAnswer),
     #[serde(other)]
     Unknown,
 }
