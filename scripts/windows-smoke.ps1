@@ -439,7 +439,8 @@ Check 'a forbidden program is closed' {
     $note = Start-Process notepad.exe -PassThru
     $t = Wait-For { $note.HasExited } 6
     Write-Host "      $t s"
-    $null -ne $t -and (Call 'log.pull' '{"after_id":0,"limit":5000}') -match 'app_block'
+    # The agent writes the event after it has closed the program.
+    $null -ne $t -and $null -ne (Wait-For { (Call 'log.pull' '{"after_id":0,"limit":5000}') -match 'app_block' } 10)
 }
 Check 'a category list blocks its sites' {
     [IO.File]::WriteAllText("$work\list.txt", "wikipedia.org`n||poki.com^`n")
