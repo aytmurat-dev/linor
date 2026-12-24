@@ -115,8 +115,6 @@ pub fn last_class_key(room_id: Uuid) -> String {
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
 pub const M_UPDATE_BAD: &str = "update_rolled_back";
-/// Password of a deputy administrator (8.1.6).
-pub const M_ADMIN_PW: &str = "admin_pw";
 const M_SCHEMA: &str = "schema_version";
 /// Serial of the last roster of this application (F.9).
 pub const M_ROSTER_SERIAL: &str = "roster_serial";

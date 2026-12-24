@@ -7,7 +7,7 @@ use crate::engine::by_name;
 use crate::error::{AppError, Result};
 use crate::lesson::Targets;
 use crate::link::open;
-use linor_core::consts::{ALPN_ADMIN, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES};
+use linor_core::consts::{ALPN_SESSION, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
 use linor_core::proto::{ErrCode, UpdatePutArgs, UpdatePutData};
@@ -559,7 +559,7 @@ fn answer_error(e: RpcError) -> AppError {
 
 async fn send(app: &App, job: &Job) -> Result<()> {
     let addr = app.engine.address(&job.pk)?;
-    let (rpc, _) = open(app, &job.pk, addr, ALPN_ADMIN).await?;
+    let (rpc, _) = open(app, &job.pk, addr, ALPN_SESSION).await?;
     let result = upload(app, job, &rpc).await;
     rpc.close();
     result

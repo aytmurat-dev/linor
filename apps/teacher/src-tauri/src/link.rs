@@ -7,8 +7,9 @@ use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, taken_over, Claimed};
 use crate::way::{Action, Event, Path};
 use crate::{attendance, audio, demo, exam, journal, layer, quiz, rooms, screens, way};
-use linor_core::consts::ALPN_SESSION;
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
 use linor_core::crypto::Pk;
+use linor_core::doc::SignedDoc;
 use linor_core::proto::{
     AgentEvent, ErrCode, GuardNowData, HelloArgs, HelloData, LessonIdArgs, LessonRenewData,
     LessonState, StatusData,
@@ -48,6 +49,11 @@ pub async fn open(
     alpn: &[u8],
 ) -> Result<(RpcClient, HelloData)> {
     let addr = lan_addr(pk, addr).map_err(AppError::internal)?;
+    if alpn == ALPN_ADMIN {
+        let pass = app.admin.pass()?;
+        let endpoint = pass.endpoint().await?.clone();
+        return greet(app, (endpoint, addr), alpn, pass.permit.clone()).await;
+    }
     let endpoint = app.engine.endpoint()?.clone();
     open_at(app, (endpoint, addr), alpn).await
 }
@@ -55,13 +61,22 @@ pub async fn open(
 /// The same over any network.
 async fn open_at(
     app: &App,
-    (endpoint, addr): (Endpoint, EndpointAddr),
+    to: (Endpoint, EndpointAddr),
     alpn: &[u8],
 ) -> Result<(RpcClient, HelloData)> {
     let permit = app
         .db
         .my_permit()?
         .ok_or_else(|| AppError::new("not_configured"))?;
+    greet(app, to, alpn, permit).await
+}
+
+async fn greet(
+    app: &App,
+    (endpoint, addr): (Endpoint, EndpointAddr),
+    alpn: &[u8],
+    permit: SignedDoc,
+) -> Result<(RpcClient, HelloData)> {
     let rpc = RpcClient::connect(&endpoint, addr, alpn).await?;
     let args = HelloArgs {
         permit,
@@ -366,7 +381,7 @@ impl LinkTask {
         };
         let mut claimed = None;
         if let Some((id, _)) = lesson {
-            if let Claimed::Yes = claim(&rpc, id, false).await? {
+            if let Claimed::Yes = claim(&rpc, id, None).await? {
                 claimed = Some((id, Instant::now()));
             }
         }
@@ -600,7 +615,7 @@ impl LinkTask {
 
     async fn join(&self, rpc: &RpcClient, lesson: &Lesson) -> Result<()> {
         let id = lesson.lesson_id;
-        match claim(rpc, id, false).await? {
+        match claim(rpc, id, None).await? {
             Claimed::Busy(foreign) => {
                 // One computer alone cannot end the lesson of the others.
                 if self.is_over(id) {

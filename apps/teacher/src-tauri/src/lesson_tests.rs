@@ -1,5 +1,6 @@
 //! The lesson manager against real agent cores on loopback (1.9.18).
 
+use crate::admin::Pass;
 use crate::app::App;
 use crate::engine::{snapshot, PcInfo, RoomSnapshot, Seen, Timing};
 use crate::internet::{self, Relays};
@@ -332,6 +333,7 @@ impl Room {
             holder_pk: key.public(),
             holder_name: "Hamkasb".into(),
             roles: vec![Role::Teacher],
+            admin_pk: None,
             rooms: vec!["*".into()],
             not_before_ms: 0,
             not_after_ms: now_ms() + 86_400_000,
@@ -875,15 +877,26 @@ async fn an_administrator_takes_the_room() {
     boss.wait("busy", busy).await;
     let refused = lesson::start(&boss.app, id, None).await.unwrap_err();
     assert_eq!(refused.code, "busy");
+    let refused = lesson::force(&vali.app, id, None).await.unwrap_err();
+    assert_eq!(refused.code, "admin_locked");
     // The computers look at the permit, not only at the wish.
+    let mine = vali.app.db.my_permit().unwrap().unwrap();
+    let pass = Pass::new(vali.app.teacher.clone(), mine);
+    vali.app.admin.unlock(None, pass);
     let refused = lesson::force(&vali.app, id, None).await.unwrap_err();
     assert_eq!(
         (refused.code.as_str(), pc1.app.inner().locked),
         ("busy", true)
     );
 
+    let refused = lesson::force(&boss.app, id, None).await.unwrap_err();
+    assert_eq!(refused.code, "admin_locked");
+    org::set_password(&boss.app, "password2").unwrap();
     lesson::force(&boss.app, id, None).await.unwrap();
-    assert_eq!(boss.app.db.audit_actions(), ["lesson_force"]);
+    assert_eq!(
+        boss.app.db.audit_actions(),
+        ["admin_unlock", "lesson_force"]
+    );
     assert_eq!(taken_by(&karim).await, "Boss");
     assert!(!karim.app.engine.lesson_active());
     for pc in [&pc1, &pc2] {
@@ -917,6 +930,7 @@ async fn the_room_is_taken_while_the_teacher_is_away() {
         rpc.close();
     }
     karim.wait_pcs("away", |p| !p.connected).await;
+    org::set_password(&boss.app, "password2").unwrap();
     lesson::force(&boss.app, room.room_id, None).await.unwrap();
     karim.see(&pc);
     assert_eq!(taken_by(&karim).await, "Boss");

@@ -163,6 +163,7 @@
   "error.pair_names_too_long": "Tashkilot yoki xona nomi juda uzun, kod bilan ulab bo'lmaydi. Nomni qisqartiring yoki xona paketidan foydalaning.",
   "error.pair_port_busy": "Kod bilan ulash uchun kerakli port band (UDP 47802). Bu kompyuterda Linor Student ishlayotgan bo'lsa, xona paketidan foydalaning.",
   "error.permit_expired": "Ruxsatnomangiz muddati tugagan. Administratordan yangi ruxsatnoma oling.",
+  "error.permit_no_admin_key": "Bu so'rov fayli eski dasturda yaratilgan. O'qituvchi dasturini yangilab, yangi so'rov yuborsin.",
   "error.permit_no_rooms": "Ruxsatnomada ko'rsatilgan xonalar endi yo'q.",
   "error.permit_not_mine": "Bu ruxsatnoma boshqa ilovaga berilgan. Administratorga shu ilovada saqlangan faylni bering.",
   "error.permit_other_org": "Bu ruxsatnoma boshqa tashkilotniki.",

@@ -5,7 +5,7 @@ use crate::commands::{blocking, check_caller, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::update::{receive, TempFile};
 use anyhow::{Context, Result};
-use linor_core::consts::{LISTS_DIR, LIST_EXTENSION, LIST_MAX_BYTES, STATE_DIR};
+use linor_core::consts::{ALPN_ADMIN, LISTS_DIR, LIST_EXTENSION, LIST_MAX_BYTES, STATE_DIR};
 use linor_core::lists::CategoryList;
 use linor_core::policy::valid_category;
 use linor_core::proto::{ErrCode, ListPutArgs};
@@ -32,6 +32,13 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
     // The name becomes the name of a file.
     if !valid_category(&args.name) {
         return Err(CmdError::new(ErrCode::BadRequest, "name"));
+    }
+    // The content has no signature of its own, so the signed policy has to name it.
+    let named = |hash: &String| hash.eq_ignore_ascii_case(&args.sha256);
+    let policy = app.guard.policy();
+    let known = policy.is_some_and(|p| p.base.lists.get(&args.name).is_some_and(named));
+    if ctx.alpn != ALPN_ADMIN && !known {
+        return Err(CmdError::new(ErrCode::Forbidden, "not in the policy"));
     }
     if args.size > LIST_MAX_BYTES {
         return Err(CmdError::new(ErrCode::TooLarge, "list"));

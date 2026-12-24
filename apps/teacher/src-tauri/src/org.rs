@@ -1,12 +1,14 @@
 //! Organization: creation, backup, restoration (1.8.4–1.8.8).
 
+use crate::admin::Pass;
 use crate::app::App;
 use crate::backup::{self, More};
-use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_ADMIN_PW, M_ORG_NAME, M_ORG_PK};
+use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
-use crate::keys::{OrgKeyFile, PasswordHash};
+use crate::keys::{load_key, OrgKeyFile};
+use crate::revocations;
 use crate::templates;
-use linor_core::consts::ORG_KEY_FILE;
+use linor_core::consts::{ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::state::{atomic_write, read_json_opt};
@@ -14,11 +16,12 @@ use linor_core::time::now_ms;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
-use std::time::Instant;
 use uuid::Uuid;
 
 const PERMIT_BEFORE_MS: i64 = 86_400_000;
 const PERMIT_AFTER_MS: i64 = 315_360_000_000;
+/// Far longer than the section stays open: the clock of a computer may be wrong.
+const PASS_MS: i64 = 7 * 86_400_000;
 const MIN_PASSWORD: usize = 8;
 const MAX_ORG_NAME: usize = 80;
 const MAX_MY_NAME: usize = 60;
@@ -81,19 +84,39 @@ struct BackupAgent {
     seat: Option<(i64, i64)>,
 }
 
+/// Permit for the daily work. The role `admin` needs the password, see [`owner_pass`].
 fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc, SignedDoc)> {
     let now = now_ms();
     let permit = PermitDoc {
         serial: Uuid::new_v4(),
         holder_pk: holder,
         holder_name: holder_name.to_owned(),
-        roles: vec![Role::Teacher, Role::Admin],
+        roles: vec![Role::Teacher],
+        admin_pk: None,
         rooms: vec!["*".into()],
         not_before_ms: now - PERMIT_BEFORE_MS,
         not_after_ms: now + PERMIT_AFTER_MS,
     };
     let doc = sign_doc(DocKind::Permit, &permit, org, None)?;
     Ok((permit, doc))
+}
+
+/// Rights of the owner for one opening of the section: a new key that stays in the memory.
+fn owner_pass(org: &KeyPair, name: &str) -> Result<Pass> {
+    let key = KeyPair::generate()?;
+    let now = now_ms();
+    let permit = PermitDoc {
+        serial: Uuid::new_v4(),
+        holder_pk: key.public(),
+        holder_name: name.to_owned(),
+        roles: vec![Role::Admin],
+        admin_pk: None,
+        rooms: vec!["*".into()],
+        not_before_ms: now - PERMIT_BEFORE_MS,
+        not_after_ms: now + PASS_MS,
+    };
+    let doc = sign_doc(DocKind::Permit, &permit, org, None)?;
+    Ok(Pass::new(key, doc))
 }
 
 pub fn check_new(app: &App) -> Result<()> {
@@ -152,7 +175,8 @@ pub fn create(app: &App, org_name: &str, teacher: &str, password: &str) -> Resul
         extra: Extra::default(),
     })?;
     app.db.mark_changed()?;
-    app.admin.unlock(Some(org));
+    let pass = owner_pass(&org, &teacher)?;
+    app.admin.unlock(Some(org), pass);
     Ok(())
 }
 
@@ -249,7 +273,8 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
     })?;
     // The file just read is a complete backup.
     app.db.mark_backup()?;
-    app.admin.unlock(Some(org));
+    let pass = owner_pass(&org, &teacher)?;
+    app.admin.unlock(Some(org), pass);
     Ok(former)
 }
 
@@ -259,7 +284,7 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
 pub enum Access {
     /// Has the organization key.
     Owner,
-    /// The permit has the role `admin` (8.1.6).
+    /// The permit names an administration key of this application (8.1.6).
     Deputy,
     None,
 }
@@ -268,52 +293,95 @@ pub fn access(app: &App) -> Result<Access> {
     if app.dir.join(ORG_KEY_FILE).exists() {
         return Ok(Access::Owner);
     }
-    let permit = app.db.my_permit()?;
-    let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
-    Ok(match permit {
-        Some(permit) if permit.roles.contains(&Role::Admin) => Access::Deputy,
-        _ => Access::None,
+    Ok(match admin_pk(app)? {
+        Some(_) => Access::Deputy,
+        None => Access::None,
     })
 }
 
+/// Key that the permit of this application makes an administrator.
+fn admin_pk(app: &App) -> Result<Option<Pk>> {
+    let permit = app.db.my_permit()?;
+    let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
+    Ok(permit.and_then(|p| p.admin_pk))
+}
+
+/// The administration key of a deputy that waits for its first password.
+pub fn new_admin_key(app: &App) -> Result<Option<KeyPair>> {
+    let seed = app.dir.join(ADMIN_SEED_FILE);
+    if app.dir.join(ADMIN_KEY_FILE).exists() || !seed.exists() {
+        return Ok(None);
+    }
+    let key = load_key(&seed)?;
+    // Another key would only get refusals from the computers.
+    Ok((Some(key.public()) == admin_pk(app)?).then_some(key))
+}
+
+fn deputy_pass(app: &App, key: KeyPair) -> Result<Pass> {
+    let permit = app.db.my_permit()?;
+    let permit = permit.ok_or_else(|| AppError::new("not_configured"))?;
+    Ok(Pass::new(key, permit))
+}
+
 pub fn unlock(app: &App, password: &str) -> Result<()> {
-    let org = match access(app)? {
-        Access::Owner => Some(app.admin.open(&read_key_file(app)?, password)?),
+    match access(app)? {
+        Access::Owner => {
+            let org = app.admin.open(&read_key_file(app)?, password)?;
+            let name = app.db.meta(M_MY_NAME)?.unwrap_or_default();
+            let pass = owner_pass(&org, &name)?;
+            app.admin.unlock(Some(org), pass);
+            let permit = app.db.my_permit()?;
+            let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
+            if permit.is_some_and(|p| p.roles.contains(&Role::Admin)) {
+                // Versions up to 0.9.1 kept a permit that opened everything without the password.
+                revocations::renew_mine(app)?;
+            }
+        }
         Access::Deputy => {
-            let saved = app.db.meta(M_ADMIN_PW)?;
-            let saved = saved.ok_or_else(|| AppError::new("no_password"))?;
-            let saved: PasswordHash = serde_json::from_str(&saved)?;
-            app.admin
-                .attempt(Instant::now(), || saved.check(password))?;
-            None
+            let file: Option<OrgKeyFile> = read_json_opt(&app.dir.join(ADMIN_KEY_FILE))?;
+            let Some(file) = file else {
+                let new = new_admin_key(app)?.is_some();
+                let code = if new { "no_password" } else { "bad_key_file" };
+                return Err(AppError::new(code));
+            };
+            let key = app.admin.open(&file, password)?;
+            if Some(key.public()) != admin_pk(app)? {
+                return Err(AppError::new("bad_key_file"));
+            }
+            app.admin.unlock(None, deputy_pass(app, key)?);
         }
         Access::None => return Err(AppError::new("forbidden")),
-    };
-    app.admin.unlock(org);
+    }
     app.db.audit("admin_unlock", None, None)
 }
 
 /// The first password of a deputy administrator; opens the section.
 pub fn set_password(app: &App, password: &str) -> Result<()> {
-    if access(app)? != Access::Deputy || app.db.meta(M_ADMIN_PW)?.is_some() {
+    if access(app)? != Access::Deputy {
         return Err(AppError::new("bad_request"));
     }
+    let key = new_admin_key(app)?.ok_or_else(|| AppError::new("bad_request"))?;
     strong(password)?;
-    let hash = serde_json::to_string(&PasswordHash::new(password)?)?;
-    app.db.set_meta(M_ADMIN_PW, &hash)?;
-    app.admin.unlock(None);
+    let file = serde_json::to_vec_pretty(&OrgKeyFile::encrypt(&key, password)?)?;
+    atomic_write(&app.dir.join(ADMIN_KEY_FILE), &file)?;
+    std::fs::remove_file(app.dir.join(ADMIN_SEED_FILE)).map_err(AppError::internal)?;
+    app.admin.unlock(None, deputy_pass(app, key)?);
     app.db.audit("admin_unlock", None, None)
 }
 
-/// Signs as an administrator: with the organization key, or else with the own key and
-/// permit (D.3).
+/// Signs as an administrator: with the organization key, or else with the administration key
+/// of a deputy and its permit (D.3).
 pub fn admin_sign<T: Serialize>(app: &App, kind: DocKind, payload: &T) -> Result<SignedDoc> {
     match app.admin.key() {
         Ok(org) => Ok(sign_doc(kind, payload, &org, None)?),
         Err(e) if e.code == "org_key_needed" => {
-            let permit = app.db.my_permit()?;
-            let permit = permit.ok_or_else(|| AppError::new("not_configured"))?;
-            Ok(sign_doc(kind, payload, &app.teacher, Some(permit))?)
+            let pass = app.admin.pass()?;
+            Ok(sign_doc(
+                kind,
+                payload,
+                &pass.key,
+                Some(pass.permit.clone()),
+            )?)
         }
         Err(e) => Err(e),
     }
@@ -351,7 +419,7 @@ mod tests {
         let me = app.teacher.public();
         let doc = verify_permit(&permit, &org_pk, &me, Uuid::new_v4(), now_ms(), &[]).unwrap();
         assert_eq!(doc.holder_name, "Ustoz");
-        assert_eq!(doc.roles, [Role::Teacher, Role::Admin]);
+        assert_eq!(doc.roles, [Role::Teacher]);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Permits of other teachers and deputy administrators (8.1).
 
+use crate::admin::Pass;
 use crate::app::App;
-use crate::db::{ACTIVE, PENDING, REMOVED};
+use crate::db::{NewPermit, ACTIVE, PENDING, REMOVED};
 use crate::discovery::{check_membership, on_here};
 use crate::error::Result;
 use crate::lesson_tests::{Pc, Room};
@@ -9,8 +10,9 @@ use crate::permits::{self, Candidate, IssueArgs, PermitState};
 use crate::policy::{self, accept_elsewhere, publish, published};
 use crate::testing::TempDir;
 use crate::{agents, lesson, org, rooms};
+use linor_core::consts::{ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE};
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, SignedDoc};
 use linor_core::permit::SignerCheck;
 use linor_core::policy::base::PolicySettings;
 use linor_core::proto::{AgentState, Here, Kept};
@@ -29,6 +31,7 @@ fn new_app(dir: &TempDir) -> App {
 fn args(candidate: &Candidate, rooms: Option<Vec<Uuid>>, admin: bool) -> IssueArgs {
     IssueArgs {
         teacher_pk: candidate.teacher_pk.clone(),
+        admin_pk: candidate.admin_pk.clone(),
         name: candidate.name.clone(),
         rooms,
         admin,
@@ -204,10 +207,64 @@ fn password_of_a_deputy() {
     app.admin.lock();
     assert_eq!(code(org::unlock(&app, "password3")), "wrong_password");
     org::unlock(&app, "password2").unwrap();
+    // Without the encrypted key there is no way back in, also not with a new password (V09S-02).
+    app.admin.lock();
+    let key = app.dir.join(ADMIN_KEY_FILE);
+    let kept = std::fs::read(&key).unwrap();
+    std::fs::remove_file(&key).unwrap();
+    assert_eq!(code(org::unlock(&app, "password2")), "bad_key_file");
+    assert_eq!(code(org::set_password(&app, "password3")), "bad_request");
+    crate::keys::load_key(&app.dir.join(ADMIN_SEED_FILE)).unwrap();
+    assert_eq!(code(org::set_password(&app, "password3")), "bad_request");
+    std::fs::write(&key, kept).unwrap();
+    org::unlock(&app, "password2").unwrap();
     // The sheets of the organization stay closed.
     let refused = rooms::create(&app, "X").unwrap_err();
     assert_eq!(refused.code, "org_key_needed");
     assert_eq!(permits::list(&app).unwrap_err().code, "org_key_needed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_section_gives_no_rights() {
+    let room = Room::new().await;
+    let pc = room.add("PC-01").await;
+    let app = &room.app;
+    app.admin.lock();
+    let refused = agents::rename(app, &pc.pk, "PC-07").await.unwrap_err();
+    assert_eq!(refused.code, "admin_locked");
+    // The file of the organization key is out of the way.
+    let key = app.dir.join(ORG_KEY_FILE);
+    std::fs::rename(&key, app.dir.join("x")).unwrap();
+    assert_eq!(org::access(app).unwrap(), org::Access::None);
+    assert!(org::set_password(app, "password2").is_err());
+    // The computers do not take the daily permit for one of an administrator either.
+    let mine = app.db.my_permit().unwrap().unwrap();
+    app.admin.unlock(None, Pass::new(app.teacher.clone(), mine));
+    let refused = agents::rename(app, &pc.pk, "PC-07").await.unwrap_err();
+    assert_eq!(refused.code, "forbidden");
+}
+
+#[test]
+fn an_old_permit_without_a_password_is_replaced() {
+    let dir = TempDir::new();
+    let app = new_app(&dir);
+    org::create(&app, "O", "Ega", "password1").unwrap();
+    let mut old: PermitDoc = app.db.my_permit().unwrap().unwrap().payload().unwrap();
+    old.serial = Uuid::new_v4();
+    old.roles = vec![Role::Teacher, Role::Admin];
+    let doc = sign_doc(DocKind::Permit, &old, &app.admin.key().unwrap(), None).unwrap();
+    let new = NewPermit {
+        permit: (&old, &doc),
+        templates: &[],
+        rooms: &[],
+        agents: &[],
+    };
+    app.db.replace_my_permit(&new).unwrap();
+    app.admin.lock();
+    org::unlock(&app, "password1").unwrap();
+    let mine: PermitDoc = app.db.my_permit().unwrap().unwrap().payload().unwrap();
+    assert_eq!(mine.roles, [Role::Teacher]);
+    assert!(crate::revocations::is_revoked(&app, old.serial).unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

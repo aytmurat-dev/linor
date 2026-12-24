@@ -25,6 +25,7 @@ pub enum DocKind {
     Grant,
     UpdateManifest,
     Revocations,
+    Takeover,
 }
 
 impl DocKind {
@@ -39,6 +40,7 @@ impl DocKind {
             Self::Grant => "grant",
             Self::UpdateManifest => "update_manifest",
             Self::Revocations => "revocations",
+            Self::Takeover => "takeover",
         }
     }
 }
@@ -155,12 +157,28 @@ pub struct PermitDoc {
     pub holder_pk: Pk,
     pub holder_name: String,
     pub roles: Vec<Role>,
+    /// Key of a deputy administrator: only it has the role `admin`, and the application keeps
+    /// it encrypted with a password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub admin_pk: Option<Pk>,
     /// Room ids, or `["*"]` for every room.
     pub rooms: Vec<String>,
     #[ts(type = "number")]
     pub not_before_ms: i64,
     #[ts(type = "number")]
     pub not_after_ms: i64,
+}
+
+/// An administrator lets a teacher take the lesson of another one (8.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct TakeoverDoc {
+    /// The new lesson.
+    #[ts(type = "string")]
+    pub lesson_id: Uuid,
+    pub teacher_pk: Pk,
+    #[ts(type = "number")]
+    pub issued_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

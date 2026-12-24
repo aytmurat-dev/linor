@@ -42,6 +42,7 @@ function IssueModal({ teacher, onIssue, onClose }: {
         if (start === null || end === null) return;
         onIssue({
           teacher_pk: teacher.teacher_pk,
+          admin_pk: teacher.admin_pk,
           name: teacher.name,
           rooms: all ? null : chosen,
           admin: role === "admin",

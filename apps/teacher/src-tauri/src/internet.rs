@@ -1,22 +1,20 @@
 //! The way over the internet (6.2): the own endpoint, the relay of the rooms and the delivery
 //! of the changed room documents.
 
-use crate::agents::admin_ask;
+use crate::agents::carry;
 use crate::app::App;
 use crate::db::{ACTIVE, M_RELAY_URL};
 use crate::error::{AppError, Result};
 use crate::refusals::Refusals;
 use crate::screens::lock;
 use futures_util::StreamExt;
-use linor_core::consts::{DEFAULT_RELAY_URL, RPC_TIMEOUT_MS};
+use linor_core::consts::DEFAULT_RELAY_URL;
 use linor_core::crypto::{sha256_hex, KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind};
 use linor_core::net::valid_relay_url;
-use linor_core::proto::DocArgs;
 use linor_net::endpoint::{build_net_endpoint, net_addr, watch_relay, EndpointError};
 use linor_net::iroh::{Endpoint, EndpointAddr};
 use serde::Serialize;
-use serde_json::Value;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -329,10 +327,8 @@ pub async fn sync(app: &App) -> Result<()> {
     futures_util::stream::iter(waiting)
         .for_each_concurrent(PARALLEL, |(agent, doc, hash)| async move {
             let pk = &agent.agent_pk;
-            let wait = Duration::from_millis(RPC_TIMEOUT_MS);
-            let sent = admin_ask::<Value>(app, pk, "room.put", &DocArgs { doc }, wait).await;
-            let stored = match sent {
-                Ok(_) => app.db.room_sent(pk, &hash),
+            let stored = match carry(app, pk, "room.put", doc).await {
+                Ok(()) => app.db.room_sent(pk, &hash),
                 Err(e) => {
                     if !e.is_network() {
                         // An older version does not know the command. It is asked again after

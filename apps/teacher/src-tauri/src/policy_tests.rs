@@ -30,6 +30,7 @@ fn signed_by_deputy(room: &Room, role: Role, serial: u64) -> SignedDoc {
         holder_pk: key.public(),
         holder_name: "Yordamchi".into(),
         roles: vec![role],
+        admin_pk: None,
         rooms: vec!["*".into()],
         not_before_ms: 0,
         not_after_ms: now_ms() + 86_400_000,
@@ -40,6 +41,7 @@ fn signed_by_deputy(room: &Room, role: Role, serial: u64) -> SignedDoc {
         serial,
         room_id: room.room_id,
         issued_ms: now_ms(),
+        lists: Default::default(),
         settings: settings("deputy.uz"),
     };
     sign_doc(DocKind::PolicyBase, &policy, &key, Some(permit)).unwrap()
@@ -173,10 +175,10 @@ async fn queue_sends_when_a_computer_comes_back() {
     room.see(&pc);
     assert_eq!(shown(&room), (PcPolicy::Queued, None));
     // The administration section may be closed.
-    let org = room.app.admin.key().unwrap();
     room.app.admin.lock();
     send_waiting(&room.app).await.unwrap();
-    room.app.admin.unlock(Some(org));
+    crate::org::unlock(&room.app, "password1").unwrap();
+    room.see(&pc);
     assert_eq!(base_serial(&room, &pc), 1);
     assert_eq!(shown(&room), (PcPolicy::Current, None));
 

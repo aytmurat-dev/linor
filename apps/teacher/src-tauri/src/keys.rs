@@ -97,50 +97,14 @@ impl OrgKeyFile {
     }
 }
 
-/// `meta.admin_pw`: the password of a deputy administrator, who has no key to encrypt.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct PasswordHash {
-    kdf: Kdf,
-    hash: String,
-}
-
-impl PasswordHash {
-    pub fn new(password: &str) -> Result<Self> {
-        let salt = random_bytes::<SALT_LEN>()?;
-        let kdf = Kdf {
-            alg: KDF.into(),
-            m_kib: PASSWORD_M_KIB,
-            t: PASSWORD_T,
-            p: PASSWORD_P,
-            salt: hex::encode(salt),
-        };
-        let hash = kdf.derive(password)?;
-        Ok(Self {
-            kdf,
-            hash: hex::encode(hash),
-        })
-    }
-
-    pub fn check(&self, password: &str) -> Result<()> {
-        let hash = hex::encode(self.kdf.derive(password)?);
-        // Every byte is compared, so the time does not tell where they differ.
-        let same = hash
-            .bytes()
-            .zip(self.hash.bytes())
-            .fold(0, |acc, (a, b)| acc | (a ^ b))
-            == 0;
-        if same && hash.len() == self.hash.len() {
-            Ok(())
-        } else {
-            Err(AppError::new("wrong_password"))
-        }
-    }
-}
-
 /// Reads the key of this application, or creates it at the first start.
 pub fn load_teacher_key(dir: &Path) -> Result<KeyPair> {
-    let path = dir.join(TEACHER_KEY_FILE);
-    match std::fs::read(&path) {
+    load_key(&dir.join(TEACHER_KEY_FILE))
+}
+
+/// Reads a key that only this Windows user can open, or creates it.
+pub fn load_key(path: &Path) -> Result<KeyPair> {
+    match std::fs::read(path) {
         Ok(bytes) => {
             let seed = unprotect(&bytes)?;
             let seed = <&[u8; 32]>::try_from(seed.as_slice()).map_err(AppError::internal)?;
@@ -148,7 +112,7 @@ pub fn load_teacher_key(dir: &Path) -> Result<KeyPair> {
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let key = KeyPair::generate()?;
-            atomic_write(&path, &protect(&key.seed())?)?;
+            atomic_write(path, &protect(&key.seed())?)?;
             Ok(key)
         }
         Err(e) => Err(AppError::internal(e)),

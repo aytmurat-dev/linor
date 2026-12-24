@@ -35,7 +35,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation((name) => {
     if (name === "permit_list") return Promise.resolve(permits);
     if (name === "permit_candidate")
-      return Promise.resolve({ teacher_pk: "ff", name: "Lola", code: "ffeeddcc" });
+      return Promise.resolve({ teacher_pk: "ff", admin_pk: "aa", name: "Lola", code: "ffeeddcc" });
     if (name === "revocations_waiting") return Promise.resolve(waiting);
     return Promise.resolve(undefined);
   });
@@ -74,7 +74,7 @@ test("a permit for a new teacher", async () => {
   const call = vi.mocked(invoke).mock.calls.find(([name]) => name === "permit_issue");
   const { args, path } = call![1] as { args: IssueArgs; path: string };
   expect(path).toBe("C:\\a.lnrpermit");
-  expect(args).toMatchObject({ teacher_pk: "ff", name: "Lola", rooms: ["r2"], admin: false });
+  expect(args).toMatchObject({ teacher_pk: "ff", admin_pk: "aa", name: "Lola", rooms: ["r2"], admin: false });
   expect(args.not_before_ms).toBe(dayStart(day));
   expect(args.not_after_ms).toBeGreaterThan(Date.now() + 364 * 86_400_000);
 });

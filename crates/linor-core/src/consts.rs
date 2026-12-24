@@ -87,6 +87,10 @@ pub const TEACHER_DIR: &str = r"Linor\Teacher";
 pub const TEACHER_DB_FILE: &str = "teacher.sqlite";
 pub const TEACHER_KEY_FILE: &str = "teacher_key.bin";
 pub const ORG_KEY_FILE: &str = "org_key.json";
+/// Key of a deputy administrator, encrypted with the password; before the first password it is
+/// in the other file, like the key of the teacher.
+pub const ADMIN_KEY_FILE: &str = "admin_key.json";
+pub const ADMIN_SEED_FILE: &str = "admin_seed.bin";
 
 // B.3 registry
 pub const REG_KEY: &str = r"SOFTWARE\Linor\Student";

@@ -26,6 +26,7 @@ fn permit(not_after_ms: i64) -> PermitDoc {
         holder_pk: KeyPair::generate().unwrap().public(),
         holder_name: "Karim".into(),
         roles: vec![Role::Teacher],
+        admin_pk: None,
         rooms: vec!["*".into()],
         not_before_ms: 0,
         not_after_ms,

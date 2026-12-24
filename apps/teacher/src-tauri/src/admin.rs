@@ -1,14 +1,53 @@
-//! Administration lock: keeps the organization key while the section is open (1.8.9).
+//! Administration lock: keeps the rights of an administrator while the section is open (1.8.9).
 
 use crate::error::{AppError, Result};
 use crate::keys::OrgKeyFile;
 use linor_core::crypto::KeyPair;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use linor_core::doc::SignedDoc;
+use linor_net::endpoint::build_lan_endpoint;
+use linor_net::iroh::Endpoint;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use tokio::sync::OnceCell;
 
 const MAX_FAILURES: u32 = 5;
 const WAIT: Duration = Duration::from_secs(60);
 const IDLE: Duration = Duration::from_secs(5 * 60);
+
+/// Proves the role `admin` to the computers. The key of the application does not have it, so
+/// nobody is an administrator without the password (V09S-02).
+pub struct Pass {
+    pub key: KeyPair,
+    pub permit: SignedDoc,
+    /// The computers know a caller by the key of the endpoint.
+    net: OnceCell<Endpoint>,
+}
+
+impl Pass {
+    pub fn new(key: KeyPair, permit: SignedDoc) -> Self {
+        Self {
+            key,
+            permit,
+            net: OnceCell::new(),
+        }
+    }
+
+    /// Whoever uses the endpoint also keeps the pass: it closes with it.
+    pub async fn endpoint(&self) -> Result<&Endpoint> {
+        let bind = || async { build_lan_endpoint(&self.key.seed(), 0).await };
+        let bound = self.net.get_or_try_init(bind).await;
+        bound.map_err(AppError::internal)
+    }
+}
+
+impl Drop for Pass {
+    fn drop(&mut self) {
+        let net = self.net.take();
+        if let (Some(net), Ok(runtime)) = (net, tokio::runtime::Handle::try_current()) {
+            runtime.spawn(async move { net.close().await });
+        }
+    }
+}
 
 #[derive(Default)]
 struct Inner {
@@ -16,6 +55,7 @@ struct Inner {
     used: Option<Instant>,
     /// Not known to a deputy administrator. The key wipes its seed when it is dropped.
     org: Option<KeyPair>,
+    pass: Option<Arc<Pass>>,
     failures: u32,
     wait_until: Option<Instant>,
 }
@@ -67,16 +107,26 @@ impl Admin {
         result
     }
 
-    /// `None`: a deputy administrator, who signs with the own key and permit (8.1.6).
-    pub fn unlock(&self, org: Option<KeyPair>) {
+    /// `org`: `None` for a deputy administrator (8.1.6).
+    pub fn unlock(&self, org: Option<KeyPair>, pass: Pass) {
         let mut inner = self.inner();
         inner.org = org;
+        inner.pass = Some(Arc::new(pass));
         inner.used = Some(Instant::now());
+    }
+
+    #[cfg(test)]
+    pub fn unlock_for_test(&self) {
+        use linor_core::doc::{sign_doc, DocKind};
+        let key = KeyPair::generate().unwrap();
+        let doc = sign_doc(DocKind::Permit, &0, &key, None).unwrap();
+        self.unlock(Some(key.clone()), Pass::new(key, doc));
     }
 
     pub fn lock(&self) {
         let mut inner = self.inner();
         inner.org = None;
+        inner.pass = None;
         inner.used = None;
     }
 
@@ -102,6 +152,12 @@ impl Admin {
         org.ok_or_else(|| AppError::new("org_key_needed"))
     }
 
+    /// For connections and signatures of an administrator. Does not count as a use.
+    pub fn pass(&self) -> Result<Arc<Pass>> {
+        let pass = self.inner().pass.clone();
+        pass.ok_or_else(|| AppError::new("admin_locked"))
+    }
+
     /// Like [`Admin::touch`] for pages that only look: does not count as a use.
     pub fn check(&self) -> Result<()> {
         if self.is_unlocked() {
@@ -119,6 +175,7 @@ impl Admin {
             .is_some_and(|used| now.duration_since(used) >= IDLE);
         if idle {
             inner.org = None;
+            inner.pass = None;
             inner.used = None;
         }
         idle
@@ -128,6 +185,7 @@ impl Admin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use linor_core::doc::{sign_doc, DocKind};
 
     #[test]
     fn five_failures_force_a_wait() {
@@ -151,13 +209,19 @@ mod tests {
     fn idle_lock() {
         let admin = Admin::default();
         assert_eq!(admin.key().unwrap_err().code, "admin_locked");
-        admin.unlock(None);
+        let pass = || {
+            let key = KeyPair::generate().unwrap();
+            let doc = sign_doc(DocKind::Permit, &0, &key, None).unwrap();
+            Pass::new(key, doc)
+        };
+        admin.unlock(None, pass());
         admin.touch().unwrap();
         assert_eq!(admin.key().unwrap_err().code, "org_key_needed");
-        admin.unlock(Some(KeyPair::generate().unwrap()));
+        admin.unlock_for_test();
         admin.key().unwrap();
+        admin.pass().unwrap();
         assert!(!admin.lock_if_idle(Instant::now()));
         assert!(admin.lock_if_idle(Instant::now() + IDLE));
-        assert!(!admin.is_unlocked());
+        assert!(!admin.is_unlocked() && admin.pass().is_err());
     }
 }

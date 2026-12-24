@@ -66,6 +66,12 @@ const fn revocations(op: &'static str) -> Op {
     }
 }
 
+/// Checked by their own signatures: the application of a teacher brings them also while the
+/// administration section is closed.
+const fn delivery(op: &'static str) -> Op {
+    lan(session(op, false, AgentState::Active))
+}
+
 pub static OPS: &[Op] = &[
     Op {
         role: None,
@@ -115,6 +121,12 @@ pub static OPS: &[Op] = &[
     peer("demo.frames"),
     revocations("revocations.get"),
     revocations("revocations.put"),
+    delivery("policy.put"),
+    delivery("policy.get"),
+    delivery("room.put"),
+    delivery("roster.put"),
+    delivery("lists.put"),
+    delivery("update.put"),
     admin("hello", AgentState::Pending),
     admin("membership.put", AgentState::Pending),
     admin("agent.rename", AgentState::Active),

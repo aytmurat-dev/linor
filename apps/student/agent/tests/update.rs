@@ -1,7 +1,7 @@
 //! Receiving an update and changing the version (3.2).
 mod common;
 
-use common::{claim, code, ok, wait_for, TestAgent};
+use common::{claim, ok, wait_for, TestAgent};
 use linor_agent::app::VERSION;
 use linor_agent::state::state_file;
 use linor_agent::update::{clean, report_version};
@@ -141,7 +141,7 @@ async fn a_lesson_delays_the_change() {
 #[tokio::test]
 async fn refused_before_the_upload() {
     let a = TestAgent::start(true, LONG).await;
-    let t = a.teacher("Admin", &[Admin]).await;
+    let t = a.teacher("Admin", &[Admin, Teacher]).await;
     let rpc = a.admin(&t).await;
     let refused = |code, msg: &str| Err((code, msg.to_owned()));
 
@@ -169,12 +169,10 @@ async fn refused_before_the_upload() {
         refused(ErrCode::Conflict, "rolled_back")
     );
 
-    // The command belongs to the other protocol.
+    // The signature of the package matters, not the role of the one who brings it.
     let session = a.session(&t).await;
-    assert_eq!(
-        code(&session, "update.put", json!({})).await,
-        ErrCode::Unsupported
-    );
+    let refusal = refused(ErrCode::Conflict, "rolled_back");
+    assert_eq!(put(&session, &p).await, refusal);
     assert!(names(&a.dir.join(UPDATES_DIR)).is_empty() && !restarts(&a));
 }
 

@@ -17,6 +17,9 @@ pub struct BasePolicy {
     pub room_id: Uuid,
     #[ts(type = "number")]
     pub issued_ms: i64,
+    /// SHA-256 of the category lists by name: any teacher may carry these files.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lists: BTreeMap<String, String>,
     #[serde(flatten)]
     pub settings: PolicySettings,
 }

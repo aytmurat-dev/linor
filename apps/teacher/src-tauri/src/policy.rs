@@ -12,7 +12,7 @@ use crate::org::admin_sign;
 use crate::revocations;
 use crate::screens::lock;
 use linor_core::consts::{
-    ALPN_ADMIN, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
+    ALPN_SESSION, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
     POLICY_MAX_RULES, RPC_TIMEOUT_MS, SERIAL_MAX,
 };
 use linor_core::crypto::Pk;
@@ -201,6 +201,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
         serial: own.max(foreign) + 1,
         room_id,
         issued_ms: now_ms(),
+        lists: app.lists.used(&row.draft),
         settings: row.draft,
     };
     if policy.serial > SERIAL_MAX {
@@ -335,7 +336,7 @@ async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
 /// `None` when the computer accepted `doc`; otherwise the newer document that it keeps.
 async fn exchange(app: &App, pk: &Pk, doc: &SignedDoc) -> Result<Option<SignedDoc>> {
     let addr = app.engine.address(pk)?;
-    let (rpc, _) = open(app, pk, addr, ALPN_ADMIN).await?;
+    let (rpc, _) = open(app, pk, addr, ALPN_SESSION).await?;
     let result = put(&rpc, doc).await;
     rpc.close();
     result
@@ -537,7 +538,9 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
     let revoked = foreign.as_ref().map(|f| signer_revoked(app, f));
     Ok(PolicyStatus {
         published_serial: serial,
-        unpublished: current.is_none_or(|p| p.settings != row.draft),
+        // Also when a list was imported again: only the signed one goes to the computers.
+        unpublished: current
+            .is_none_or(|p| p.settings != row.draft || p.lists != app.lists.used(&row.draft)),
         foreign_revoked: revoked.transpose()?.unwrap_or(false),
         foreign: foreign.map(|f| f.name),
         serial_jump: pcs.iter().any(|p| p.error.as_deref() == Some(SERIAL_JUMP)),

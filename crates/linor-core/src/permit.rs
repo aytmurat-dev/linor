@@ -64,9 +64,12 @@ impl PermitCheck<'_> {
             return Err(PermitError::BadSignature);
         }
         // Correctly signed by the organization but not shaped like a permit.
-        let permit: PermitDoc = doc.payload().map_err(|_| PermitError::BadKind)?;
+        let mut permit: PermitDoc = doc.payload().map_err(|_| PermitError::BadKind)?;
         if permit.holder_pk != *self.holder_pk {
-            return Err(PermitError::HolderMismatch);
+            if permit.admin_pk.as_ref() != Some(self.holder_pk) {
+                return Err(PermitError::HolderMismatch);
+            }
+            permit.roles = vec![Role::Admin];
         }
         if self.revoked.contains(&permit.serial) {
             return Err(PermitError::Revoked);
@@ -264,6 +267,7 @@ mod tests {
                 holder_pk: holder.public(),
                 holder_name: "Ustoz".into(),
                 roles: vec![Role::Teacher],
+                admin_pk: None,
                 rooms: vec![room.to_string()],
                 not_before_ms: now - DAY,
                 not_after_ms: now + DAY,
@@ -396,6 +400,7 @@ mod tests {
 
         let permit = PermitDoc {
             roles: vec![Role::Admin],
+            admin_pk: None,
             rooms: vec![f.room.to_string()],
             ..f.permit.clone()
         };

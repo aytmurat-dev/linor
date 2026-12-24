@@ -11,7 +11,8 @@ odam hali tekshirmagan (`docs/BLOCKERS.md`); **keyin** — hali yozilmagan.
 - Har ulanish ikki tomonning ochiq kaliti bilan tasdiqlanadi va shifrlanadi (iroh, QUIC). Agent buyruqni faqat
   tashkilot kaliti imzolagan ruxsatnoma bilan qabul qiladi (D.4, D.6).
 - Kompyuterni doimiy o'zgartiradigan buyruqlar (siyosat, muzlatish, yangilash, xona hujjati, ro'yxatlar) faqat
-  mahalliy tarmoqda ishlaydi. Internet endpoint'ida bu protokol (`linor/admin/1`) umuman yo'q. Tayyor:
+  mahalliy tarmoqda ishlaydi. Ularning hujjatini tashkilot kaliti yoki yordamchi adminning Boshqaruv kaliti imzolaydi;
+  oddiy o'qituvchi ilovasi tayyor imzolangan hujjatni faqat yetkazadi. Internet endpoint'ida bu protokol (`linor/admin/1`) umuman yo'q. Tayyor:
   `cargo test -p linor-agent net_matrix`.
 - Klaviatura bosishlari, parollar va clipboard yig'ilmaydi. Ekran ko'rilayotganda tray belgisi `viewing` rangida turadi.
 - Ekran tasvirlari diskka yozilmaydi: ular faqat o'qituvchi ilovasining xotirasida turadi.
@@ -65,7 +66,8 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   yoqilgan bo'lsa, buni maktabdan tashqarida ham qila oladi.
 - **Himoya:** o'qituvchi kaliti Windows hisobiga bog'langan (DPAPI), faylning o'zi boshqa kompyuterda ochilmaydi.
   Tashkilot kaliti Boshqaruv paroli bilan shifrlangan (Argon2id, XChaCha20-Poly1305), shuning uchun parolsiz yangi
-  siyosatni imzolab bo'lmaydi.
+  siyosatni imzolab bo'lmaydi. Yordamchi adminda ham shunday: uning alohida Boshqaruv kaliti o'z paroli bilan
+  shifrlangan. Parolsiz ilovaning ulanishida administrator huquqi yo'q, agent uni o'zi tekshiradi.
 - **Nima qilish kerak:** o'sha odamning ruxsatnomasini bekor qilish. Bekor qilish ro'yxati tashkilot kaliti bilan imzolangan
   alohida hujjat bo'lib, kompyuterlarga faqat mahalliy tarmoqda boradi. Agent uni tekshirib qabul qiladi;
   "O'qituvchilar" varag'idagi "Ruxsatnomani bekor qilish" shu ro'yxatni yangilaydi (tayyor).
@@ -81,6 +83,8 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 - **Himoya:** yordamchi admin imzolagan hujjat raqami saqlanganidan ko'pi bilan 1000 taga oshadi; tashkilot kaliti har doim undan
   katta raqam bera oladi. Bekor qilish ro'yxatini faqat tashkilot kaliti imzolaydi, yordamchi admin unga qo'sha olmaydi ham,
   undan chiqara olmaydi ham.
+- **Himoya:** administrator huquqi yordamchining kundalik kalitiga emas, paroli bilan ochiladigan alohida kalitga
+  beriladi. Uning noutbukidagi yopiq Boshqaruv bu huquqni bermaydi.
 - **Ochiq qoladi:** bekor qilinguncha u ruxsat berilgan xonalarda administrator amallarini bajara oladi.
 
 ## 7. O'quvchi kompyuteri o'g'irlansa

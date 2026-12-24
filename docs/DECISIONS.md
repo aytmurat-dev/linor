@@ -232,6 +232,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.6.3 | himoyalangan nom siyosatga yozilmaydi | nom yoziladi; himoya fayl joyi bo'yicha (Windows, Program Files, Linor papkasi) | o'quvchi o'yinini `svchost.exe` deb nomlasa, uni yopib bo'lmasdi (V02S-06) |
 | 5.4.4 | ichki ro'yxatlar: `ai`, `doh`, `games` | `bypass` (veb-proksi, VPN) qo'shildi, yangi xonada qat'iy | bitta proksi sayt hamma qoidani ochardi (V02S-05) |
 | 5.2.6 | ishlab chiqish kengaytmasi har doim ishonchli | faqat debug build'da | uning kaliti repoda ochiq (V03S-09) |
+| V09S-02 | `meta.admin_pw`dagi parol xeshi Boshqaruv ekranini yopadi | Administrator huquqi alohida kalitda (`PermitDoc.admin_pk`), kalit parol bilan shifrlangan `admin_key.json`da. Kundalik kalit faqat `teacher` rolini oladi | Xesh faqat oynani yopardi: ochiq noutbukda ilovaning kaliti parolsiz ham admin edi |
+| V09S-02 | Yordamchi admin ruxsatnomasi | 0.9.1 va undan oldingi yordamchi adminlar yangi `.lnrteacher` so'rovi yuborib, yangi ruxsatnoma oladi (`permit_no_admin_key` xatosi buni aytadi). Egasining eski ruxsatnomasi parol kiritilganda o'zi almashadi | Eski faylda Boshqaruv kaliti yo'q |
+| V09S-02 | Siyosat, ro'yxat, xona hujjati va yangilashni faqat `linor/admin/1` yetkazadi | Imzolangan hujjatlar mahalliy tarmoqda `linor/session/1` orqali ham boradi. Sayt ro'yxatining SHA-256 xeshi siyosatda (`BasePolicy.lists`), agent sessiyada faqat shu xeshli ro'yxatni oladi | Boshqaruv yopiq bo'lsa ham navbat ishlashi kerak (2539-qator), yetkazuvchining huquqi esa muhim emas: imzo tekshiriladi |
+| V09S-02 | Administrator darsni `force` bilan egallaydi | `force` uchun Boshqaruv kaliti imzolagan `takeover` hujjati kerak (dars, o'qituvchi, vaqt). Boshqaruv yopiq bo'lsa ilova parolni so'raydi | Aks holda ochiq noutbuk boshqa o'qituvchining darsini parolsiz olardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

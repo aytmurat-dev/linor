@@ -108,6 +108,18 @@ async fn wrong_lists_leave_nothing() {
     wait_for("a file stays", empty).await;
 
     let session = a.session(&t).await;
-    let refused = code(&session, "lists.put", json!({})).await;
+    let refused = code(&session, "membership.put", json!({})).await;
     assert_eq!(refused, ErrCode::Unsupported);
+    // A teacher brings only the content that the signed policy names.
+    let named = args("games", &good, 2);
+    let forbidden = bad(ErrCode::Forbidden);
+    assert_eq!(put(&session, &named, &good).await, forbidden);
+    let settings = json!({"guard": {"categories": {"games": "hard"}},
+        "lists": {"games": named["sha256"]}});
+    a.put_policy(1, settings).await;
+    let empty = list(&["x.uz"]);
+    let other = args("games", &empty, 1);
+    assert_eq!(put(&session, &other, &empty).await, forbidden);
+    put(&session, &named, &good).await.unwrap();
+    assert_eq!(action(&a, "poki.com"), Action::Block);
 }

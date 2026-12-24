@@ -5,9 +5,11 @@ use crate::db::last_class_key;
 use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::layer;
+use crate::org::admin_sign;
 use crate::policy::published;
 use crate::screens::lock;
 use linor_core::crypto::Pk;
+use linor_core::doc::{DocKind, SignedDoc, TakeoverDoc};
 use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
     AppCloseArgs, AppRunArgs, ErrCode, LessonClaimArgs, LessonIdArgs, LessonState, LockSetArgs,
@@ -31,17 +33,18 @@ pub enum Claimed {
     Busy(LessonState),
 }
 
-/// `force` takes the computer from another teacher; only for administrators (8.3).
+/// `order` takes the computer from another teacher (8.3).
 pub async fn claim(
     rpc: &RpcClient,
     lesson_id: Uuid,
-    force: bool,
+    order: Option<&SignedDoc>,
 ) -> std::result::Result<Claimed, RpcError> {
     let args = LessonClaimArgs {
         lesson_id,
         // The computer takes the name from the permit.
         owner_name: String::new(),
-        force,
+        force: order.is_some(),
+        order: order.cloned(),
     };
     match rpc.call::<Value>("lesson.claim", &args).await {
         Ok(_) => Ok(Claimed::Yes),
@@ -149,9 +152,9 @@ async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
 async fn claim_fresh(
     rpc: &RpcClient,
     lesson_id: Uuid,
-    force: bool,
+    order: Option<&SignedDoc>,
 ) -> std::result::Result<Claimed, RpcError> {
-    let claimed = claim(rpc, lesson_id, force).await?;
+    let claimed = claim(rpc, lesson_id, order).await?;
     if matches!(claimed, Claimed::Yes) {
         let args = DesiredState::default().lock_args();
         if let Err(e) = rpc.call::<Value>("lock.set", &args).await {
@@ -215,13 +218,24 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
             return Err(AppError::new("not_found"));
         }
     }
+    let lesson_id = Uuid::new_v4();
+    let order = if mode == Busy::Force {
+        app.admin.touch()?;
+        let order = TakeoverDoc {
+            lesson_id,
+            teacher_pk: app.teacher.public(),
+            issued_ms: now_ms(),
+        };
+        Some(admin_sign(app, DocKind::Takeover, &order)?)
+    } else {
+        None
+    };
     let seats = seats_of(app, room_id, class.as_deref())?;
     let last = class.as_deref().unwrap_or("");
     app.db.set_meta(&last_class_key(room_id), last)?;
-    let lesson_id = Uuid::new_v4();
     let calls = targets
         .iter()
-        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, mode == Busy::Force));
+        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, order.as_ref()));
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), Vec::new(), None);
     let mut waiting = Vec::new();

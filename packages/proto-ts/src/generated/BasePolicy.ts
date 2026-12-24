@@ -7,4 +7,8 @@ import type { LessonPolicy } from "./LessonPolicy";
 import type { LoginPolicy } from "./LoginPolicy";
 import type { LogsPolicy } from "./LogsPolicy";
 
-export type BasePolicy = { serial: number, room_id: string, issued_ms: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, };
+export type BasePolicy = { serial: number, room_id: string, issued_ms: number, 
+/**
+ * SHA-256 of the category lists by name: any teacher may carry these files.
+ */
+lists?: { [key in string]: string }, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, };

@@ -136,6 +136,9 @@ Rollar:
 - "O'qituvchi": faqat dars o'tkazadi;
 - "O'qituvchi va yordamchi admin": siyosat, muzlatish va yangilashni ham boshqaradi, band xonani majburiy egallay oladi.
 
+0.9.1 yoki undan eski versiyada yordamchi admin bo'lgan o'qituvchi yangilanishdan keyin yangi so'rov fayli yuborsin: eski
+ruxsatnoma endi administrator huquqini bermaydi.
+
 O'qituvchi ketsa yoki kompyuteri yo'qolsa, shu varaqda "Ruxsatnomani bekor qilish"ni bosing. Bekor qilish kompyuterlarga siz yoki
 boshqa o'qituvchi ular bilan mahalliy tarmoqda bog'langanda yetib boradi.
 

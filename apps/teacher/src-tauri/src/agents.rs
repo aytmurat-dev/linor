@@ -8,10 +8,10 @@ use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
 use crate::org::admin_sign;
-use linor_core::consts::{ALPN_ADMIN, RPC_TIMEOUT_MS};
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, RPC_TIMEOUT_MS};
 use linor_core::crypto::Pk;
-use linor_core::doc::{DocKind, MembershipDoc};
-use linor_core::proto::{valid_pc_name, AgentRenameArgs, MembershipPutArgs, PC_NAME_MAX};
+use linor_core::doc::{DocKind, MembershipDoc, SignedDoc};
+use linor_core::proto::{valid_pc_name, AgentRenameArgs, DocArgs, MembershipPutArgs, PC_NAME_MAX};
 use linor_core::time::now_ms;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -99,8 +99,28 @@ pub async fn admin_ask<T: DeserializeOwned>(
     args: &impl Serialize,
     wait: Duration,
 ) -> Result<T> {
+    // The section may close itself before the answer.
+    let _pass = app.admin.pass()?;
+    ask(app, pk, (ALPN_ADMIN, op), args, wait).await
+}
+
+/// Brings a document that is signed already: works also while the administration section is
+/// closed.
+pub async fn carry(app: &App, pk: &Pk, op: &str, doc: SignedDoc) -> Result<()> {
+    let wait = Duration::from_millis(RPC_TIMEOUT_MS);
+    ask::<Value>(app, pk, (ALPN_SESSION, op), &DocArgs { doc }, wait).await?;
+    Ok(())
+}
+
+async fn ask<T: DeserializeOwned>(
+    app: &App,
+    pk: &Pk,
+    (alpn, op): (&[u8], &str),
+    args: &impl Serialize,
+    wait: Duration,
+) -> Result<T> {
     let addr = app.engine.address(pk)?;
-    let (rpc, _) = open(app, pk, addr, ALPN_ADMIN).await?;
+    let (rpc, _) = open(app, pk, addr, alpn).await?;
     let result = rpc.clone().with_timeout(wait).call(op, args).await;
     rpc.close();
     Ok(result?)

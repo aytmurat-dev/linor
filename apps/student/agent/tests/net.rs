@@ -150,6 +150,12 @@ const LAN_ONLY: &[&str] = &[
     "template.delete",
     "revocations.get",
     "revocations.put",
+    "policy.put",
+    "policy.get",
+    "room.put",
+    "roster.put",
+    "lists.put",
+    "update.put",
 ];
 /// Between two computers of a room.
 const PEER_LAN_ONLY: &[&str] = &["hello", "demo.start", "demo.stop", "demo.frames"];

@@ -3,8 +3,10 @@
 use crate::app::App;
 use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
+use crate::keys::load_key;
 use crate::org::{check_new, my_name};
 use crate::templates;
+use linor_core::consts::ADMIN_SEED_FILE;
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::permit::{verify_permit, PermitError};
@@ -29,6 +31,9 @@ const KEY_CODE: usize = 8;
 struct TeacherFile {
     v: u32,
     teacher_pk: Pk,
+    /// Used when the teacher becomes a deputy administrator.
+    #[serde(default)]
+    admin_pk: Option<Pk>,
     name: String,
 }
 
@@ -74,6 +79,7 @@ pub fn ask(app: &App, name: &str, path: &Path) -> Result<()> {
     let file = TeacherFile {
         v: 1,
         teacher_pk: app.teacher.public(),
+        admin_pk: Some(load_key(&app.dir.join(ADMIN_SEED_FILE))?.public()),
         name: name.clone(),
     };
     write(path, &file)?;
@@ -183,6 +189,7 @@ pub fn until_ms(app: &App) -> Result<Option<i64>> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Candidate {
     pub teacher_pk: Pk,
+    pub admin_pk: Option<Pk>,
     pub name: String,
     pub code: String,
 }
@@ -197,12 +204,14 @@ pub fn candidate(app: &App, path: &Path) -> Result<Candidate> {
         code: key_code(&file.teacher_pk),
         name: my_name(&file.name)?,
         teacher_pk: file.teacher_pk,
+        admin_pk: file.admin_pk,
     })
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct IssueArgs {
     pub teacher_pk: Pk,
+    pub admin_pk: Option<Pk>,
     pub name: String,
     /// `None`: every room, also those of the future.
     pub rooms: Option<Vec<Uuid>>,
@@ -219,9 +228,9 @@ pub fn issue(app: &App, args: &IssueArgs, path: &Path) -> Result<()> {
     if !times || empty || args.teacher_pk == app.teacher.public() {
         return Err(AppError::new("bad_request"));
     }
-    let mut roles = vec![Role::Teacher];
-    if args.admin {
-        roles.push(Role::Admin);
+    let admin_pk = args.admin_pk.clone().filter(|_| args.admin);
+    if args.admin && admin_pk.is_none() {
+        return Err(AppError::new("permit_no_admin_key"));
     }
     let rooms = args.rooms.as_ref().map_or_else(
         || vec!["*".to_owned()],
@@ -231,7 +240,8 @@ pub fn issue(app: &App, args: &IssueArgs, path: &Path) -> Result<()> {
         serial: Uuid::new_v4(),
         holder_pk: args.teacher_pk.clone(),
         holder_name: name,
-        roles,
+        roles: vec![Role::Teacher],
+        admin_pk,
         rooms,
         not_before_ms: args.not_before_ms,
         not_after_ms: args.not_after_ms,
@@ -251,6 +261,8 @@ pub fn extend(app: &App, serial: Uuid, path: &Path) -> Result<()> {
     let now = now_ms();
     let permit = PermitDoc {
         serial: Uuid::new_v4(),
+        // Before 0.9.2 a deputy had the role itself, without a password.
+        roles: vec![Role::Teacher],
         not_before_ms: now - DAY_MS,
         not_after_ms: now + EXTEND_MS,
         ..row.permit
@@ -353,7 +365,7 @@ pub fn list(app: &App) -> Result<Vec<PermitInfo>> {
                 serial: p.serial,
                 code: key_code(&p.holder_pk),
                 name: p.holder_name,
-                admin: p.roles.contains(&Role::Admin),
+                admin: p.admin_pk.is_some(),
                 rooms: (!p.rooms.iter().any(|r| r == "*"))
                     .then(|| p.rooms.iter().filter_map(name_of).collect()),
                 not_before_ms: p.not_before_ms,

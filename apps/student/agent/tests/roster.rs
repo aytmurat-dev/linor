@@ -1,7 +1,7 @@
 //! The roster of the students (7.1.7).
 mod common;
 
-use common::{code, ok, Teacher, TestAgent};
+use common::{ok, Teacher, TestAgent};
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{ROSTER_FILE, ROSTER_MAX, SERIAL_FIRST_MAX};
 use linor_core::crypto::{hash_pin, KeyPair};
@@ -75,12 +75,9 @@ async fn roster_is_accepted_stored_and_loaded() {
     ok(&admin, "roster.put", by_admin(&t, &roster(5, 1))).await;
     assert_eq!(a.app.roster.get().unwrap().students.len(), 1);
 
-    // Only on the administration connection.
+    // The application of a teacher may bring it too.
     let session = a.session(&t).await;
-    assert_eq!(
-        code(&session, "roster.put", args).await,
-        ErrCode::Unsupported
-    );
+    ok(&session, "roster.put", by_org(&a, &roster(6, 1))).await;
 }
 
 #[tokio::test]

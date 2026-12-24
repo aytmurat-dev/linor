@@ -10,7 +10,7 @@ use crate::{
     audio, demo, events, freeze, input, layer, login, policy, poll, relay, roster, templates, tools,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
-use linor_core::doc::{DocKind, MembershipDoc, Role};
+use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
 use linor_core::i18n::t;
 use linor_core::logging::short_text;
 use linor_core::net::valid_relay_url;
@@ -27,6 +27,7 @@ use serde_json::{json, Map, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Instant;
+use uuid::Uuid;
 
 /// Features of this version, reported by `hello`.
 const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools"];
@@ -217,9 +218,28 @@ pub(crate) fn owned_lesson<'a>(
     }
 }
 
+/// An administrator signed that this teacher may take the lesson of another one.
+fn may_take_over(app: &App, ctx: &ConnCtx, lesson_id: Uuid, doc: &SignedDoc) -> bool {
+    let (Some(room), Ok(order)) = (app.room(), doc.payload::<TakeoverDoc>()) else {
+        return false;
+    };
+    let signer = SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: Some(room.room_id),
+        revoked: &app.revoked().revoked,
+    };
+    doc.kind == DocKind::Takeover
+        && order.lesson_id == lesson_id
+        && order.teacher_pk == ctx.peer_pk
+        && signer
+            .new_admin(doc, order.issued_ms, app.clock.now_ms())
+            .is_ok()
+}
+
 fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: LessonClaimArgs = parse(args)?;
-    let admin = ctx.roles.contains(&Role::Admin);
+    let ordered = |doc: &SignedDoc| may_take_over(app, ctx, args.lesson_id, doc);
+    let admin = ctx.roles.contains(&Role::Admin) || args.order.as_ref().is_some_and(ordered);
     let mut inner = app.inner();
     if app.in_maintenance() {
         let mut err = CmdError::new(ErrCode::Busy, "Windows installs its updates");

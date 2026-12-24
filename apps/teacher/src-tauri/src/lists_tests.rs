@@ -195,7 +195,6 @@ async fn lists_reach_the_computers() {
     })
     .await;
     // The delivery does not need the open section.
-    let org = app.admin.key().unwrap();
     app.admin.lock();
     room.see(&pc);
     sync(app).await.unwrap();
@@ -211,7 +210,7 @@ async fn lists_reach_the_computers() {
     sync(app).await.unwrap();
     assert!(!on_pc(&pc, "games").exists());
     // A new import is sent.
-    app.admin.unlock(Some(org));
+    org::unlock(app, "password1").unwrap();
     import(app, &text_file(&room.dir, "other.uz\n"), "adult").unwrap();
     room.see(&pc);
     sync(app).await.unwrap();

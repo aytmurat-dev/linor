@@ -392,12 +392,14 @@ export const adminSetPassword = (password: string) => invoke<void>("admin_set_pa
 /** What the administrator compares with the new teacher. */
 export interface Candidate {
   teacher_pk: string;
+  admin_pk: string | null;
   name: string;
   code: string;
 }
 
 export interface IssueArgs {
   teacher_pk: string;
+  admin_pk: string | null;
   name: string;
   /** null: every room. */
   rooms: string[] | null;

@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::attendance;
-use crate::db::{Seats, M_ADMIN_PW, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
+use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
@@ -69,7 +69,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
         configured: app.org_pk()?.is_some(),
         joining: permits::joining(&app)?,
         key_code: permits::key_code(&app.teacher.public()),
-        needs_password: access == org::Access::Deputy && app.db.meta(M_ADMIN_PW)?.is_none(),
+        needs_password: access == org::Access::Deputy && org::new_admin_key(&app)?.is_some(),
         permit_until_ms: permits::until_ms(&app)?,
         revocations_stale: app.revocations.is_stale(),
         access,

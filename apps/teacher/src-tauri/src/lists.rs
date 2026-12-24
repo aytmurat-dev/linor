@@ -6,10 +6,10 @@ use crate::error::{AppError, Result};
 use crate::link::open;
 use crate::policy::published;
 use futures_util::StreamExt;
-use linor_core::consts::{ALPN_ADMIN, LISTS_DIR, LIST_EXTENSION, LIST_MAX_BYTES};
+use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, LISTS_DIR, LIST_EXTENSION, LIST_MAX_BYTES};
 use linor_core::crypto::Pk;
 use linor_core::lists::{build_fst, parse_domain_list, CategoryList, BUILTIN};
-use linor_core::policy::base::CategoryLevel;
+use linor_core::policy::base::{CategoryLevel, PolicySettings};
 use linor_core::policy::valid_category;
 use linor_core::proto::ListPutArgs;
 use linor_core::state::atomic_write;
@@ -122,8 +122,15 @@ impl Lists {
         self.all().values().map(|l| l.info.clone()).collect()
     }
 
-    fn sha256(&self, name: &str) -> Option<String> {
-        self.all().get(name).map(|l| l.info.sha256.clone())
+    /// Hashes of the lists that these settings use. A list of another administrator may be
+    /// unknown here.
+    pub fn used(&self, settings: &PolicySettings) -> BTreeMap<String, String> {
+        let all = self.all();
+        let categories = settings.guard.categories.iter();
+        categories
+            .filter(|(_, level)| **level != CategoryLevel::Off)
+            .filter_map(|(name, _)| Some((name.clone(), all.get(name)?.info.sha256.clone())))
+            .collect()
     }
 
     /// Reads a file, so it may take a moment.
@@ -216,12 +223,11 @@ pub async fn sync(app: &App) -> Result<()> {
         let Some(policy) = published(app, room.room_id)? else {
             continue;
         };
-        let used = policy.settings.guard.categories.into_iter();
-        // A list of another administrator may be unknown here.
-        let used: Vec<(String, String)> = used
-            .filter(|(_, level)| *level != CategoryLevel::Off)
-            .filter_map(|(name, _)| app.lists.sha256(&name).map(|sha| (name, sha)))
-            .collect();
+        let mut used = app.lists.used(&policy.settings);
+        if !app.admin.is_unlocked() {
+            // The computers take only what the signed policy names.
+            used.retain(|name, sha| policy.lists.get(name) == Some(sha));
+        }
         for a in agents.iter().filter(|a| a.room_id == room.room_id) {
             let has = |name: &str| sent.get(a.agent_pk.as_str()).and_then(|l| l.get(name));
             let missing = used.iter().filter(|(name, sha)| has(name) != Some(sha));
@@ -243,7 +249,14 @@ pub async fn sync(app: &App) -> Result<()> {
 
 async fn deliver(app: &App, pk: &Pk, names: &[String]) -> Result<()> {
     let addr = app.engine.address(pk)?;
-    let (rpc, _) = open(app, pk, addr, ALPN_ADMIN).await?;
+    // An administrator may also send a list that is newer than the policy.
+    let pass = app.admin.pass().ok();
+    let alpn = if pass.is_some() {
+        ALPN_ADMIN
+    } else {
+        ALPN_SESSION
+    };
+    let (rpc, _) = open(app, pk, addr, alpn).await?;
     let mut result = Ok(());
     for name in names {
         match put(app, &rpc, name).await {

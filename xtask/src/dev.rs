@@ -252,6 +252,7 @@ fn org_new(out: &Path) -> Result<()> {
     let teacher = KeyPair::generate()?;
     let now = now_ms();
     let permit = PermitDoc {
+        admin_pk: None,
         serial: Uuid::new_v4(),
         holder_pk: teacher.public(),
         holder_name: "Dev Teacher".into(),
@@ -312,6 +313,7 @@ fn print_signed(org: &Path, kind: DocKind, payload: &impl Serialize) -> Result<(
 fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
     let bytes = fs::read(file).with_context(|| file.display().to_string())?;
     let payload = BasePolicy {
+        lists: Default::default(),
         serial,
         room_id,
         issued_ms: now_ms(),

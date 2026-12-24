@@ -242,6 +242,10 @@ pub struct LessonClaimArgs {
     pub owner_name: String,
     #[serde(default)]
     pub force: bool,
+    /// Permission of an administrator for `force`: a `TakeoverDoc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub order: Option<SignedDoc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -1,15 +1,14 @@
 //! The signed roster of the students and its delivery (7.1.5, 7.1.6).
 
-use crate::agents::admin_ask;
+use crate::agents::carry;
 use crate::app::App;
 use crate::db::{ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
 use crate::error::{AppError, Result};
 use crate::policy::REQUEST_EXTRA;
 use futures_util::StreamExt;
-use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, RPC_TIMEOUT_MS, SERIAL_MAX};
+use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, SERIAL_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, RosterDoc, RosterPin, RosterStudent, SignedDoc};
-use linor_core::proto::DocArgs;
 use linor_core::time::now_ms;
 use serde::Serialize;
 use serde_json::Value;
@@ -133,10 +132,8 @@ pub async fn sync(app: &App) -> Result<()> {
     let doc = &doc;
     futures_util::stream::iter(waiting)
         .for_each_concurrent(PARALLEL, |pk| async move {
-            let wait = Duration::from_millis(RPC_TIMEOUT_MS);
-            let args = DocArgs { doc: doc.clone() };
-            let answer = admin_ask::<Value>(app, &pk, "roster.put", &args, wait).await;
-            let stored = match outcome(serial, answer.map(drop)) {
+            let answer = carry(app, &pk, "roster.put", doc.clone()).await;
+            let stored = match outcome(serial, answer) {
                 Outcome::Keeps(kept) => app
                     .db
                     .roster_sent(&pk, kept)
@@ -367,15 +364,7 @@ mod tests {
         // The computer keeps a newer roster, as after a restore of an older backup here.
         let org = app.admin.key().unwrap();
         let doc = sign_doc(DocKind::Roster, &payload(app, 9).unwrap(), &org, None).unwrap();
-        crate::agents::admin_ask::<Value>(
-            app,
-            &pc.pk,
-            "roster.put",
-            &DocArgs { doc },
-            Duration::from_secs(5),
-        )
-        .await
-        .unwrap();
+        carry(app, &pc.pk, "roster.put", doc).await.unwrap();
         // Sent again as if it had been lost.
         app.db.roster_sent(&pc.pk, 0).unwrap();
         sync(app).await.unwrap();

@@ -4,6 +4,11 @@ import type { Role } from "./Role";
 
 export type PermitDoc = { serial: string, holder_pk: Pk, holder_name: string, roles: Array<Role>, 
 /**
+ * Key of a deputy administrator: only it has the role `admin`, and the application keeps
+ * it encrypted with a password.
+ */
+admin_pk?: Pk, 
+/**
  * Room ids, or `["*"]` for every room.
  */
 rooms: Array<string>, not_before_ms: number, not_after_ms: number, };

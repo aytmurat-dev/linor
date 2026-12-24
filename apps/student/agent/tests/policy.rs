@@ -97,10 +97,15 @@ async fn policy_is_accepted_stored_and_used() {
     let session = a.session(&t).await;
     let status = ok(&session, "status.get", json!({})).await;
     assert_eq!(status["guard"]["base_serial"], 50_000);
+    // A teacher brings the signed document, but cannot sign one.
+    let teacher = a.teacher("B", &[TeacherRole]).await;
+    let forged = by_admin(&teacher, &payload(&a, 50_001, &[]));
     assert_eq!(
-        code(&session, "policy.put", args).await,
-        ErrCode::Unsupported
+        code(&session, "policy.put", forged).await,
+        ErrCode::Forbidden
     );
+    let next = by_org(&a, &payload(&a, 50_001, &[]));
+    ok(&session, "policy.put", next).await;
 }
 
 #[tokio::test]
