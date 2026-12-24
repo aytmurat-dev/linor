@@ -1,7 +1,7 @@
 //! Administration lock: keeps the rights of an administrator while the section is open (1.8.9).
 
 use crate::error::{AppError, Result};
-use crate::keys::OrgKeyFile;
+use crate::keys::{decrypt, OrgKeyFile};
 use linor_core::crypto::KeyPair;
 use linor_core::doc::SignedDoc;
 use linor_net::endpoint::build_lan_endpoint;
@@ -85,7 +85,7 @@ impl Admin {
 
     /// Opens a key file. Failures are counted for every file together. Slow: about a second.
     pub fn open(&self, file: &OrgKeyFile, password: &str) -> Result<KeyPair> {
-        self.attempt(Instant::now(), || file.decrypt(password))
+        self.attempt(Instant::now(), || decrypt(file, password))
     }
 
     /// Runs a check of a password, unless there were too many wrong ones.
@@ -193,7 +193,7 @@ mod tests {
         let file = OrgKeyFile::encrypt(&org, "password").unwrap();
         let admin = Admin::default();
         let t0 = Instant::now();
-        let try_at = |pw: &str, t| admin.attempt(t, || file.decrypt(pw)).map_err(|e| e.code);
+        let try_at = |pw: &str, t| admin.attempt(t, || decrypt(&file, pw)).map_err(|e| e.code);
         for _ in 0..MAX_FAILURES {
             assert_eq!(try_at("nope", t0).unwrap_err(), "wrong_password");
         }

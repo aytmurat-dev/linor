@@ -72,14 +72,18 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Rule 3: the manifest was signed with the release key. The version is checked as well,
+/// Rule 3: the manifest was signed with a release key. The version is checked as well,
 /// because it becomes the name of a directory.
-pub fn check_manifest(doc: &SignedDoc, release_pk: &str) -> Result<UpdateManifest> {
+pub fn check_manifest(doc: &SignedDoc, release_pks: &[impl AsRef<str>]) -> Result<UpdateManifest> {
     let broken = broken(3);
     if doc.kind != DocKind::UpdateManifest {
         return Err(broken(&"kind"));
     }
-    if doc.signer.as_str() != release_pk || !doc.verify_sig() {
+    if !release_pks
+        .iter()
+        .any(|pk| pk.as_ref() == doc.signer.as_str())
+        || !doc.verify_sig()
+    {
         return Err(broken(&"signature"));
     }
     let manifest: UpdateManifest = doc.payload().map_err(|e| broken(&e))?;
@@ -143,16 +147,16 @@ fn copy(
 /// `launcher` rule 6: a teacher looks at a package before any computer is chosen.
 pub fn verify_package(
     reader: impl Read + Seek,
-    release_pk: &str,
+    release_pks: &[impl AsRef<str>],
     current: Option<&str>,
     launcher: Option<&str>,
 ) -> Result<UpdateManifest> {
-    verify(reader, release_pk, current, launcher, UPDATE_MAX_BYTES)
+    verify(reader, release_pks, current, launcher, UPDATE_MAX_BYTES)
 }
 
 fn verify(
     reader: impl Read + Seek,
-    release_pk: &str,
+    release_pks: &[impl AsRef<str>],
     current: Option<&str>,
     launcher: Option<&str>,
     max_bytes: u64,
@@ -163,7 +167,7 @@ fn verify(
         let file = name.strip_prefix(FILES).filter(|file| valid_name(file));
         names.insert(file.ok_or_else(|| broken(2)(&name))?.to_owned());
     }
-    let manifest = check_manifest(&manifest_of(&mut zip)?, release_pk)?;
+    let manifest = check_manifest(&manifest_of(&mut zip)?, release_pks)?;
     if manifest.product != UPDATE_PRODUCT {
         return Err(broken(4)(&manifest.product));
     }
@@ -286,7 +290,7 @@ mod tests {
             let versions = (Some("0.3.0"), Some("0.1.0"));
             verify(
                 Cursor::new(self.bytes()),
-                pk.as_str(),
+                &[pk.as_str()],
                 versions.0,
                 versions.1,
                 1_000_000,
@@ -303,10 +307,7 @@ mod tests {
         let p = Package::new();
         assert_eq!(p.check().unwrap(), p.manifest);
         let doc = read_manifest(Cursor::new(p.bytes())).unwrap();
-        assert_eq!(
-            check_manifest(&doc, p.key.public().as_str()).unwrap(),
-            p.manifest
-        );
+        assert_eq!(check_manifest(&doc, &[p.key.public()]).unwrap(), p.manifest);
         let dir = std::env::temp_dir().join(format!("linor-update-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&dir).unwrap();
         extract(Cursor::new(p.bytes()), &p.manifest, &dir).unwrap();
@@ -324,7 +325,7 @@ mod tests {
             assert_eq!(p.rule(), 2, "{name}");
         }
         let pk = KeyPair::generate().unwrap().public();
-        let error = verify_package(Cursor::new(b"no zip"), pk.as_str(), None, None);
+        let error = verify_package(Cursor::new(b"no zip"), &[pk], None, None);
         assert_eq!(error.unwrap_err().rule, 2);
     }
 
@@ -332,12 +333,12 @@ mod tests {
     fn rule_3_signature() {
         let p = Package::new();
         let other = KeyPair::generate().unwrap().public();
-        for pk in [other.as_str(), ""] {
-            let error = verify_package(Cursor::new(p.bytes()), pk, None, None);
+        for pks in [&[other.as_str(), ""][..], &[]] {
+            let error = verify_package(Cursor::new(p.bytes()), pks, None, None);
             assert_eq!(error.unwrap_err().rule, 3);
         }
         let doc = sign_doc(DocKind::Template, &p.manifest, &p.key, None).unwrap();
-        let error = check_manifest(&doc, p.key.public().as_str());
+        let error = check_manifest(&doc, &[p.key.public()]);
         assert_eq!(error.unwrap_err().rule, 3);
         // The version is a directory name.
         for version in ["../x", "1.0", "1.0.0+a", "1.0.0-RC"] {
@@ -370,7 +371,7 @@ mod tests {
         p.manifest.min_launcher = "0.1.1".into();
         assert_eq!(p.rule(), 6);
         let pk = p.key.public();
-        assert!(verify_package(Cursor::new(p.bytes()), pk.as_str(), None, None).is_ok());
+        assert!(verify_package(Cursor::new(p.bytes()), &[pk], None, None).is_ok());
     }
 
     #[test]

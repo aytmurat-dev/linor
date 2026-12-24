@@ -65,6 +65,18 @@ pub fn sign(root: &Path, files: &[PathBuf]) -> Result<()> {
     let cert = certificate()?.with_context(|| format!("{CERT_VAR} is not set"))?;
     let args = arguments(&cert, files);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    run(root, &signtool(), &args, &[])?;
+    verify(root, files)
+}
+
+/// Requires a signature that Windows trusts, unless no certificate is given.
+pub fn verify(root: &Path, files: &[PathBuf]) -> Result<()> {
+    if certificate()?.is_none() {
+        return Ok(());
+    }
+    let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
+    let mut args = vec!["verify", "/pa", "/all"];
+    args.extend(files.iter().map(String::as_str));
     run(root, &signtool(), &args, &[])
 }
 

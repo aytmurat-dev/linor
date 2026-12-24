@@ -180,7 +180,10 @@ export function PcsTab() {
                         <td className={`${CELL} pl-2 font-medium`}>{agent.pc_name}</td>
                         <td className={CELL}>{agent.online ? t("pc.online") : t("pc.offline")}</td>
                         <td className={`${CELL} select-text`}>{agent.last_ip}</td>
-                        <td className={CELL}>{agent.agent_ver}</td>
+                        <td className={CELL}>
+                          {agent.agent_ver}
+                          {agent.newer && <div className="text-sm text-warn">{t("pcs.newer")}</div>}
+                        </td>
                         <td className={`${CELL} font-mono`}>{agent.code}</td>
                         <td className={`${CELL} text-right whitespace-nowrap`}>
                           <Button

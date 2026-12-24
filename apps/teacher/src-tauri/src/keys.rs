@@ -1,100 +1,21 @@
 //! Key files of the teacher application (D.7).
 
 use crate::error::{AppError, Result};
-use linor_core::consts::{
-    AAD_ORG_KEY, NONCE_LEN, PASSWORD_M_KIB, PASSWORD_P, PASSWORD_T, SALT_LEN, TEACHER_KEY_ENTROPY,
-    TEACHER_KEY_FILE,
-};
-use linor_core::crypto::{derive_key, open, random_bytes, seal, KeyPair, Pk};
+use linor_core::consts::{TEACHER_KEY_ENTROPY, TEACHER_KEY_FILE};
+use linor_core::crypto::KeyPair;
 use linor_core::state::atomic_write;
-use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::path::Path;
 
-const KDF: &str = "argon2id";
-const AEAD: &str = "xchacha20poly1305";
-/// Upper bounds for parameters read from a file: a damaged file must not eat the memory.
-const MAX_M_KIB: u32 = 1_048_576;
-const MAX_T: u32 = 16;
+/// The organization seed encrypted with the administration password.
+pub type OrgKeyFile = linor_core::keyfile::KeyFile;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Kdf {
-    alg: String,
-    m_kib: u32,
-    t: u32,
-    p: u32,
-    salt: String,
-}
-
-impl Kdf {
-    fn derive(&self, password: &str) -> Result<[u8; 32]> {
-        let damaged = || AppError::new("bad_key_file");
-        if self.alg != KDF || self.m_kib > MAX_M_KIB || self.t > MAX_T || self.p > MAX_T {
-            return Err(damaged());
-        }
-        let salt = hex::decode(&self.salt).map_err(|_| damaged())?;
-        derive_key(password.as_bytes(), &salt, self.m_kib, self.t, self.p).map_err(|_| damaged())
-    }
-}
-
-/// `org_key.json`: the organization seed encrypted with the administration password.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OrgKeyFile {
-    v: u32,
-    pub org_pk: Pk,
-    kdf: Kdf,
-    aead: String,
-    nonce: String,
-    ct: String,
-}
-
-impl OrgKeyFile {
-    pub fn encrypt(org: &KeyPair, password: &str) -> Result<Self> {
-        let salt = random_bytes::<SALT_LEN>()?;
-        let key = derive_key(
-            password.as_bytes(),
-            &salt,
-            PASSWORD_M_KIB,
-            PASSWORD_T,
-            PASSWORD_P,
-        )?;
-        let (nonce, ct) = seal(&key, AAD_ORG_KEY, &org.seed())?;
-        Ok(Self {
-            v: 1,
-            org_pk: org.public(),
-            kdf: Kdf {
-                alg: KDF.into(),
-                m_kib: PASSWORD_M_KIB,
-                t: PASSWORD_T,
-                p: PASSWORD_P,
-                salt: hex::encode(salt),
-            },
-            aead: AEAD.into(),
-            nonce: hex::encode(nonce),
-            ct: hex::encode(ct),
-        })
-    }
-
-    /// `wrong_password` when the password does not open the key.
-    pub fn decrypt(&self, password: &str) -> Result<KeyPair> {
-        let damaged = || AppError::new("bad_key_file");
-        if self.v != 1 || self.aead != AEAD {
-            return Err(damaged());
-        }
-        let ct = hex::decode(&self.ct).map_err(|_| damaged())?;
-        let mut nonce = [0u8; NONCE_LEN];
-        hex::decode_to_slice(&self.nonce, &mut nonce).map_err(|_| damaged())?;
-        let key = self.kdf.derive(password)?;
-        let mut plain =
-            open(&key, AAD_ORG_KEY, &nonce, &ct).map_err(|_| AppError::new("wrong_password"))?;
-        let pair = <&[u8; 32]>::try_from(plain.as_slice()).map(KeyPair::from_seed);
-        plain.fill(0);
-        std::hint::black_box(&plain);
-        match pair {
-            Ok(pair) if pair.public() == self.org_pk => Ok(pair),
-            _ => Err(damaged()),
-        }
-    }
+/// `wrong_password` when the password does not open the key.
+pub fn decrypt(file: &OrgKeyFile, password: &str) -> Result<KeyPair> {
+    file.decrypt(password).map_err(|e| match e {
+        linor_core::error::Error::Decrypt => AppError::new("wrong_password"),
+        _ => AppError::new("bad_key_file"),
+    })
 }
 
 /// Reads the key of this application, or creates it at the first start.
@@ -147,29 +68,6 @@ fn unprotect(bytes: &[u8]) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::testing::TempDir;
-
-    #[test]
-    fn org_key_round_trip() {
-        let org = KeyPair::generate().unwrap();
-        let file = OrgKeyFile::encrypt(&org, "correct horse").unwrap();
-        let text = serde_json::to_string(&file).unwrap();
-        assert!(!text.contains(&org.seed_hex()));
-        let file: OrgKeyFile = serde_json::from_str(&text).unwrap();
-        assert_eq!(file.decrypt("correct horse").unwrap().seed(), org.seed());
-        assert_eq!(file.decrypt("wrong").unwrap_err().code, "wrong_password");
-        let mut swapped = file.clone();
-        swapped.org_pk = KeyPair::generate().unwrap().public();
-        assert_eq!(
-            swapped.decrypt("correct horse").unwrap_err().code,
-            "bad_key_file"
-        );
-        let mut huge = file;
-        huge.kdf.m_kib = u32::MAX;
-        assert_eq!(
-            huge.decrypt("correct horse").unwrap_err().code,
-            "bad_key_file"
-        );
-    }
 
     #[test]
     fn teacher_key_is_stable() {

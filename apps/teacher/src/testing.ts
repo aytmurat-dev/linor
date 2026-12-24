@@ -79,6 +79,7 @@ export const agent = (over: Partial<AgentInfo> = {}): AgentInfo => ({
   last_ip: "10.0.0.5",
   first_seen_ms: 0,
   agent_ver: "0.1.0",
+  newer: false,
   online: true,
   code: "ABCD-1234",
   code_duplicate: false,

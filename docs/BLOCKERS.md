@@ -31,9 +31,10 @@
 
 - **Sabab:** maxfiy kalitni faqat dastur egasi yaratadi va saqlaydi. U chat, repozitoriy va CI'ga tushmasligi kerak.
 - **Kerak:** `cargo xtask release-keygen --out <repozitoriydan tashqaridagi fayl>`; fayl ikki joyga
-  zaxiralanadi; chop etilgan **ochiq** kalit `crates/linor-core/src/consts.rs`dagi `RELEASE_PK`ga yoziladi.
+  zaxiralanadi; ikkinchi, zaxira kalit ham shu buyruq bilan yaratiladi va oflayn saqlanadi. Buyruq parol so'raydi, fayl
+  shu parol bilan shifrlanadi. Ikkala **ochiq** kalit `crates/linor-core/src/consts.rs`dagi `RELEASE_PKS`ga yoziladi.
 - **Ungacha:** kompyuterlar `.lnrpkg` paketlarini rad etadi, yangilash o'rnatuvchi bilan bo'ladi. Kalitli
-  versiya har kompyuterga bir marta o'rnatuvchi bilan qo'yiladi.
+  versiya har kompyuterga bir marta o'rnatuvchi bilan qo'yiladi. `cargo xtask package-*` esa `--unsigned`siz to'xtaydi.
 
 ## B-5. UWF sinovi o'tkazilmagan (Stage 0.6)
 

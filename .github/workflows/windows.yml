@@ -3,8 +3,11 @@ name: windows
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths-ignore: ["docs/**"]
   push:
     branches: ["main"]
+    tags: ["v*"]
     paths-ignore: ["docs/**"]
 
 permissions:
@@ -49,7 +52,8 @@ jobs:
           path: |
             dist/student/*.exe
             dist/teacher/*.exe
-          key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'lists/**', 'xtask/src/package.rs', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
+            dist/SHA256SUMS
+          key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'lists/**', 'xtask/**', 'THIRD_PARTY.md', 'package.json', 'tsconfig.base.json', 'rust-toolchain.toml', '.github/workflows/windows.yml', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
       # Compiled libraries of the release build, which takes half an hour without them.
       - uses: actions/cache/restore@v4
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
@@ -60,9 +64,10 @@ jobs:
       - name: Packages
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
         run: |
-          cargo xtask package-student
+          # The certificate and the release key never come here: these are builds for tests.
+          cargo xtask package-student --unsigned
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo xtask package-teacher
+          cargo xtask package-teacher --unsigned
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Saved now, because a failed step below would skip it.
       - uses: actions/cache/save@v4
@@ -72,10 +77,11 @@ jobs:
           key: *release
       - uses: actions/upload-artifact@v4
         with:
-          name: packages
+          name: packages-unsigned
           path: |
             dist/student/*.exe
             dist/teacher/*.exe
+            dist/SHA256SUMS
           retention-days: 14
       - name: Student programs on this machine
         timeout-minutes: 25

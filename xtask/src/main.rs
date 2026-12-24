@@ -5,6 +5,7 @@ mod dev;
 mod gen_ts;
 mod licenses;
 mod package;
+mod release;
 mod screen;
 mod sign;
 mod translit;
@@ -28,18 +29,29 @@ enum Cmd {
     /// Generate TypeScript types from linor-core.
     GenTs,
     /// Build the student installer.
-    PackageStudent,
+    PackageStudent {
+        /// For tests: needs no certificate, no release key and no clean working tree.
+        #[arg(long)]
+        unsigned: bool,
+    },
     /// Build the teacher installer.
-    PackageTeacher,
+    PackageTeacher {
+        /// For tests: needs no certificate, no release key and no clean working tree.
+        #[arg(long)]
+        unsigned: bool,
+    },
     /// Build and sign an update package.
     PackageUpdate {
         #[arg(long)]
         key: PathBuf,
         /// Only for the rollback test: the agent ends two seconds after its start.
-        #[arg(long)]
+        #[arg(long, requires = "unsigned")]
         crash_on_start: bool,
+        /// For tests: needs no certificate, no release key and no clean working tree.
+        #[arg(long)]
+        unsigned: bool,
     },
-    /// Create the key that signs update packages.
+    /// Create the key that signs update packages. Asks for a password.
     ReleaseKeygen {
         #[arg(long)]
         out: PathBuf,
@@ -90,12 +102,13 @@ fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::GenTs => gen_ts::run(&root),
         Cmd::Dev(cmd) => dev::run(cmd),
-        Cmd::PackageStudent => package::student(&root),
-        Cmd::PackageTeacher => package::teacher(&root),
+        Cmd::PackageStudent { unsigned } => package::student(&root, unsigned),
+        Cmd::PackageTeacher { unsigned } => package::teacher(&root, unsigned),
         Cmd::PackageUpdate {
             key,
             crash_on_start,
-        } => update::package(&root, &key, crash_on_start),
+            unsigned,
+        } => update::package(&root, &key, crash_on_start, unsigned),
         Cmd::ReleaseKeygen { out } => update::keygen(&root, &out),
         Cmd::Sign { files } => sign::sign(&root, &files),
         Cmd::SetVersion { version } => version::set(&root, &version),

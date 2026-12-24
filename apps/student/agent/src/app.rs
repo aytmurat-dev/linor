@@ -23,7 +23,7 @@ use crate::state::{agent_state, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
-    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK,
+    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PKS,
     REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
@@ -59,7 +59,7 @@ pub struct Config {
     /// How often open connections are compared with the revoked permits (D.6).
     pub revoked_check: Duration,
     /// Key that signs the update packages.
-    pub release_pk: String,
+    pub release_pks: Vec<String>,
     /// Makes the endpoint for the internet.
     pub net: Arc<dyn NetEndpoints>,
     /// More addresses where a distributor looks for computers (tests).
@@ -82,7 +82,7 @@ impl Config {
                 .collect(),
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
-            release_pk: RELEASE_PK.into(),
+            release_pks: RELEASE_PKS.iter().map(ToString::to_string).collect(),
             net: Arc::new(RelayEndpoints),
             peers: Vec::new(),
             applocker: APPLOCKER_OK,

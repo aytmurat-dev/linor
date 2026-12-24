@@ -90,7 +90,7 @@ pub async fn put(
 ) -> Result<UpdatePutData, CmdError> {
     check_caller(app, ctx, "update.put")?;
     let args: UpdatePutArgs = parse(args)?;
-    let manifest = check_manifest(&args.manifest, &app.cfg.release_pk).map_err(|e| rule(&e))?;
+    let manifest = check_manifest(&args.manifest, &app.cfg.release_pks).map_err(|e| rule(&e))?;
     let version = manifest.version;
     let gate = app.update.gate.clone().try_lock_owned();
     let _gate = gate.map_err(|_| CmdError::new(ErrCode::Busy, "another update is received"))?;
@@ -183,8 +183,13 @@ fn install(app: &App, package: &Path, version: &str) -> Result<(), CmdError> {
     let launcher = app.platform.launcher_version();
     let open = || File::open(package).map_err(CmdError::internal);
     // The manifest inside the package counts, not the one of the request.
-    let manifest = verify_package(open()?, &app.cfg.release_pk, Some(VERSION), Some(&launcher))
-        .map_err(|e| rule(&e))?;
+    let manifest = verify_package(
+        open()?,
+        &app.cfg.release_pks,
+        Some(VERSION),
+        Some(&launcher),
+    )
+    .map_err(|e| rule(&e))?;
     if manifest.version != version {
         return Err(CmdError::new(ErrCode::BadRequest, "3"));
     }

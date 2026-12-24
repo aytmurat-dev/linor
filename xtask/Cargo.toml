@@ -15,3 +15,6 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "time"] }
 ts-rs = "12.0.1"
 uuid = "1.29.3"
 serde = "1.0.230"
+
+[target.'cfg(windows)'.dependencies]
+linor-win = { path = "../crates/linor-win" }

@@ -245,6 +245,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V11S-04 | Natija kompyuterga bog'langan | Natija (kompyuter, o'quvchi) juftligiga bog'langan, jadvalda sinf ham bor | Boshqa nom bilan kirgan o'quvchi oldingisining javoblarini olardi |
 | V11C-08, V11C-06 | - | Yangiroq bazani eski ilova ochmaydi (`db_newer`). Migratsiyadan oldin `teacher.old.sqlite` nusxasi olinadi. Ishga tushish xatosi oynada chiqadi | Eski kod yangi jadvallarga yozib, ma'lumotni buzardi |
 | V11C-18 | Hodisalar xonasi `agents`dan olinadi | `events.room_id` hodisa kelgan paytdagi xona. Xona o'chirilsa jurnali, darslari, davomati va test natijalari ham o'chadi, tasdiq matni buni aytadi | Ko'chirilgan kompyuterning tarixi yangi xonaga o'tib ketardi |
+| V01S-01, H09-03, V13SC-04 | Bitta `RELEASE_PK`, kalit fayli ochiq hex (3.1) | `RELEASE_PKS` ro'yxati: asosiy va zaxira. Kalit fayli parol bilan shifrlanadi (`org_key.json` sxemasi). `package-*` ro'yxat bo'sh bo'lsa to'xtaydi | Yo'qolgan kalitni almashtirish uchun hamma kompyuterga borish kerak bo'lardi |
+| V13SC-01..03, H09-07, H09-10 | Sertifikatsiz build ogohlantirish bilan tugaydi | Imzosiz build faqat `--unsigned` bilan, imzo `signtool verify` bilan tekshiriladi, `dist/SHA256SUMS`da xesh va commit. `--crash-on-start` reliz kaliti bilan ishlamaydi | Imzosiz yoki noma'lum koddan yig'ilgan fayl sinfga yetib borishi mumkin edi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

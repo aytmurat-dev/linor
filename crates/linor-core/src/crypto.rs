@@ -25,6 +25,12 @@ pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
 #[ts(type = "string")]
 pub struct Pk(String);
 
+impl AsRef<str> for Pk {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Pk {
     pub fn new(s: impl Into<String>) -> Result<Self> {
         let s = s.into();

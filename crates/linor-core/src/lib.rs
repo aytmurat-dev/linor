@@ -12,6 +12,7 @@ pub mod files;
 pub mod freeze;
 pub mod hardening;
 pub mod i18n;
+pub mod keyfile;
 pub mod lists;
 pub mod logging;
 pub mod net;

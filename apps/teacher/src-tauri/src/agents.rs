@@ -13,6 +13,7 @@ use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, MembershipDoc, SignedDoc};
 use linor_core::proto::{valid_pc_name, AgentRenameArgs, DocArgs, MembershipPutArgs, PC_NAME_MAX};
 use linor_core::time::now_ms;
+use linor_core::update::is_newer;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -30,6 +31,8 @@ pub struct AgentInfo {
     pub last_ip: Option<String>,
     pub first_seen_ms: Option<i64>,
     pub agent_ver: Option<String>,
+    /// The computer runs a later version than this application.
+    pub newer: bool,
     pub online: bool,
     pub code: String,
     /// Another computer has the same short code. The page never gets the long code: the
@@ -69,6 +72,8 @@ pub fn list(app: &App) -> Result<Vec<AgentInfo>> {
                 pc_name: r.pc_name,
                 state: r.state,
                 first_seen_ms: r.first_seen_ms,
+                newer: (r.agent_ver.as_deref())
+                    .is_some_and(|v| is_newer(v, env!("CARGO_PKG_VERSION"))),
                 agent_ver: r.agent_ver,
             }
         })

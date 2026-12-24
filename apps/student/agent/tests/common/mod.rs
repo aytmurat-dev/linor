@@ -327,7 +327,7 @@ impl TestAgent {
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
-            release_pk: org.public().to_string(),
+            release_pks: vec![org.public().to_string()],
             net: net.clone(),
             peers,
             // Its tests make the steps themselves.

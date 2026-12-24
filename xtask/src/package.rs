@@ -1,6 +1,7 @@
 //! `cargo xtask package-student` and `package-teacher`.
 
-use crate::sign::{certificate, sign_package, tauri_config};
+use crate::release::{record, require_release};
+use crate::sign::{certificate, sign_package, tauri_config, verify};
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
 use linor_core::consts::{
@@ -102,7 +103,8 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     Ok(release)
 }
 
-pub fn student(root: &Path) -> Result<()> {
+pub fn student(root: &Path, unsigned: bool) -> Result<()> {
+    require_release(root, unsigned)?;
     let release = build_student(root, false)?;
     let dist = root.join("dist").join("student");
     std::fs::create_dir_all(&dist)?;
@@ -113,14 +115,16 @@ pub fn student(root: &Path) -> Result<()> {
     let target = dist.join(SETUP_EXE);
     std::fs::copy(release.join(SETUP_EXE), &target).context(SETUP_EXE)?;
     sign_package(root, std::slice::from_ref(&target))?;
+    record(root, &target)?;
     println!("{}", target.display());
     warn_gnu(STUDENT_UI_EXE);
     Ok(())
 }
 
-pub fn teacher(root: &Path) -> Result<()> {
+pub fn teacher(root: &Path, unsigned: bool) -> Result<()> {
+    require_release(root, unsigned)?;
     require_windows_target()?;
-    run(root, "pnpm", &["install"], &[])?;
+    run(root, "pnpm", &["install", "--frozen-lockfile"], &[])?;
     run(root, "pnpm", &["--filter", "linor-teacher", "build"], &[])?;
     let bundles = release_dir(root).join("bundle").join("nsis");
     // Installers of earlier versions must not be taken for the new one.
@@ -150,6 +154,8 @@ pub fn teacher(root: &Path) -> Result<()> {
         if path.extension() == Some(OsStr::new("exe")) {
             let target = dist.join(path.file_name().context("file name")?);
             std::fs::copy(&path, &target)?;
+            verify(root, std::slice::from_ref(&target))?;
+            record(root, &target)?;
             println!("{}", target.display());
             copied += 1;
         }

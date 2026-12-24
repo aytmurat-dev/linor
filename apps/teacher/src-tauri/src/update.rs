@@ -129,13 +129,13 @@ pub fn rule_error(rule: impl std::fmt::Display) -> AppError {
     AppError::new(&format!("update_rule_{rule}"))
 }
 
-fn check(path: &Path, release_pk: &str) -> Result<(UpdateManifest, SignedDoc)> {
+fn check(path: &Path, release_pks: &[String]) -> Result<(UpdateManifest, SignedDoc)> {
     let refuse = |e: UpdateError| {
         tracing::warn!("package refused: {e}");
         rule_error(e.rule)
     };
     let file = || File::open(path).map_err(AppError::file);
-    let manifest = verify_package(file()?, release_pk, None, None).map_err(refuse)?;
+    let manifest = verify_package(file()?, release_pks, None, None).map_err(refuse)?;
     Ok((manifest, read_manifest(file()?).map_err(refuse)?))
 }
 
@@ -191,7 +191,7 @@ fn store(app: &App, source: &Path, dir: &Path, part: &Path) -> Result<()> {
     let (size, sha256) = copy_hashed(source, &mut out).map_err(AppError::file)?;
     out.sync_all().map_err(AppError::internal)?;
     drop(out);
-    let (manifest, doc) = check(part, &app.release_pk)?;
+    let (manifest, doc) = check(part, &app.release_pks)?;
     let path = dir.join(format!("{}.{UPDATE_EXTENSION}", manifest.version));
 
     let mut state = lock(&app.update.state);
@@ -232,7 +232,7 @@ pub fn restore(app: &App) {
         .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok());
     let Some(path) = path else { return };
     let read = || -> Result<Package> {
-        let (manifest, doc) = check(&path, &app.release_pk)?;
+        let (manifest, doc) = check(&path, &app.release_pks)?;
         let hashed = copy_hashed(&path, &mut std::io::sink());
         let (size, sha256) = hashed.map_err(AppError::file)?;
         Ok(Package {

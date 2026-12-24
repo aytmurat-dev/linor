@@ -193,7 +193,7 @@ impl Pc {
             dns_addrs: vec![LOOPBACK.into()],
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
-            release_pk: release_key().public().to_string(),
+            release_pks: vec![release_key().public().to_string()],
             net: Arc::new(LocalNet),
             peers: peers.to_vec(),
             applocker: false,
@@ -254,7 +254,7 @@ impl Room {
         app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
         app.freeze_ok = true;
-        app.release_pk = release_key().public().to_string();
+        app.release_pks = vec![release_key().public().to_string()];
         (dir, app)
     }
 

@@ -262,6 +262,8 @@ export interface AgentInfo {
   last_ip: string | null;
   first_seen_ms: number | null;
   agent_ver: string | null;
+  /** The computer runs a later version than this application. */
+  newer: boolean;
   online: boolean;
   code: string;
   code_duplicate: boolean;

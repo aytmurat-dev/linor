@@ -389,8 +389,10 @@ pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
 pub const AAD_PAIR: &[u8] = b"linor-pair-v1";
 pub const AAD_ORG_KEY: &[u8] = b"linor-org-key-v1";
 pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
-/// Public key of update packages; generated in Stage 3.1, empty until then.
-pub const RELEASE_PK: &str = "";
+/// Public keys of update packages: the usual one, then the spare one that lies offline. A lost or
+/// stolen key is replaced with a package signed by the other. Empty until the owner of the program
+/// has made them (`docs/RELEASE.md`): then every package is refused.
+pub const RELEASE_PKS: &[&str] = &[];
 
 // F.8, 3.1, 3.2 updates
 pub const UPDATE_PRODUCT: &str = "linor-student";

@@ -154,7 +154,7 @@ async fn loading_a_package() {
     again.admin.unlock_for_test();
     // This build has another release key.
     assert!(status(&again).unwrap().package.is_none());
-    again.release_pk = key.public().to_string();
+    again.release_pks = vec![key.public().to_string()];
     restore(&again);
     assert_eq!(status(&again).unwrap().package.unwrap().version, NEXT);
 

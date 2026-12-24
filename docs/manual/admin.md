@@ -184,6 +184,18 @@ Paket nosoz bo'lsa, kompyuter o'zi eski versiyaga qaytadi va ilova buni ko'rsata
 `linor-student-setup.exe` faylini har kompyuterda ishga tushiring: sozlamalar va xona saqlanib qoladi. Muzlatilgan kompyuterni
 avval "doimiy" eriting.
 
+### O'qituvchi ilovasi
+
+Ilova o'zi yangilanmaydi. Avval hamma o'qituvchi noutbukini, keyin o'quvchi kompyuterlarini yangilang.
+
+1. "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash".
+2. Ilovani yoping va yangi o'rnatuvchini ishga tushiring. Ma'lumotlar saqlanib qoladi.
+3. Birinchi ochilishda baza yangilansa, eski holati `%APPDATA%\Linor\Teacher\teacher.old.sqlite` faylida qoladi.
+
+Eski versiyaga qaytish: ilovani yoping, o'sha papkadagi `teacher.sqlite`, `teacher.sqlite-wal` va `teacher.sqlite-shm`
+fayllarini boshqa joyga ko'chiring, `teacher.old.sqlite` nomini `teacher.sqlite`ga o'zgartiring va eski o'rnatuvchini ishga
+tushiring. Yangi versiyada kiritilgan davomat va jurnal eski bazada bo'lmaydi.
+
 ## 11. Zaxira
 
 Ilova zaxira eskirganini yoki oxirgi zaxiradan 30 kun o'tganini aytsa, "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash"ni
