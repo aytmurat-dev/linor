@@ -17,6 +17,7 @@ struct Cli {
 #[cfg(windows)]
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let _ = linor_win::process::restrict_dll_search();
     let code = linor_agent::win::service::run(cli.console, &cli.stop_event)?;
     std::process::exit(code);
 }

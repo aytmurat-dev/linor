@@ -48,6 +48,7 @@ fn main() -> Result<()> {
 
 #[cfg(windows)]
 fn run(cmd: &Cmd) -> Result<()> {
+    let _ = linor_win::process::restrict_dll_search();
     match cmd {
         Cmd::Service => service::run()?,
         Cmd::Watchdog => watchdog::run()?,

@@ -2,23 +2,27 @@
 
 use crate::check::{edition_ok, feature_enabled, is_newer, windows_ok};
 use crate::fail::{
-    text, Fail, OrFail, Result, BAD_WINDOWS, FOREIGN_DIR, FROZEN, NEED_ADMIN, OTHER,
+    text, Fail, OrFail, Result, BAD_WINDOWS, BUSY, FOREIGN_DIR, FROZEN, NEED_ADMIN, OTHER, REBOOT,
+    WRONG_ORG,
 };
 use crate::room::{self, RoomFile};
 use crate::{pair, payload, Cmd, InstallArgs};
 use linor_core::consts::{
-    AGENT_EXE, BIN_DIR, CURRENT_FILE, DATA_PARENT_DIR, DIAG_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT,
-    FW_DISCOVERY, FW_LAN, FW_NET, HELPER_EXE, KF_FOCUS, KF_STATIC, LAUNCHER_EXE, LOGS_DIR, NMH_EXE,
-    PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_DATA_DIR, REG_DISABLE_LOCK, REG_INSTALL_DIR,
-    REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, SETUP_EXE,
-    SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG,
-    UPSTREAM_DNS_FILE,
+    AGENT_EXE, BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, DATA_PARENT_DIR,
+    DIAG_FILE, FROZEN_PROFILE_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY, FW_LAN, FW_NET,
+    HEARTBEAT_FILE, HELPER_EXE, KF_FOCUS, KF_STATIC, LANGS, LAUNCHER_EXE, LOGS_DIR, NMH_EXE,
+    PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_DATA_DIR, REG_DISABLE_LOCK, REG_HIBERBOOT_BEFORE,
+    REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS,
+    REG_POLICY_SYSTEM, SETUP_EXE, SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE,
+    TASK_MAINTENANCE, TASK_WATCHDOG, TMP_DIR, UPSTREAM_DNS_FILE,
 };
 use linor_core::diag::{self, log_files};
 use linor_core::logging;
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
-use linor_core::state::atomic_write;
+use linor_core::state::{atomic_write, read_json_opt, set_json_field};
+use linor_core::time::now_ms;
+use linor_core::updaters::Updaters;
 use linor_win::error::WinError;
 use linor_win::fs::{delete_on_reboot, dir_owner_is_admin, is_plain_dir};
 use linor_win::netcfg::guard_dns_restore;
@@ -27,52 +31,116 @@ use linor_win::paths::{
 };
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
-use linor_win::{applocker, browsers, firewall, kf, registry, service, tasks, uwf};
-use std::io::Write;
+use linor_win::{
+    applocker, browsers, console, firewall, kf, registry, service, tasks, updaters, uwf,
+};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const WINDOWS_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 const ENVIRONMENT_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 const UNINSTALL_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Linor Student";
-const FEATURES: [&str; 2] = ["Client-KeyboardFilter", "Client-UnifiedWriteFilter"];
-const REBOOT_REQUIRED: i32 = 3010;
+/// The runtime that draws the windows of the student program.
+const WEBVIEW_KEY: &str =
+    r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+const KEYBOARD_FILTER: &str = "Client-KeyboardFilter";
+const FEATURES: [&str; 2] = [KEYBOARD_FILTER, "Client-UnifiedWriteFilter"];
+const LOCK_FILE: &str = "setup.lock";
+/// The file disappears together with the program, however it ends.
+const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+const SHARE_READ: u32 = 1;
+/// A copy for the removal starts while the first program ends.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+/// Windows ends a closed console program after about five seconds.
+const LAST_START_WAIT: Duration = Duration::from_secs(4);
 const STOP_WAIT: Duration = Duration::from_secs(15);
 /// Additional wait for a service that did not stop in time.
 const LATE_STOP_WAIT: Duration = Duration::from_secs(45);
-const IDENTITY_WAIT: Duration = Duration::from_secs(10);
+/// The first start creates the key and the database while an antivirus reads every program.
+const AGENT_WAIT: Duration = Duration::from_secs(60);
 /// A program file stays locked for a moment after its process ends.
 const FILE_WAIT: Duration = Duration::from_secs(10);
 const DISM_WAIT: Duration = Duration::from_secs(30 * 60);
 const ROOM_EXTENSION: &str = "lnrroom";
 
-pub fn run(cmd: Option<Cmd>) -> Result<()> {
+/// This program has stopped the service and not started it again yet.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// The person closed the window in the middle of the work: the computer must not stay without
+/// its agent.
+fn start_at_the_end() {
+    let deadline = Instant::now() + LAST_START_WAIT;
+    while STOPPED.load(Ordering::SeqCst) && Instant::now() < deadline {
+        if start_service().is_err() {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+fn start_service() -> linor_win::error::Result<()> {
+    service::start()?;
+    STOPPED.store(false, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Only one installation or removal at a time. Without the directory the work itself fails.
+fn take_turn() -> Result<Option<File>> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).share_mode(0);
+    options.custom_flags(DELETE_ON_CLOSE);
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match options.open(Path::new(DATA_PARENT_DIR).join(LOCK_FILE)) {
+            Ok(file) => return Ok(Some(file)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Err(_) => return Err(Fail::new(BUSY, "setup.busy", &[])),
+        }
+    }
+}
+
+/// Returns the exit code.
+pub fn run(cmd: Option<Cmd>) -> Result<i32> {
     if !is_elevated().or_fail("token")? {
         return Err(Fail::new(NEED_ADMIN, "setup.need_admin", &[]));
     }
     open_log();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), ?cmd, "setup starts");
+    let _turn = match cmd {
+        Some(Cmd::Help | Cmd::Diag { .. } | Cmd::Status) => None,
+        _ => take_turn()?,
+    };
+    if let Err(e) = console::on_end(start_at_the_end) {
+        warn(&format!("console: {e}"));
+    }
     match cmd {
+        None => {
+            return install(&InstallArgs {
+                room: room_beside_setup(),
+                ..InstallArgs::default()
+            })
+        }
+        Some(Cmd::Install(args)) => return install(&args),
         // Printed without administrator rights.
         Some(Cmd::Help) => Ok(()),
         Some(Cmd::Diag { file }) => diag(file),
-        None => install(&InstallArgs {
-            room: room_beside_setup(),
-            ..InstallArgs::default()
-        }),
-        Some(Cmd::Install(args)) => install(&args),
         Some(Cmd::Uninstall {
             keep_data,
             from_temp,
         }) => uninstall(keep_data, from_temp),
         Some(Cmd::Status) => status(),
-        Some(Cmd::ImportRoom { file }) => import_room(&file),
+        Some(Cmd::ImportRoom { file, org }) => import_room(&file, org.as_deref()),
         Some(Cmd::PrepareImage) => prepare_image(),
         Some(Cmd::Pair) => pair_room(),
         Some(Cmd::SetLanRanges { ranges }) => set_lan_ranges(&ranges),
-    }
+    }?;
+    Ok(0)
 }
 
 fn say(key: &str, params: &[(&str, &str)]) {
@@ -185,7 +253,8 @@ fn check_ranges(ranges: &[String]) -> Result<()> {
 
 // ---- install (1.7.5) ----
 
-fn install(args: &InstallArgs) -> Result<()> {
+/// Returns the exit code.
+fn install(args: &InstallArgs) -> Result<i32> {
     let say = |key: &str, params: &[(&str, &str)]| {
         if args.quiet {
             tracing::info!("{}", text(key, params));
@@ -196,7 +265,16 @@ fn install(args: &InstallArgs) -> Result<()> {
     let data = data_dir();
     check_windows()?;
     check_product_dirs(&data)?;
+    // Otherwise the next start would bring back half of the old version.
+    need_thawed()?;
     let payload = payload::embedded()?;
+    // Held until the end: nobody replaces the file that will be copied to the programs.
+    let own = std::env::current_exe().or_fail(SETUP_EXE)?;
+    let mut own = OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .open(own)
+        .or_fail(SETUP_EXE)?;
     if let Some(installed) = current_version(&data) {
         if is_newer(&installed, &payload.version) && !args.force {
             let params = [("version", installed.as_str())];
@@ -208,7 +286,10 @@ fn install(args: &InstallArgs) -> Result<()> {
     // installation running.
     let room = args.room.as_deref().map(room::load).transpose()?;
     if let Some(room) = &room {
-        room::check_conflict(&data.join(STATE_DIR), room)?;
+        confirm_org(&data, room, args.org.as_deref(), !args.quiet)?;
+    }
+    if webview().is_none() {
+        warn(&text("setup.webview_missing", &[]));
     }
 
     // Takes minutes, so the agent still works meanwhile.
@@ -216,27 +297,22 @@ fn install(args: &InstallArgs) -> Result<()> {
 
     say("setup.step_stop", &[]);
     let was_installed = stop_service()?;
-    let result = install_steps(args, &payload, room.as_ref(), &say);
+    let started = now_ms();
+    let result = install_steps(args, &payload, room.as_ref(), &mut own, &say);
     if result.is_err() && was_installed {
         // Best effort: the computer should not stay without its agent.
-        let _ = service::start();
+        let _ = start_service();
     }
     result?;
 
     let data = data_dir();
-    let state_dir = data.join(STATE_DIR);
-    let deadline = Instant::now() + IDENTITY_WAIT;
-    while room::agent_pk(&state_dir).is_none() {
-        if Instant::now() >= deadline {
-            return Err(Fail::new(OTHER, "setup.agent_silent", &[]));
+    let paired = wait_for_agent(&data, &payload.version, started).and_then(|()| {
+        if args.pair {
+            bind_by_code(&data)
+        } else {
+            Ok(())
         }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    let paired = if args.pair {
-        bind_by_code(&data)
-    } else {
-        Ok(())
-    };
+    });
     if paired.is_ok() {
         say("setup.done", &[]);
     }
@@ -248,7 +324,52 @@ fn install(args: &InstallArgs) -> Result<()> {
             offer_reboot()?;
         }
     }
-    paired
+    paired.map(|()| if reboot { REBOOT } else { 0 })
+}
+
+/// A key alone proves nothing: it also stays from an earlier version.
+fn wait_for_agent(data: &Path, version: &str, started: i64) -> Result<()> {
+    let beat = data.join(TMP_DIR).join(HEARTBEAT_FILE);
+    let deadline = Instant::now() + AGENT_WAIT;
+    loop {
+        let alive = std::fs::read_to_string(&beat)
+            .is_ok_and(|text| text.trim().parse().is_ok_and(|at: i64| at >= started));
+        if alive && room::agent_pk(&data.join(STATE_DIR)).is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            return Err(Fail::new(OTHER, "setup.agent_silent", &[]));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // The launcher goes back to the previous version when the new one does not work.
+    if current_version(data).as_deref() != Some(version) {
+        return Err(Fail::new(OTHER, "setup.agent_silent", &[]));
+    }
+    Ok(())
+}
+
+/// Version of the WebView2 runtime.
+fn webview() -> Option<String> {
+    let version = registry::get_string(WEBVIEW_KEY, "pv").ok().flatten()?;
+    (!version.is_empty() && version != "0.0.0.0").then_some(version)
+}
+
+/// Anybody can make a room file with the same names, so a new organization is confirmed by
+/// the code that its application shows.
+fn confirm_org(data: &Path, room: &RoomFile, code: Option<&str>, ask: bool) -> Result<()> {
+    let known = room::check_conflict(&data.join(STATE_DIR), room)?;
+    let own = room.room.org_pk.pc_code();
+    let params = [("org", room.room.org_name.as_str()), ("code", &own)];
+    match code {
+        Some(code) if code.trim().eq_ignore_ascii_case(&own) => return Ok(()),
+        Some(_) => return Err(Fail::new(WRONG_ORG, "setup.wrong_org", &params)),
+        None => say("setup.org", &params),
+    }
+    if known || !ask || confirmed("setup.org_ask")? {
+        return Ok(());
+    }
+    Err(Fail::new(WRONG_ORG, "setup.wrong_org", &params))
 }
 
 /// Creates the data directories without trusting anything that appeared after the first
@@ -278,32 +399,36 @@ fn install_steps(
     args: &InstallArgs,
     payload: &payload::Payload,
     room: Option<&RoomFile>,
+    own: &mut File,
     say: &Say,
 ) -> Result<()> {
     say("setup.step_files", &[]);
     let install = install_dir();
     std::fs::create_dir_all(&install).or_fail("install directory")?;
     let launcher = install.join(LAUNCHER_EXE);
-    retry(|| std::fs::write(&launcher, &payload.launcher)).or_fail(LAUNCHER_EXE)?;
-    let own = std::env::current_exe().or_fail(SETUP_EXE)?;
+    write_program(&launcher, &payload.launcher)?;
+    let own_path = std::env::current_exe().or_fail(SETUP_EXE)?;
     let own_copy = install.join(SETUP_EXE);
     let runs_from_target = matches!(
-        (own.canonicalize(), own_copy.canonicalize()),
+        (own_path.canonicalize(), own_copy.canonicalize()),
         (Ok(a), Ok(b)) if a == b
     );
     if !runs_from_target {
-        retry(|| std::fs::copy(&own, &own_copy)).or_fail(SETUP_EXE)?;
+        let mut bytes = Vec::new();
+        own.read_to_end(&mut bytes).or_fail(SETUP_EXE)?;
+        write_program(&own_copy, &bytes)?;
     }
 
     let data = data_dir();
     let bin = prepare_dirs(Path::new(DATA_PARENT_DIR), &data, &payload.version)?;
     stop_old_programs(&data);
     for (name, bytes) in &payload.programs {
-        retry(|| std::fs::write(bin.join(name), bytes)).or_fail(name)?;
+        write_program(&bin.join(name), bytes)?;
     }
     if let Some(old) = current_version(&data).filter(|old| *old != payload.version) {
         atomic_write(&data.join(PREVIOUS_FILE), old.as_bytes()).or_fail(PREVIOUS_FILE)?;
     }
+    forgive_version(&data, &payload.version)?;
     atomic_write(&data.join(CURRENT_FILE), payload.version.as_bytes()).or_fail(CURRENT_FILE)?;
 
     for (name, value) in [
@@ -336,7 +461,25 @@ fn install_steps(
         registry::set_string(UNINSTALL_KEY, name, value).or_fail(name)?;
     }
     say("setup.step_start", &[]);
-    service::start().or_fail("service")
+    start_service().or_fail("service")
+}
+
+/// A program is either the old one or the whole new one, also after a power cut.
+fn write_program(path: &Path, bytes: &[u8]) -> Result<()> {
+    let write = || atomic_write(path, bytes).map_err(std::io::Error::other);
+    retry(write).or_fail(&path.display().to_string())
+}
+
+/// The administrator installs this version on purpose, so an earlier failure of it does not
+/// count.
+fn forgive_version(data: &Path, version: &str) -> Result<()> {
+    let file = data.join(STATE_DIR).join(COUNTERS_FILE);
+    let counters: serde_json::Value = read_json_opt(&file).ok().flatten().unwrap_or_default();
+    let Some(bad) = counters[COUNTER_BAD_VERSIONS].as_array() else {
+        return Ok(());
+    };
+    let left: Vec<_> = bad.iter().filter(|v| *v != version).cloned().collect();
+    set_json_field(&file, COUNTER_BAD_VERSIONS, left.into()).or_fail(COUNTERS_FILE)
 }
 
 /// Programs that outlived their agent would keep the files locked.
@@ -385,19 +528,23 @@ fn ensure_feature(name: &str, say: &Say) -> Result<bool> {
     let feature = format!("/FeatureName:{name}");
     // `/All`: the parent feature is off on a usual Windows.
     let out = dism(&["/Enable-Feature", &feature, "/All", "/NoRestart"])?;
-    if out.code == REBOOT_REQUIRED {
+    if out.code == REBOOT {
         return Ok(true);
     }
     out.check("dism.exe").or_fail(name)?;
     Ok(false)
 }
 
-fn offer_reboot() -> Result<()> {
-    print!("{}", text("setup.reboot_ask", &[]));
+fn confirmed(question: &str) -> Result<bool> {
+    print!("{}", text(question, &[]));
     let _ = std::io::stdout().flush();
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer).or_fail("input")?;
-    if answer.trim().to_lowercase().starts_with('h') {
+    Ok(answer.trim().to_lowercase().starts_with('h'))
+}
+
+fn offer_reboot() -> Result<()> {
+    if confirmed("setup.reboot_ask")? {
         run_hidden(
             &system_exe("shutdown.exe"),
             &["/r", "/t", "5"],
@@ -457,6 +604,11 @@ fn status() -> Result<()> {
             &[("name", name), ("state", &text(key, &[]))],
         );
     }
+    let webview = webview().unwrap_or_else(|| text("setup.webview_missing", &[]));
+    say(
+        "setup.feature",
+        &[("name", "WebView2"), ("state", &webview)],
+    );
     Ok(())
 }
 
@@ -502,7 +654,11 @@ fn stop_service() -> Result<bool> {
     if let Err(e) = tasks::delete(TASK_WATCHDOG) {
         warn(&format!("{TASK_WATCHDOG}: {e}"));
     }
-    stop_or_restore(service::stop, service::start).or_fail("service")
+    // Set before the stop: the window may be closed while the service ends.
+    STOPPED.store(true, Ordering::SeqCst);
+    let stopped = stop_or_restore(service::stop, service::start);
+    STOPPED.store(matches!(stopped, Ok(true)), Ordering::SeqCst);
+    stopped.or_fail("service")
 }
 
 /// The stop request stays in force after a timeout. The computer must not remain without its
@@ -523,14 +679,16 @@ fn restart_service() -> Result<()> {
     say("setup.step_stop", &[]);
     stop_service()?;
     say("setup.step_start", &[]);
-    service::start().or_fail("service")
+    start_service().or_fail("service")
 }
 
-fn import_room(file: &Path) -> Result<()> {
+fn import_room(file: &Path, org: Option<&str>) -> Result<()> {
     let data = data_dir();
     need_installation(&data)?;
     let state_dir = data.join(STATE_DIR);
-    room::install(&state_dir, &room::load(file)?)?;
+    let room = room::load(file)?;
+    confirm_org(&data, &room, org, true)?;
+    room::install(&state_dir, &room)?;
     restart_service()?;
     say("setup.done", &[]);
     print_agent(&data);
@@ -573,6 +731,7 @@ fn write_ranges(ranges: &[String]) -> Result<()> {
 /// The agent renews the firewall rules at its start.
 fn set_lan_ranges(ranges: &[String]) -> Result<()> {
     need_installation(&data_dir())?;
+    need_thawed()?;
     check_ranges(ranges)?;
     write_ranges(ranges)?;
     restart_service()?;
@@ -582,7 +741,9 @@ fn set_lan_ranges(ranges: &[String]) -> Result<()> {
 
 /// On a frozen computer the change would be undone by the next start of Windows.
 fn need_thawed() -> Result<()> {
-    if uwf::status().is_ok_and(|s| s.current_enabled || s.next_enabled) {
+    // An unknown state is not a thawed one.
+    let uwf = uwf::status().or_fail("UWF")?;
+    if uwf.current_enabled || uwf.next_enabled {
         return Err(Fail::new(FROZEN, "setup.frozen", &[]));
     }
     Ok(())
@@ -608,11 +769,11 @@ fn prepare_image() -> Result<()> {
 fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     let own = std::env::current_exe().or_fail(SETUP_EXE)?;
     let install = install_dir();
+    // Before the copy starts: its exit code reaches nobody.
+    need_thawed()?;
     if !from_temp && inside(&own, &install) {
         return continue_from_temp(&own, keep_data);
     }
-
-    need_thawed()?;
 
     // Without its programs an installed service would only fail, so nothing else is removed
     // before the service is gone.
@@ -654,15 +815,18 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
         registry::delete_value(REG_POLICY_SYSTEM, REG_DISABLE_LOCK),
     );
     // The feature may be off (no restart yet): then there is nothing to turn off.
-    for keys in [KF_STATIC, KF_FOCUS] {
-        if let Err(e) = kf::set_many(keys, false) {
-            warn(&format!("Keyboard Filter: {e}"));
+    if feature_state(KEYBOARD_FILTER).unwrap_or(true) {
+        for keys in [KF_STATIC, KF_FOCUS] {
+            step("Keyboard Filter", kf::set_many(keys, false).map(|_| ()));
         }
     }
+    let profile = restore_profile(&data);
+    let restored = dns_restored && profile.is_ok();
+    step("updates of Windows", profile);
     step("registry", registry::delete_tree(REG_KEY));
     if !keep_data {
-        // The original servers are needed when the removal is repeated.
-        if dns_restored {
+        // The original servers and settings are needed when the removal is repeated.
+        if restored {
             step("files", remove_dir(&data));
         }
     } else if dns_restored {
@@ -677,6 +841,28 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     remove_dir(&install).or_fail("files")?;
     registry::delete_tree(UNINSTALL_KEY).or_fail("registry")?;
     say("setup.removed", &[]);
+    Ok(())
+}
+
+/// Takes back what a frozen computer needed (3.5): the updates of Windows and browsers, the
+/// fast startup, the shortcut on the desktop.
+fn restore_profile(data: &Path) -> linor_win::error::Result<()> {
+    let file = data.join(STATE_DIR).join(FROZEN_PROFILE_FILE);
+    let before: Option<Updaters> =
+        read_json_opt(&file).map_err(|e| WinError::Other(e.to_string()))?;
+    if let Some(before) = before {
+        for change in updaters::read()?.restore(&before) {
+            updaters::change(&change)?;
+        }
+    }
+    if registry::get_dword(REG_KEY, REG_HIBERBOOT_BEFORE)?.is_some() {
+        uwf::restore_windows()?;
+        let names: Vec<String> = LANGS
+            .iter()
+            .map(|lang| linor_core::i18n::t(lang, "freeze.folder_name", &[]))
+            .collect();
+        uwf::remove_desktop_shortcuts(&names)?;
+    }
     Ok(())
 }
 

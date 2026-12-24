@@ -156,6 +156,9 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
   bir-biridan operatsion tizim darajasida **ajratilmagan**: o'quvchi boshqasining papkasini ochishi, o'zgartirishi va
   o'chirishi mumkin.
 - PIN'i yo'q o'quvchi nomidan istalgan kishi kira oladi. `seat` rejimida "Ha" javobi tekshirilmaydi.
+- Kirish oynasi ham shu umumiy sessiyada ochiladi. Oldingi o'quvchi qoldirgan dastur uni taqlid qilib yoki tugmalarni
+  yozib olib, keyingi o'quvchining PIN'ini bilib olishi mumkin. PIN hazildan himoya qiladi, bahoni emas. Imtihonda
+  o'quvchini kompyuterga o'qituvchining o'zi biriktirsin va kompyuterlar muzlatilgan, dars oldidan qayta yuklangan bo'lsin.
 - PIN 4 xonali: bitta o'quvchi uchun ketma-ket 5 xatodan keyin 60 soniya kutiladi. Hisob xotirada turadi.
 
 ## 14. Kod bilan ulash

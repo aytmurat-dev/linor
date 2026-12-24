@@ -248,6 +248,16 @@ async fn maintenance_window() {
     ok(&rpc, "lesson.release", json!({ "lesson_id": lesson_id })).await;
     assert!(!servicing());
 
+    // A request of an earlier night.
+    ask();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+    let file = std::fs::File::options().write(true).open(&request).unwrap();
+    file.set_modified(old).unwrap();
+    drop(file);
+    ok(&admin, "freeze.set", wake.clone()).await;
+    wait_for("the old request stays", || !request.exists()).await;
+    assert!(!servicing());
+
     ask();
     ok(&admin, "freeze.set", wake).await;
     let restart = [(PowerAction::Restart, 60)];

@@ -3,13 +3,14 @@
 use crate::layer::load_layer;
 use crate::policy::{self, ActivePolicy, Revocations};
 use anyhow::{bail, Context, Result};
-use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
+use linor_core::consts::{IDENTITY_FILE, MACHINE_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, RosterDoc, SignedDoc};
 use linor_core::permit::SignerCheck;
 use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, mark_bad, read_json_opt};
+use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -65,6 +66,28 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
         layer,
         revocations,
     })
+}
+
+/// A disk image taken without `prepare-image` gives many computers one key: an approval, a
+/// command or an answer of one would count for all. `machine` names this computer.
+pub fn forget_copied_identity(data_dir: &Path, machine: &str) -> Result<()> {
+    let file = state_file(data_dir, MACHINE_FILE);
+    let machine = hex::encode(Sha256::digest(machine));
+    match std::fs::read_to_string(&file) {
+        Ok(old) if old == machine => return Ok(()),
+        Ok(_) => {
+            tracing::warn!("this is a copy of another computer: a new identity");
+            for name in [MEMBERSHIP_FILE, IDENTITY_FILE] {
+                match std::fs::remove_file(state_file(data_dir, name)) {
+                    Err(e) if e.kind() != ErrorKind::NotFound => return Err(e).context(name),
+                    _ => {}
+                }
+            }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e).context(file.display().to_string()),
+    }
+    Ok(atomic_write(&file, machine.as_bytes())?)
 }
 
 fn load_identity(path: &Path) -> Result<KeyPair> {
@@ -247,5 +270,31 @@ mod tests {
         assert!(f.exists("membership.json.bad"));
         f.write_membership(KeyPair::generate().unwrap().public(), &f.org);
         assert_eq!(f.state(), AgentState::Pending);
+    }
+
+    #[test]
+    fn a_copied_disk_gets_its_own_key() {
+        let dir = std::env::temp_dir().join(format!("linor-copy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(STATE_DIR)).unwrap();
+        let key = || {
+            load_identity(&state_file(&dir, IDENTITY_FILE))
+                .unwrap()
+                .public()
+        };
+        // A computer from before this check keeps its key.
+        let first = key();
+        forget_copied_identity(&dir, "{a}").unwrap();
+        std::fs::write(state_file(&dir, MEMBERSHIP_FILE), "{}").unwrap();
+        forget_copied_identity(&dir, "{a}").unwrap();
+        assert_eq!(key(), first);
+        assert!(state_file(&dir, MEMBERSHIP_FILE).exists());
+
+        forget_copied_identity(&dir, "{b}").unwrap();
+        assert!(!state_file(&dir, MEMBERSHIP_FILE).exists());
+        let second = key();
+        assert_ne!(second, first);
+        forget_copied_identity(&dir, "{b}").unwrap();
+        assert_eq!(key(), second);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

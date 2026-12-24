@@ -22,7 +22,9 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(100);
 
 pub fn run() -> Result<()> {
-    let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "launcher.log", false)?;
+    // Without a log the work goes on.
+    let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "launcher.log", false)
+        .inspect_err(|e| eprintln!("log: {e}"));
     tracing::info!("launcher {} starts", env!("CARGO_PKG_VERSION"));
     linor_win::service::run(body)?;
     tracing::info!("launcher ends");

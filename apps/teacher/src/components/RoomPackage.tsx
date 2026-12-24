@@ -15,6 +15,11 @@ export function useRoomExport(onSaved?: () => void) {
     });
 }
 
+export function OrgCode() {
+  const code = useStore().status?.org_code;
+  return code ? <p className="mt-4 select-text">{t("rooms.org_code", { code })}</p> : null;
+}
+
 export function RoomPackage({ roomId, name }: { roomId: string; name: string }) {
   const save = useRoomExport();
   return (
@@ -23,6 +28,7 @@ export function RoomPackage({ roomId, name }: { roomId: string; name: string }) 
       <p className="mt-4 whitespace-pre-line select-text">
         {t("wizard.install_help", { file: api.packageName(name) })}
       </p>
+      <OrgCode />
     </>
   );
 }

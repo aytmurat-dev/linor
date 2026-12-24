@@ -3,4 +3,6 @@ xtask = "run --package xtask --"
 
 # Student computers have no Visual C++ runtime, so it is linked into the programs.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+# Libraries are taken only from System32, never from the directory of the program: the installer
+# is started with administrator rights from directories that students can write to.
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]

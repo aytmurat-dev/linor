@@ -1,6 +1,7 @@
 //! Facts about the computer.
 
 use crate::error::{Ctx, Result};
+use crate::registry;
 use windows::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
@@ -20,6 +21,11 @@ pub fn total_memory() -> Result<u64> {
     // SAFETY: `status` carries its own size and receives the result.
     unsafe { GlobalMemoryStatusEx(&mut status) }.ctx("GlobalMemoryStatusEx")?;
     Ok(status.ullTotalPhys)
+}
+
+/// Id that the firmware gives this computer; a copied disk does not take it along.
+pub fn machine_id() -> Result<Option<String>> {
+    registry::get_string(r"SYSTEM\HardwareConfig", "LastConfig")
 }
 
 #[cfg(test)]

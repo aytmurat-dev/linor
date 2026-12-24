@@ -12,7 +12,6 @@ mod win;
 
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
-use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(name = "linor-student-setup", version, disable_help_subcommand = true)]
@@ -40,7 +39,12 @@ enum Cmd {
     /// Show what is installed.
     Status,
     /// Bind the computer to a room.
-    ImportRoom { file: PathBuf },
+    ImportRoom {
+        file: PathBuf,
+        /// Code of the organization; without it the program asks.
+        #[arg(long)]
+        org: Option<String>,
+    },
     /// Prepare this computer for a disk image that other computers will get.
     PrepareImage,
     /// Bind the computer to a room with the code that the teacher application shows.
@@ -54,6 +58,9 @@ struct InstallArgs {
     /// Room file (.lnrroom).
     #[arg(long)]
     room: Option<PathBuf>,
+    /// Code of the organization that the room file must belong to.
+    #[arg(long, requires = "room")]
+    org: Option<String>,
     /// Ask for the code of the room at the end.
     #[arg(long, conflicts_with_all = ["room", "quiet"])]
     pair: bool,
@@ -71,30 +78,46 @@ struct InstallArgs {
     force: bool,
 }
 
-fn main() -> ExitCode {
+fn main() {
+    #[cfg(windows)]
+    let _ = linor_win::process::restrict_dll_search();
+    std::process::exit(start());
+}
+
+/// Returns the exit code.
+fn start() -> i32 {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(e) => {
             let _ = e.print();
             // clap would use 2, which means "no administrator rights" here.
-            return ExitCode::from(if e.use_stderr() { fail::OTHER } else { 0 });
+            return if e.use_stderr() { fail::OTHER } else { 0 };
         }
     };
     run(cli.cmd)
 }
 
 #[cfg(windows)]
-fn run(cmd: Option<Cmd>) -> ExitCode {
+fn run(cmd: Option<Cmd>) -> i32 {
     if matches!(cmd, Some(Cmd::Help)) {
         println!("{}", fail::text("setup.help", &[]));
-        return ExitCode::SUCCESS;
+        return 0;
     }
-    let pause = cmd.is_none();
+    let mut pause = cmd.is_none();
+    // The window of the copy that removes the programs closes at once.
+    let copy = matches!(
+        cmd,
+        Some(Cmd::Uninstall {
+            from_temp: true,
+            ..
+        })
+    );
     let code = match win::run(cmd) {
-        Ok(()) => 0,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("{}", e.text);
             tracing::error!(code = e.code, "{}", e.text);
+            pause |= copy;
             e.code
         }
     };
@@ -102,13 +125,13 @@ fn run(cmd: Option<Cmd>) -> ExitCode {
         println!("{}", fail::text("setup.press_enter", &[]));
         let _ = std::io::stdin().read_line(&mut String::new());
     }
-    ExitCode::from(code)
+    code
 }
 
 #[cfg(not(windows))]
-fn run(_cmd: Option<Cmd>) -> ExitCode {
+fn run(_cmd: Option<Cmd>) -> i32 {
     eprintln!("this program runs only on Windows");
-    ExitCode::from(fail::BAD_WINDOWS)
+    fail::BAD_WINDOWS
 }
 
 #[cfg(test)]
@@ -123,7 +146,7 @@ mod tests {
             let line = format!("\n  {}", cmd.get_name());
             assert!(help.contains(&line), "{line}");
         }
-        for code in [0, 2, 3, 4, 5, 6, 7, 8, 10] {
+        for code in [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 3010] {
             assert!(help.contains(&format!("\n  {code} ")), "{code}");
         }
     }

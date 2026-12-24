@@ -57,6 +57,8 @@ pub struct Status {
     /// The list of revoked permits has to be signed again (8.2.2).
     revocations_stale: bool,
     org_name: Option<String>,
+    /// The installer of the students shows the same code.
+    org_code: Option<String>,
     version: &'static str,
     admin_unlocked: bool,
     backup_stale: bool,
@@ -74,6 +76,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
         revocations_stale: app.revocations.is_stale(),
         access,
         org_name: app.db.meta(M_ORG_NAME)?,
+        org_code: app.org_pk()?.map(|pk| pk.pc_code()),
         version: env!("CARGO_PKG_VERSION"),
         admin_unlocked: app.admin.is_unlocked(),
         // Only the owner of the key makes backups.

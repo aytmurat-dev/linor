@@ -2,8 +2,9 @@
 
 use crate::fail::{Fail, OrFail, Result, OTHER, ROOM_CONFLICT};
 use linor_core::consts::{
-    COUNTERS_FILE, DB_DIR, IDENTITY_FILE, LOGS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE,
-    POLICY_LESSON_FILE, ROOM_FILE, STATE_DIR, TMP_DIR, UPSTREAM_DNS_FILE,
+    COUNTERS_FILE, DB_DIR, IDENTITY_FILE, LOGS_DIR, MACHINE_FILE, MEMBERSHIP_FILE,
+    POLICY_BASE_FILE, POLICY_LESSON_FILE, ROOM_FILE, ROSTER_FILE, STATE_DIR, TEMPLATES_DIR,
+    TMP_DIR, UPSTREAM_DNS_FILE,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
@@ -40,15 +41,15 @@ pub fn parse(bytes: Vec<u8>) -> Option<RoomFile> {
     Some(RoomFile { bytes, room })
 }
 
-/// The computer must not belong to another organization.
-pub fn check_conflict(state_dir: &Path, new: &RoomFile) -> Result<()> {
+/// The computer must not belong to another organization. True when it already belongs to this one.
+pub fn check_conflict(state_dir: &Path, new: &RoomFile) -> Result<bool> {
     match read_room(&state_dir.join(ROOM_FILE)) {
         Some(old) if old.org_pk != new.room.org_pk => Err(Fail::new(
             ROOM_CONFLICT,
             "setup.room_conflict",
             &[("org", &old.org_name)],
         )),
-        _ => Ok(()),
+        old => Ok(old.is_some()),
     }
 }
 
@@ -74,12 +75,21 @@ pub fn forget_identity(data: &Path) -> Result<()> {
         POLICY_LESSON_FILE,
         COUNTERS_FILE,
         UPSTREAM_DNS_FILE,
+        MACHINE_FILE,
+        // Names and PIN hashes of children; the application sends them again.
+        ROSTER_FILE,
     ];
     for name in files {
         gone(std::fs::remove_file(state.join(name))).or_fail(name)?;
     }
-    for name in [DB_DIR, LOGS_DIR, TMP_DIR] {
-        let entries = match std::fs::read_dir(data.join(name)) {
+    for name in [
+        data.join(DB_DIR),
+        data.join(LOGS_DIR),
+        data.join(TMP_DIR),
+        state.join(TEMPLATES_DIR),
+    ] {
+        let name = &name.display().to_string();
+        let entries = match std::fs::read_dir(name) {
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             entries => entries.or_fail(name)?,
         };
@@ -200,6 +210,9 @@ mod tests {
             "state/policy_lesson.json",
             "state/counters.json",
             "state/upstream_dns.json",
+            "state/identity.machine",
+            "state/roster.json",
+            "state/templates/a.json",
             "db/linor.sqlite",
             "logs/agent.log",
             "tmp/files/part",

@@ -3,18 +3,22 @@
 use linor_core::consts::DEFAULT_LANG;
 use linor_core::i18n::t;
 
-pub const NEED_ADMIN: u8 = 2;
-pub const BAD_WINDOWS: u8 = 3;
-pub const ROOM_CONFLICT: u8 = 4;
-pub const NO_PAYLOAD: u8 = 5;
-pub const FROZEN: u8 = 6;
-pub const PAIR_FAILED: u8 = 7;
-pub const FOREIGN_DIR: u8 = 8;
-pub const OTHER: u8 = 10;
+pub const NEED_ADMIN: i32 = 2;
+pub const BAD_WINDOWS: i32 = 3;
+pub const ROOM_CONFLICT: i32 = 4;
+pub const NO_PAYLOAD: i32 = 5;
+pub const FROZEN: i32 = 6;
+pub const PAIR_FAILED: i32 = 7;
+pub const FOREIGN_DIR: i32 = 8;
+pub const BUSY: i32 = 9;
+pub const OTHER: i32 = 10;
+pub const WRONG_ORG: i32 = 11;
+/// Everything is done, but Windows has to restart; known to deployment tools.
+pub const REBOOT: i32 = 3010;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fail {
-    pub code: u8,
+    pub code: i32,
     pub text: String,
 }
 
@@ -25,7 +29,7 @@ pub fn text(key: &str, params: &[(&str, &str)]) -> String {
 }
 
 impl Fail {
-    pub fn new(code: u8, key: &str, params: &[(&str, &str)]) -> Self {
+    pub fn new(code: i32, key: &str, params: &[(&str, &str)]) -> Self {
         Self {
             code,
             text: text(key, params),

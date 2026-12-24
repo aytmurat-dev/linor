@@ -44,6 +44,8 @@ export interface Status {
   /** The list of revoked permits has to be signed again. */
   revocations_stale: boolean;
   org_name: string | null;
+  /** The installer of the students shows the same code. */
+  org_code: string | null;
   version: string;
   admin_unlocked: boolean;
   backup_stale: boolean;

@@ -69,6 +69,8 @@ pub const PREVIOUS_FILE: &str = "previous.txt";
 /// The version that has worked long enough; an early failure is not its fault.
 pub const PROVED_FILE: &str = "proved.txt";
 pub const IDENTITY_FILE: &str = "identity.key";
+/// Which computer the identity was created on.
+pub const MACHINE_FILE: &str = "identity.machine";
 pub const ROOM_FILE: &str = "room.json";
 pub const MEMBERSHIP_FILE: &str = "membership.json";
 pub const POLICY_BASE_FILE: &str = "policy_base.json";
@@ -494,6 +496,8 @@ pub const DEFENDER_FIRST_MS: i64 = 600_000;
 pub const DEFENDER_EVERY_MS: u64 = 86_400_000;
 pub const REG_POWER: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
 pub const REG_HIBERBOOT: &str = "HiberbootEnabled";
+/// Under `REG_KEY`: the value before the computer was prepared for freezing.
+pub const REG_HIBERBOOT_BEFORE: &str = "HiberbootBefore";
 pub const REG_WINDOWS_UPDATE: &str = r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU";
 pub const REG_NO_AUTO_UPDATE: &str = "NoAutoUpdate";
 pub const REG_STORE: &str = r"SOFTWARE\Policies\Microsoft\WindowsStore";

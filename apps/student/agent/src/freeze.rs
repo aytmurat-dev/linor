@@ -553,12 +553,20 @@ pub async fn is_servicing_session(app: &Arc<App>) -> bool {
     servicing
 }
 
+const MAINT_REQUEST_AGE: Duration = Duration::from_secs(3600);
+
 fn check_maintenance(app: &App) -> Result<()> {
     let request = app.cfg.data_dir.join(TMP_DIR).join(MAINT_REQUEST_FILE);
+    let written = std::fs::metadata(&request).and_then(|m| m.modified());
     match std::fs::remove_file(&request) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return late_maintenance(app),
         Err(e) => return Err(e.into()),
+    }
+    // Left while the agent did not work: the night of the maintenance is over.
+    if written.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > MAINT_REQUEST_AGE)) {
+        tracing::warn!("no maintenance: the request is old");
+        return Ok(());
     }
     let uwf = refresh(app)?;
     {

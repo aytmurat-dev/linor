@@ -21,7 +21,9 @@ const SECOND_LOOK: Duration = Duration::from_secs(45);
 
 pub fn run() -> Result<()> {
     let data = data_dir();
-    let _guard = linor_core::logging::init(&data.join(LOGS_DIR), "launcher.log", false)?;
+    // Without a log the work goes on.
+    let _guard = linor_core::logging::init(&data.join(LOGS_DIR), "launcher.log", false)
+        .inspect_err(|e| eprintln!("log: {e}"));
     // `None`: the program is being removed.
     match service::state()? {
         None => return Ok(()),

@@ -32,7 +32,9 @@ pub fn run(console: bool, stop_event: &str) -> Result<i32> {
         std::thread::sleep(Duration::from_secs(2));
         std::process::exit(1);
     });
-    let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "agent.log", console)?;
+    // Without a log the work goes on.
+    let _guard = linor_core::logging::init(&data_dir().join(LOGS_DIR), "agent.log", console)
+        .inspect_err(|e| eprintln!("log: {e}"));
     tracing::info!("agent {VERSION} starts");
     let result = start(stop_event);
     match &result {
@@ -46,6 +48,15 @@ fn start(stop_event: &str) -> Result<i32> {
     let data = ensure_data_dirs().context("data directories")?;
     let db = Db::open(&data.join(DB_DIR).join(AGENT_DB_FILE)).context("database")?;
     unpair::clean(&data, || Ok(guard_dns_restore(&data)?));
+    match linor_win::sysinfo::machine_id() {
+        Ok(Some(id)) => {
+            if let Err(e) = state::forget_copied_identity(&data, &id) {
+                tracing::error!("identity: {e:#}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::error!("machine: {e}"),
+    }
     let loaded = state::load(&data, now_ms())?;
     let app = App::new(Config::new(data), loaded, db, Arc::new(WindowsPlatform));
     let state = app.state();

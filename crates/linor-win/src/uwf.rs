@@ -3,7 +3,7 @@
 use crate::error::Result;
 use crate::proc::{ps_quote, run_hidden, run_json, run_powershell, system_exe, CmdOutput};
 use crate::registry;
-use linor_core::consts::{REG_HIBERBOOT, REG_POWER, UWF_BOOT_FIX};
+use linor_core::consts::{REG_HIBERBOOT, REG_HIBERBOOT_BEFORE, REG_KEY, REG_POWER, UWF_BOOT_FIX};
 use linor_core::freeze::{UwfCmd, UwfRaw, UwfStatus};
 use std::path::Path;
 use std::time::Duration;
@@ -74,13 +74,44 @@ fn listed(output: &str, wanted: &str) -> bool {
 /// Settings of Windows that a frozen computer needs (3.5.1): no fast startup, because then a
 /// shutdown would keep the overlay, and the repair of the start when it is needed.
 pub fn prepare_windows() -> Result<()> {
-    if registry::get_dword(REG_POWER, REG_HIBERBOOT)? != Some(0) {
+    let hiberboot = registry::get_dword(REG_POWER, REG_HIBERBOOT)?;
+    if registry::get_dword(REG_KEY, REG_HIBERBOOT_BEFORE)?.is_none() {
+        // Windows has it on when nothing is written.
+        registry::set_dword(REG_KEY, REG_HIBERBOOT_BEFORE, hiberboot.unwrap_or(1))?;
+    }
+    if hiberboot != Some(0) {
         registry::set_dword(REG_POWER, REG_HIBERBOOT, 0)?;
     }
     if UWF_BOOT_FIX == "bootstatuspolicy" {
         let args = ["/set", "{default}", "bootstatuspolicy", "ignoreallfailures"];
         run_hidden(&system_exe("bcdedit.exe"), &args, TIMEOUT)?.check("bcdedit.exe")?;
     }
+    Ok(())
+}
+
+/// Puts back what `prepare_windows` found.
+pub fn restore_windows() -> Result<()> {
+    if let Some(before) = registry::get_dword(REG_KEY, REG_HIBERBOOT_BEFORE)? {
+        registry::set_dword(REG_POWER, REG_HIBERBOOT, before)?;
+    }
+    Ok(())
+}
+
+/// Deletes the shortcuts with these names from the common desktop.
+pub fn remove_desktop_shortcuts(names: &[String]) -> Result<()> {
+    let names: Vec<String> = names
+        .iter()
+        .map(|n| ps_quote(&format!("{n}.lnk")))
+        .collect();
+    let script = format!(
+        "$desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')\n\
+         foreach ($name in @({})) {{\n\
+           $file = Join-Path $desktop $name\n\
+           if (Test-Path -LiteralPath $file) {{ Remove-Item -LiteralPath $file -Force }}\n\
+         }}",
+        names.join(", ")
+    );
+    run_powershell(&script, TIMEOUT)?;
     Ok(())
 }
 

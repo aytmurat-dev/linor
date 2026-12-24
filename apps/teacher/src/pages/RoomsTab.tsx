@@ -3,7 +3,7 @@ import { useState } from "react";
 import * as api from "../api";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
-import { RoomPackage } from "../components/RoomPackage";
+import { OrgCode, RoomPackage } from "../components/RoomPackage";
 import { useStore } from "../store";
 
 type Dialog =
@@ -24,6 +24,7 @@ export function RoomsTab() {
   return (
     <>
       <Button onClick={() => setDialog({ kind: "create" })}>{t("rooms.create")}</Button>
+      <OrgCode />
       <Card className="mt-4 max-w-3xl">
         <ul className="divide-y divide-line">
           {rooms.map((room) => (

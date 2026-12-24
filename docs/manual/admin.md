@@ -45,11 +45,13 @@ Avval faqat **bitta** o'quvchi kompyuterini o'rnating. 3–6-bo'limlarni unda tu
 
 ### Fayl bilan
 
-1. Flesh-diskda `linor-student-setup.exe` va bitta `.lnrroom` fayli yonma-yon tursin.
+1. Flesh-diskda `linor-student-setup.exe` va bitta `.lnrroom` fayli yonma-yon tursin. Fleshni o'quvchi hisobi ochiq
+   kompyuterga ulamang: o'rnatuvchi administrator huquqida ishlaydi, yonidagi fayllarni esa almashtirib qo'yish mumkin.
 2. O'quvchi kompyuterida `Admin` hisobiga kiring.
-3. `linor-student-setup.exe` ustiga sichqonchaning o'ng tugmasini bosib, "Administrator nomidan ishga tushirish"ni tanlang.
-   Dastur xona faylini o'zi topadi.
-4. Dastur qayta yuklashni so'rasa, rozi bo'ling.
+3. `linor-student-setup.exe`ni ishga tushiring va Windows so'roviga rozi bo'ling. Dastur xona faylini o'zi topadi.
+4. Dastur tashkilot nomi va kodini ko'rsatadi. Kod ilovadagi "Boshqaruv" → "Xonalar" varag'idagi kod bilan bir xil bo'lsa,
+   `h` deb javob bering. Boshqacha bo'lsa, xona faylini boshqa odam almashtirgan: o'rnatmang.
+5. Dastur qayta yuklashni so'rasa, rozi bo'ling.
 
 ### Kod bilan
 
@@ -113,6 +115,24 @@ Sinov muvaffaqiyatli bo'lsa, 3-bo'limdagi usul bilan qolganlarini o'rnating. Ko'
 "Hammasini tasdiqlash"ni bosing: ular IP manzil tartibida nomlanadi. Oldin ro'yxatdagi sonni xonadagi haqiqiy kompyuterlar
 soni bilan solishtiring.
 
+### Skript bilan
+
+```
+linor-student-setup.exe install --quiet --room <fayl.lnrroom> --org <tashkilot kodi>
+```
+
+Dastur hech narsa so'ramaydi va natijani chiqish kodi bilan bildiradi:
+
+- `0`: tayyor;
+- `3010`: tayyor, lekin Windows'ni qayta yuklash kerak. Ungacha qulf tugmalarni to'smaydi va muzlatib bo'lmaydi;
+- `6`: kompyuter muzlatilgan. Avval "doimiy" eriting;
+- `9`: boshqa o'rnatish hali tugamagan;
+- `11`: xona fayli boshqa tashkilotniki.
+
+Qolgan kodlar: `linor-student-setup.exe help`. O'chirishni ham skriptda shu fayl bilan bajaring:
+`linor-student-setup.exe uninstall`. `Program Files` ichidagi nusxa ishini alohida oynada davom ettiradi, shuning uchun uning
+chiqish kodi natijani bildirmaydi.
+
 ### Disk obrazi bilan
 
 Kompyuterlar bir xil bo'lsa, bittasini tayyorlab, diskini ko'chirish tezroq:
@@ -121,6 +141,8 @@ Kompyuterlar bir xil bo'lsa, bittasini tayyorlab, diskini ko'chirish tezroq:
 2. Administrator nomidan `linor-student-setup.exe prepare-image` ni bajaring.
 3. Kompyuterni **o'chiring** (qayta yuklamang) va disk obrazini oling. Yoqib yuborsangiz, 2-qadamni takrorlang.
 4. Obrazdan tiklangan har kompyuter yangi kod bilan "Tasdiqlanishini kutmoqda" ro'yxatida chiqadi.
+
+Ona platasi almashtirilgan kompyuter ham yangi kompyuter hisoblanadi va qayta tasdiqlanadi.
 
 ## 7. O'qituvchilarni qo'shish
 
