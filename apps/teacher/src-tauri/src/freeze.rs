@@ -82,6 +82,7 @@ pub async fn set(
     args: &FreezeSetArgs,
 ) -> Result<Vec<ActionResult>> {
     app.admin.touch()?;
+    targets.check()?;
     checked(args.check())?;
     if args.mode == FreezeMode::Frozen && !app.freeze_ok {
         return Err(AppError::new("freeze_off"));

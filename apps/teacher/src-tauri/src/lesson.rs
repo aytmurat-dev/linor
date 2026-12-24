@@ -420,6 +420,16 @@ pub enum Targets {
     Some(Vec<Pk>),
 }
 
+impl Targets {
+    /// The chosen computers have gone: this must not become the whole room.
+    pub fn check(&self) -> Result<()> {
+        match self {
+            Self::Some(pks) if pks.is_empty() => Err(AppError::new("no_targets")),
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AllWord {
@@ -477,6 +487,7 @@ pub async fn each_value<T, F: Future<Output = Result<T>>>(
         if state.lesson.is_none() {
             return Err(AppError::new("no_lesson"));
         }
+        targets.check()?;
         let find = |pk: &Pk| commanded(&state, pk);
         match targets {
             Targets::Some(pks) => pks.iter().map(|pk| (pk.clone(), find(pk))).collect(),

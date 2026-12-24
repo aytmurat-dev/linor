@@ -132,6 +132,19 @@ test("a computer frozen before needs no checklist", async () => {
   expect(calls("freeze_set")[0]?.[1]).toMatchObject({ targets: ["a1"] });
 });
 
+test("a chosen computer that goes offline does not turn into the whole room", async () => {
+  await open([pcFreeze(), pcFreeze({ agent_pk: "a2", pc_name: "PC-02" })]);
+  await click(screen.getByRole("checkbox", { name: "Tanlash: PC-01" }));
+  await click(button("Eritish"));
+  rows = [pcFreeze({ online: false, data: null }), pcFreeze({ agent_pk: "a2", pc_name: "PC-02" })];
+  await wait(30_000);
+  await click(dialog().getByRole("button", { name: "Eritish" }));
+  expect(calls("freeze_set")[0]?.[1]).toMatchObject({ targets: [] });
+  expect(button("Eritish")).toBeDisabled();
+  await click(screen.getByRole("checkbox", { name: "Tanlash: PC-01" }));
+  expect(button("Eritish")).toBeEnabled();
+});
+
 test("thawing", async () => {
   await open([pcFreeze()]);
   let answer: (list: ActionResult[]) => void = () => undefined;

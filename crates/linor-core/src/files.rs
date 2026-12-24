@@ -6,8 +6,45 @@ use std::path::{Path, PathBuf};
 const MAX_NAME: usize = 120;
 const FORBIDDEN: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
+/// Characters that hide the real end of a name: `ish<U+202E>xcod.exe` looks like a document.
+fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 fn is_bad(c: char) -> bool {
-    FORBIDDEN.contains(&c) || c.is_control()
+    FORBIDDEN.contains(&c) || c.is_control() || is_hidden(c)
+}
+
+/// Windows runs these, or a link in them, when a person only wants to look. Scripts that the
+/// students write themselves (`js`, `bat`, `ps1`, `vbs`) are works and not here.
+const RUNS: [&str; 21] = [
+    "appref-ms",
+    "chm",
+    "com",
+    "cpl",
+    "exe",
+    "hta",
+    "jar",
+    "jse",
+    "library-ms",
+    "lnk",
+    "msc",
+    "msi",
+    "msp",
+    "pif",
+    "scf",
+    "scr",
+    "search-ms",
+    "searchconnector-ms",
+    "settingcontent-ms",
+    "url",
+    "vbe",
+];
+
+/// A double click on this file starts a program.
+pub fn is_program(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, ext)| ext);
+    ext.is_some_and(|ext| RUNS.iter().any(|r| ext.eq_ignore_ascii_case(r)))
 }
 
 /// Windows opens a device under these names, with any extension.
@@ -114,8 +151,32 @@ mod tests {
         let long = "a".repeat(121);
         let device = format!("nul.{}", "a".repeat(116));
         let bad = [
-            "CON", "nul.txt", "Aux .c", "com1", "LPT³.x", &device, "", ".", "..", "a..b", "a.",
-            "a ", r"a\b", "a/b", "C:", "a*", "a?", "\"", "<", ">", "|", "a\nb", &long,
+            "CON",
+            "nul.txt",
+            "Aux .c",
+            "com1",
+            "LPT³.x",
+            &device,
+            "",
+            ".",
+            "..",
+            "a..b",
+            "a.",
+            "a ",
+            r"a\b",
+            "a/b",
+            "C:",
+            "a*",
+            "a?",
+            "\"",
+            "<",
+            ">",
+            "|",
+            "a\nb",
+            &long,
+            "ish\u{202E}xcod.exe",
+            "a\u{200B}",
+            "\u{2066}a",
         ];
         for bad in bad {
             assert!(!valid_name(bad), "{bad}");
@@ -129,6 +190,24 @@ mod tests {
             "", "/a", "a/", "a//b", "../a", "a/../b", r"C:\a", "a/C:/b", r"\\h\s",
         ] {
             assert!(!valid_rel_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn programs_are_known_by_the_last_part() {
+        for name in ["ish.docx.lnk", "a.EXE", ".url", "x.library-ms"] {
+            assert!(is_program(name), "{name}");
+        }
+        for name in [
+            "exe",
+            "a.exe.txt",
+            "a.docx",
+            "sayt.js",
+            "a.bat",
+            "a.ps1",
+            "a.vbs",
+        ] {
+            assert!(!is_program(name), "{name}");
         }
     }
 

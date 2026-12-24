@@ -23,7 +23,10 @@ function eventText(kind: string): string {
 export function detailText(row: api.JournalRow): string {
   let detail: Record<string, unknown>;
   try {
-    detail = JSON.parse(row.detail ?? "{}") as Record<string, unknown>;
+    // It comes from the computer of a student: `null` and numbers are JSON too.
+    const parsed: unknown = JSON.parse(row.detail ?? "{}");
+    if (typeof parsed !== "object" || parsed === null) return row.detail ?? "";
+    detail = parsed as Record<string, unknown>;
   } catch {
     return row.detail ?? "";
   }

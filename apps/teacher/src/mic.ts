@@ -21,9 +21,12 @@ const LEVEL_MS = 100;
 export const useLevel = create<{ level: number }>()(() => ({ level: 0 }));
 
 let release: (() => void) | undefined;
+/** Grows with every start and stop: a microphone that opens too late is closed again. */
+let latest = 0;
 
 /** Opens the microphone and begins the voice. `onLost`: it has stopped by itself. */
 export async function micStart(onLost: () => void): Promise<void> {
+  const mine = ++latest;
   release?.();
   let stream: MediaStream;
   try {
@@ -33,6 +36,10 @@ export async function micStart(onLost: () => void): Promise<void> {
   } catch (e) {
     console.error(e);
     throw { code: "microphone" } satisfies Partial<api.AppError>;
+  }
+  if (mine !== latest) {
+    for (const t of stream.getTracks()) t.stop();
+    return;
   }
   // The context turns every microphone into one channel of 48 kHz, as the encoder wants it.
   const context = new AudioContext({ sampleRate: RATE });
@@ -83,6 +90,7 @@ export async function micStart(onLost: () => void): Promise<void> {
 }
 
 export async function micStop(): Promise<void> {
+  latest++;
   release?.();
   await api.audioStop();
 }

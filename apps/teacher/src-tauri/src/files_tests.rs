@@ -112,6 +112,7 @@ async fn files_go_out_and_works_come_back() {
     let count = Count {
         files: 2,
         skipped: 1,
+        unmarked: 0,
     };
     assert_eq!((one.error.as_deref(), one.count), (None, count));
     let dir = collected.dir.join("PC-01");

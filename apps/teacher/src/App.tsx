@@ -74,6 +74,7 @@ export function App() {
   const { status, unlocking, closeAsked, notice, run, refresh } = useStore();
   // The wizard goes on after the organization is created.
   const [wizard, setWizard] = useState(false);
+  const [started, setStarted] = useState(false);
   const hideNotice = useCallback(() => useStore.setState({ notice: null }), []);
 
   useEffect(() => {
@@ -92,12 +93,18 @@ export function App() {
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];
     void run(() => api.thumbsOpen(putPicture));
-    void run(async () => {
+    return () => stops.forEach((stop) => void stop.then((f) => f()));
+  }, [run]);
+
+  const start = useCallback(async () => {
+    setStarted(false);
+    await run(async () => {
       await refresh();
       setWizard(useStore.getState().status?.configured === false);
     });
-    return () => stops.forEach((stop) => void stop.then((f) => f()));
+    setStarted(true);
   }, [run, refresh]);
+  useEffect(() => void start(), [start]);
 
   const finishWizard = () =>
     run(async () => {
@@ -109,6 +116,12 @@ export function App() {
 
   return (
     <>
+      {status === null && started && (
+        <main role="alert" className="flex h-full flex-col items-center justify-center gap-4 p-6">
+          <p>{t("common.not_started")}</p>
+          <Button onClick={() => void start()}>{t("common.retry")}</Button>
+        </main>
+      )}
       {status !== null && (wizard ? <Wizard onDone={() => void finishWizard()} /> : <Main />)}
       {unlocking && (
         <PasswordModal

@@ -46,7 +46,9 @@ function ChoiceModal({ title, action, label, empty, options, onChoose, onClose }
   onChoose: (value: string) => void;
   onClose: () => void;
 }) {
-  const [value, setValue] = useState(options[0]?.value ?? "");
+  const [chosen, setValue] = useState<string>();
+  // The list lives: what is sent is what the window shows.
+  const value = options.find((o) => o.value === chosen)?.value ?? options[0]?.value ?? "";
   return (
     <ConfirmModal title={title} action={action} disabled={value === ""} onConfirm={() => onChoose(value)} onClose={onClose}>
       {options.length === 0 ? (

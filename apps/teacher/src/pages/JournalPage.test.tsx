@@ -59,5 +59,7 @@ test("details", () => {
   expect(detailText(row({ kind: "app", detail: '{"exe":"a.exe","title":"Dars"}' }))).toBe("a.exe - Dars");
   expect(detailText(row({ kind: "power", detail: '{"action":"restart","by":"x"}' }))).toBe("Qayta yuklash");
   expect(detailText(row({ kind: "dns_ok", detail: null }))).toBe("");
+  expect(detailText(row({ detail: "null" }))).toBe("null");
+  expect(detailText(row({ detail: "5" }))).toBe("5");
   expect(dayStart("")).toBeNull();
 });

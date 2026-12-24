@@ -6,7 +6,7 @@ use crate::lesson::{each_value, Targets};
 use crate::update::{copy_hashed, FRAME};
 use linor_core::consts::{COLLECT_MAX_BYTES, COLLECT_MAX_FILES, FILE_MAX_BYTES};
 use linor_core::crypto::Pk;
-use linor_core::files::{numbered, safe_name, valid_name, valid_rel_path};
+use linor_core::files::{is_program, numbered, safe_name, valid_name, valid_rel_path};
 use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs};
 use linor_net::frame::{read_bin, read_json, FrameError};
 use linor_net::iroh::endpoint::RecvStream;
@@ -40,6 +40,8 @@ pub struct Count {
     pub files: u32,
     /// Files that stayed on the computer.
     pub skipped: u32,
+    /// Collected files that Windows will open without a warning.
+    pub unmarked: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -260,8 +262,9 @@ async fn receive(recv: &mut RecvStream, dir: &Path) -> Result<Count> {
         }
         match part {
             Some(part) => {
-                blocking(move || part.keep()).await?;
+                let marked = blocking(move || part.keep()).await?;
                 count.files += 1;
+                count.unmarked += u32::from(!marked);
             }
             None => count.skipped += 1,
         }
@@ -289,7 +292,11 @@ impl Part {
         let dir = target.parent().unwrap_or(target).to_owned();
         std::fs::create_dir_all(&dir)?;
         let name = target.file_name().unwrap_or_default();
-        let name = name.to_string_lossy().into_owned();
+        let mut name = name.to_string_lossy().into_owned();
+        if is_program(&name) {
+            // The teacher opens it to look at the work, not to run it.
+            name.push_str(".txt");
+        }
         let path = dir.join(format!("{name}.part-{}", uuid::Uuid::new_v4()));
         Ok(Self {
             file: Some(File::create_new(&path)?),
@@ -306,22 +313,38 @@ impl Part {
     }
 
     /// Never replaces a file: it may be the work of another class. The same content is not
-    /// stored twice.
-    fn keep(mut self) -> std::io::Result<()> {
+    /// stored twice. `false`: the file has no mark of a foreign computer.
+    fn keep(mut self) -> std::io::Result<bool> {
         // Windows does not rename an open file.
         self.file = None;
+        let marked = mark(&self.path);
         let hash = hex::encode(self.hash.clone().finalize());
         for path in numbered(&self.dir, &self.name) {
             if std::fs::symlink_metadata(&path).is_err() {
-                return std::fs::rename(&self.path, path);
+                return std::fs::rename(&self.path, path).map(|()| marked);
             }
             let old = copy_hashed(&path, &mut std::io::sink());
             if old.is_ok_and(|(_, old)| old == hash) {
-                return Ok(());
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(true)
     }
+}
+
+/// SmartScreen and the Protected View of Office look at this mark. A disk without NTFS cannot
+/// hold it: the works are collected all the same.
+fn mark(path: &Path) -> bool {
+    if cfg!(not(windows)) {
+        return true;
+    }
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let written = std::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n");
+    if let Err(e) = &written {
+        tracing::warn!("mark of a collected file: {e}");
+    }
+    written.is_ok()
 }
 
 /// Opens a folder that `collect` has made.
@@ -363,7 +386,7 @@ mod tests {
             reply_ok(&mut send, req.id, &serde_json::json!({}))
                 .await
                 .unwrap();
-            for path in ["../a", r"C:\a", "x/../../a", "/a", "good"] {
+            for path in ["../a", r"C:\a", "x/../../a", "/a", "good", "ish.docx.lnk"] {
                 let file = CollectEvent::File {
                     rel_path: path.into(),
                     size: 2,
@@ -383,9 +406,16 @@ mod tests {
             .unwrap();
         let base = std::env::temp_dir().join(format!("linor-works-{}", uuid::Uuid::new_v4()));
         let count = receive(&mut recv, &base.join("pc")).await.unwrap();
-        assert_eq!((count.files, count.skipped), (1, 5));
+        assert_eq!((count.files, count.skipped, count.unmarked), (2, 5, 0));
         let names = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
-        assert_eq!((names(&base), names(&base.join("pc"))), (1, 1));
+        assert_eq!((names(&base), names(&base.join("pc"))), (1, 2));
+        assert!(base.join("pc").join("ish.docx.lnk.txt").exists());
+        #[cfg(windows)]
+        assert!(
+            std::fs::read_to_string(base.join("pc").join("good:Zone.Identifier"))
+                .unwrap()
+                .contains("ZoneId=3")
+        );
         std::fs::remove_dir_all(&base).unwrap();
         rpc.close();
         agent.await.unwrap();

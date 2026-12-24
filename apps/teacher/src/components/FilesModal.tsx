@@ -10,10 +10,12 @@ const today = () => {
 };
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-function resultText({ error, files, skipped }: api.PcFiles): string {
+function resultText({ error, files, skipped, unmarked }: api.PcFiles): string {
   if (error !== null) return errorText(error);
-  const count = t("files.count", { count: files });
-  return skipped > 0 ? `${count}, ${t("files.skipped", { count: skipped })}` : count;
+  const parts = [t("files.count", { count: files })];
+  if (skipped > 0) parts.push(t("files.skipped", { count: skipped }));
+  if (unmarked > 0) parts.push(t("files.unmarked", { count: unmarked }));
+  return parts.join(", ");
 }
 
 /** Sends files to the students (7.4.6) or brings their works (7.4.7). */

@@ -10,11 +10,15 @@ export function PairModal({ onClose }: { onClose: () => void }) {
   const { rooms, selectedRoom, run } = useStore();
   const [room, setRoom] = useState(selectedRoom ?? rooms[0]?.room_id ?? "");
   const [code, setCode] = useState<api.PairCode>();
+  /** Too many questions: other computers get no answer to this code. */
+  const [full, setFull] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
+    const stop = api.onPairFull(() => setFull(true));
     return () => {
       clearInterval(timer);
+      void stop.then((f) => f());
       void api.pairStop().catch(() => undefined);
     };
   }, []);
@@ -22,6 +26,7 @@ export function PairModal({ onClose }: { onClose: () => void }) {
   const start = () =>
     run(async () => {
       setCode(undefined);
+      setFull(false);
       setCode(await api.pairStart(room));
       setNow(Date.now());
     });
@@ -58,6 +63,11 @@ export function PairModal({ onClose }: { onClose: () => void }) {
             {t("pair.left", { time: `${Math.floor(left / 60)}:${two(left % 60)}` })}
           </p>
         </div>
+      )}
+      {code && full && (
+        <p role="alert" className="mt-4 text-warn">
+          {t("pair.full")}
+        </p>
       )}
       {code && left === 0 && (
         <p role="alert" className="mt-4 text-warn">

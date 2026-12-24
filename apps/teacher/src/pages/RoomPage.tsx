@@ -87,8 +87,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // A computer may leave the room while it is selected.
   const selected = selection.filter((pk) => pcs.some((pc) => pc.agent_pk === pk));
   const openedPc = pcs.find((pc) => pc.agent_pk === opened);
-  const targets: api.Targets = selected.length > 0 ? selected : "all";
-  const count = selected.length > 0 ? selected.length : pcs.filter((pc) => pc.connected).length;
+  // An empty list is refused; it must not become the whole room.
+  const some = selection.length > 0;
+  const targets: api.Targets = some ? selected : "all";
+  const count = some ? selected.length : pcs.filter((pc) => pc.connected).length;
 
   const act = async (action: () => Promise<api.ActionResult[]>) => {
     setDialog(undefined);
@@ -196,7 +198,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
     return act(() => api.lockSet(list, { on: false, text: "" }));
   };
 
-  const some = selected.length > 0;
   const card = (pc: api.PcInfo) => (
     <PcCard
       key={pc.agent_pk}

@@ -1,5 +1,6 @@
 export { Button, type ButtonProps } from "./components/Button";
 export { Card } from "./components/Card";
+export { ErrorBoundary } from "./components/ErrorBoundary";
 export { Licenses } from "./components/Licenses";
 export { Modal } from "./components/Modal";
 export { SelectField } from "./components/SelectField";

@@ -236,6 +236,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V09S-02 | Yordamchi admin ruxsatnomasi | 0.9.1 va undan oldingi yordamchi adminlar yangi `.lnrteacher` so'rovi yuborib, yangi ruxsatnoma oladi (`permit_no_admin_key` xatosi buni aytadi). Egasining eski ruxsatnomasi parol kiritilganda o'zi almashadi | Eski faylda Boshqaruv kaliti yo'q |
 | V09S-02 | Siyosat, ro'yxat, xona hujjati va yangilashni faqat `linor/admin/1` yetkazadi | Imzolangan hujjatlar mahalliy tarmoqda `linor/session/1` orqali ham boradi. Sayt ro'yxatining SHA-256 xeshi siyosatda (`BasePolicy.lists`), agent sessiyada faqat shu xeshli ro'yxatni oladi | Boshqaruv yopiq bo'lsa ham navbat ishlashi kerak (2539-qator), yetkazuvchining huquqi esa muhim emas: imzo tekshiriladi |
 | V09S-02 | Administrator darsni `force` bilan egallaydi | `force` uchun Boshqaruv kaliti imzolagan `takeover` hujjati kerak (dars, o'qituvchi, vaqt). Boshqaruv yopiq bo'lsa ilova parolni so'raydi | Aks holda ochiq noutbuk boshqa o'qituvchining darsini parolsiz olardi |
+| V12S-01 | Yig'ilgan fayl o'z nomi bilan saqlanadi (7.4.7) | Dastur va yorliqlarga (`exe`, `lnk`, `hta`, `url`...) `.txt` qo'shiladi, hamma faylga `Zone.Identifier` yoziladi. `js`, `bat`, `ps1`, `vbs` nomi o'zgarmaydi | `ish.docx.lnk` hujjat bo'lib ko'rinadi va o'qituvchi hisobida ishga tushardi. Skriptlar informatika ishlari |
+| V01C-05 | Bitta kodga 200 ta javob | Bitta savolning takrori hisoblanmaydi, bitta manzilga 10 xil savol. Limit tugasa oyna aytadi | Kodni xato tergan to'rtta kompyuter limitni ikki daqiqada tugatardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

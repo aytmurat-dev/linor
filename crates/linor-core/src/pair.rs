@@ -17,8 +17,11 @@ const CODE_LEN: usize = 8;
 const PAIR_NONCE_LEN: usize = 8;
 /// Largest datagram of either side.
 pub const PAIR_MAX_BYTES: usize = 1_400;
-/// Answers to one address, and during one code.
+/// Answers to one address.
 const ANSWER_EVERY: Duration = Duration::from_secs(1);
+/// Different questions of one address, and of all of them during one code. A computer repeats
+/// one question for two minutes and gets the same answer every time.
+const MAX_QUESTIONS: usize = 10;
 const MAX_ANSWERS: usize = 200;
 
 const REQ: &str = "linor-pair-req";
@@ -80,9 +83,15 @@ pub struct Responder {
     key: [u8; 32],
     salt: String,
     doc: Vec<u8>,
-    /// Last answer to every address.
-    answered: HashMap<IpAddr, Instant>,
+    answered: HashMap<IpAddr, Answered>,
     count: usize,
+}
+
+struct Answered {
+    at: Instant,
+    nonce: Vec<u8>,
+    answer: Vec<u8>,
+    questions: usize,
 }
 
 impl Responder {
@@ -112,9 +121,14 @@ impl Responder {
         })?)
     }
 
+    /// No other computer gets an answer: the teacher has to make a new code.
+    pub fn is_full(&self) -> bool {
+        self.count >= MAX_ANSWERS
+    }
+
     /// The datagram to send back, if any.
     pub fn answer(&mut self, datagram: &[u8], from: IpAddr, now: Instant) -> Option<Vec<u8>> {
-        if datagram.len() > PAIR_MAX_BYTES || self.count >= MAX_ANSWERS {
+        if datagram.len() > PAIR_MAX_BYTES {
             return None;
         }
         let request: Request = serde_json::from_slice(datagram).ok()?;
@@ -123,13 +137,29 @@ impl Responder {
             return None;
         }
         // The same request comes several times: over every broadcast address.
-        let early = |at: &Instant| now.saturating_duration_since(*at) < ANSWER_EVERY;
-        if self.answered.get(&from).is_some_and(early) {
+        let mut questions = 1;
+        if let Some(last) = self.answered.get_mut(&from) {
+            if now.saturating_duration_since(last.at) < ANSWER_EVERY {
+                return None;
+            }
+            if last.nonce == nonce {
+                last.at = now;
+                return Some(last.answer.clone());
+            }
+            questions += last.questions;
+        }
+        if self.is_full() || questions > MAX_QUESTIONS {
             return None;
         }
         let answer = self.seal(&nonce).ok()?;
-        self.answered.insert(from, now);
         self.count += 1;
+        let last = Answered {
+            at: now,
+            nonce,
+            answer: answer.clone(),
+            questions,
+        };
+        self.answered.insert(from, last);
         Some(answer)
     }
 }
@@ -262,14 +292,27 @@ mod tests {
     fn answers_are_limited() {
         let mut teacher = Responder::new("ABCD2345", &room("M")).unwrap().unwrap();
         let pk = KeyPair::generate().unwrap().public();
-        let ask = Asker::new("ABCD2345", &pk).unwrap().request;
+        let question = || Asker::new("ABCD2345", &pk).unwrap().request;
+        let ask = question();
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         assert!(teacher.answer(&ask, ip(1), at(0)).is_some());
         assert!(teacher.answer(&ask, ip(1), at(999)).is_none());
         assert!(teacher.answer(&ask, ip(2), at(999)).is_some());
         assert!(teacher.answer(&ask, ip(1), at(1_000)).is_some());
-        let more = (2..400).filter(|s| teacher.answer(&ask, ip(3), at(s * 1_000)).is_some());
-        assert_eq!(more.count(), MAX_ANSWERS - 3);
+        // A mistyped code asks for two minutes and takes one place.
+        assert!((2..122).all(|s| teacher.answer(&ask, ip(3), at(s * 1_000)).is_some()));
+        assert_eq!(teacher.count, 3);
+        let many = (0..30).filter(|s| {
+            let asked = question();
+            teacher.answer(&asked, ip(4), at(s * 1_000)).is_some()
+        });
+        assert_eq!(many.count(), MAX_QUESTIONS);
+        for last in 10..=255 {
+            teacher.answer(&question(), ip(last), at(0));
+        }
+        assert!(teacher.is_full() && teacher.count == MAX_ANSWERS);
+        assert!(teacher.answer(&question(), ip(5), at(0)).is_none());
+        assert!(teacher.answer(&ask, ip(1), at(200_000)).is_some());
     }
 }

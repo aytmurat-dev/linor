@@ -79,6 +79,25 @@ test("the voice is one channel of Opus and goes to the backend", async () => {
   expect(useLevel.getState().level).toBe(0);
 });
 
+test("two starts at once leave one microphone, and a stop closes it", async () => {
+  const opened: (typeof mic)[] = [];
+  vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(() => {
+    const track = { stop: vi.fn() };
+    opened.push(track);
+    return Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
+  });
+  await Promise.all([micStart(lost), micStart(lost)]);
+  expect(opened.map((track) => track.stop.mock.calls.length)).toEqual([1, 0]);
+  expect(vi.mocked(invoke).mock.calls.filter(([name]) => name === "audio_start")).toHaveLength(1);
+  await micStop();
+  expect(opened[1]!.stop).toHaveBeenCalled();
+
+  const late = micStart(lost);
+  await micStop();
+  await late;
+  expect(opened[2]!.stop).toHaveBeenCalled();
+});
+
 test("the end of the lesson releases the microphone", async () => {
   refuse = "audio_packet";
   await micStart(lost);

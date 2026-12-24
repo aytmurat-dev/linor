@@ -611,6 +611,8 @@ export interface PcFiles {
   error: string | null;
   files: number;
   skipped: number;
+  /** Collected without the mark that makes Windows warn. */
+  unmarked: number;
 }
 
 export const chooseFiles = () => open({ multiple: true });
@@ -826,6 +828,7 @@ export const freezeSet = (roomId: string, targets: Targets, args: FreezeSetArgs)
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
+export const onPairFull = (f: () => void) => listen("pair_full", f);
 export const onRevocationsStale = (f: (stale: boolean) => void) =>
   listen<boolean>("revocations_stale", (e) => f(e.payload));
 export const onTakenOver = (f: (owner: string) => void) =>

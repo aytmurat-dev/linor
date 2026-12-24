@@ -7,6 +7,8 @@ use linor_core::pair::{new_code, show_code, Responder, PAIR_MAX_BYTES};
 use linor_core::time::now_ms;
 use serde::Serialize;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::sync::Mutex;
@@ -19,6 +21,8 @@ const CODE_MS: u64 = 10 * 60 * 1000;
 pub struct Pairing {
     /// Where the questions come to; tests use another port.
     pub addr: SocketAddr,
+    /// The code has taken all its answers; the window is told once.
+    pub full: Arc<AtomicBool>,
     task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -26,6 +30,7 @@ impl Default for Pairing {
     fn default() -> Self {
         Self {
             addr: SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, PORT_DISCOVERY).into(),
+            full: Arc::default(),
             task: Mutex::default(),
         }
     }
@@ -52,9 +57,11 @@ pub async fn start(app: &App, room_id: Uuid) -> Result<PairCode> {
         tracing::warn!("pairing: {e}");
         AppError::new("pair_port_busy")
     })?;
+    let full = app.pairing.full.clone();
+    full.store(false, Ordering::Relaxed);
     *running = Some(tokio::spawn(async move {
         let limit = Duration::from_millis(CODE_MS);
-        let _ = tokio::time::timeout(limit, serve(&socket, responder)).await;
+        let _ = tokio::time::timeout(limit, serve(&socket, responder, &full)).await;
     }));
     Ok(PairCode {
         code: show_code(&code),
@@ -75,12 +82,18 @@ async fn end(task: Option<JoinHandle<()>>) {
     }
 }
 
-async fn serve(socket: &UdpSocket, mut responder: Responder) {
+async fn serve(socket: &UdpSocket, mut responder: Responder, full: &AtomicBool) {
     let mut buf = [0u8; PAIR_MAX_BYTES + 1];
+    let mut told = false;
     loop {
         match socket.recv_from(&mut buf).await {
             Ok((n, from)) => {
                 let answer = responder.answer(&buf[..n], from.ip(), Instant::now());
+                if responder.is_full() && !told {
+                    tracing::warn!("pairing: the code has no answers left");
+                    told = true;
+                    full.store(true, Ordering::Relaxed);
+                }
                 if let Some(answer) = answer {
                     if let Err(e) = socket.send_to(&answer, from).await {
                         tracing::info!("pairing: {e}");

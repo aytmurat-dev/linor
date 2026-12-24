@@ -98,7 +98,8 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
 
   const online = rows?.filter((pc) => pc.online) ?? [];
   const chosen = online.filter((pc) => selection.includes(pc.agent_pk));
-  const some = chosen.length > 0;
+  // Chosen computers that went offline do not turn the choice into the whole room.
+  const some = selection.length > 0;
   const affected = some ? chosen : online;
   const targets: api.Targets = some ? chosen.map((pc) => pc.agent_pk) : "all";
   // Only the owner of the lesson may restart computers (E.5).
@@ -126,7 +127,7 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
     onSend: (args: api.FreezeSetArgs) => void act(() => api.freezeSet(roomId, targets, args)),
     onClose: () => setDialog(undefined),
   };
-  const idle = !working && online.length > 0;
+  const idle = !working && affected.length > 0;
 
   return (
     <Card>
@@ -161,8 +162,8 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
                 <input
                   type="checkbox"
                   aria-label={t("freeze.pick_all")}
-                  checked={some && chosen.length === online.length}
-                  disabled={online.length === 0}
+                  checked={chosen.length > 0 && chosen.length === online.length}
+                  disabled={online.length === 0 && !some}
                   onChange={(e) =>
                     setSelection(e.target.checked ? online.map((pc) => pc.agent_pk) : [])
                   }
@@ -183,8 +184,8 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
                   <input
                     type="checkbox"
                     aria-label={t("freeze.pick", { name: pc.pc_name })}
-                    checked={chosen.includes(pc)}
-                    disabled={!pc.online}
+                    checked={selection.includes(pc.agent_pk)}
+                    disabled={!pc.online && !selection.includes(pc.agent_pk)}
                     onChange={(e) => toggle(pc.agent_pk, e.target.checked)}
                   />
                 </td>

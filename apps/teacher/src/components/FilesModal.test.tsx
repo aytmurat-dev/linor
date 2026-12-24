@@ -19,8 +19,8 @@ beforeEach(() => vi.mocked(invoke).mockReset());
 
 test("chosen files are sent and every computer has its result", async () => {
   vi.mocked(invoke).mockResolvedValue([
-    { agent_pk: "a1", error: null, files: 1, skipped: 0 },
-    { agent_pk: "a2", error: "lan_only", files: 0, skipped: 0 },
+    { agent_pk: "a1", error: null, files: 1, skipped: 0, unmarked: 0 },
+    { agent_pk: "a2", error: "lan_only", files: 0, skipped: 0, unmarked: 0 },
   ]);
   show(false);
   expect(button("Yuborish")).toBeDisabled();
@@ -39,7 +39,7 @@ test("chosen files are sent and every computer has its result", async () => {
 test("works are collected and their folder opens", async () => {
   vi.mocked(invoke).mockResolvedValue({
     dir: "C:\\Linor\\9\\2026",
-    pcs: [{ agent_pk: "a1", error: null, files: 2, skipped: 3 }],
+    pcs: [{ agent_pk: "a1", error: null, files: 2, skipped: 3, unmarked: 0 }],
   });
   show(true);
   expect(screen.queryByRole("button", { name: "Papkani ochish" })).toBeNull();

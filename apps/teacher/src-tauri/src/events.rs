@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::screens::lock;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -15,6 +16,8 @@ const ADMIN_LOCKED: &str = "admin_locked";
 const REVOCATIONS_STALE: &str = "revocations_stale";
 /// Name of the administrator who took the room.
 const TAKEN_OVER: &str = "taken_over";
+/// The code for new computers has no answers left.
+const PAIR_FULL: &str = "pair_full";
 /// The person closes the window while a lesson is running.
 const CLOSE_ASKED: &str = "close_asked";
 const EVERY: Duration = Duration::from_millis(250);
@@ -51,6 +54,9 @@ pub async fn run(handle: AppHandle, app: Arc<App>) {
         if app.revocations.is_stale() != stale {
             stale = !stale;
             emit(&handle, REVOCATIONS_STALE, stale);
+        }
+        if app.pairing.full.swap(false, Ordering::Relaxed) {
+            emit(&handle, PAIR_FULL, ());
         }
         if app.admin.lock_if_idle(Instant::now()) {
             emit(&handle, ADMIN_LOCKED, ());
