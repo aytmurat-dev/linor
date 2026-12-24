@@ -24,7 +24,7 @@ use std::time::Duration;
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::NamedPipeClient;
 use tokio::sync::mpsc;
-use tokio::time::{sleep, Instant};
+use tokio::time::{sleep, Instant, MissedTickBehavior};
 
 const RETRY: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(30);
@@ -299,6 +299,7 @@ async fn obey(
 /// Reports a new active window and the beginning and the end of a pause (2.6.1, 2.6.2).
 async fn watch_user(out: mpsc::Sender<Out>) -> Result<()> {
     let mut every = tokio::time::interval(Duration::from_millis(ACTIVE_WINDOW_MS));
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut last = None;
     let mut was_idle = false;
     loop {

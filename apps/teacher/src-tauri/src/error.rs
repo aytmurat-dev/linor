@@ -87,7 +87,7 @@ impl From<RpcError> for AppError {
                 ..
             } if msg == "clock" => Self::new("clock"),
             RpcError::Remote { code, msg, extra } => {
-                tracing::info!(code = code.as_str(), "agent: {msg}");
+                tracing::info!(code = code.as_str(), "agent: {msg:?}");
                 Self {
                     code: code.as_str().to_owned(),
                     params: extra,

@@ -253,6 +253,7 @@ fn step(app: &App, link: &mut Link, event: Event) -> Option<Path> {
 
 pub async fn manage_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(MANAGE_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         every.tick().await;
         if let Err(e) = manage(&app) {
@@ -432,6 +433,7 @@ impl LinkTask {
         let mut live = pin!(self.follow(rpc));
         let mut logs = pin!(self.pull_logs(rpc));
         let mut check = tokio::time::interval(self.app.engine.timing.renew.min(CHECK_EVERY));
+        check.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 error = &mut live => return Err(error),
@@ -547,7 +549,6 @@ impl LinkTask {
         };
         let id = lesson.lesson_id;
         let claimed = self.with(|link| link.claimed).flatten();
-        let lost = claimed.is_some();
         if let Some((_, at)) = claimed.filter(|(claimed, _)| *claimed == id) {
             layer::keep(&self.app, &self.pk, rpc, id).await?;
             assign_seat(&self.app, &self.pk, rpc, id).await?;
@@ -577,7 +578,7 @@ impl LinkTask {
             }
             return Ok(());
         }
-        self.join(rpc, &lesson, lost).await
+        self.join(rpc, &lesson).await
     }
 
     /// This computer was in the lesson and no other one is left in it, for example after the
@@ -597,12 +598,12 @@ impl LinkTask {
         }
     }
 
-    /// `lost`: the computer was in the lesson a moment ago.
-    async fn join(&self, rpc: &RpcClient, lesson: &Lesson, lost: bool) -> Result<()> {
+    async fn join(&self, rpc: &RpcClient, lesson: &Lesson) -> Result<()> {
         let id = lesson.lesson_id;
         match claim(rpc, id, false).await? {
             Claimed::Busy(foreign) => {
-                if lost || self.is_over(id) {
+                // One computer alone cannot end the lesson of the others.
+                if self.is_over(id) {
                     self.give_up(id, foreign.clone());
                 }
                 self.with(|link| link.refused_lesson(foreign));

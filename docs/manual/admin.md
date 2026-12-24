@@ -151,6 +151,9 @@ Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
 Muzlatilgan kompyuterda C: diskdagi har qanday o'zgarish qayta yuklanganda yo'qoladi. Faqat `C:\LinorData` papkasi saqlanadi;
 o'quvchining ish stolida unga yorliq bor.
 
+> **0.9 versiyalarida muzlatish o'chiq.** U haqiqiy kompyuterda sinab bo'lingach yoqiladi. Quyidagi tartib o'shanda kerak
+> bo'ladi; ilgari muzlatilgan kompyuterni eritish hozir ham ishlaydi.
+
 > Muzlatishni avval bitta kompyuterda yoqing va bir necha kun kuzating.
 
 1. "Boshqaruv" → "Muzlatish"da kompyuterni tanlab, "Muzlatish"ni bosing.

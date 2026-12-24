@@ -243,6 +243,9 @@ pub async fn set(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let args: FreezeSetArgs = parse(args)?;
     args.check()
         .map_err(|msg| CmdError::new(ErrCode::BadRequest, msg))?;
+    if args.mode == FreezeMode::Frozen && !app.cfg.freeze {
+        return Err(CmdError::new(ErrCode::Unsupported, "freezing is off"));
+    }
     let _gate = app.freeze.gate.clone().lock_owned().await;
     let (here, by) = (app.clone(), ctx.holder_name.clone());
     let done = blocking(move || -> Result<bool> {

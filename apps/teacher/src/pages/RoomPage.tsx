@@ -32,7 +32,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating; force: boolean } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating; busy: api.Busy } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -78,6 +78,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const quiz = current?.quiz ?? null;
   const exam = current?.exam ?? null;
   const busyRoom = lesson !== null && !mine;
+  const busyPcs = pcs.filter((pc) => pc.busy_owner !== null);
+  const someFree = busyRoom && pcs.some((pc) => pc.connected && pc.busy_owner === null);
   const cards = useVisibleCards(pcs.map((pc) => pc.agent_pk), view);
   const overInternet = pcs.some((pc) => pc.path === "net");
   const noRelay = current?.relay === false && pcs.length > 0 && !pcs.some((pc) => pc.online);
@@ -134,21 +136,21 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setMenu({ x: rect.left, y: rect.bottom + 4, items });
   };
 
-  const toggleLesson = async (force = false) => {
+  const toggleLesson = async (busy: api.Busy = "refuse") => {
     setDialog(undefined);
     setWorking(true);
     await run(async () => {
       if (mine) return api.lessonEnd();
       const seating = await api.seatsGet(roomId);
-      if (seating.students.length === 0) return api.lessonStart(roomId, null, force);
-      show({ kind: "start", seating, force });
+      if (seating.students.length === 0) return api.lessonStart(roomId, null, busy);
+      show({ kind: "start", seating, busy });
     });
     setWorking(false);
   };
-  const startLesson = async (cls: string | null, force: boolean) => {
+  const startLesson = async (cls: string | null, busy: api.Busy) => {
     setDialog(undefined);
     setWorking(true);
-    await run(() => api.lessonStart(roomId, cls, force));
+    await run(() => api.lessonStart(roomId, cls, busy));
     setWorking(false);
   };
   const openView = (pk: string) => {
@@ -229,7 +231,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
       </header>
       {busyRoom && (
         <div role="status" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
-          <p className="flex-1">{t("room.busy", { owner: lesson.owner_name ?? "" })}</p>
+          <p className="flex-1">
+            {t("room.busy", { owner: lesson.owner_name ?? "" })}
+            {someFree && ` (${busyPcs.map((pc) => pc.pc_name).join(", ")})`}
+          </p>
+          {someFree && (
+            <Button kind="secondary" disabled={working} onClick={() => void toggleLesson("skip")}>
+              {t("lesson.skip")}
+            </Button>
+          )}
           {admin && (
             <Button kind="secondary" disabled={working} onClick={() => show({ kind: "force" })}>
               {t("lesson.force")}
@@ -438,7 +448,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           title={t("lesson.force")}
           action={t("lesson.force")}
           danger
-          onConfirm={() => void toggleLesson(true)}
+          onConfirm={() => void toggleLesson("force")}
           onClose={() => setDialog(undefined)}
         >
           <p>{t("lesson.force_confirm", { owner: lesson?.owner_name ?? "" })}</p>
@@ -447,7 +457,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       {dialog?.kind === "start" && (
         <StartModal
           seating={dialog.seating}
-          onStart={(cls) => void startLesson(cls, dialog.force)}
+          onStart={(cls) => void startLesson(cls, dialog.busy)}
           onClose={() => setDialog(undefined)}
         />
       )}

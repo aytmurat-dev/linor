@@ -21,6 +21,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::MissedTickBehavior;
 
 const STOP_LIMIT: Duration = Duration::from_secs(5);
 pub(crate) const BIND_RETRY_MAX: Duration = Duration::from_secs(30);
@@ -220,6 +221,7 @@ pub(crate) fn backoff(failures: u32, max: Duration) -> Duration {
 
 async fn tick_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_secs(1));
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         every.tick().await;
         app.tick();

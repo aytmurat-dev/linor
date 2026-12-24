@@ -8,7 +8,7 @@ use crate::lesson::{checked, ActionResult, Targets};
 use crate::policy::published;
 use futures_util::future::join_all;
 use linor_core::crypto::Pk;
-use linor_core::proto::{FreezeGetData, FreezeSetArgs, FreezeState};
+use linor_core::proto::{FreezeGetData, FreezeMode, FreezeSetArgs, FreezeState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -83,6 +83,9 @@ pub async fn set(
 ) -> Result<Vec<ActionResult>> {
     app.admin.touch()?;
     checked(args.check())?;
+    if args.mode == FreezeMode::Frozen && !app.freeze_ok {
+        return Err(AppError::new("freeze_off"));
+    }
     let mut rows = active_rows(app, room_id)?;
     if let Targets::Some(pks) = targets {
         rows.retain(|r| pks.contains(&r.agent_pk));

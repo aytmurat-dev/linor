@@ -2,24 +2,30 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ActionResult, PcFreeze } from "../api";
 import { useStore } from "../store";
-import { pcFreeze, snapshot } from "../testing";
+import { pcFreeze, policyOptions, snapshot } from "../testing";
 import { FreezeTab } from "./FreezeTab";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
 let rows: PcFreeze[];
+let freezeOk: boolean;
 let results: Promise<ActionResult[]>;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  freezeOk = true;
   results = Promise.resolve([{ agent_pk: "a1", error: null }]);
   const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0 }));
   useStore.setState({ rooms, selectedRoom: "r1", snapshot: null, notice: null, unlocking: null });
   vi.mocked(invoke)
     .mockReset()
     .mockImplementation((name) =>
-      name === "freeze_status" ? Promise.resolve(rows) : results,
+      name === "freeze_status"
+        ? Promise.resolve(rows)
+        : name === "policy_options"
+          ? Promise.resolve(policyOptions({ freeze_ok: freezeOk }))
+          : results,
     );
 });
 afterEach(() => vi.useRealTimers());
@@ -42,6 +48,14 @@ const cells = (name: string) =>
     .getAllByRole("cell")
     .slice(2)
     .map((cell) => cell.textContent);
+
+test("freezing that was never tried is off, thawing is not", async () => {
+  freezeOk = false;
+  await open([pcFreeze({ agent_pk: "a1", pc_name: "PC-01" }, {})]);
+  expect(button("Muzlatish")).toBeDisabled();
+  expect(button("Eritish")).toBeEnabled();
+  expect(screen.getByRole("note")).toHaveTextContent(/sinovdan o'tmagan/);
+});
 
 test("states of the table", async () => {
   const pc = (n: number, data: Parameters<typeof pcFreeze>[1]) =>

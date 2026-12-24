@@ -211,6 +211,9 @@ fn install(args: &InstallArgs) -> Result<()> {
         room::check_conflict(&data.join(STATE_DIR), room)?;
     }
 
+    // Takes minutes, so the agent still works meanwhile.
+    let reboot = ensure_features(&say);
+
     say("setup.step_stop", &[]);
     let was_installed = stop_service()?;
     let result = install_steps(args, &payload, room.as_ref(), &say);
@@ -218,7 +221,7 @@ fn install(args: &InstallArgs) -> Result<()> {
         // Best effort: the computer should not stay without its agent.
         let _ = service::start();
     }
-    let reboot = result?;
+    result?;
 
     let data = data_dir();
     let state_dir = data.join(STATE_DIR);
@@ -271,13 +274,12 @@ fn prepare_dirs(parent: &Path, data: &Path, version: &str) -> Result<PathBuf> {
 
 type Say<'a> = dyn Fn(&str, &[(&str, &str)]) + 'a;
 
-/// Returns true when Windows has to restart.
 fn install_steps(
     args: &InstallArgs,
     payload: &payload::Payload,
     room: Option<&RoomFile>,
     say: &Say,
-) -> Result<bool> {
+) -> Result<()> {
     say("setup.step_files", &[]);
     let install = install_dir();
     std::fs::create_dir_all(&install).or_fail("install directory")?;
@@ -319,14 +321,6 @@ fn install_steps(
         room::install(&data.join(STATE_DIR), room)?;
     }
 
-    let mut reboot = false;
-    for feature in FEATURES {
-        if !feature_state(feature)? {
-            say("setup.step_feature", &[("name", feature)]);
-            reboot |= enable_feature(feature)?;
-        }
-    }
-
     say("setup.step_service", &[]);
     run_hidden(&launcher, &["install-service"], Duration::from_secs(60))
         .and_then(|out| out.check(LAUNCHER_EXE))
@@ -342,8 +336,7 @@ fn install_steps(
         registry::set_string(UNINSTALL_KEY, name, value).or_fail(name)?;
     }
     say("setup.step_start", &[]);
-    service::start().or_fail("service")?;
-    Ok(reboot)
+    service::start().or_fail("service")
 }
 
 /// Programs that outlived their agent would keep the files locked.
@@ -368,9 +361,30 @@ fn feature_state(name: &str) -> Result<bool> {
     Ok(feature_enabled(&out.stdout))
 }
 
-fn enable_feature(name: &str) -> Result<bool> {
+/// Returns true when Windows has to restart.
+fn ensure_features(say: &Say) -> bool {
+    let mut reboot = false;
+    for name in FEATURES {
+        // Without them only the keys of the lock and the freezing are missing.
+        match ensure_feature(name, say) {
+            Ok(needed) => reboot |= needed,
+            Err(e) => {
+                let params = [("name", name), ("error", e.text.as_str())];
+                warn(&text("setup.feature_failed", &params));
+            }
+        }
+    }
+    reboot
+}
+
+fn ensure_feature(name: &str, say: &Say) -> Result<bool> {
+    if feature_state(name)? {
+        return Ok(false);
+    }
+    say("setup.step_feature", &[("name", name)]);
     let feature = format!("/FeatureName:{name}");
-    let out = dism(&["/Enable-Feature", &feature, "/NoRestart"])?;
+    // `/All`: the parent feature is off on a usual Windows.
+    let out = dism(&["/Enable-Feature", &feature, "/All", "/NoRestart"])?;
     if out.code == REBOOT_REQUIRED {
         return Ok(true);
     }

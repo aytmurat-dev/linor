@@ -385,6 +385,9 @@ pub const COLLECT_MAX_FILES: usize = 200;
 pub const COLLECT_MAX_BYTES: u64 = 500 << 20;
 pub const LINOR_DATA_SDDL: &str =
     "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";
+/// Freezing has been tried on a real computer (Stage 0.6, B-5). Until then the programs refuse to
+/// freeze; a frozen computer can still be thawed.
+pub const UWF_OK: bool = false;
 /// Results of Stage 0.6, which has not been carried out yet: assumed values.
 /// `none`, `bootstatuspolicy` or `bootstat_exclusion`.
 pub const UWF_BOOT_FIX: &str = "none";

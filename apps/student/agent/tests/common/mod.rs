@@ -325,6 +325,7 @@ impl TestAgent {
             peers,
             // Its tests make the steps themselves.
             applocker: false,
+            freeze: true,
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());

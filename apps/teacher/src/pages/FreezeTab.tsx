@@ -62,7 +62,7 @@ function Cells({ pc }: { pc: api.PcFreeze }) {
   );
 }
 
-function FreezeSheet({ roomId }: { roomId: string }) {
+function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }) {
   const { snapshot, run, notify } = useStore();
   const [rows, setRows] = useState<api.PcFreeze[]>();
   const [asking, setAsking] = useState(false);
@@ -131,7 +131,7 @@ function FreezeSheet({ roomId }: { roomId: string }) {
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={!idle} onClick={() => setDialog("freeze")}>
+        <Button disabled={!idle || !freezeOk} onClick={() => setDialog("freeze")}>
           {t("freeze.freeze")}
         </Button>
         <Button kind="secondary" disabled={!idle} onClick={() => setDialog("thaw")}>
@@ -213,12 +213,15 @@ function FreezeSheet({ roomId }: { roomId: string }) {
 export function FreezeTab() {
   const { rooms, selectedRoom } = useStore();
   const [chosen, setChosen] = useState(selectedRoom);
+  const [options, setOptions] = useState<api.PolicyOptions>();
+  const { run } = useStore();
+  useEffect(() => void run(async () => setOptions(await api.policyOptions())), [run]);
   const room = rooms.find((r) => r.room_id === chosen) ?? rooms[0];
   if (room === undefined) return <p className="text-muted">{t("policy.no_rooms")}</p>;
   return (
     <div className="space-y-4">
       <p role="note" className="rounded-md bg-accent/10 p-3">
-        {t("freeze.update_hint")}
+        {t(options?.freeze_ok === false ? "error.freeze_off" : "freeze.update_hint")}
       </p>
       <div className="max-w-xl">
         <SelectField
@@ -228,7 +231,7 @@ export function FreezeTab() {
           options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
         />
       </div>
-      <FreezeSheet key={room.room_id} roomId={room.room_id} />
+      <FreezeSheet key={room.room_id} roomId={room.room_id} freezeOk={options?.freeze_ok === true} />
     </div>
   );
 }

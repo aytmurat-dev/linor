@@ -18,6 +18,7 @@ use linor_win::{browsers, firewall, registry, tasks};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::MissedTickBehavior;
 
 fn disable_lock_workstation() -> Result<()> {
     if registry::get_dword(REG_POLICY_SYSTEM, REG_DISABLE_LOCK)? != Some(1) {
@@ -91,6 +92,7 @@ fn ensure_maintenance(window: Window) -> Result<()> {
 /// Repeats the steps every ten minutes and after every accepted policy.
 pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
     let mut every = tokio::time::interval(Duration::from_millis(ENSURE_STATE_INTERVAL_MS));
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let _ = tokio::task::spawn_blocking(shared_dir).await;
     let mut task: Option<Window> = None;
     loop {

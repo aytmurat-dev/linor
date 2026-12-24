@@ -50,11 +50,16 @@ export function listenInput(box: HTMLElement, send: (event: InputEvent) => void)
     );
 
   on("pointermove", move);
-  on("pointerdown", (e) => {
-    box.focus();
-    // The button may go up outside of the picture.
-    box.setPointerCapture?.(e.pointerId);
-  });
+  // Not through `on`: a prevented `pointerdown` makes no `mousedown` and `mouseup`.
+  box.addEventListener(
+    "pointerdown",
+    (e) => {
+      box.focus();
+      // The button may go up outside of the picture.
+      box.setPointerCapture?.(e.pointerId);
+    },
+    { signal: stop.signal },
+  );
   // A second button makes no `pointerdown`, but it makes this event.
   on("mousedown", (e) => {
     const b = BUTTONS[e.button];

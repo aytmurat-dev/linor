@@ -51,6 +51,9 @@ test("no more than thirty moves in a second, and the last one arrives", () => {
 });
 
 test("a click happens at its place", () => {
+  // Browsers make no mouse events after a prevented `pointerdown`.
+  box.setPointerCapture = () => undefined;
+  expect(fireEvent.pointerDown(box)).toBe(true);
   fireEvent.mouseDown(box, { button: 2, clientX: 5, clientY: 6 });
   fireEvent.mouseUp(box, { button: 2, clientX: 5, clientY: 6 });
   expect(sent.filter((e) => e.k !== "move").map((e) => e.k)).toEqual(["down", "up"]);

@@ -20,6 +20,7 @@ use linor_core::consts::{
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
 use linor_core::freeze::Level;
+use linor_core::logging::short_text;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, FreezePolicy, MayAllow};
 use linor_core::policy::decide::CategoryLists;
 use linor_core::policy::{normalize_rule, valid_exe, Engine as Rules, Layer, Rule};
@@ -43,6 +44,7 @@ use uuid::Uuid;
 
 /// Refused hosts kept for the panel (2.8.7).
 const BLOCKED_ROWS: usize = 100;
+const BLOCKED_PER_PC: usize = 30;
 /// Requests kept for one computer.
 const REQUESTS_PER_PC: usize = 10;
 /// A status sent before the layer was applied may come after it.
@@ -237,7 +239,15 @@ impl Link {
         self.hand_ms = on.then(|| self.hand_ms.unwrap_or_else(now_ms));
     }
 
-    pub fn status(&mut self, status: StatusData, me: &Pk) {
+    pub fn status(&mut self, mut status: StatusData, me: &Pk) {
+        // These texts come from a student's computer and go to the page four times a second.
+        let active = status.active.iter_mut();
+        let texts = active.flat_map(|a| [&mut a.exe, &mut a.title]);
+        let texts = texts.chain(&mut status.user);
+        let texts = texts.chain(status.student.as_mut().map(|s| &mut s.name));
+        for text in texts.chain(status.lesson.as_mut().map(|l| &mut l.owner_name)) {
+            *text = short_text(text);
+        }
         self.user = status.user;
         self.locked = status.locked;
         self.active = status.active;
@@ -270,7 +280,8 @@ impl Link {
     }
 
     /// The computer refused the lesson.
-    pub fn refused_lesson(&mut self, foreign: LessonState) {
+    pub fn refused_lesson(&mut self, mut foreign: LessonState) {
+        foreign.owner_name = short_text(&foreign.owner_name);
         self.maintenance = (foreign.owner_name == MAINTENANCE).then(Instant::now);
         self.busy = Some(foreign);
     }
@@ -423,9 +434,17 @@ impl State {
         });
     }
 
-    pub fn add_blocked(&mut self, pk: &Pk, event: BlockedEvent) {
-        self.blocked.truncate(BLOCKED_ROWS - 1);
+    pub fn add_blocked(&mut self, pk: &Pk, mut event: BlockedEvent) {
+        event.host = short_text(&event.host);
+        event.rule = short_text(&event.rule);
         self.blocked.push_front((pk.clone(), event));
+        // One computer cannot push out the rows of the others.
+        let mut own = 0;
+        self.blocked.retain(|(of, _)| {
+            own += usize::from(of == pk);
+            of != pk || own <= BLOCKED_PER_PC
+        });
+        self.blocked.truncate(BLOCKED_ROWS);
     }
 }
 

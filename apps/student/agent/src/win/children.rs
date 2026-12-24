@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::MissedTickBehavior;
 
 const PERIOD: Duration = Duration::from_secs(2);
 
@@ -132,6 +133,7 @@ impl Children {
 
 pub async fn supervise(app: Arc<App>, children: Arc<Children>) {
     let mut every = tokio::time::interval(PERIOD);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
         every.tick().await;
         let (children, here) = (children.clone(), app.clone());

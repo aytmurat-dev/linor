@@ -4,6 +4,7 @@ use crate::frame::{read_json, write_bin, write_json, FrameError};
 use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use iroh::{Endpoint, EndpointAddr};
 use linor_core::consts::RPC_TIMEOUT_MS;
+use linor_core::logging::short_text;
 use linor_core::proto::{ErrBody, ErrCode, Request, Response};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -211,9 +212,19 @@ fn parse_response<D: DeserializeOwned>(res: Response, id: Uuid) -> Result<D, Rpc
         .ok_or_else(|| RpcError::Transport("error response without a body".into()))?;
     Err(RpcError::Remote {
         code: err.code,
-        msg: err.msg,
-        extra: err.extra,
+        msg: short_text(&err.msg),
+        extra: short_values(err.extra),
     })
+}
+
+/// The parameters of an error are shown to the person.
+fn short_values(mut extra: Map<String, Value>) -> Map<String, Value> {
+    for value in extra.values_mut() {
+        if let Value::String(text) = value {
+            *text = short_text(text);
+        }
+    }
+    extra
 }
 
 /// Accepts connections until the endpoint is closed. Every connection runs in its own task.

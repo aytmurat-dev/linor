@@ -12,6 +12,7 @@ use crate::{
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
+use linor_core::logging::short_text;
 use linor_core::net::valid_relay_url;
 use linor_core::permit::SignerCheck;
 use linor_core::proto::{
@@ -41,7 +42,8 @@ impl CmdError {
     pub fn new(code: ErrCode, msg: impl Into<String>) -> Self {
         Self {
             code,
-            msg: msg.into(),
+            // It may repeat what the other side has sent, and goes to the log.
+            msg: short_text(&msg.into()),
             extra: Map::new(),
         }
     }

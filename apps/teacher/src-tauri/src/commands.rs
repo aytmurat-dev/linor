@@ -573,12 +573,12 @@ pub async fn lesson_start(
     app: AppState<'_>,
     room_id: Uuid,
     class: Option<String>,
-    force: bool,
+    busy: lesson::Busy,
 ) -> Result<()> {
-    if force {
-        lesson::force(&app, room_id, class).await
-    } else {
-        lesson::start(&app, room_id, class).await
+    match busy {
+        lesson::Busy::Force => lesson::force(&app, room_id, class).await,
+        lesson::Busy::Skip => lesson::begin(&app, room_id, class, busy).await,
+        lesson::Busy::Refuse => lesson::start(&app, room_id, class).await,
     }
 }
 

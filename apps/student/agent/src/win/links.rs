@@ -15,7 +15,7 @@ use linor_win::pipe::{client_exe_path, client_pid, PipeServer};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 /// Decides whether a client process may use the pipe of a role.
@@ -68,7 +68,26 @@ impl Pipes {
     }
 }
 
+/// Any program of the student can connect again and again.
+const REFUSED_PAUSE: Duration = Duration::from_millis(100);
+const REFUSED_LOG: Duration = Duration::from_secs(60);
+
+/// Lets through one line of the log in a minute.
+#[derive(Default)]
+struct Refused(Option<Instant>);
+
+impl Refused {
+    fn log(&mut self) -> bool {
+        let due = self.0.is_none_or(|at| at.elapsed() >= REFUSED_LOG);
+        if due {
+            self.0 = Some(Instant::now());
+        }
+        due
+    }
+}
+
 async fn accept_loop(mut server: PipeServer, app: Arc<App>, role: Role, check: Check) {
+    let mut refused = Refused::default();
     loop {
         let pipe = match server.accept().await {
             Ok(pipe) => pipe,
@@ -82,17 +101,20 @@ async fn accept_loop(mut server: PipeServer, app: Arc<App>, role: Role, check: C
             Ok(pid) => {
                 let check = check.clone();
                 let ok = tokio::task::spawn_blocking(move || check(role, pid)).await;
-                if !matches!(ok, Ok(true)) {
+                if !matches!(ok, Ok(true)) && refused.log() {
                     tracing::warn!(?role, pid, "unexpected process on the pipe, disconnected");
                 }
                 matches!(ok, Ok(true))
             }
             Err(e) => {
-                tracing::warn!(?role, "client process: {e}");
+                if refused.log() {
+                    tracing::warn!(?role, "client process: {e}");
+                }
                 false
             }
         };
         if !allowed {
+            tokio::time::sleep(REFUSED_PAUSE).await;
             continue;
         }
         // Attaching replaces the previous client; its task then ends.
@@ -123,6 +145,7 @@ async fn accept_loop(mut server: PipeServer, app: Arc<App>, role: Role, check: C
 /// Browsers start these clients, so the agent knows only the path of their program (5.2.5).
 async fn accept_browsers(mut server: PipeServer, app: Arc<App>, exe: PathBuf) {
     let slots = Arc::new(Semaphore::new(NMH_MAX_CLIENTS));
+    let mut refused = Refused::default();
     loop {
         let pipe = match server.accept().await {
             Ok(pipe) => pipe,
@@ -135,11 +158,17 @@ async fn accept_browsers(mut server: PipeServer, app: Arc<App>, exe: PathBuf) {
         match client_exe_path(&pipe) {
             Ok(path) if path.as_os_str().eq_ignore_ascii_case(&exe) => {}
             Ok(path) => {
-                tracing::warn!(path = %path.display(), "unexpected program on the pipe of the browsers");
+                if refused.log() {
+                    tracing::warn!(path = %path.display(), "unexpected program on the pipe of the browsers");
+                }
+                tokio::time::sleep(REFUSED_PAUSE).await;
                 continue;
             }
             Err(e) => {
-                tracing::warn!("client of the browsers' pipe: {e}");
+                if refused.log() {
+                    tracing::warn!("client of the browsers' pipe: {e}");
+                }
+                tokio::time::sleep(REFUSED_PAUSE).await;
                 continue;
             }
         }

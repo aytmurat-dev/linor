@@ -315,7 +315,7 @@ async fn live_state() {
     })
     .await;
     let blocked = room.snapshot().blocked;
-    assert_eq!(blocked.len(), 100);
+    assert_eq!(blocked.len(), 30); // `BLOCKED_PER_PC`
     assert_eq!(
         (blocked[0].pc_name.as_str(), blocked[0].rule.as_str()),
         ("PC-01", "hard")

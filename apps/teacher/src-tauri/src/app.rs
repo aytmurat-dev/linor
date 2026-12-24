@@ -19,7 +19,7 @@ use crate::revocations::Revocations;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
-use linor_core::consts::{LOGS_DIR, RELEASE_PK, TEACHER_DB_FILE};
+use linor_core::consts::{LOGS_DIR, RELEASE_PK, TEACHER_DB_FILE, UWF_OK};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::diag;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ pub struct App {
     pub engine: Engine,
     /// Key of the update packages; tests use their own.
     pub release_pk: String,
+    /// Computers may be frozen; the tests switch it on.
+    pub freeze_ok: bool,
     pub update: Update,
     pub screens: Screens,
     pub views: Views,
@@ -90,6 +92,7 @@ impl App {
             admin: Admin::default(),
             engine: Engine::default(),
             release_pk: RELEASE_PK.into(),
+            freeze_ok: UWF_OK,
             update: Update::default(),
             screens: Screens::default(),
             views: Views::default(),

@@ -214,6 +214,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 1.9.2, E.2 | topish javobi imzosiz, undagi `active` holatiga ishoniladi | javob kompyuter kaliti bilan imzolanadi; `active` faqat `hello`dagi imzolangan tasdiq hujjati bilan qabul qilinadi; ro'yxat (ism va PIN xeshlari) faqat shunday isbotlangan kompyuterga boradi | audit V09S-01: tarmoqdagi begona qurilma o'zini tasdiqlangan deb ko'rsatib, o'quvchilar ro'yxatini olishi mumkin edi. 0.9.1 va undan eski agent imzosiz javob beradi, uni yangi ilova ko'rmaydi: o'rnatuvchi bilan yangilanadi |
 | 2.7.7, 7.1.6 | rad etgan kompyuterga hujjat qayta yuborilmaydi | faqat o'zgarmaydigan sabablar (`conflict`, `forbidden`, `serial_jump` va hokazo) shunday; boshqa xatodan keyin 60 soniyada qayta yuboriladi | vaqtinchalik xato (masalan to'lgan disk) kompyuterni eski qoidada qoldirmasin |
 | D.3 | admin imzosi: ruxsatnoma hozir amalda | ruxsatnoma hujjat imzolangan vaqtda ham amalda bo'lishi va shu xonani o'z ichiga olishi kerak; aks holda `clock` yoki `room_denied` | soati noto'g'ri admin imzolagan hujjat qabul qilinib, qayta ishga tushganda rad etilardi |
+| 3.4–3.8 | muzlatish | kodda o'chirilgan (`UWF_OK` = `false`): ilova ham, agent ham muzlatishni rad etadi, eritish ishlaydi | sinovdan o'tmagan (B-5); sinovdan keyin bitta qiymat o'zgartiriladi |
+| 1.9.6, 8.3.1 | bitta band kompyuter darsni to'xtatadi | "Bo'sh kompyuterlar bilan boshlash" tugmasi bor; majburiy egallashda rozi bo'lmagan kompyuter chetda qoladi; dars faqat hamma kompyuter chiqqanda tugaydi | bitta buzuq yoki soxta kompyuter butun xona darsini to'xtata olmasin (audit V10S-01, V10S-02) |
+| A.5 | loglar 14 kun turadi | bir kunlik fayl 20 MB dan oshsa, qolgan qatorlar yozilmaydi; boshqa kompyuterdan kelgan matn 200 belgiga qisqartiriladi | log diskni to'ldirib qo'ymasin (audit V05S-01) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

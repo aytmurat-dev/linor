@@ -69,6 +69,7 @@ pub struct Options {
     lists: Vec<ListInfo>,
     extension_ready: bool,
     applocker_ok: bool,
+    freeze_ok: bool,
 }
 
 pub fn options(app: &App) -> Result<Options> {
@@ -77,6 +78,7 @@ pub fn options(app: &App) -> Result<Options> {
         lists: app.lists.list(),
         extension_ready: EXTENSION_READY,
         applocker_ok: APPLOCKER_OK,
+        freeze_ok: app.freeze_ok,
     })
 }
 

@@ -162,8 +162,20 @@ async fn claim_fresh(
     Ok(claimed)
 }
 
+/// What happens with the computers that are in the lesson of another teacher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Busy {
+    /// The lesson does not start.
+    Refuse,
+    /// The lesson starts without them.
+    Skip,
+    /// An administrator takes them; those that do not agree are skipped.
+    Force,
+}
+
 pub async fn start(app: &App, room_id: Uuid, class: Option<String>) -> Result<()> {
-    begin(app, room_id, class, false).await
+    begin(app, room_id, class, Busy::Refuse).await
 }
 
 /// Starts a lesson in a room that another teacher keeps busy (8.3.1).
@@ -173,12 +185,12 @@ pub async fn force(app: &App, room_id: Uuid, class: Option<String>) -> Result<()
         let mut busy = state.links.values().filter_map(|l| l.busy.as_ref());
         busy.next().map(|l| l.owner_name.clone())
     };
-    begin(app, room_id, class, true).await?;
+    begin(app, room_id, class, Busy::Force).await?;
     app.db
         .audit("lesson_force", Some(&room_id.to_string()), owner.as_deref())
 }
 
-async fn begin(app: &App, room_id: Uuid, class: Option<String>, force: bool) -> Result<()> {
+pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) -> Result<()> {
     let _gate = app.engine.lesson_gate.lock().await;
     let targets: Vec<(Pk, RpcClient)> = {
         let state = app.engine.state();
@@ -209,26 +221,28 @@ async fn begin(app: &App, room_id: Uuid, class: Option<String>, force: bool) -> 
     let lesson_id = Uuid::new_v4();
     let calls = targets
         .iter()
-        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, force));
+        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, mode == Busy::Force));
     let claims = futures_util::future::join_all(calls).await;
-    let (mut taken, mut busy, mut failed) = (Vec::new(), None, None);
+    let (mut taken, mut busy, mut failed) = (Vec::new(), Vec::new(), None);
     let mut waiting = Vec::new();
     for ((pk, rpc), result) in targets.into_iter().zip(claims) {
         match result {
             Ok(Claimed::Yes) => taken.push((pk, rpc)),
             // Lasts for hours, so the others begin without it. It joins when it is ready.
-            Ok(Claimed::Busy(foreign)) if foreign.owner_name == MAINTENANCE => {
+            Ok(Claimed::Busy(foreign))
+                if foreign.owner_name == MAINTENANCE || mode != Busy::Refuse =>
+            {
                 waiting.push((pk, foreign));
             }
-            Ok(Claimed::Busy(foreign)) => busy = Some(foreign.owner_name),
+            Ok(Claimed::Busy(foreign)) => busy.push((pk, foreign.owner_name)),
             // The connection task finds the reason and tries again.
             Err(e) => failed = Some(e),
         }
     }
     let rpcs = |taken: Vec<(Pk, RpcClient)>| taken.into_iter().map(|(_, rpc)| rpc).collect();
-    if let Some(owner) = busy {
+    if let Some((_, owner)) = busy.first() {
         release_all(rpcs(taken), lesson_id).await;
-        return Err(AppError::new("busy").with("owner_name", owner));
+        return Err(AppError::new("busy").with("owner_name", owner.as_str()));
     }
     if taken.is_empty() {
         if let Some((_, foreign)) = waiting.pop() {

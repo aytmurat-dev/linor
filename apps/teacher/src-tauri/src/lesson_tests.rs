@@ -193,6 +193,7 @@ impl Pc {
             net: Arc::new(LocalNet),
             peers: peers.to_vec(),
             applocker: false,
+            freeze: true,
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
@@ -248,6 +249,7 @@ impl Room {
         };
         app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
+        app.freeze_ok = true;
         app.release_pk = release_key().public().to_string();
         (dir, app)
     }
@@ -523,6 +525,13 @@ async fn busy_room_is_left_alone() {
             && s.pcs[1].busy_owner.as_deref() == Some("Hamkasb")
     })
     .await;
+
+    // The others can begin without it.
+    let skip = lesson::begin(&room.app, room.room_id, None, lesson::Busy::Skip);
+    skip.await.unwrap();
+    assert!(owner(&pc1, &room).await.is_some());
+    assert_eq!(owner(&pc2, &room).await.as_deref(), Some("Hamkasb"));
+    lesson::end(&room.app).await.unwrap();
 
     // During a lesson a busy computer is skipped, and joins when it is free.
     let _: Value = rpc

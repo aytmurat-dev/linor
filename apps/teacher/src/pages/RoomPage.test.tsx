@@ -42,6 +42,23 @@ test("a busy room cannot be taken", () => {
   expect(screen.queryByRole("button", { name: "Majburiy egallash" })).toBeNull();
 });
 
+test("a lesson begins without the computers of another teacher", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === "seats_get" ? { students: [], seats: {}, last_class: null } : []),
+  );
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: snapshot({
+      lesson: { lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null },
+      pcs: [pc({ pc_name: "PC-07", busy_owner: "Karimov" }), pc({ agent_pk: "a2" })],
+    }),
+  });
+  render(<RoomPage roomId="r1" />);
+  expect(screen.getByText(/Karimov.*PC-07/)).toBeInTheDocument();
+  fireEvent.click(button("Bo'sh kompyuterlar bilan boshlash"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, busy: "skip" }));
+});
+
 test("a lesson begins with a class, or without the question when there are no students", async () => {
   const student = { student_id: "s1", name: "Ali", class: "5-A" };
   let seating: Seating = { students: [student], seats: {}, last_class: "5-A" };
@@ -53,12 +70,12 @@ test("a lesson begins with a class, or without the question when there are no st
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-A");
   fireEvent.click(within(dialog).getByRole("button", { name: "Darsni boshlash" }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: "5-A", force: false }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: "5-A", busy: "refuse" }));
   await waitFor(() => expect(button("Darsni boshlash")).toBeEnabled());
 
   seating = { students: [], seats: {}, last_class: null };
   fireEvent.click(button("Darsni boshlash"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, force: false }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, busy: "refuse" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -319,6 +336,6 @@ test("an administrator takes a busy room after a question", async () => {
   expect(dialog).toHaveTextContent("Karimov");
   fireEvent.click(within(dialog).getByRole("button", { name: "Majburiy egallash" }));
   await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, force: true }),
+    expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, busy: "force" }),
   );
 });

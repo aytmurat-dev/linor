@@ -116,6 +116,7 @@ export const policyOptions = (over: Partial<PolicyOptions> = {}): PolicyOptions 
   lists: [{ name: "games", builtin: true, domains: 40 }],
   extension_ready: false,
   applocker_ok: false,
+  freeze_ok: true,
   ...over,
 });
 

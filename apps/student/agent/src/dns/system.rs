@@ -14,10 +14,12 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::MissedTickBehavior;
 
 /// Works every 30 seconds, and at once when the policy or the server changes.
 pub async fn dns_guard_loop(app: Arc<App>) {
     let mut every = tokio::time::interval(Duration::from_millis(DNS_GUARD_INTERVAL_MS));
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut policy = app.guard.serials();
     let mut listening = app.dns.listening.subscribe();
     loop {

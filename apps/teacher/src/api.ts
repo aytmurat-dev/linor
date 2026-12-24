@@ -290,6 +290,8 @@ export interface PolicyOptions {
   extension_ready: boolean;
   /** The computers apply AppLocker. */
   applocker_ok: boolean;
+  /** Freezing has been tried on real computers. */
+  freeze_ok: boolean;
 }
 
 export interface Imported {
@@ -661,9 +663,10 @@ export const studentsImport = (path: string) => invoke<ImportResult>("students_i
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
-/** `force` takes the room from another teacher; only for administrators. */
-export const lessonStart = (roomId: string, cls: string | null, force: boolean) =>
-  invoke<void>("lesson_start", { roomId, class: cls, force });
+/** Computers in the lesson of another teacher: `force` takes them, only for administrators. */
+export type Busy = "refuse" | "skip" | "force";
+export const lessonStart = (roomId: string, cls: string | null, busy: Busy) =>
+  invoke<void>("lesson_start", { roomId, class: cls, busy });
 export const lessonEnd = () => invoke<void>("lesson_end");
 export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
   invoke<ActionResult[]>("lock_set", { targets, on, text });

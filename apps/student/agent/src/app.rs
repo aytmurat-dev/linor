@@ -23,7 +23,7 @@ use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
     LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK,
-    REVOKED_CHECK_MS, STATE_DIR,
+    REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{RoomDoc, SignedDoc};
@@ -65,6 +65,8 @@ pub struct Config {
     pub peers: Vec<SocketAddr>,
     /// The agent manages the AppLocker policy of the computer.
     pub applocker: bool,
+    /// The computer may be frozen.
+    pub freeze: bool,
 }
 
 impl Config {
@@ -83,6 +85,7 @@ impl Config {
             net: Arc::new(RelayEndpoints),
             peers: Vec::new(),
             applocker: APPLOCKER_OK,
+            freeze: UWF_OK,
         }
     }
 }
