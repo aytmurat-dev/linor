@@ -6,6 +6,7 @@ use linor_core::consts::{HELPER_EXE, STUDENT_UI_EXE};
 use linor_win::process::{process_exe_path, ChildProcess};
 use linor_win::session::{active_session, spawn_as_system_in_session, spawn_as_user};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -85,8 +86,9 @@ impl Children {
         started && process_exe_path(pid).is_ok_and(|path| same_path(&path, &slot.exe))
     }
 
-    /// One supervision step; returns the active session.
-    pub fn step(&self) -> Option<u32> {
+    /// One supervision step; returns the active session. `ui_blocked` counts the starts of
+    /// the student UI in a row that AppLocker has stopped.
+    pub fn step(&self, ui_blocked: &AtomicU32) -> Option<u32> {
         let session = active_session().map(|s| s.id);
         let mut slots = lock(&self.0);
         for action in decide(session, slots.helper.state(), slots.ui.state()) {
@@ -99,6 +101,15 @@ impl Children {
                         Role::Helper => spawn_as_system_in_session(&slot.exe, &args, session),
                         Role::Ui => spawn_as_user(&slot.exe, &args, session),
                     };
+                    if role == Role::Ui {
+                        match &started {
+                            Ok(_) => ui_blocked.store(0, Ordering::SeqCst),
+                            Err(e) if e.is_blocked_program() => {
+                                ui_blocked.fetch_add(1, Ordering::SeqCst);
+                            }
+                            Err(_) => {}
+                        }
+                    }
                     match started {
                         Ok(process) => {
                             tracing::info!(?role, session, pid = process.pid(), "started");
@@ -123,8 +134,9 @@ pub async fn supervise(app: Arc<App>, children: Arc<Children>) {
     let mut every = tokio::time::interval(PERIOD);
     loop {
         every.tick().await;
-        let children = children.clone();
-        if let Ok(session) = tokio::task::spawn_blocking(move || children.step()).await {
+        let (children, here) = (children.clone(), app.clone());
+        let step = move || children.step(&here.ui_blocked);
+        if let Ok(session) = tokio::task::spawn_blocking(step).await {
             app.session_changed(session);
         }
     }

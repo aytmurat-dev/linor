@@ -7,9 +7,10 @@ pub mod service;
 
 use crate::platform::Platform;
 use anyhow::{Context, Result};
+use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
-    DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR, LINOR_DATA_SDDL, REG_KEY, REG_LAUNCHER_VERSION,
-    TMP_DIR,
+    APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR, LINOR_DATA_SDDL, REG_KEY,
+    REG_LAUNCHER_VERSION, TMP_DIR,
 };
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
@@ -17,7 +18,7 @@ use linor_core::proto::PowerAction;
 use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{fs, kf, netcfg, process, registry, session, sysinfo, updaters, uwf};
+use linor_win::{applocker, fs, kf, netcfg, process, registry, session, sysinfo, updaters, uwf};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
@@ -141,6 +142,18 @@ impl Platform for WindowsPlatform {
 
     fn end_program(&self, pid: u32, name: &str) -> Result<()> {
         Ok(process::kill_named(pid, name)?)
+    }
+
+    fn set_applocker(&self, xml: Option<&str>) -> Result<()> {
+        match xml {
+            Some(xml) => applocker::apply(xml, &data_dir().join(TMP_DIR).join(APPLOCKER_FILE))?,
+            None => applocker::clear()?,
+        }
+        Ok(())
+    }
+
+    fn applocker_events(&self, after: Option<EventMarks>) -> Result<AppEvents> {
+        Ok(applocker::events(after)?)
     }
 
     fn set_focus_keys(&self, on: bool) -> Result<()> {

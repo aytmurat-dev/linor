@@ -1,6 +1,7 @@
 //! What the agent asks from the operating system.
 
 use anyhow::Result;
+use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
@@ -46,6 +47,10 @@ pub trait Platform: Send + Sync + 'static {
     fn session_programs(&self) -> Result<Vec<(u32, String)>>;
     /// Ends a process if it still has this file name.
     fn end_program(&self, pid: u32, name: &str) -> Result<()>;
+    /// Sets the AppLocker policy; `None` removes the one that Linor has set.
+    fn set_applocker(&self, xml: Option<&str>) -> Result<()>;
+    /// What AppLocker stopped since `after`. Without `after` only the end of the logs.
+    fn applocker_events(&self, after: Option<EventMarks>) -> Result<AppEvents>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

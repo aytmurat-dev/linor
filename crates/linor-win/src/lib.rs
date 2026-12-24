@@ -1,6 +1,7 @@
 #![cfg(windows)]
 //! Safe wrappers around the Windows API. This is the only crate that contains `unsafe` code.
 
+pub mod applocker;
 pub mod browsers;
 pub mod capture;
 pub mod clipboard;

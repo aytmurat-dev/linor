@@ -27,7 +27,7 @@ use linor_win::paths::{
 };
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
-use linor_win::{browsers, firewall, kf, registry, service, tasks, uwf};
+use linor_win::{applocker, browsers, firewall, kf, registry, service, tasks, uwf};
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -627,6 +627,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
     step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
     step("browser policy", browsers::set_policy(None));
+    step("AppLocker", applocker::clear());
     for key in REG_NATIVE_HOSTS {
         step(key, registry::delete_tree(key));
     }

@@ -13,6 +13,7 @@ use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
+use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     AGENT_DB_FILE, ALPN_SESSION, BIN_DIR, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR, TEMPLATES_DIR,
     UPDATES_DIR,
@@ -124,6 +125,12 @@ impl Platform for FakePlatform {
     fn flush_dns(&self) -> anyhow::Result<()> {
         Ok(())
     }
+    fn set_applocker(&self, _: Option<&str>) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn applocker_events(&self, _: Option<EventMarks>) -> anyhow::Result<AppEvents> {
+        Ok(AppEvents::default())
+    }
     fn set_focus_keys(&self, _: bool) -> anyhow::Result<()> {
         Ok(())
     }
@@ -185,6 +192,7 @@ impl Pc {
             release_pk: release_key().public().to_string(),
             net: Arc::new(LocalNet),
             peers: peers.to_vec(),
+            applocker: false,
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();

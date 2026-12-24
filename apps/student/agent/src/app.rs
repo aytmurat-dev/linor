@@ -20,8 +20,8 @@ use crate::screen::Screen;
 use crate::state::{agent_state, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
-    ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6, LANGS,
-    LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK,
+    ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
+    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PK,
     REVOKED_CHECK_MS, STATE_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
@@ -35,7 +35,7 @@ use linor_store::Db;
 use serde_json::json;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch, Notify, Semaphore};
@@ -62,6 +62,8 @@ pub struct Config {
     pub net: Arc<dyn NetEndpoints>,
     /// More addresses where a distributor looks for computers (tests).
     pub peers: Vec<SocketAddr>,
+    /// The agent manages the AppLocker policy of the computer.
+    pub applocker: bool,
 }
 
 impl Config {
@@ -79,6 +81,7 @@ impl Config {
             release_pk: RELEASE_PK.into(),
             net: Arc::new(RelayEndpoints),
             peers: Vec::new(),
+            applocker: APPLOCKER_OK,
         }
     }
 }
@@ -165,6 +168,8 @@ pub struct App {
     pub ensure: Notify,
     /// Asks for an empty DNS cache of Windows.
     pub flush: Notify,
+    /// Starts of the student UI in a row that AppLocker has stopped.
+    pub ui_blocked: AtomicU32,
     pub activity: Activity,
     pub events: broadcast::Sender<Event>,
     /// Free places for `events.sub`.
@@ -224,6 +229,7 @@ impl App {
             dns: Dns::default(),
             ensure: Notify::new(),
             flush: Notify::new(),
+            ui_blocked: AtomicU32::new(0),
             activity: Activity::default(),
             events: broadcast::Sender::new(EVENT_QUEUE),
             streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),

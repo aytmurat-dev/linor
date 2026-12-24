@@ -89,6 +89,24 @@ pub fn build_xml(mode: ApplockerMode, allow_paths: &[String], dev_mode: bool) ->
     out + "</AppLockerPolicy>\n"
 }
 
+/// Newest read event of each log.
+pub type EventMarks = [u64; 2];
+
+/// What AppLocker stopped or, in the audit mode, would have stopped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AppEvents {
+    pub marks: EventMarks,
+    /// Full paths, oldest first.
+    pub paths: Vec<String>,
+}
+
+/// PowerShell runs such a file at every start only to learn whether scripts are restricted.
+pub fn is_policy_test(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    let name = path.rsplit('\\').next().unwrap_or_default();
+    name.starts_with("__psscriptpolicytest_") && (name.ends_with(".ps1") || name.ends_with(".psm1"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +144,14 @@ mod tests {
                 "{mode:?} {dev_mode}"
             );
         }
+    }
+
+    #[test]
+    fn policy_tests_of_powershell() {
+        let dir = r"C:\Users\S\Temp\";
+        let is = |name: &str| is_policy_test(&format!("{dir}{name}"));
+        assert!(is("__PSScriptPolicyTest_x.y.ps1") && is("__PSSCRIPTPOLICYTEST_X.Y.PSM1"));
+        assert!(!is("__PSScriptPolicyTest_x.exe") && !is("my__PSScriptPolicyTest_x.ps1"));
     }
 
     #[test]

@@ -201,7 +201,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.4.7 | `lists.sources_hint` | StevenBlack hosts, OISD, HaGeZi nomlangan | rejada manba yozilmagan; odam tasdiqlashi kerak |
 | 5.4.8 | yuborilgan xeshlar | kompyuter tasdiqlansa yoki boshqa xonaga o'tsa unutiladi; bir vaqtda ko'pi bilan 4 ta kompyuterga yuboriladi | qayta o'rnatilgan kompyuterda fayllar yo'q |
 | 5.5.7 | `force_extension` | do'kon identifikatorlari bo'sh ekan, yoqib bo'lmaydi | B-6 |
-| 5.6.9 | AppLocker rejimi | `APPLOCKER_OK` `false` ekan, tanlab bo'lmaydi va sababi yozilgan | agent uni hali qo'llamaydi (B-1) |
+| 5.6.9 | AppLocker rejimi | `APPLOCKER_OK` `false` ekan, tanlab bo'lmaydi va sababi yozilgan; agent ham AppLocker'ga tegmaydi | kod yozilgan, Windows 11'da sinalmagan (B-1) |
+| 5.6.6 | `off` rejimida ham XML qo'llanadi | faqat Linor qo'ygan qoida olib tashlanadi, boshqa qoidaga tegilmaydi; `uninstall` ham shunday qiladi | maktabning o'z AppLocker qoidasi o'chib ketmasin |
+| 5.6.7 | `enforce`dan keyin 60 soniya ichida UI 3 marta ishga tushmasa | muddat yo'q; faqat AppLocker to'xtatgan (1260-xato) ishga tushirishlar sanaladi; yangi siyosat kelguncha `audit` | o'quvchi kechroq kirishi mumkin; UI'ni o'zi yopib, himoyani o'chira olmasin |
+| 5.6.8, 5.6.10 | hodisalar | agent birinchi o'qishda jurnal oxirini belgilaydi, eskilari yozilmaydi; PowerShell'ning `__PSScriptPolicyTest_` fayllari tashlab ketiladi | takror va keraksiz qatorlar bo'lmasin |
 | E.5 | kirish so'rovlari | faqat o'z darsida; bitta kompyuterdan 10 tagacha; sayt ochilsa qator yo'qoladi | bitta kompyuter boshqalarnikini siqib chiqarmasin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar

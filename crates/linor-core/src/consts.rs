@@ -109,8 +109,8 @@ pub const FW_BLOCK_DOT: [&str; 2] = ["Linor Block DoT TCP", "Linor Block DoT UDP
 pub const FW_BLOCK_DNS: [&str; 2] = ["Linor Block DNS TCP", "Linor Block DNS UDP"];
 /// `fw_dns_trick_ok` (Stage 0.7) is not measured yet, so the DNS rules are not made.
 pub const FW_DNS_TRICK_OK: bool = false;
-/// `applocker_ok` (5.6.1) is not measured yet: the agent does not apply AppLocker, so the
-/// teacher application does not let it be switched on.
+/// `applocker_ok` (5.6.1) is not measured on Windows 11 yet: the agent leaves AppLocker alone
+/// and the teacher application does not let it be switched on.
 pub const APPLOCKER_OK: bool = false;
 pub const PORT_DNS: u16 = 53;
 pub const PORT_DOT: u16 = 853;
@@ -145,6 +145,16 @@ pub const INPUT_ALIVE_MS: u64 = 3_000;
 pub const APP_GUARD_INTERVAL_MS: u64 = 2_000;
 /// One program is written to the log and shown to the student once in this time.
 pub const APP_BLOCK_LOG_MS: i64 = 30_000;
+/// The wanted AppLocker policy is compared with the one in force so often.
+pub const APPLOCKER_INTERVAL_MS: u64 = 2_000;
+/// The events of AppLocker are read so often (5.6.8).
+pub const APPLOCKER_READ_MS: u64 = 120_000;
+/// One file stopped by AppLocker is written to the log once in this time.
+pub const APPLOCKER_LOG_MS: i64 = 600_000;
+/// Blocked starts of the student UI in a row that end the enforcement (5.6.7).
+pub const APPLOCKER_UI_TRIES: u32 = 3;
+/// File in `tmp` with the policy on its way to Windows.
+pub const APPLOCKER_FILE: &str = "applocker.xml";
 /// Addresses of the DNS proxy, UDP and TCP (Phase 2).
 pub const DNS_PROXY_V4: &str = "127.0.0.1:53";
 pub const DNS_PROXY_V6: &str = "[::1]:53";

@@ -6,6 +6,7 @@ use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
 use linor_agent::state::{load, state_file};
+use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     AGENT_DB_FILE, ALPN_ADMIN, ALPN_SESSION, BIN_DIR, COUNTERS_FILE, MEMBERSHIP_FILE, ROOM_FILE,
     STATE_DIR, TEMPLATES_DIR, TMP_DIR, UPDATES_DIR,
@@ -50,6 +51,12 @@ pub struct FakePlatform {
     pub uwf_cmds: Mutex<Vec<UwfCmd>>,
     pub prepared: AtomicU32,
     pub updaters: Mutex<Updaters>,
+    /// AppLocker policies in the order they were set; `None` removes it.
+    pub applocker: Mutex<Vec<Option<String>>>,
+    /// How many of the next AppLocker changes fail.
+    pub applocker_failures: AtomicU32,
+    /// Paths of all programs that AppLocker stopped.
+    pub applocker_events: Mutex<Vec<String>>,
 }
 
 impl Default for FakePlatform {
@@ -67,6 +74,9 @@ impl Default for FakePlatform {
             uwf_cmds: Mutex::default(),
             prepared: AtomicU32::default(),
             updaters: Mutex::default(),
+            applocker: Mutex::default(),
+            applocker_failures: AtomicU32::default(),
+            applocker_events: Mutex::default(),
         }
     }
 }
@@ -146,6 +156,24 @@ impl Platform for FakePlatform {
         let mut programs = self.programs.lock().unwrap();
         programs.retain(|(p, n)| *p != pid || n != name);
         Ok(())
+    }
+    fn set_applocker(&self, xml: Option<&str>) -> anyhow::Result<()> {
+        let failures = &self.applocker_failures;
+        if failures.load(Ordering::SeqCst) > 0 {
+            failures.fetch_sub(1, Ordering::SeqCst);
+            anyhow::bail!("test failure");
+        }
+        let xml = xml.map(str::to_owned);
+        self.applocker.lock().unwrap().push(xml);
+        Ok(())
+    }
+    fn applocker_events(&self, after: Option<EventMarks>) -> anyhow::Result<AppEvents> {
+        let list = self.applocker_events.lock().unwrap();
+        let start = after.map_or(list.len(), |marks| usize::try_from(marks[0]).unwrap());
+        Ok(AppEvents {
+            marks: [list.len() as u64, 0],
+            paths: list[start..].to_vec(),
+        })
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);
@@ -295,6 +323,8 @@ impl TestAgent {
             release_pk: org.public().to_string(),
             net: net.clone(),
             peers,
+            // Its tests make the steps themselves.
+            applocker: false,
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());

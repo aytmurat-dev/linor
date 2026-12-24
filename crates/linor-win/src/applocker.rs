@@ -1,0 +1,142 @@
+//! AppLocker: the policy of this computer and its events (5.6.6, 5.6.8, 5.6.10).
+
+use crate::error::{Result, WinError};
+use crate::proc::{ps_quote, run_hidden, run_json, run_powershell, system_exe};
+use linor_core::applocker::{build_xml, AppEvents, EventMarks};
+use linor_core::policy::base::ApplockerMode;
+use serde::Deserialize;
+use std::path::Path;
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+const ALREADY_RUNNING: i32 = 1056;
+/// Events of one log that are read at once; the rest waits for the next time.
+const READ_MAX: u32 = 200;
+
+/// Replaces the local policy. `file` is only used on the way.
+pub fn apply(xml: &str, file: &Path) -> Result<()> {
+    std::fs::write(file, xml)?;
+    let path = ps_quote(&file.display().to_string());
+    run_powershell(&format!("Set-AppLockerPolicy -XmlPolicy {path}"), TIMEOUT)?;
+    // Nothing is checked without this service.
+    let out = run_hidden(&system_exe("sc.exe"), &["start", "AppIDSvc"], TIMEOUT)?;
+    if out.code != ALREADY_RUNNING {
+        out.check("sc.exe")?;
+    }
+    Ok(())
+}
+
+/// Removes the policy of Linor. A policy that somebody else has made stays.
+pub fn clear() -> Result<()> {
+    let off = ps_quote(&build_xml(ApplockerMode::Off, &[], false));
+    let script = format!(
+        "if ((Get-AppLockerPolicy -Local -Xml) -match 'Description=\"Linor\"') {{\n\
+         $file = [IO.Path]::GetTempFileName()\n\
+         try {{\n\
+         [IO.File]::WriteAllText($file, {off})\n\
+         Set-AppLockerPolicy -XmlPolicy $file\n\
+         }} finally {{ Remove-Item -LiteralPath $file }} }}"
+    );
+    run_powershell(&script, TIMEOUT)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct Row {
+    id: u64,
+    path: String,
+}
+
+fn read(log: &str, ids: [u32; 2], after: Option<u64>) -> Result<Vec<Row>> {
+    let log = ps_quote(log);
+    let [a, b] = ids;
+    let query = match after {
+        // The oldest of the new ones come first, so none is skipped.
+        Some(id) => format!(
+            "-Oldest -MaxEvents {READ_MAX} -FilterXPath \
+             '*[System[(EventID={a} or EventID={b}) and EventRecordID>{id}]]'"
+        ),
+        None => "-MaxEvents 1".into(),
+    };
+    let script = format!(
+        "try {{ $found = @(Get-WinEvent -LogName {log} {query}) }} catch {{\n\
+         if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') {{ throw }}\n\
+         $found = @()\n\
+         }}\n\
+         ConvertTo-Json -Compress @($found | ForEach-Object {{\n\
+         $data = ([xml]$_.ToXml()).Event.UserData.RuleAndFileData\n\
+         $path = if ($data.FullFilePath) {{ $data.FullFilePath }} else {{ $data.FilePath }}\n\
+         @{{ id = $_.RecordId; path = [string]$path }}\n\
+         }})"
+    );
+    run_json(&script, TIMEOUT)
+}
+
+/// Programs and scripts that were stopped, or would be, since `after`. Without `after` only
+/// the current end of the logs is found.
+pub fn events(after: Option<EventMarks>) -> Result<AppEvents> {
+    const LOGS: [(&str, [u32; 2]); 2] = [
+        ("Microsoft-Windows-AppLocker/EXE and DLL", [8003, 8004]),
+        ("Microsoft-Windows-AppLocker/MSI and Script", [8006, 8007]),
+    ];
+    let mut out = AppEvents::default();
+    for (n, (log, ids)) in LOGS.into_iter().enumerate() {
+        let rows = read(log, ids, after.map(|marks| marks[n]))
+            .map_err(|e| WinError::Other(format!("{log}: {e}")))?;
+        let before = after.map_or(0, |marks| marks[n]);
+        out.marks[n] = rows.iter().map(|row| row.id).fold(before, u64::max);
+        if after.is_some() {
+            out.paths.extend(rows.into_iter().map(|row| row.path));
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_are_read_from_the_end() {
+        if system_exe("wineboot.exe").exists() {
+            eprintln!("skipped: Wine has no PowerShell");
+            return;
+        }
+        let start = events(None).unwrap();
+        assert!(start.paths.is_empty());
+        let later = events(Some(start.marks)).unwrap();
+        assert!(later.marks[0] >= start.marks[0] && later.marks[1] >= start.marks[1]);
+        // Everything that the logs still have.
+        let all = events(Some([0, 0])).unwrap();
+        assert!(all.paths.iter().all(|path| path.contains('\\')), "{all:?}");
+    }
+
+    /// Changes the policy of the computer, so it runs only on a disposable one.
+    #[test]
+    fn policy_is_applied_and_only_ours_is_removed() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            eprintln!("skipped: changes the AppLocker policy of this computer");
+            return;
+        }
+        let text = || {
+            let script = "Get-AppLockerPolicy -Local -Xml";
+            run_powershell(script, TIMEOUT).unwrap().stdout
+        };
+        let file = std::env::temp_dir().join(format!("linor-al-{}.xml", std::process::id()));
+        let xml = build_xml(ApplockerMode::Audit, &[r"D:\O‘quv\".into()], false);
+
+        let other = xml.replace("\"Linor\"", "\"School\"");
+        apply(&other, &file).unwrap();
+        clear().unwrap();
+        assert!(text().contains("School"), "{}", text());
+
+        apply(&xml, &file).unwrap();
+        let now = text();
+        assert!(now.contains("Linor") && now.contains("AuditOnly"), "{now}");
+        assert!(now.contains(r"D:\O‘quv\"), "{now}");
+
+        clear().unwrap();
+        assert!(!text().contains("Linor"), "{}", text());
+        std::fs::remove_file(&file).unwrap();
+    }
+}

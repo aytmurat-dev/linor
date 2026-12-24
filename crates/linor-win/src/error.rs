@@ -1,4 +1,5 @@
 use thiserror::Error;
+use windows::Win32::Foundation::ERROR_ACCESS_DISABLED_BY_POLICY;
 
 #[derive(Debug, Error)]
 pub enum WinError {
@@ -16,6 +17,13 @@ pub enum WinError {
     },
     #[error("{0} timed out")]
     Timeout(String),
+}
+
+impl WinError {
+    /// AppLocker does not let the program start.
+    pub fn is_blocked_program(&self) -> bool {
+        matches!(self, Self::Api(_, e) if e.code() == ERROR_ACCESS_DISABLED_BY_POLICY.to_hresult())
+    }
 }
 
 pub type Result<T> = std::result::Result<T, WinError>;

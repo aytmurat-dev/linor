@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod app;
+pub mod applocker;
 pub mod apps;
 pub mod commands;
 pub mod conn;

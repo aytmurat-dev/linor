@@ -9,6 +9,10 @@
   Keyboard Filter `Id`lari), 0.8 (Tauri xotirasi) matnda yozilganidek ishlaydi deb olingan.
 - **Kerak:** Stage 0.2–0.4 va 0.8 ni `LINOR-S1`da o'tkazish yoki Phase 1 "Tekshiruv" ro'yxatlarini
   to'g'ridan-to'g'ri mahsulot bilan bajarish.
+- **AppLocker (5.6):** kod to'liq, lekin o'chiq. Windows 11'da 5.6 ning "Tekshiruv" ro'yxati uchun `consts.rs`dagi
+  `APPLOCKER_OK`ni `true` qilib, ikkala paket yig'iladi. GitHub'dagi Windows Server'da (2026-12-23) birinchi `enforce`
+  90 soniyada ishlamagan, ikkinchisi 11,4 soniyada ishlagan: sababi aniqlanmaguncha yoqilmaydi.
+- **DNS qoidasi (5.7):** `FW_DNS_TRICK_OK` o'sha sinovda kutilgandek ishlagan, Windows 11'da ham sinab, `true` qilinadi.
 
 ## B-2. (yopilgan) Chiqariladigan paketlar MSVC bilan yig'ilmagan
 
