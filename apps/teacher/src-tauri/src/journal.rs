@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use crate::error::{AppError, Result};
-use crate::policy::published;
+use crate::known;
 use linor_core::crypto::Pk;
 use linor_core::policy::base::LogsPolicy;
 use linor_core::proto::{LogPullArgs, LogPullData};
@@ -13,13 +13,15 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 const PULL_ROWS: u32 = 1000;
+/// The rest comes with the next pull: one computer must not fill the disk in one go.
+const PULL_PAGES: usize = 100;
 pub const PAGE_ROWS: usize = 200;
 const DAY_MS: i64 = 86_400_000;
 
 /// Copies the new rows of one computer.
 pub async fn pull(app: &Arc<App>, pk: &Pk, rpc: &RpcClient) -> Result<()> {
     let mut after_id = app.db.last_log_id(pk)?;
-    loop {
+    for _ in 0..PULL_PAGES {
         let args = LogPullArgs {
             after_id,
             limit: PULL_ROWS,
@@ -36,6 +38,7 @@ pub async fn pull(app: &Arc<App>, pk: &Pk, rpc: &RpcClient) -> Result<()> {
             .await
             .map_err(AppError::internal)??;
     }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,7 +120,7 @@ pub fn prune(app: &App) -> Result<()> {
     let before = |days: u16| now_ms() - i64::from(days) * DAY_MS;
     let mut deleted = 0;
     for room in app.db.rooms()? {
-        let policy = published(app, room.room_id)?;
+        let policy = known::policy(app, room.room_id)?;
         let days = policy.map_or(default, |p| p.settings.logs.retention_days);
         deleted += app.db.prune_events(room.room_id, before(days))?;
     }

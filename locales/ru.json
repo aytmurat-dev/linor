@@ -62,6 +62,7 @@
   "attendance.lesson": "Урок",
   "attendance.pc": "Компьютер",
   "attendance.present": "есть",
+  "attendance.shared": "с этого компьютера входил и другой ученик",
   "attendance.state": "Состояние",
   "attendance.student": "Ученик",
   "attendance.time": "Время",

@@ -8,8 +8,8 @@ use crate::demo::{DemoInfo, WantedDemo};
 use crate::error::{AppError, Result};
 use crate::exam::{self, ExamInfo};
 use crate::internet::relay_of;
+use crate::known;
 use crate::layer::{Part, WantedLayer};
-use crate::policy::published;
 use crate::quiz::{self, QuizInfo};
 use crate::screens::lock;
 use crate::way::{Path, Sight, Way};
@@ -193,6 +193,8 @@ pub struct Link {
     pub hand_ms: Option<i64>,
     /// Serial of the base policy; unknown before the first status.
     pub base_serial: Option<u64>,
+    /// Serial of the list of the students there.
+    pub roster_serial: u64,
     pub layer: LinkLayer,
     /// Gets the pictures of the demonstration.
     pub demo: bool,
@@ -277,6 +279,7 @@ impl Link {
         }
         let serial = Some(status.guard.base_serial);
         self.base_serial = serial;
+        self.roster_serial = status.roster_serial;
         if self.layer.serial.is_none() {
             self.layer.serial = serial;
         }
@@ -464,6 +467,8 @@ pub struct Engine {
     pub lesson_gate: tokio::sync::Mutex<()>,
     /// Two publications never take the same serial.
     pub publish_gate: Mutex<()>,
+    /// Held while one computer tells the policy or the students.
+    pub learning: tokio::sync::Mutex<()>,
     /// Policies of other administrators that stopped a publication.
     pub elsewhere: Mutex<HashMap<Uuid, SignedDoc>>,
     /// The administrator who has just taken the room; the page tells about it once (8.3.2).
@@ -656,12 +661,12 @@ pub fn active_rows(app: &App, room_id: Uuid) -> Result<Vec<AgentRow>> {
 
 /// Rights of the room. The policy is large, so it is read only after a publication.
 pub fn rights(app: &App, room_id: Uuid) -> Result<Option<Rights>> {
-    let serial = app.db.published_serial(room_id)?;
+    let serial = known::policy_serial(app, room_id)?;
     let known = |rules: &RoomRules| (rules.room_id, rules.serial) == (room_id, serial);
     if let Some(rules) = app.engine.state().rules.as_ref().filter(|r| known(r)) {
         return Ok(rules.policy.as_ref().map(|(rights, _)| rights.clone()));
     }
-    let policy = published(app, room_id)?.map(|p| {
+    let policy = known::policy(app, room_id)?.map(|p| {
         let categories = &p.settings.guard.categories;
         let of_level = |level| {
             let all = categories.iter();

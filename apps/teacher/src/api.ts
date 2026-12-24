@@ -503,6 +503,8 @@ export interface Presence {
   present: boolean;
   /** Works here, but belongs to another class; the teacher decides. */
   guest: boolean;
+  /** Another student came from the same computer in this lesson. */
+  shared: boolean;
   /** Where and when the student came; null when the teacher has marked it. */
   pc_name: string | null;
   ts_ms: number | null;

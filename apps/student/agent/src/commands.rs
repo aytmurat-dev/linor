@@ -149,6 +149,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,
         "policy.get" => data(&policy::policy_get(app)),
+        "roster.get" => data(&roster::get(app)),
         "roster.put" => roster::put(app, args).await,
         "revocations.put" => policy::revocations_put(app, args).await,
         "revocations.get" => data(&policy::revocations_get(app, parse(args)?)),
@@ -196,6 +197,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         student: inner.login.student(),
         active: app.active_app(),
         revocations_serial: app.revoked().serial,
+        roster_serial: app.roster.get().map_or(0, |r| r.serial),
         problems: app.problems(),
     })
 }

@@ -229,6 +229,9 @@ pub struct StatusData {
     #[serde(default)]
     #[ts(type = "number")]
     pub revocations_serial: u64,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub roster_serial: u64,
     /// Codes of what does not work there (`problem.<code>` in the locales).
     #[serde(default)]
     pub problems: Vec<String>,
@@ -480,6 +483,15 @@ pub struct UpdatePutData {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct PolicyGetData {
     pub doc: Option<SignedDoc>,
+}
+
+/// Answer to `roster.get`: no PINs, only the computers need them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RosterGetData {
+    pub serial: u64,
+    pub students: Vec<StudentState>,
+    /// Class, then computer, then the student who sits there.
+    pub seats: BTreeMap<String, BTreeMap<Pk, Uuid>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -252,6 +252,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V08S-08 | `prepare-image` bajarilmasa hamma nusxa bitta kalit bilan chiqadi | Kalit yonida kompyuter belgisi (`identity.machine`, firmware UUID xeshi); boshqa kompyuterda kalit va tasdiq yangilanadi | Bitta tasdiq butun sinfga o'tardi |
 | V04S-05, V08S-04 | - | Hamma dastur `/DEPENDENTLOADFLAG:0x800` bilan yig'iladi: DLL faqat `System32`dan | Flesh-diskka qo'yilgan `iphlpapi.dll` administrator huquqida ishlardi |
 | V08C-08 | O'chirish muzlatish izlarini qoldiradi | Yangilanish sozlamalari, tez ishga tushirish va ish stolidagi yorliq qaytariladi; xato bo'lsa ma'lumotlar papkasi qoladi. UWF istisnolari qoladi: filtr o'chiq bo'lsa ta'siri yo'q | Windows va brauzer yangilanishlari doimiy o'chiq qolishi mumkin edi |
+| H02-01 | Siyosat va o'quvchilar faqat admin ilovasida | Oddiy o'qituvchi ilovasi nashr qilingan siyosatni (`policy.get`, imzosi tekshiriladi) va PIN'siz o'quvchilar ro'yxatini (`roster.get`) xona kompyuteridan oladi. Ikkalasi `session` buyrug'i, internet orqali ham ishlaydi. Olingan siyosat alohida saqlanadi va hech qachon o'ziniki deb nashr qilinmaydi. Admin huquqi bor ilova ro'yxatni olmaydi | Oddiy o'qituvchida huquqlar, dasturlar, sinflar va joylar bo'sh edi: davomat, o'rinlar va dastur ochish ishlamasdi |
+| H02-01 | — | O'quvchilar ro'yxati imzosiz: tasdiqlangan, lekin buzilgan kompyuter noto'g'ri ro'yxat bera oladi | Imzolangan hujjatda PIN xeshlari bor, uni oddiy o'qituvchiga berib bo'lmaydi |
+| V10S-08 | O'quvchining ismi kompyuterdan olinadi | Ism o'qituvchi bazasidan olinadi. Bir kompyuterdan bir darsda ikki o'quvchi kirgan bo'lsa, davomatda belgi turadi | Bitta buzilgan kompyuter butun sinfni "keldi" qilib ko'rsata olardi |
+| V11S-01 | Jurnal qatorlari kelganicha yoziladi | JSON obyekt bo'lmagan `detail` tashlanadi, kelajakdagi vaqt hozirgi vaqtga tushadi, matn uzunligi cheklangan. Bitta so'rovda 100 sahifa, kompyuter boshiga 500 000 qator | Bitta buzuq qator hamma hisobotni to'xtatardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

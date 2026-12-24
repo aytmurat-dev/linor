@@ -142,6 +142,8 @@ const NET: &[&str] = &[
     "input.start",
     "input.stop",
     "input.events",
+    "policy.get",
+    "roster.get",
 ];
 const LAN_ONLY: &[&str] = &[
     "files.push",
@@ -151,7 +153,6 @@ const LAN_ONLY: &[&str] = &[
     "revocations.get",
     "revocations.put",
     "policy.put",
-    "policy.get",
     "room.put",
     "roster.put",
     "lists.put",

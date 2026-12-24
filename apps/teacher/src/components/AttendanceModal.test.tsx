@@ -16,9 +16,9 @@ test("the class of the last lesson, changed by hand", async () => {
     }
     if (cmd === "attendance_set") present = (args as { present: boolean }).present;
     return Promise.resolve([
-      { student_id: "a", name: "Ali", present: true, guest: false, pc_name: "PC-01", ts_ms: 3000 },
-      { student_id: "v", name: "Vali", present, guest: false, pc_name: null, ts_ms: null },
-      { student_id: "g", name: "Guli", present: false, guest: true, pc_name: "PC-02", ts_ms: 3000 },
+      { student_id: "a", name: "Ali", present: true, guest: false, shared: false, pc_name: "PC-01", ts_ms: 3000 },
+      { student_id: "v", name: "Vali", present, guest: false, shared: false, pc_name: null, ts_ms: null },
+      { student_id: "g", name: "Guli", present: false, guest: true, shared: false, pc_name: "PC-02", ts_ms: 3000 },
     ]);
   });
   render(<AttendanceModal roomId="r1" news="" onClose={vi.fn()} />);

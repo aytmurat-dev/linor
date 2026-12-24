@@ -33,6 +33,8 @@ pub struct Presence {
     pub present: bool,
     /// Works here, but belongs to another class; the teacher decides.
     pub guest: bool,
+    /// Another student came from the same computer in this lesson.
+    pub shared: bool,
     /// Where and when the student came; empty when the teacher has marked it.
     pub pc_name: Option<String>,
     pub ts_ms: Option<i64>,
@@ -106,7 +108,10 @@ pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
     let mut stmt = conn.prepare(
         "SELECT s.student_id, s.name, t.present, a.pc_name,
                 CASE WHEN t.agent_pk <> '' THEN t.ts_ms END,
-                t.agent_pk <> '' AND NOT t.present AND NOT t.marked
+                t.agent_pk <> '' AND NOT t.present AND NOT t.marked,
+                t.agent_pk <> '' AND EXISTS (SELECT 1 FROM attendance o
+                  WHERE o.lesson_id = t.lesson_id AND o.agent_pk = t.agent_pk
+                  AND o.student_id <> t.student_id)
          FROM attendance t JOIN students s ON s.student_id = t.student_id
          LEFT JOIN agents a ON a.agent_pk = t.agent_pk
          WHERE t.lesson_id = ?1",
@@ -119,6 +124,7 @@ pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
             pc_name: row.get(3)?,
             ts_ms: row.get(4)?,
             guest: row.get(5)?,
+            shared: row.get(6)?,
         })
     })?;
     let mut rows: Vec<Presence> = rows.collect::<rusqlite::Result<_>>()?;

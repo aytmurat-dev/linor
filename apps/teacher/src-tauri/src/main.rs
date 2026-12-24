@@ -34,6 +34,7 @@ mod internet;
 mod internet_tests;
 mod journal;
 mod keys;
+mod known;
 mod layer;
 mod lesson;
 #[cfg(test)]

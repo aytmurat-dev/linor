@@ -2,13 +2,14 @@
 
 use crate::app::{lock, App};
 use crate::commands::{blocking, data, parse, CmdError, Reply};
+use crate::login::state_of;
 use crate::policy::room;
 use crate::state::{load_or_mark_bad, state_file};
 use anyhow::{bail, Result};
 use linor_core::consts::{ROSTER_FILE, ROSTER_MAX};
 use linor_core::doc::{check_serial, DocKind, RoomDoc, RosterDoc, SerialError, SignedDoc};
 use linor_core::permit::SignerCheck;
-use linor_core::proto::{DocArgs, ErrCode, SerialData};
+use linor_core::proto::{DocArgs, ErrCode, RosterGetData, SerialData};
 use linor_core::state::{atomic_write, read_json_opt};
 use serde_json::Value;
 use std::path::Path;
@@ -89,6 +90,17 @@ pub async fn put(app: &Arc<App>, args: Value) -> Reply {
     // After the lock of the roster: the login takes the two locks in the other order.
     app.roster_changed();
     data(&SerialData { serial })
+}
+
+pub fn get(app: &App) -> RosterGetData {
+    let Some(roster) = app.roster.get() else {
+        return RosterGetData::default();
+    };
+    RosterGetData {
+        serial: roster.serial,
+        students: roster.students.iter().map(state_of).collect(),
+        seats: roster.seats.clone(),
+    }
 }
 
 fn accept(app: &App, doc: &SignedDoc, roster: RosterDoc, by_org: bool) -> Result<(), CmdError> {

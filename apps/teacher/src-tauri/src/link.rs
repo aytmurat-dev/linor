@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, taken_over, Claimed};
 use crate::way::{Action, Event, Path};
-use crate::{attendance, audio, demo, exam, journal, layer, quiz, rooms, screens, way};
+use crate::{attendance, audio, demo, exam, journal, known, layer, quiz, rooms, screens, way};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -447,6 +447,7 @@ impl LinkTask {
         // These two run beside the lesson; their frames must not be cut by another branch.
         let mut live = pin!(self.follow(rpc));
         let mut logs = pin!(self.pull_logs(rpc));
+        let mut learns = true;
         let mut check = tokio::time::interval(self.app.engine.timing.renew.min(CHECK_EVERY));
         check.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -461,10 +462,39 @@ impl LinkTask {
                 }
             }
             self.keep_lesson(rpc).await?;
+            if learns {
+                learns = self.learn(rpc).await?;
+            }
         }
     }
 
-    fn status(&self, status: StatusData) {
+    /// False: this computer has nothing that can be used.
+    async fn learn(&self, rpc: &RpcClient) -> Result<bool> {
+        let serials = self.with(|link| (link.base_serial.unwrap_or(0), link.roster_serial));
+        let room = self.app.engine.state().selected;
+        let (Some((policy, roster)), Some(room)) = (serials, room) else {
+            return Ok(true);
+        };
+        match known::learn(&self.app, room, rpc, policy, roster).await {
+            Ok(()) => Ok(true),
+            Err(e) if e.is_network() => Err(e),
+            Err(e) => {
+                tracing::warn!(agent = %self.pk, "policy or students: {e}");
+                Ok(false)
+            }
+        }
+    }
+
+    fn status(&self, mut status: StatusData) {
+        if let Some(student) = &mut status.student {
+            // The name comes from the own list: a computer must not give one student the name
+            // of another. The list may not know a new student yet.
+            match self.app.db.student_name(student.id) {
+                Ok(Some(name)) => student.name = name,
+                Ok(None) => {}
+                Err(e) => tracing::error!("students: {e}"),
+            }
+        }
         let me = self.app.teacher.public();
         let seen = self
             .app

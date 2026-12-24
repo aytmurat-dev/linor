@@ -4,9 +4,9 @@ use crate::app::App;
 use crate::db::last_class_key;
 use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
 use crate::error::{AppError, Result};
+use crate::known;
 use crate::layer;
 use crate::org::admin_sign;
-use crate::policy::published;
 use crate::screens::lock;
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, SignedDoc, TakeoverDoc};
@@ -356,7 +356,7 @@ async fn finish(app: &App, only: Option<Uuid>) -> Result<()> {
 
 /// Who is assigned by itself: the seats of the class, when the room works with seats.
 fn seats_of(app: &App, room_id: Uuid, class: Option<&str>) -> Result<BTreeMap<Pk, Uuid>> {
-    let mode = published(app, room_id)?.map(|p| p.settings.login.mode);
+    let mode = known::policy(app, room_id)?.map(|p| p.settings.login.mode);
     match class {
         Some(class) if mode == Some(LoginMode::Seat) => {
             Ok(app.db.seats()?.remove(class).unwrap_or_default())
@@ -586,7 +586,7 @@ pub struct LauncherInfo {
 }
 
 pub fn launchers(app: &App, room_id: Uuid) -> Result<Vec<LauncherInfo>> {
-    let policy = published(app, room_id)?;
+    let policy = known::policy(app, room_id)?;
     let launchers = policy
         .map(|p| p.settings.apps.launchers)
         .unwrap_or_default();

@@ -7,13 +7,15 @@ use crate::policy::new_draft;
 use linor_core::consts::SERIAL_MAX;
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
+use linor_core::logging::short_text;
 use linor_core::policy::base::PolicySettings;
 use linor_core::policy::{BasePolicy, Layer};
-use linor_core::proto::{EventRow, Kept};
+use linor_core::proto::{EventRow, Kept, RosterGetData};
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -136,6 +138,8 @@ pub const M_UPDATE_BAD: &str = "update_rolled_back";
 const M_SCHEMA: &str = "schema_version";
 /// Serial of the last roster of this application (F.9).
 pub const M_ROSTER_SERIAL: &str = "roster_serial";
+/// Serial of the list of the students that a computer told.
+const M_ROSTER_MIRROR: &str = "roster_mirror";
 /// The last signed roster, JSON (7.1.5).
 pub const M_ROSTER_DOC: &str = "roster_doc";
 /// Serial of the roster that every computer keeps (7.1.6).
@@ -808,7 +812,7 @@ impl Db {
         tx.execute("DELETE FROM lessons WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
-        let keys = foreign_keys(room_id).into_iter();
+        let keys = foreign_keys(room_id).into_iter().chain(known_keys(room_id));
         for key in keys.chain([scan_key(room_id), last_class_key(room_id)]) {
             tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
         }
@@ -1048,6 +1052,30 @@ impl Db {
         Ok(serial.unwrap_or(0))
     }
 
+    /// Serial of the policy that a computer of the room told; it is never published from here.
+    pub fn known_serial(&self, room_id: Uuid) -> Result<u64> {
+        let [serial, _] = known_keys(room_id);
+        Ok(self
+            .meta(&serial)?
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0))
+    }
+
+    pub fn known_policy(&self, room_id: Uuid) -> Result<Option<SignedDoc>> {
+        let [_, doc] = known_keys(room_id);
+        let text = self.meta(&doc)?;
+        Ok(text.map(|t| serde_json::from_str(&t)).transpose()?)
+    }
+
+    pub fn set_known_policy(&self, room_id: Uuid, serial: u64, doc: &SignedDoc) -> Result<()> {
+        let [key, doc_key] = known_keys(room_id);
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        set_meta(&tx, &doc_key, &serde_json::to_string(doc)?)?;
+        set_meta(&tx, &key, &serial.to_string())?;
+        Ok(tx.commit()?)
+    }
+
     pub fn set_draft(&self, room_id: Uuid, draft: &PolicySettings) -> Result<()> {
         let changed = self.conn().execute(
             "UPDATE policies SET draft = ?2, updated_ms = ?3 WHERE room_id = ?1",
@@ -1231,6 +1259,13 @@ impl Db {
         Ok(rows)
     }
 
+    pub fn student_name(&self, id: Uuid) -> Result<Option<String>> {
+        let sql = "SELECT name FROM students WHERE student_id = ?1";
+        let conn = self.conn();
+        let name = conn.query_row(sql, [id.to_string()], |row| row.get(0));
+        Ok(name.optional()?)
+    }
+
     pub fn insert_student(&self, s: &StudentRow) -> Result<()> {
         insert_student(&self.conn(), s)
     }
@@ -1291,6 +1326,39 @@ impl Db {
         Ok(seats)
     }
 
+    pub fn mirror_serial(&self) -> Result<u64> {
+        let serial = self.meta(M_ROSTER_MIRROR)?;
+        Ok(serial.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    /// The students that a computer told: this application has no list of its own. Seats that
+    /// the teacher has chosen for a class stay.
+    pub fn mirror_roster(&self, roster: &RosterGetData) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("UPDATE students SET active = 0", [])?;
+        for s in &roster.students {
+            tx.execute(
+                "INSERT INTO students (student_id, name, class, active) VALUES (?1, ?2, ?3, 1)
+                 ON CONFLICT (student_id) DO UPDATE
+                 SET name = excluded.name, class = excluded.class, active = 1",
+                params![s.id.to_string(), short_text(&s.name), short_text(&s.class)],
+            )?;
+        }
+        for (class, seats) in &roster.seats {
+            let own: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM seats WHERE class = ?1)",
+                [class],
+                |row| row.get(0),
+            )?;
+            for (pk, id) in seats.iter().filter(|_| !own) {
+                insert_seat(&tx, class, pk, *id)?;
+            }
+        }
+        set_meta(&tx, M_ROSTER_MIRROR, &roster.serial.to_string())?;
+        Ok(tx.commit()?)
+    }
+
     /// Replaces the seats of these classes on these computers.
     pub fn set_seats(&self, pcs: &HashSet<Pk>, seats: &Seats) -> Result<()> {
         let mut conn = self.conn();
@@ -1320,7 +1388,8 @@ impl Db {
         )?)
     }
 
-    /// Rows that are here already are skipped.
+    /// Rows that are here already are skipped. They come from a computer of students: a wrong
+    /// one must not stop a report or stay for ever.
     pub fn add_events(&self, pk: &Pk, events: &[EventRow], last_id: i64) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -1331,21 +1400,32 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
                  (SELECT room_id FROM agents WHERE agent_pk = ?1))",
             )?;
+            let now = now_ms();
             for e in events {
+                let detail = e.detail.as_deref().filter(|d| {
+                    d.len() <= MAX_DETAIL
+                        && serde_json::from_str::<Value>(d).is_ok_and(|v| v.is_object())
+                });
+                let student = e.student_id.as_deref();
                 insert.execute(params![
                     pk.as_str(),
                     e.id,
-                    e.ts_ms,
-                    e.kind,
-                    e.host,
-                    e.detail,
-                    e.student_id
+                    e.ts_ms.min(now),
+                    short_text(&e.kind),
+                    e.host.as_deref().map(short_text),
+                    detail,
+                    student.filter(|id| Uuid::parse_str(id).is_ok())
                 ])?;
             }
         }
         tx.execute(
             "UPDATE agents SET last_log_id = MAX(last_log_id, ?2) WHERE agent_pk = ?1",
             params![pk.as_str(), last_id],
+        )?;
+        tx.execute(
+            "DELETE FROM events WHERE agent_pk = ?1 AND src_id <= (SELECT src_id FROM events
+             WHERE agent_pk = ?1 ORDER BY src_id DESC LIMIT 1 OFFSET ?2)",
+            params![pk.as_str(), MAX_EVENTS],
         )?;
         Ok(tx.commit()?)
     }
@@ -1481,8 +1561,21 @@ fn keep_copy(conn: &Connection, path: &Path) {
     }
 }
 
+/// Log rows of one computer; the oldest go first.
+const MAX_EVENTS: u32 = 500_000;
+/// Longest JSON text of a log row.
+const MAX_DETAIL: usize = 8 * 1024;
+
 pub fn scan_key(room_id: Uuid) -> String {
     format!("scan_ranges_{room_id}")
+}
+
+/// Serial and document of a policy that a computer told.
+fn known_keys(room_id: Uuid) -> [String; 2] {
+    [
+        format!("policy_known_{room_id}"),
+        format!("policy_known_doc_{room_id}"),
+    ]
 }
 
 /// Serial, name and permit of [`ForeignPolicy`].

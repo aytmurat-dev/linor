@@ -22,7 +22,7 @@ use linor_core::consts::{
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::freeze::{UwfCmd, UwfStatus};
-use linor_core::policy::base::{LoginMode, PolicySettings};
+use linor_core::policy::base::{Launcher, LoginMode, PolicySettings};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction, UiMsg};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
@@ -442,6 +442,65 @@ async fn students_come_to_their_seats() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(known(), "the journal has no name");
+    lesson::end(app).await.unwrap();
+}
+
+/// An ordinary teacher has no administration section: the policy and the students come from the
+/// computers (H02-01).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ordinary_teacher_knows_the_room() {
+    let room = Room::new().await;
+    let ali = students::add(&room.app, "Ali", "5-A").unwrap();
+    students::make_pins(&room.app, &[ali]).unwrap();
+    let pc = room.add("PC-01").await;
+    let places = BTreeMap::from([(pc.pk.clone(), ali)]);
+    let seats = BTreeMap::from([("5-A".to_owned(), places)]);
+    seats::set(&room.app, room.room_id, &seats).unwrap();
+    let mut settings = PolicySettings::default();
+    settings.login.mode = LoginMode::Seat;
+    settings.apps.launchers.push(Launcher {
+        id: Uuid::new_v4(),
+        name: "Paint".into(),
+        path: r"C:\Windows\System32\mspaint.exe".into(),
+        args: String::new(),
+    });
+    policy::set_draft(&room.app, room.room_id, &settings).unwrap();
+    policy::publish(&room.app, room.room_id, true)
+        .await
+        .unwrap();
+    roster::publish(&room.app).unwrap();
+    roster::sync(&room.app).await.unwrap();
+
+    let vali = room.other("Vali", false).await;
+    let app = &vali.app;
+    vali.see(&pc);
+    vali.wait("rights", |s| s.rights.is_some()).await;
+    let seating = || seats::get(app, room.room_id).unwrap();
+    for _ in 0..100 {
+        if !seating().students.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(seating().students[0].name, "Ali");
+    assert_eq!(seating().seats, seats);
+    assert!(app.db.students().unwrap()[0].pin.is_none());
+    let programs = lesson::launchers(app, room.room_id).unwrap();
+    assert_eq!(programs[0].name, "Paint");
+    // It is never taken for a policy of this application.
+    assert_eq!(app.db.published_serial(room.room_id).unwrap(), 0);
+
+    pc.app.session_changed(Some(1));
+    let class = Some("5-A".to_owned());
+    lesson::start(app, room.room_id, class).await.unwrap();
+    for _ in 0..100 {
+        pc.app.login_confirm(true);
+        if vali.snapshot().pcs[0].student.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(vali.snapshot().pcs[0].student.as_ref().unwrap().name, "Ali");
     lesson::end(app).await.unwrap();
 }
 

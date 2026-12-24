@@ -122,7 +122,9 @@ pub static OPS: &[Op] = &[
     revocations("revocations.get"),
     revocations("revocations.put"),
     delivery("policy.put"),
-    delivery("policy.get"),
+    // A teacher needs both to know what is allowed and who sits where.
+    session("policy.get", false, AgentState::Active),
+    session("roster.get", false, AgentState::Active),
     delivery("room.put"),
     delivery("roster.put"),
     delivery("lists.put"),

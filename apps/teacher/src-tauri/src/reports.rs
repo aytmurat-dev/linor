@@ -177,7 +177,7 @@ fn apps(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<AppRow>> {
     let conn = app.db.conn();
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT exe, SUM(MIN(next - ts, ?6)) AS ms FROM (
-             SELECT lower(json_extract(e.detail, '$.exe')) AS exe, e.ts_ms AS ts,
+             SELECT lower(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.exe') END) AS exe, e.ts_ms AS ts,
              LEAD(e.ts_ms) OVER (PARTITION BY e.agent_pk ORDER BY e.ts_ms, e.src_id) AS next
              {ROWS} 'app')
          WHERE next IS NOT NULL AND exe <> ''
@@ -195,10 +195,10 @@ fn apps(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<AppRow>> {
 
 fn applocker(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<ApplockerRow>> {
     let parts = (
-        "lower(json_extract(e.detail, '$.exe')) AS exe, COUNT(DISTINCT e.agent_pk),
+        "lower(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.exe') END) AS exe, COUNT(DISTINCT e.agent_pk),
          COUNT(*) AS n, MAX(e.ts_ms)",
         "app_block",
-        "AND json_extract(e.detail, '$.source') = 'applocker' AND exe IS NOT NULL
+        "AND CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.source') END = 'applocker' AND exe IS NOT NULL
          GROUP BY exe ORDER BY n DESC, exe",
     );
     select(app, filter, parts, limit, |r| {
@@ -216,7 +216,7 @@ fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonR
     let everything = i32::MAX as usize;
     let mut taken: HashMap<String, HashSet<String>> = HashMap::new();
     let parts = (
-        "json_extract(e.detail, '$.lesson_id'), e.agent_pk",
+        "CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.lesson_id') END, e.agent_pk",
         "lesson_start",
         "",
     );

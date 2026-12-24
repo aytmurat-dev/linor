@@ -318,3 +318,26 @@ fn half_a_million_rows() {
     time("apps", &|| report_apps(app, &filter).unwrap().len());
     time("lessons", &|| report_lessons(app, &filter).unwrap().len());
 }
+
+#[test]
+fn wrong_rows_of_a_computer_stop_nothing() {
+    let data = data();
+    let mut broken = event(i64::MAX, "app", None, None);
+    broken.detail = Some("not json".into());
+    broken.student_id = Some("x".into());
+    let window = |ts, exe: &str| event(ts, "app", None, Some(json!({ "exe": exe })));
+    data.add(
+        0,
+        vec![broken, window(1, "a.exe"), window(MINUTE + 1, "b.exe")],
+    );
+    // An old row from before the check.
+    let sql = "UPDATE events SET detail = 'broken' WHERE detail IS NULL";
+    assert_eq!(data.app.db.conn().execute(sql, []).unwrap(), 1);
+    let rows = report_apps(&data.app, &data.filter()).unwrap();
+    assert!(rows.iter().any(|r| r.exe == "a.exe"), "{rows:?}");
+    let sql = "SELECT MAX(ts_ms), COUNT(student_id) FROM events";
+    let (last, students): (i64, i64) = (data.app.db.conn())
+        .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert!(last < i64::MAX && students == 0);
+}

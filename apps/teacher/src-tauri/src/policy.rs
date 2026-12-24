@@ -381,7 +381,7 @@ fn settle(app: &App, pk: &Pk, room_id: Uuid, found: &SignedDoc) -> Result<bool> 
 
 /// Serial and signer of a policy published from another application. A document that no
 /// administrator signed must not move our serials.
-fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<ForeignPolicy>> {
+pub fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<ForeignPolicy>> {
     let Some(org_pk) = app.org_pk()? else {
         return Ok(None);
     };

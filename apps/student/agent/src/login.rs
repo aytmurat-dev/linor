@@ -76,7 +76,7 @@ impl Login {
     }
 }
 
-fn state_of(s: &RosterStudent) -> StudentState {
+pub(crate) fn state_of(s: &RosterStudent) -> StudentState {
     StudentState {
         id: s.id,
         name: s.name.clone(),
