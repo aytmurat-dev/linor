@@ -8,6 +8,8 @@ export type { AgentRenameArgs } from "./generated/AgentRenameArgs";
 export type { AgentState } from "./generated/AgentState";
 export type { ApplockerMode } from "./generated/ApplockerMode";
 export type { AppsPolicy } from "./generated/AppsPolicy";
+export type { AudioArgs } from "./generated/AudioArgs";
+export type { AudioStartArgs } from "./generated/AudioStartArgs";
 export type { BasePolicy } from "./generated/BasePolicy";
 export type { BlockedEvent } from "./generated/BlockedEvent";
 export type { BrowserPolicy } from "./generated/BrowserPolicy";

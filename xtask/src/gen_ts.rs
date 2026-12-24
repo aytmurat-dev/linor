@@ -81,6 +81,8 @@ pub fn run(root: &Path) -> Result<()> {
         proto::DemoMode,
         proto::DemoStartArgs,
         proto::DemoArgs,
+        proto::AudioStartArgs,
+        proto::AudioArgs,
         proto::TilesEv,
         proto::TilesHeader,
         proto::OverlayUse,

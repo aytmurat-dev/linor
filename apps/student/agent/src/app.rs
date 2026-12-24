@@ -1,6 +1,7 @@
 //! Shared state of the agent.
 
 use crate::activity::Activity;
+use crate::audio::Audio;
 use crate::demo::Demo;
 use crate::dns::Dns;
 use crate::events::Event;
@@ -180,6 +181,7 @@ pub struct App {
     pub freeze: Freeze,
     pub screen: Screen,
     pub demo: Demo,
+    pub audio: Audio,
     pub relay: Relay,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
@@ -238,6 +240,7 @@ impl App {
             freeze: Freeze::default(),
             screen: Screen::default(),
             demo: Demo::default(),
+            audio: Audio::default(),
             relay: Relay::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
@@ -366,6 +369,7 @@ impl App {
         self.layer_after_lesson(inner, &lesson.owner_name);
         self.screen.lesson_over();
         self.stop_demo(inner);
+        self.audio.stop();
         self.relay.stop(None);
         self.login_after_lesson(inner);
         self.send_tray(inner);
@@ -381,6 +385,7 @@ impl App {
         self.current_lesson(&mut inner);
         self.expire_layer(&mut inner);
         self.expire_demo(&inner);
+        self.audio.expire();
         self.tick_login(&mut inner);
         self.tick_poll(&mut inner);
         self.tick_input(&mut inner);

@@ -62,6 +62,7 @@ export const snapshot = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
   programs: [],
   thumbs: false,
   demo: null,
+  audio: false,
   quiz: null,
   exam: null,
   kbps: 0,

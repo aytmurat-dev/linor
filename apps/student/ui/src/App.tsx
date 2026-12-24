@@ -1,6 +1,7 @@
 import { setLang } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
-import { closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
+import { audioOpen, closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
+import { createPlayer } from "./player";
 import { AboutView } from "./views/AboutView";
 import { AssignView } from "./views/AssignView";
 import { DemoView } from "./views/DemoView";
@@ -10,6 +11,12 @@ import { PendingView } from "./views/PendingView";
 import { PollView } from "./views/PollView";
 
 const close = (seq: number) => void closeMessage(seq);
+
+/** The invisible window that plays the teacher's voice. */
+function Voice() {
+  useEffect(() => audioOpen(createPlayer()), []);
+  return null;
+}
 
 export function App() {
   const [info, setInfo] = useState<UiInfo | null>(null);
@@ -32,6 +39,7 @@ export function App() {
   }, []);
 
   if (windowLabel() === "demo") return <DemoView />;
+  if (windowLabel() === "audio") return <Voice />;
   if (!info) return null;
   switch (windowLabel()) {
     case "msg":

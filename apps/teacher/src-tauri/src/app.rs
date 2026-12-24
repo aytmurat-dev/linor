@@ -1,6 +1,7 @@
 //! State shared by all parts of the application.
 
 use crate::admin::Admin;
+use crate::audio::Audio;
 use crate::db::{Db, M_ORG_PK};
 use crate::demo::Demo;
 use crate::engine::Engine;
@@ -39,6 +40,7 @@ pub struct App {
     pub inputs: Inputs,
     pub exams: Exams,
     pub demo: Demo,
+    pub audio: Audio,
     pub traffic: Traffic,
     pub lists: Lists,
     pub internet: Internet,
@@ -92,6 +94,7 @@ impl App {
             inputs: Inputs::default(),
             exams: Exams::default(),
             demo: Demo::default(),
+            audio: Audio::default(),
             traffic: Traffic::default(),
             lists: Lists::open(dir)?,
             internet: Internet::default(),

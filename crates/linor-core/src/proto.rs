@@ -1,6 +1,6 @@
 //! Messages of the RPC protocol (E.3–E.5), discovery (E.2) and local pipes (E.7).
 
-use crate::consts::{SITE_URL_MAX, THAW_BOOTS_MAX};
+use crate::consts::{AUDIO_CHANNELS, AUDIO_RATE, SITE_URL_MAX, THAW_BOOTS_MAX};
 use crate::crypto::Pk;
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
@@ -678,6 +678,31 @@ pub struct DemoArgs {
     pub demo_id: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AudioStartArgs {
+    pub audio_id: Uuid,
+    pub sample_rate: u32,
+    pub channels: u8,
+}
+
+impl AudioStartArgs {
+    pub fn check(&self) -> ArgCheck {
+        if self.sample_rate != AUDIO_RATE {
+            return Err("sample_rate");
+        }
+        if self.channels != AUDIO_CHANNELS {
+            return Err("channels");
+        }
+        Ok(())
+    }
+}
+
+/// Arguments of `audio.frames` and `audio.stop`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct AudioArgs {
+    pub audio_id: Uuid,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct RelayStartArgs {
     pub demo_id: Uuid,
@@ -1082,6 +1107,13 @@ pub enum UiMsg {
     DemoStart { mode: DemoMode, w: u32, h: u32 },
     #[serde(rename = "demo.stop")]
     DemoStop,
+    #[serde(rename = "audio.start")]
+    AudioStart { sample_rate: u32, channels: u8 },
+    /// A binary frame with one Opus packet follows.
+    #[serde(rename = "audio.chunk")]
+    AudioChunk,
+    #[serde(rename = "audio.stop")]
+    AudioStop,
     /// Opens the login window (7.3.3).
     #[serde(rename = "login.show")]
     LoginShow {

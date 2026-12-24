@@ -263,6 +263,7 @@ pub enum Stream {
     Thumb,
     View,
     Demo,
+    Audio,
 }
 
 #[derive(Debug, PartialEq, Eq)]

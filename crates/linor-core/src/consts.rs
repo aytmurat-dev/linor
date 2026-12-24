@@ -140,6 +140,13 @@ pub const MUTE_INTERVAL_MS: u64 = 2_000;
 pub const CLIPBOARD_INTERVAL_MS: u64 = 1_000;
 /// Without an event for this time the remote control ends (7.8.4).
 pub const INPUT_SILENCE_MS: u64 = 10_000;
+/// The voice of the teacher: Opus, one channel (6.7).
+pub const AUDIO_RATE: u32 = 48_000;
+pub const AUDIO_CHANNELS: u8 = 1;
+/// Packets of 20 ms that wait for a slow receiver; then the oldest are dropped.
+pub const AUDIO_QUEUE: usize = 50;
+/// Far above a packet of the voice at 24 kbit/s.
+pub const AUDIO_PACKET_MAX: usize = 4_000;
 /// The teacher application sends a sign of life so often.
 pub const INPUT_ALIVE_MS: u64 = 3_000;
 pub const APP_GUARD_INTERVAL_MS: u64 = 2_000;

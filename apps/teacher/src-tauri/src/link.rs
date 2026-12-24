@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::internet::relay_of;
 use crate::lesson::{apply_desired, assign_seat, claim, release, taken_over, Claimed};
 use crate::way::{Action, Event, Path};
-use crate::{attendance, demo, exam, journal, layer, quiz, rooms, screens, way};
+use crate::{attendance, audio, demo, exam, journal, layer, quiz, rooms, screens, way};
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::Pk;
 use linor_core::proto::{
@@ -419,6 +419,7 @@ impl LinkTask {
         // Tasks of their own, because they wait for the gate that this one also takes. They
         // end with the connection.
         let mut pictures = JoinSet::new();
+        pictures.spawn(audio::run(self.app.clone(), self.pk.clone(), rpc.clone()));
         if self.with(|link| link.screen) == Some(true) {
             let (app, pk) = (&self.app, &self.pk);
             pictures.spawn(screens::run(app.clone(), pk.clone(), rpc.clone()));

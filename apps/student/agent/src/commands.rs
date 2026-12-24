@@ -7,7 +7,7 @@ use crate::ops::{authorize, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
-    demo, events, freeze, input, layer, login, policy, poll, relay, roster, templates, tools,
+    audio, demo, events, freeze, input, layer, login, policy, poll, relay, roster, templates, tools,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
@@ -126,6 +126,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "relay.stop" => relay::stop(app, ctx, args),
         "demo.start" => demo::start(app, ctx, args),
         "demo.stop" => demo::stop(app, ctx, args),
+        "audio.start" => audio::start(app, ctx, args),
+        "audio.stop" => audio::stop(app, ctx, args),
         "student.assign" => login::assign(app, ctx, args),
         "student.logout" => login::logout(app, ctx),
         "site.open" => tools::site_open(app, args),

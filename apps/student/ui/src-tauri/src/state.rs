@@ -1,5 +1,6 @@
 //! What the agent told the UI.
 
+use crate::audio::Audio;
 use crate::demo::Demo;
 use crate::login::Asked;
 use linor_core::consts::DEFAULT_LANG;
@@ -47,6 +48,7 @@ pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
     pub demo: Option<Demo>,
+    pub audio: Option<Audio>,
     pub asked: Option<Asked>,
     pub student: Option<StudentState>,
     pub poll: Option<Poll>,
@@ -69,6 +71,7 @@ impl Default for UiState {
             config: None,
             tray: TrayState::Normal,
             demo: None,
+            audio: None,
             asked: None,
             student: None,
             poll: None,

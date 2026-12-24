@@ -13,9 +13,9 @@ use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing, permits,
-    policy, reports, revocations, rooms, roster, scan, screens, seats, students, templates, update,
-    view,
+    agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
+    permits, policy, reports, revocations, rooms, roster, scan, screens, seats, students,
+    templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS};
 use linor_core::crypto::Pk;
@@ -26,7 +26,7 @@ use linor_core::proto::{
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::ipc::Channel;
+use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
@@ -1009,4 +1009,23 @@ pub async fn demo_start(
 pub async fn demo_stop(app: AppState<'_>) -> Result<()> {
     demo::stop(&app).await;
     Ok(())
+}
+
+#[tauri::command]
+pub fn audio_start(app: AppState) -> Result<()> {
+    audio::start(&app)
+}
+
+/// The body is one Opus packet.
+#[tauri::command]
+pub fn audio_packet(app: AppState, request: Request) -> Result<()> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => audio::packet(&app, bytes),
+        InvokeBody::Json(_) => Err(AppError::internal("raw bytes expected")),
+    }
+}
+
+#[tauri::command]
+pub fn audio_stop(app: AppState) {
+    audio::stop(&app);
 }

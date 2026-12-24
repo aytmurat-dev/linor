@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 //! Student UI: tray icon, messages and the pairing code. Runs as the logged-on user.
 
+mod audio;
 mod demo;
 mod files;
 mod link;
@@ -62,6 +63,7 @@ fn main() -> anyhow::Result<()> {
             poll_answer,
             demo::demo_open,
             demo::demo_refresh,
+            audio::audio_open,
             login::login_try,
             login::login_confirm,
             files::open_folder

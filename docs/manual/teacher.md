@@ -52,6 +52,14 @@ O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi to'
 
 Ko'rsatish oldidan shaxsiy oynalar va bildirishnomalarni yoping: o'quvchilar ekraningizdagi hamma narsani ko'radi.
 
+## Ovozingizni eshittirish
+
+1. "Mikrofon"ni bosing. Birinchi marta Windows oynasi ruxsat so'raydi: ruxsat bering.
+2. Gapiring: yonidagi chiziq ovozingiz balandligini ko'rsatadi. Sizni xonadagi hamma ulangan kompyuter eshitadi.
+3. Tugatish: "Mikrofon"ni yana bosing. Dars tugasa, mikrofon o'zi o'chadi.
+
+O'quvchilarning mikrofoni hech qachon yoqilmaydi. "Ovozni o'chirish" qilingan kompyuterda sizning ovozingiz ham eshitilmaydi.
+
 ## Internet
 
 "Internet" paneli faqat dars paytida ishlaydi. Dars tugasa, xonaning doimiy qoidalari qaytadi.
@@ -99,7 +107,7 @@ bor. Ularni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ish
 
 Administrator xonada internet ulanishini yoqqan bo'lsa, maktabdan tashqaridan ham dars o'ta olasiz. Bu holda:
 
-- ishlaydi: qulflash, xabar, ekranlar, namoyish, so'rovnoma, saqlangan andozalar;
+- ishlaydi: qulflash, xabar, ekranlar, namoyish, ovozingiz, so'rovnoma, saqlangan andozalar;
 - ishlamaydi: saytlarni qo'lda kiritish, fayl tarqatish va yig'ish, siyosat, muzlatish, yangilash.
 
 Kerakli andozalarni oldindan, maktabda saqlab qo'ying. Rasmlar mahalliy tarmoqdagidan sekinroq yangilanadi.

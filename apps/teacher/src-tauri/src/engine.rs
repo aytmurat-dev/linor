@@ -103,6 +103,8 @@ pub struct DesiredState {
     /// Small live pictures.
     pub thumbs: bool,
     pub demo: Option<WantedDemo>,
+    /// The microphone is on (6.7).
+    pub audio: Option<Uuid>,
     /// The class of the lesson, when the teacher named one (7.2.4).
     pub class: Option<String>,
     pub muted: bool,
@@ -580,6 +582,8 @@ pub struct RoomSnapshot {
     /// Small pictures are switched on.
     pub thumbs: bool,
     pub demo: Option<DemoInfo>,
+    /// The students hear the teacher.
+    pub audio: bool,
     /// The question or the test, also when it is over (7.6).
     pub quiz: Option<QuizInfo>,
     /// The exam, also when it is over (7.9).
@@ -821,6 +825,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         programs,
         thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
+        audio: wanted.is_some_and(|d| d.audio.is_some()),
         quiz: quiz::info(app),
         exam: exam::info(app),
         kbps: app.traffic.shown_kbps(),

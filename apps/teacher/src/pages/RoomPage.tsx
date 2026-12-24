@@ -16,6 +16,7 @@ import { QuizModal, QuizProgress, QuizResults } from "../components/QuizModals";
 import { RoomLayout } from "../components/RoomLayout";
 import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModal";
 import { CloseModal, RunModal, SiteModal } from "../components/ToolModals";
+import { micStart, micStop, useLevel } from "../mic";
 import { reportResults, useStore } from "../store";
 import { clock, mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -49,8 +50,13 @@ function Elapsed({ from }: { from: number }) {
   return <span className="tabular-nums">{elapsed(from, now)}</span>;
 }
 
+function MicLevel() {
+  const level = useLevel((s) => s.level);
+  return <meter aria-label={t("audio.level")} value={level} className="w-20" />;
+}
+
 export function RoomPage({ roomId }: { roomId: string }) {
-  const { rooms, snapshot, run } = useStore();
+  const { rooms, snapshot, run, notify } = useStore();
   const [selection, setSelection] = useState<string[]>([]);
   /** Computer shown in the side panel (2.8.8). */
   const admin = useStore((s) => s.status !== null && s.status.access !== "none");
@@ -68,6 +74,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const mine = lesson?.mine === true;
   const thumbs = mine && current?.thumbs === true;
   const demo = current?.demo ?? null;
+  const voice = mine && current?.audio === true;
   const quiz = current?.quiz ?? null;
   const exam = current?.exam ?? null;
   const busyRoom = lesson !== null && !mine;
@@ -312,6 +319,16 @@ export function RoomPage({ roomId }: { roomId: string }) {
         >
           {t("demo.button")}
         </Button>
+        <Button
+          kind="secondary"
+          disabled={!mine}
+          aria-pressed={voice}
+          className="aria-pressed:border-accent aria-pressed:bg-accent/10"
+          onClick={() => void run(voice ? micStop : () => micStart(() => notify(t("audio.lost"), "error")))}
+        >
+          {t("audio.button")}
+        </Button>
+        {voice && <MicLevel />}
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "quiz" })}>
           {t("quiz.title")}
         </Button>

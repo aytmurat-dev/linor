@@ -1,6 +1,7 @@
 //! Accepting connections (D.6).
 
 use crate::app::{lock, App};
+use crate::audio;
 use crate::commands::{check_caller, dispatch, hello_data, CmdError};
 use crate::demo;
 use crate::events;
@@ -306,6 +307,11 @@ async fn answer(
         }
         None if op == "demo.frames" => {
             let result = demo::frames(&app, &ctx, req.args, &mut recv).await;
+            let _ = recv.stop(0u32.into());
+            result
+        }
+        None if op == "audio.frames" => {
+            let result = audio::frames(&app, &ctx, req.args, &mut recv).await;
             let _ = recv.stop(0u32.into());
             result
         }

@@ -12,6 +12,8 @@
 - **AppLocker (5.6):** kod to'liq, lekin o'chiq. Windows 11'da 5.6 ning "Tekshiruv" ro'yxati uchun `consts.rs`dagi
   `APPLOCKER_OK`ni `true` qilib, ikkala paket yig'iladi. GitHub'dagi Windows Server'da (2026-12-23) birinchi `enforce`
   90 soniyada ishlamagan, ikkinchisi 11,4 soniyada ishlagan: sababi aniqlanmaguncha yoqilmaydi.
+- **Ovoz (6.7):** kod to'liq va yoqiq, avtomatik testlar o'tadi. Haqiqiy mikrofon va karnay bilan 6.7 ning "Tekshiruv"
+  ro'yxati (kechikish 1 soniyadan kam, 10 daqiqada o'smaydi) bajarilishi kerak.
 - **DNS qoidasi (5.7):** `FW_DNS_TRICK_OK` o'sha sinovda kutilgandek ishlagan, Windows 11'da ham sinab, `true` qilinadi.
 
 ## B-2. (yopilgan) Chiqariladigan paketlar MSVC bilan yig'ilmagan

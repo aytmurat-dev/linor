@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::demo::{DemoOut, DemoOutput};
 use crate::files::{FromUi, ToUi};
 use crate::screen::Thumb;
+use linor_core::consts::{AUDIO_CHANNELS, AUDIO_RATE};
 use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
 use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
 use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
@@ -133,6 +134,10 @@ pub async fn serve_ui(
         let mut changed = app.demo.watch();
         changed.mark_changed();
         let mut demo = DemoOutput::default();
+        let mut packets = app.audio.packets.subscribe();
+        let mut voice = app.audio.running.subscribe();
+        voice.mark_changed();
+        let mut playing = None;
         loop {
             tokio::select! {
                 biased;
@@ -144,6 +149,27 @@ pub async fn serve_ui(
                     ToUi::Msg(msg) => write_json(&mut writer, &msg).await?,
                     ToUi::Chunk(rid, bytes) => {
                         write_json(&mut writer, &UiMsg::FileChunk { rid }).await?;
+                        write_bin(&mut writer, &bytes).await?;
+                    }
+                },
+                _ = voice.changed() => {
+                    let now = *voice.borrow_and_update();
+                    if playing.is_some() && playing != now {
+                        write_json(&mut writer, &UiMsg::AudioStop).await?;
+                    }
+                    if now.is_some() && playing != now {
+                        let msg = UiMsg::AudioStart {
+                            sample_rate: AUDIO_RATE,
+                            channels: AUDIO_CHANNELS,
+                        };
+                        write_json(&mut writer, &msg).await?;
+                    }
+                    playing = now;
+                }
+                // An error: this pipe was slow and has lost the oldest packets.
+                packet = packets.recv() => if let Ok((id, bytes)) = packet {
+                    if playing == Some(id) {
+                        write_json(&mut writer, &UiMsg::AudioChunk).await?;
                         write_bin(&mut writer, &bytes).await?;
                     }
                 },

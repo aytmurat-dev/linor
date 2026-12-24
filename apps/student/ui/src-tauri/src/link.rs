@@ -3,7 +3,7 @@
 use crate::files::{Files, Out};
 use crate::login::Asked;
 use crate::state::UiState;
-use crate::{demo, files, login, tray, windows};
+use crate::{audio, demo, files, login, tray, windows};
 use anyhow::Result;
 use linor_core::consts::LINOR_DATA_DIR;
 use linor_core::i18n::t;
@@ -39,6 +39,7 @@ pub async fn run(app: AppHandle, pipe: String) {
                 state.disconnected();
             }
             demo::stop(&app);
+            audio::stop(&app);
             // Nobody could answer a login now. The agent asks again when it is back.
             login::ask(&app, None);
             windows::update_poll(&app);
@@ -84,6 +85,7 @@ async fn serve(
             }
             match serde_json::from_value(value)? {
                 UiMsg::FileChunk { rid } => files.chunk(rid, &read_bin(&mut reader).await?),
+                UiMsg::AudioChunk => audio::play(app, read_bin(&mut reader).await?),
                 msg => handle(app, &mut files, msg),
             }
         }
@@ -174,6 +176,8 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         }
         UiMsg::DemoStart { mode, .. } => demo::start(app, mode),
         UiMsg::DemoStop => demo::stop(app),
+        UiMsg::AudioStart { .. } => audio::start(app),
+        UiMsg::AudioStop => audio::stop(app),
         UiMsg::LoginShow { classes, students } => {
             login::ask(app, Some(Asked::Login { classes, students }));
         }
@@ -233,6 +237,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         | UiMsg::LoginConfirm { .. }
         | UiMsg::PollAnswer(_)
         | UiMsg::FileChunk { .. }
+        | UiMsg::AudioChunk
         | UiMsg::FileData { .. }
         | UiMsg::Unknown => return,
     }

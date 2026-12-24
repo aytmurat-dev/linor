@@ -153,6 +153,8 @@ export interface RoomSnapshot {
   /** Small pictures are switched on. */
   thumbs: boolean;
   demo: DemoInfo | null;
+  /** The students hear the teacher. */
+  audio: boolean;
   /** The question or the test, also when it is over. */
   quiz: QuizInfo | null;
   /** The exam, also when it is over. */
@@ -732,6 +734,10 @@ export function inputSender(agentPk: string): (event: InputEvent) => void {
 export const demoStart = (targets: Targets, mode: DemoMode) =>
   invoke<ActionResult[]>("demo_start", { targets, mode });
 export const demoStop = () => invoke<void>("demo_stop");
+/** The voice of the teacher; only `mic.ts` calls these. */
+export const audioStart = () => invoke<void>("audio_start");
+export const audioPacket = (packet: Uint8Array) => invoke<void>("audio_packet", packet);
+export const audioStop = () => invoke<void>("audio_stop");
 
 /** Computer whose screen this window shows; undefined in the main window. */
 export const viewedPc = (): string | undefined =>

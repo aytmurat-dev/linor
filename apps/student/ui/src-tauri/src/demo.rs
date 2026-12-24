@@ -47,7 +47,7 @@ impl Demo {
     }
 }
 
-fn body(bytes: Vec<u8>) -> InvokeResponseBody {
+pub fn body(bytes: Vec<u8>) -> InvokeResponseBody {
     if CHANNEL_BASE64 {
         InvokeResponseBody::Json(format!("\"{}\"", BASE64_STANDARD.encode(bytes)))
     } else {
@@ -90,7 +90,7 @@ pub fn show(app: &AppHandle, frame: &TileFrame) {
 pub fn stop(app: &AppHandle) {
     let ended = app.state::<UiState>().lock().demo.take();
     if ended.is_some() {
-        windows::close_demo(app);
+        windows::close(app, windows::Demo);
     }
 }
 

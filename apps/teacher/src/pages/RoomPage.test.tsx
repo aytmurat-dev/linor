@@ -230,6 +230,21 @@ test("nothing opens without a lesson", () => {
   expect(button("Ekranni ko'rsatish")).toBeDisabled();
 });
 
+test("the microphone", async () => {
+  show(mine);
+  const microphone = button("Mikrofon");
+  // The test browser has no microphone.
+  fireEvent.click(microphone);
+  await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/Mikrofon ochilmadi/));
+  expect(invoke).not.toHaveBeenCalledWith("audio_start");
+  expect(screen.queryByRole("meter")).toBeNull();
+  act(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot!, audio: true } })));
+  expect(microphone).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("meter")).toBeInTheDocument();
+  fireEvent.click(microphone);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("audio_stop"));
+});
+
 test("the demonstration", async () => {
   show(mine);
   fireEvent.click(button("Ekranni ko'rsatish"));

@@ -10,7 +10,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Assign, Demo, Login, Msg, Pending, Poll};
+pub use Kind::{About, Assign, Audio, Demo, Login, Msg, Pending, Poll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -24,6 +24,8 @@ pub enum Kind {
     Assign,
     /// A question of the teacher (7.6.1).
     Poll,
+    /// Never visible: plays the voice of the teacher (6.7.4).
+    Audio,
 }
 
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 130.0);
@@ -40,6 +42,7 @@ impl Kind {
             Login => "login",
             Assign => "assign",
             Poll => "poll",
+            Audio => "audio",
         }
     }
 }
@@ -51,7 +54,7 @@ pub fn open(app: &AppHandle, kind: Kind) {
             let _ = window.show();
             let _ = window.unminimize();
         }
-        if kind != Pending && kind != Assign {
+        if ![Pending, Assign, Audio].contains(&kind) {
             let _ = window.set_focus();
         }
         return;
@@ -114,6 +117,12 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .inner_size(480.0, 360.0)
                 .center()
                 .always_on_top(true)
+                .skip_taskbar(true)
+                .build()?;
+        }
+        Audio => {
+            base.visible(false)
+                .focused(false)
                 .skip_taskbar(true)
                 .build()?;
         }
@@ -242,8 +251,8 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-pub fn close_demo(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(Demo.label()) {
+pub fn close(app: &AppHandle, kind: Kind) {
+    if let Some(window) = app.get_webview_window(kind.label()) {
         let _ = window.destroy();
     }
 }
@@ -260,6 +269,7 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             (Login, asked == Some(Login)),
             (Assign, asked == Some(Assign)),
             (Poll, state.poll.is_some()),
+            (Audio, state.audio.is_some()),
         ];
         list.into_iter()
             .find(|(kind, wanted)| *wanted && kind.label() == label)

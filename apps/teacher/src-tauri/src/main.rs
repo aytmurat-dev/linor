@@ -8,6 +8,7 @@ mod app;
 mod attendance;
 #[cfg(test)]
 mod attendance_tests;
+mod audio;
 mod backup;
 mod commands;
 mod db;
@@ -186,6 +187,9 @@ fn main() -> anyhow::Result<()> {
             commands::input_stop,
             commands::demo_start,
             commands::demo_stop,
+            commands::audio_start,
+            commands::audio_packet,
+            commands::audio_stop,
             commands::agent_list,
             commands::agent_approve,
             commands::agent_approve_all,
