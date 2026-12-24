@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, RosterDoc, SignedDoc};
-use linor_core::permit::{check_admin_signed, PermitError};
+use linor_core::permit::SignerCheck;
 use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, mark_bad, read_json_opt};
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 pub struct Loaded {
     pub identity: KeyPair,
     pub room: Option<RoomDoc>,
-    pub membership: Option<MembershipDoc>,
+    pub membership: Option<SignedDoc>,
     pub policy: Option<ActivePolicy>,
     pub layer: Option<StoredLayer>,
     pub revocations: Revocations,
@@ -42,7 +42,7 @@ pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
     let room = load_or_mark_bad(&state_file(data_dir, ROOM_FILE), read_room);
     let membership = room.as_ref().and_then(|room| {
         load_or_mark_bad(&state_file(data_dir, MEMBERSHIP_FILE), |path| {
-            read_membership(path, room, &identity.public(), now_ms)
+            read_membership(path, room, &identity.public())
         })
     });
     let policy = room
@@ -109,27 +109,24 @@ fn read_room(path: &Path) -> Result<Option<RoomDoc>> {
     Ok(Some(doc.verified_room()?))
 }
 
-fn read_membership(
-    path: &Path,
-    room: &RoomDoc,
-    agent_pk: &Pk,
-    now_ms: i64,
-) -> Result<Option<MembershipDoc>> {
+fn read_membership(path: &Path, room: &RoomDoc, agent_pk: &Pk) -> Result<Option<SignedDoc>> {
     let Some(doc) = read_json_opt::<SignedDoc>(path)? else {
         return Ok(None);
     };
     if doc.kind != DocKind::Membership {
         bail!("not a membership document");
     }
-    match check_admin_signed(&doc, &room.org_pk, now_ms, &[]) {
-        // The signer's permit was valid when the document was accepted. Its later expiry
-        // must not turn an approved computer back into a pending one.
-        Ok(()) | Err(PermitError::Expired) => {}
-        Err(e) => bail!("signature: {e}"),
-    }
     let membership: MembershipDoc = doc.payload()?;
+    // The later end of the signer's permit must not turn an approved computer back into a
+    // pending one.
+    let signer = SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: Some(room.room_id),
+        revoked: &[],
+    };
+    signer.stored_admin(&doc, membership.approved_ms)?;
     check_membership(&membership, room, agent_pk)?;
-    Ok(Some(membership))
+    Ok(Some(doc))
 }
 
 /// The document names this room and this computer.

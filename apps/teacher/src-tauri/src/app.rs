@@ -14,8 +14,8 @@ use crate::lists::Lists;
 use crate::pace::NetPace;
 use crate::pairing::Pairing;
 use crate::quiz::Quizzes;
+use crate::refusals::Refusals;
 use crate::revocations::Revocations;
-use crate::roster::Roster;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
@@ -44,7 +44,9 @@ pub struct App {
     pub traffic: Traffic,
     pub lists: Lists,
     pub internet: Internet,
-    pub roster: Roster,
+    /// Computers that refused a policy (2.7.7) or a roster (7.1.6).
+    pub policy_refused: Refusals,
+    pub roster_refused: Refusals,
     pub revocations: Revocations,
     pub pairing: Pairing,
     pub quizzes: Quizzes,
@@ -98,7 +100,8 @@ impl App {
             traffic: Traffic::default(),
             lists: Lists::open(dir)?,
             internet: Internet::default(),
-            roster: Roster::default(),
+            policy_refused: Refusals::default(),
+            roster_refused: Refusals::default(),
             revocations: Revocations::default(),
             pairing: Pairing::default(),
             quizzes: Quizzes::default(),

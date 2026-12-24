@@ -12,7 +12,7 @@ use linor_agent::app::App as AgentApp;
 use linor_agent::dns::handler::Rules;
 use linor_core::consts::{MAX_EVENT_STREAMS, STATE_DIR, TEMPLATES_DIR};
 use linor_core::doc::{DocKind, PermitDoc, SignedDoc, TemplateDoc};
-use linor_core::permit::check_teacher_signed;
+use linor_core::permit::SignerCheck;
 use linor_core::policy::base::{MayAllow, PolicySettings};
 use linor_core::policy::layer::LayerMode;
 use linor_core::policy::{normalize_rule, Rule};
@@ -269,7 +269,12 @@ async fn background_task_sends_and_deletes_templates() {
     assert_eq!(permit.holder_name, "Boshqa");
     assert_eq!(after.doc.kind, DocKind::Template);
     let org_pk = app.org_pk().unwrap().unwrap();
-    check_teacher_signed(&after.doc, &org_pk, now_ms(), &[]).unwrap();
+    let signer = SignerCheck {
+        org_pk: &org_pk,
+        room_id: Some(room.room_id),
+        revoked: &[],
+    };
+    signer.teacher(&after.doc, now_ms()).unwrap();
     let payload: TemplateDoc = after.doc.payload().unwrap();
     assert_eq!(payload.layer, before.layer);
     assert!(app.db.synced_templates(&pc.pk).unwrap().is_empty());

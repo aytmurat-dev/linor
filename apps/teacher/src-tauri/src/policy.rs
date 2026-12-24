@@ -3,7 +3,7 @@
 use crate::agents::admin_ask;
 use crate::app::App;
 use crate::db::{ForeignPolicy, Published, ACTIVE, M_ORG_NAME};
-use crate::engine::{active_rows, Refusal, LAN_ONLY};
+use crate::engine::{active_rows, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
@@ -18,7 +18,7 @@ use linor_core::consts::{
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, PermitDoc, SignedDoc};
 use linor_core::lists::parse_rules;
-use linor_core::permit::check_stored_admin_signed;
+use linor_core::permit::SignerCheck;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings};
 use linor_core::policy::{normalize_rule, valid_exe, BasePolicy, Rule};
 use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
@@ -301,13 +301,9 @@ async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
     let Some(sent) = app.db.policy(room_id)?.published else {
         return Ok(());
     };
-    let refused = |code: &str| {
-        let refusal = Refusal {
-            serial: sent.serial,
-            code: code.to_owned(),
-        };
-        app.engine.state().refused.insert(pk.clone(), refusal);
-        Err(AppError::new(code))
+    let refused = |e: AppError| {
+        app.policy_refused.add(pk, sent.serial, &e);
+        Err(e)
     };
     match exchange(app, pk, &sent.doc).await {
         Ok(None) => app.db.set_base_serial(pk, room_id, sent.serial),
@@ -315,12 +311,12 @@ async fn deliver(app: &App, pk: &Pk, room_id: Uuid) -> Result<()> {
             if settle(app, pk, room_id, &found)? {
                 Ok(())
             } else {
-                refused(ErrCode::Conflict.as_str())
+                refused(AppError::new(ErrCode::Conflict.as_str()))
             }
         }
         // Tried again in the next cycle.
         Err(e) if e.is_network() || e.code == LAN_ONLY => Err(e),
-        Err(e) => refused(&e.code),
+        Err(e) => refused(e),
     }
 }
 
@@ -379,10 +375,15 @@ fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<ForeignPo
     let Ok(policy) = doc.payload::<BasePolicy>() else {
         return Ok(None);
     };
+    let signer = SignerCheck {
+        org_pk: &org_pk,
+        room_id: Some(room_id),
+        revoked: &[],
+    };
     if doc.kind != DocKind::PolicyBase
         || policy.room_id != room_id
         || policy.serial > SERIAL_MAX
-        || check_stored_admin_signed(doc, &org_pk, policy.issued_ms).is_err()
+        || signer.stored_admin(doc, policy.issued_ms).is_err()
     {
         tracing::warn!("a computer holds a policy without a valid signature");
         return Ok(None);
@@ -403,9 +404,7 @@ fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<ForeignPo
 }
 
 fn refusal(app: &App, pk: &Pk, published: &Published) -> Option<String> {
-    let state = app.engine.state();
-    let refusal = state.refused.get(pk)?;
-    (refusal.serial == published.serial).then(|| refusal.code.clone())
+    app.policy_refused.code(pk, published.serial)
 }
 
 /// One cycle of the queue: online computers of all rooms with an older policy.
@@ -421,7 +420,7 @@ pub async fn send_waiting(app: &App) -> Result<()> {
                 && a.state == ACTIVE
                 && a.base_serial < published.serial
                 && app.engine.address(&a.agent_pk).is_ok()
-                && refusal(app, &a.agent_pk, &published).is_none()
+                && !app.policy_refused.holds(&a.agent_pk, published.serial)
         }));
     }
     let calls = waiting.into_iter().map(|a| async move {

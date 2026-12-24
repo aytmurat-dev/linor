@@ -9,7 +9,7 @@ use anyhow::{bail, Result};
 use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{check_serial, DocKind, RevocationsDoc, RoomDoc, SerialError, SignedDoc};
-use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
+use linor_core::permit::SignerCheck;
 use linor_core::policy::base::CategoryLevel;
 use linor_core::policy::decide::CategoryLists;
 use linor_core::policy::{BasePolicy, Engine, StoredLayer};
@@ -109,6 +109,7 @@ impl Guard {
         let mut wanted = levels.unwrap_or_default();
         wanted.retain(|_, level| *level != CategoryLevel::Off);
         current.lists.retain(|name, _| wanted.contains_key(name));
+        current.missing.retain(|name| wanted.contains_key(name));
         for name in wanted.into_keys() {
             if current.lists.contains_key(&name) {
                 continue;
@@ -172,6 +173,11 @@ impl Guard {
         self.read().engine.clone()
     }
 
+    /// The first few categories of the policy without a list; the teacher sends them again.
+    pub fn lists_missing(&self) -> Vec<String> {
+        self.read().missing.iter().take(5).cloned().collect()
+    }
+
     pub fn serial(&self) -> Option<u64> {
         self.read().policy.as_ref().map(|p| p.base.serial)
     }
@@ -204,7 +210,13 @@ pub fn load_policy(data_dir: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
             bail!("not a policy");
         }
         let base: BasePolicy = doc.payload()?;
-        check_stored_admin_signed(&doc, &room.org_pk, base.issued_ms)?;
+        // Revoked permits do not take back what was accepted before.
+        let signer = SignerCheck {
+            org_pk: &room.org_pk,
+            room_id: Some(room.room_id),
+            revoked: &[],
+        };
+        signer.stored_admin(&doc, base.issued_ms)?;
         base.validate()?;
         if base.room_id != room.room_id {
             bail!("policy of another room");
@@ -222,10 +234,15 @@ pub async fn policy_put(app: &Arc<App>, args: Value) -> Reply {
     if !doc.verify_sig() {
         return Err(bad("bad_signature"));
     }
-    let now_ms = app.clock.now_ms();
-    check_admin_signed(&doc, &room.org_pk, now_ms, &app.revoked().revoked)
-        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     let base: BasePolicy = doc.payload().map_err(|e| bad(e.to_string()))?;
+    let signer = SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: Some(room.room_id),
+        revoked: &app.revoked().revoked,
+    };
+    signer
+        .new_admin(&doc, base.issued_ms, app.clock.now_ms())
+        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     base.validate().map_err(|e| bad(e.0))?;
     if base.room_id != room.room_id {
         return Err(bad("room_id"));

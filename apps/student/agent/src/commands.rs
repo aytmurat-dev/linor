@@ -13,7 +13,7 @@ use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role};
 use linor_core::i18n::t;
 use linor_core::net::valid_relay_url;
-use linor_core::permit::check_admin_signed;
+use linor_core::permit::SignerCheck;
 use linor_core::proto::{
     valid_pc_name, AgentRenameArgs, DocArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs,
     LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
@@ -169,6 +169,7 @@ pub fn hello_data(app: &App) -> HelloData {
         time_ms: app.clock.now_ms(),
         lesson: app.lesson_state(&mut inner),
         caps: caps.map(|c| (*c).to_owned()).collect(),
+        membership: inner.membership.clone(),
     }
 }
 
@@ -375,11 +376,16 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     if doc.kind != DocKind::Membership {
         return Err(CmdError::new(ErrCode::BadRequest, "not a membership"));
     }
-    let revoked = app.revoked();
-    check_admin_signed(&doc, &room.org_pk, app.clock.now_ms(), &revoked.revoked)
-        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     let bad = |e: String| CmdError::new(ErrCode::BadRequest, e);
     let payload: MembershipDoc = doc.payload().map_err(|e| bad(e.to_string()))?;
+    let signer = SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: Some(room.room_id),
+        revoked: &app.revoked().revoked,
+    };
+    signer
+        .new_admin(&doc, payload.approved_ms, app.clock.now_ms())
+        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     check_membership(&payload, &room, &app.agent_pk()).map_err(|e| bad(e.to_string()))?;
     if !valid_pc_name(&payload.pc_name) {
         return Err(bad("invalid computer name".into()));
@@ -389,7 +395,7 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
         let path = state_file(&app.cfg.data_dir, MEMBERSHIP_FILE);
         atomic_write(&path, &serde_json::to_vec(&doc)?)?;
         let name = payload.pc_name.clone();
-        app.inner().membership = Some(payload);
+        app.inner().membership = Some(doc);
         app.set_pc_name(&name)?;
         tracing::info!("membership accepted, computer name {name}");
         Ok(())

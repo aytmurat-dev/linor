@@ -4,11 +4,12 @@ use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
 use crate::journal::{EventGroup, JournalPc, JournalRow, LogFilter};
 use crate::policy::new_draft;
+use linor_core::consts::SERIAL_MAX;
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
 use linor_core::policy::base::PolicySettings;
 use linor_core::policy::{BasePolicy, Layer};
-use linor_core::proto::EventRow;
+use linor_core::proto::{EventRow, Kept};
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
@@ -911,6 +912,25 @@ impl Db {
              value = CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
             params![key, n.to_string()],
         )?;
+        Ok(())
+    }
+
+    /// What the computer says about its documents. One that lost them gets them again.
+    pub fn set_kept(&self, pk: &Pk, room_id: Uuid, known: u64, kept: &Kept) -> Result<()> {
+        if known != kept.policy && kept.policy <= SERIAL_MAX {
+            self.set_base_serial(pk, room_id, kept.policy)?;
+        }
+        self.roster_sent(pk, kept.roster)?;
+        // A newer roster of another application: ours has to be published again.
+        self.raise_meta(M_ROSTER_SERIAL, kept.roster.min(SERIAL_MAX))?;
+        self.revocations_seen(pk, kept.revocations)?;
+        if !kept.lists_missing.is_empty() {
+            self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
+                if let Some(lists) = sync.get_mut(pk.as_str()) {
+                    lists.retain(|name, _| !kept.lists_missing.contains(name));
+                }
+            })?;
+        }
         Ok(())
     }
 

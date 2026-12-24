@@ -26,10 +26,10 @@ use linor_core::consts::{
     REVOKED_CHECK_MS, STATE_DIR,
 };
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{MembershipDoc, RoomDoc};
+use linor_core::doc::{RoomDoc, SignedDoc};
 use linor_core::i18n::t;
 use linor_core::net::url_host;
-use linor_core::proto::{AgentState, HelperMsg, LessonState, TrayState, UiConfig, UiMsg};
+use linor_core::proto::{AgentState, HelperMsg, Kept, LessonState, TrayState, UiConfig, UiMsg};
 use linor_core::time::{Clock, SystemClock};
 use linor_net::discovery::HereInfo;
 use linor_store::Db;
@@ -91,7 +91,8 @@ impl Config {
 /// end between the ownership check and the action.
 #[derive(Default)]
 pub struct Inner {
-    pub membership: Option<MembershipDoc>,
+    /// Checked when it was read or accepted.
+    pub membership: Option<SignedDoc>,
     pub pc_name: String,
     pub lesson: Option<Lesson>,
     pub locked: bool,
@@ -301,12 +302,18 @@ impl App {
         let room = self.room();
         let inner = self.inner();
         HereInfo {
-            agent_pk: self.agent_pk(),
+            key: self.identity.clone(),
             lan_port,
             state: self.state_of(&inner),
             room_id: room.as_ref().map(|r| r.room_id),
             pc_name: inner.pc_name.clone(),
             ver: VERSION.into(),
+            kept: Kept {
+                policy: self.guard.serial().unwrap_or(0),
+                roster: self.roster.get().map_or(0, |r| r.serial),
+                revocations: self.revoked().serial,
+                lists_missing: self.guard.lists_missing(),
+            },
             org_pk: room.as_ref().map(|r| r.org_pk.clone()),
         }
     }

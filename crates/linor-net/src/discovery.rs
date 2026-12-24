@@ -1,11 +1,11 @@
 //! LAN discovery over UDP (E.2).
 
 use linor_core::consts::{DISCOVERY_REPLIES_PER_SEC, MAX_DATAGRAM};
-use linor_core::crypto::{org_hash, random_bytes, Pk};
-use linor_core::proto::{AgentState, Discovery, Here, Probe};
-use std::collections::{HashMap, VecDeque};
+use linor_core::crypto::{org_hash, random_bytes, KeyPair, Pk};
+use linor_core::proto::{AgentState, Discovery, Here, Kept, Probe};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
@@ -26,22 +26,25 @@ const REPLY_QUEUE: usize = 1024;
 /// Current data of the agent, asked for on every probe.
 #[derive(Debug, Clone)]
 pub struct HereInfo {
-    pub agent_pk: Pk,
+    /// Signs the replies.
+    pub key: KeyPair,
     pub lan_port: u16,
     pub state: AgentState,
     pub room_id: Option<Uuid>,
     pub pc_name: String,
     pub ver: String,
+    pub kept: Kept,
     /// `None` when the agent is not paired.
     pub org_pk: Option<Pk>,
 }
 
-/// Sliding one-second window per source address.
+/// Sliding one-second window per source. The port counts too: a forged datagram that only
+/// knows the address of a teacher cannot use up the replies to that teacher.
 #[derive(Default)]
-struct RateLimit(HashMap<IpAddr, VecDeque<Instant>>);
+struct RateLimit(HashMap<SocketAddr, VecDeque<Instant>>);
 
 impl RateLimit {
-    fn allow(&mut self, ip: IpAddr, now: Instant) -> bool {
+    fn allow(&mut self, ip: SocketAddr, now: Instant) -> bool {
         let window = Duration::from_secs(1);
         let fresh = |t: &Instant| now.duration_since(*t) < window;
         if self.0.len() >= RATE_SOURCES && !self.0.contains_key(&ip) {
@@ -98,7 +101,19 @@ fn valid_nonce(nonce: &str) -> bool {
     nonce.len() == 16 && nonce.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn answer(info: HereInfo, probe: &Probe) -> Option<Here> {
+/// Address of this computer on the way to `to`. Connecting a UDP socket sends nothing.
+fn own_ip(to: SocketAddr) -> io::Result<IpAddr> {
+    let any: IpAddr = if to.is_ipv4() {
+        Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        Ipv6Addr::UNSPECIFIED.into()
+    };
+    let socket = std::net::UdpSocket::bind((any, 0))?;
+    socket.connect(to)?;
+    Ok(socket.local_addr()?.ip())
+}
+
+fn answer(info: HereInfo, probe: &Probe, ip: IpAddr) -> Option<Here> {
     let ours = info
         .org_pk
         .as_ref()
@@ -106,16 +121,21 @@ fn answer(info: HereInfo, probe: &Probe) -> Option<Here> {
     if info.state != AgentState::Unpaired && !ours {
         return None;
     }
-    Some(Here {
+    let mut here = Here {
         v: 1,
         nonce: probe.nonce.clone(),
-        agent_pk: info.agent_pk,
+        agent_pk: info.key.public(),
         lan_port: info.lan_port,
         state: info.state,
         room_id: info.room_id,
         pc_name: info.pc_name,
         ver: info.ver,
-    })
+        kept: info.kept,
+        ip,
+        sig: String::new(),
+    };
+    here.sign(&info.key);
+    Some(here)
 }
 
 async fn respond<F: Fn() -> HereInfo + Send>(socket: UdpSocket, state_fn: F) {
@@ -131,12 +151,19 @@ async fn respond<F: Fn() -> HereInfo + Send>(socket: UdpSocket, state_fn: F) {
         if probe.v != 1 || !valid_nonce(&probe.nonce) {
             continue;
         }
-        let Some(here) = answer(state_fn(), &probe) else {
-            continue;
-        };
-        if !rate.allow(from.ip(), Instant::now()) {
+        if !rate.allow(from, Instant::now()) {
             continue;
         }
+        let ip = match own_ip(from) {
+            Ok(ip) => ip,
+            Err(e) => {
+                tracing::debug!("address for {from}: {e}");
+                continue;
+            }
+        };
+        let Some(here) = answer(state_fn(), &probe, ip) else {
+            continue;
+        };
         if let Ok(bytes) = serde_json::to_vec(&Discovery::Here(here)) {
             if bytes.len() <= MAX_DATAGRAM {
                 let _ = socket.send_to(&bytes, from).await;
@@ -161,7 +188,7 @@ async fn receive(socket: &UdpSocket, buf: &mut [u8]) -> Option<(usize, SocketAdd
     }
 }
 
-/// Teacher side: sends probes and yields replies whose nonce is one of the last three.
+/// Teacher side: sends probes and yields signed replies whose nonce is one of the last three.
 pub struct DiscoveryClient {
     socket: Arc<UdpSocket>,
     nonces: Arc<Mutex<VecDeque<String>>>,
@@ -237,6 +264,8 @@ async fn collect(
     tx: mpsc::Sender<(Here, IpAddr)>,
 ) {
     let mut buf = vec![0u8; RECEIVE_BUFFER];
+    // Computers that answered a nonce already: repeated datagrams must not fill the queue.
+    let mut answered: HashMap<String, HashSet<Pk>> = HashMap::new();
     loop {
         let Some((len, from)) = receive(&socket, &mut buf).await else {
             continue;
@@ -246,11 +275,19 @@ async fn collect(
         };
         let known = {
             let nonces = nonces.lock().unwrap_or_else(PoisonError::into_inner);
+            answered.retain(|nonce, _| nonces.contains(nonce));
             nonces.contains(&here.nonce)
         };
-        if here.v != 1 || !known {
+        let again = |all: &HashSet<Pk>| all.contains(&here.agent_pk);
+        if here.v != 1 || !known || answered.get(&here.nonce).is_some_and(again) {
             continue;
         }
+        if here.ip != from.ip() || !here.verify() {
+            tracing::debug!("forged reply from {from}");
+            continue;
+        }
+        let all = answered.entry(here.nonce.clone()).or_default();
+        all.insert(here.agent_pk.clone());
         if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send((here, from.ip())) {
             return;
         }
@@ -264,13 +301,13 @@ mod tests {
     #[test]
     fn rate_limit_window() {
         let mut r = RateLimit::default();
-        let ip: IpAddr = "10.0.0.1".parse().unwrap();
+        let ip: SocketAddr = "10.0.0.1:5".parse().unwrap();
         let t0 = Instant::now();
         for _ in 0..DISCOVERY_REPLIES_PER_SEC {
             assert!(r.allow(ip, t0));
         }
         assert!(!r.allow(ip, t0));
-        assert!(r.allow("10.0.0.2".parse().unwrap(), t0));
+        assert!(r.allow("10.0.0.1:6".parse().unwrap(), t0));
         assert!(r.allow(ip, t0 + Duration::from_millis(1001)));
     }
 
@@ -280,7 +317,7 @@ mod tests {
         let t0 = Instant::now();
         for i in 0..2 * RATE_SOURCES as u32 {
             let ip = IpAddr::from((0x0a00_0000 + i).to_be_bytes());
-            assert!(r.allow(ip, t0));
+            assert!(r.allow(SocketAddr::new(ip, 5), t0));
         }
         assert!(r.0.len() <= RATE_SOURCES);
     }

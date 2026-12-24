@@ -219,7 +219,7 @@ async fn conflicts() {
     let conflict = (PcPolicy::Refused, Some("conflict".to_owned()));
     assert_eq!(shown(&room), conflict);
     // The same after a restart of the application.
-    app.engine.state().refused.clear();
+    app.policy_refused.clear();
     assert_eq!(shown(&room), conflict);
     send_waiting(app).await.unwrap();
     assert_eq!(stored(&room, &pc).await, Some(theirs));
@@ -259,7 +259,7 @@ async fn refused_documents_are_not_sent_again() {
         (&elsewhere, "bad_request"),
         (&jump, "serial_jump"),
     ] {
-        app.engine.state().refused.clear();
+        app.policy_refused.clear();
         app.db.set_published(id, SERIAL_FIRST_MAX + 1, doc).unwrap();
         send_waiting(app).await.unwrap();
         assert_eq!(shown(&room), (PcPolicy::Refused, Some(code.into())));

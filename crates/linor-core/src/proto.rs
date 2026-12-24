@@ -1,13 +1,14 @@
 //! Messages of the RPC protocol (E.3–E.5), discovery (E.2) and local pipes (E.7).
 
 use crate::consts::{AUDIO_CHANNELS, AUDIO_RATE, SITE_URL_MAX, THAW_BOOTS_MAX};
-use crate::crypto::Pk;
+use crate::crypto::{verify, KeyPair, Pk};
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
 use crate::policy::{is_protected, Action, Effective, Layer, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -128,6 +129,9 @@ pub struct HelloData {
     pub lesson: Option<LessonState>,
     #[serde(default)]
     pub caps: Vec<String>,
+    /// Proof of the approval, signed by an administrator.
+    #[serde(default)]
+    pub membership: Option<SignedDoc>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -922,6 +926,20 @@ pub struct Probe {
     pub org: String,
 }
 
+/// Serials of the documents that the computer keeps; 0: none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct Kept {
+    #[ts(type = "number")]
+    pub policy: u64,
+    #[ts(type = "number")]
+    pub roster: u64,
+    #[ts(type = "number")]
+    pub revocations: u64,
+    /// The first few category lists that the policy uses and the computer does not have.
+    pub lists_missing: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Here {
     pub v: u32,
@@ -933,6 +951,36 @@ pub struct Here {
     pub room_id: Option<Uuid>,
     pub pc_name: String,
     pub ver: String,
+    #[serde(default)]
+    pub kept: Kept,
+    /// Address that the computer answers from: a copy sent by another device is refused.
+    pub ip: IpAddr,
+    /// Signature of the computer over everything above.
+    #[serde(default)]
+    pub sig: String,
+}
+
+impl Here {
+    fn signed_bytes(&self) -> Vec<u8> {
+        let fields = (
+            (self.v, &self.nonce, &self.agent_pk, self.lan_port),
+            (self.state, self.room_id, &self.pc_name, &self.ver),
+            (&self.kept, self.ip),
+        );
+        let mut out = b"linor-here\n".to_vec();
+        // Text and numbers always become JSON; an empty rest would only fail the check.
+        out.extend(serde_json::to_vec(&fields).unwrap_or_default());
+        out
+    }
+
+    pub fn sign(&mut self, key: &KeyPair) {
+        self.sig = key.sign(&self.signed_bytes());
+    }
+
+    /// The computer with the key `agent_pk` has made this reply.
+    pub fn verify(&self) -> bool {
+        verify(&self.agent_pk, &self.signed_bytes(), &self.sig)
+    }
 }
 
 // ---- Local pipes (E.7) ----

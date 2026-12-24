@@ -341,13 +341,6 @@ impl Link {
     }
 }
 
-/// A computer refused the policy with this serial; it is not sent there again (2.7.7).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refusal {
-    pub serial: u64,
-    pub code: String,
-}
-
 /// What a teacher may change in this room, from the published policy (2.8.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Rights {
@@ -376,7 +369,6 @@ pub struct State {
     pub lesson: Option<Lesson>,
     /// Connections must be opened again when the lesson ends.
     pub reopen: bool,
-    pub refused: HashMap<Pk, Refusal>,
     /// Refused hosts of the selected room, newest first.
     pub blocked: VecDeque<(Pk, BlockedEvent)>,
     rules: Option<RoomRules>,

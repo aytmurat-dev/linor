@@ -129,6 +129,7 @@
   "error.bad_request": "So'rov noto'g'ri.",
   "error.bad_rule": "Qoida noto'g'ri. Masalan: example.com yoki example.com/sahifa",
   "error.busy": "Xona band.",
+  "error.clock": "Hujjatni imzolagan kompyuterning soati noto'g'ri. Sana va vaqtni tuzatib, qayta nashr qiling.",
   "error.code_duplicate": "Bu kod boshqa kompyuterda ham bor. To'liq kodning oxirgi 8 belgisi kerak.",
   "error.code_mismatch": "Kiritilgan belgilar bu qatorga mos emas.",
   "error.conflict": "Kompyuterda yangiroq ma'lumot bor.",

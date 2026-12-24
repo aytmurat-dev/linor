@@ -430,15 +430,17 @@ Har xabar bitta UDP datagrammadagi UTF-8 JSON, hajmi 1200 baytdan oshmaydi.
 ```
 
 ```json
-{"t":"linor-here","v":1,"nonce":"<same nonce>","agent_pk":"<hex>","lan_port":47801,"state":"active","room_id":"<uuid or null>","pc_name":"LINOR-S1","ver":"0.1.0"}
+{"t":"linor-here","v":1,"nonce":"<same nonce>","agent_pk":"<hex>","lan_port":47801,"state":"active","room_id":"<uuid or null>","pc_name":"LINOR-S1","ver":"0.1.0","kept":{"policy":3,"roster":1,"revocations":0,"lists_missing":[]},"ip":"192.168.1.20","sig":"<hex>"}
 ```
 
 1. O'qituvchi ilovasi ochiq turganda har `DISCOVERY_INTERVAL_MS`da `linor-probe` yuboradi: `255.255.255.255:47802` ga, har faol IPv4 interfeysning yo'naltirilgan broadcast manziliga (masalan `192.168.1.255:47802`) va bazada saqlangan har agentning oxirgi IP manziliga. Admin xona uchun qo’lda kiritgan manzil oraliqlari (1.9; bitta xonaga ko’pi bilan 1024 ta manzil) har siklda emas, sekinroq supuriladi: tanlangan xonaning oraliqlari har 60 soniyada (`SCAN_SWEEP_MS`), qolgan xonalarniki har 300 soniyada (`SCAN_SWEEP_IDLE_MS`) bir marta. Bitta supurishdagi paketlar shu davrga teng taqsimlab yuboriladi (hammasi birdan emas); bazada bor IP’lar tashlab ketiladi, chunki ular har siklda so’raladi. “Kompyuterlar” varag’idagi “Qidirish” tugmasi tanlangan xonani darhol bir marta supuradi (paketlar orasida 10 ms). Ikkala konstanta `consts.rs`ga qo’shiladi.
 2. Agent UDP `0.0.0.0:47802` ni tinglaydi va `linor-here` bilan yuboruvchining manziliga javob beradi.
 3. Agent faqat ikki holda javob beradi: holati `unpaired` bo'lsa, yoki probe'dagi `org` uning `org_pk` xeshiga mos kelsa. Boshqa hollarda jim turadi.
-4. Agent bitta manba manzilga sekundiga 5 tadan ortiq javob bermaydi.
+4. Agent bitta manba manzilga (IP va port) sekundiga 5 tadan ortiq javob bermaydi.
 5. O'qituvchi javobdagi `nonce` oxirgi 3 ta yuborilgan nonce'dan biri ekanini tekshiradi. Mos kelmasa, javob tashlab yuboriladi.
-6. Javobdagi ma'lumot ishonchsiz, u faqat manzil topish uchun. Haqiqiylik keyingi iroh ulanishida kalit bilan tekshiriladi.
+6. Javob `agent_pk` kaliti bilan imzolanadi (`sig`); imzolanadigan matnda agentning o'z IP manzili ham bor. Imzo noto'g'ri bo'lsa yoki `ip` datagrammaning manbasiga teng bo'lmasa, javob tashlab yuboriladi.
+7. `state` faqat kompyuterning o'z so'zi. Yangi kompyuter har doim `pending` bo'lib qo'shiladi. U `active` desa, ilova unga ulanadi va `hello` javobidagi `membership` hujjatini tekshiradi: tashkilot kaliti yoki shu xona admini imzolagan, shu kalit va shu xona uchun bo'lsagina qator `active` bo'ladi.
+8. `kept` — kompyuterda turgan hujjatlarning serial raqamlari. Ilova o'zidagi "yuborilgan" belgisini shunga moslaydi, shuning uchun hujjatini yo'qotgan kompyuter uni qayta oladi.
 
 ### E.3 Freyming va RPC
 
@@ -1390,7 +1392,7 @@ Bu Phase oxirida admin tashkilot va xona yaratadi, o’quvchi kompyuterlarini ta
 **Maqsad:** o'qituvchi xonani ko'radi, darsni boshlaydi va kompyuterlarni boshqaradi.
 
 1. `net` moduli: ilova ochilganda o'qituvchi `ep_lan`i quriladi (E.1). `linor-win::net::ipv4_interfaces()` har faol interfeysning manzili va yo'naltirilgan broadcast manzilini beradi (`GetAdaptersAddresses`).
-2. Topish sikli E.2 ning 1-bandi bo'yicha ishlaydi. Javobni qayta ishlash: `room_id` bizning xonalarimizdan bo'lmasa tashlab yuboriladi; `agent_pk` bazada yo'q bo'lsa, javobdagi holat bilan (`pending` yoki `active`) qator qo'shiladi; `last_ip`, `last_seen_ms`, `agent_ver` yangilanadi; `pending` qatorda `pc_name` ham yangilanadi.
+2. Topish sikli E.2 ning 1-bandi bo'yicha ishlaydi. Javobni qayta ishlash: `room_id` bizning xonalarimizdan bo'lmasa tashlab yuboriladi; `agent_pk` bazada yo'q bo'lsa, `pending` holati bilan qator qo'shiladi (`active` uchun isbot kerak, E.2 ning 7-bandi); `last_ip`, `last_seen_ms`, `agent_ver` yangilanadi; `pending` qatorda `pc_name` ham yangilanadi.
 3. Kompyuter onlayn hisoblanadi, agar oxirgi javobidan beri `AGENT_OFFLINE_AFTER_MS` o'tmagan bo'lsa.
 4. Ulanish menejeri faqat tanlangan xona bilan ishlaydi. Har onlayn `active` kompyuter uchun: `linor/session/1` ulanishi, `hello` (o'z ruxsatnomasi bilan), keyin har `STATUS_POLL_MS`da `status.get`. Xatoda ulanish yopiladi va kompyuter onlayn bo'lsa 3 soniyadan keyin qayta uriniladi. Boshqa xona tanlansa, hamma ulanish yopiladi. Dars faol paytda boshqa xonaga o'tish taqiqlanadi (`lesson_active` xatosi).
 5. Holat surati: `RoomSnapshot { room_id, lesson, pcs }`. `lesson`: `{ lesson_id, mine, owner_name, started_ms }` yoki `null`. Har `pcs` elementi: `agent_pk`, `pc_name`, `state`, `online`, `connected`, `user`, `locked`, `agent_ver`, `busy_owner`, `error`. Surat o'zgarganda `room_state` hodisasi bilan frontend'ga yuboriladi, sekundiga ko'pi bilan 4 marta. Frontend suratni butunlay almashtiradi.

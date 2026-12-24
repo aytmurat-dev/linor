@@ -6,6 +6,7 @@ use crate::engine::LAN_ONLY;
 use crate::error::{AppError, Result};
 use crate::link::open;
 use crate::org::{self, Access};
+use crate::refusals::Refusals;
 use crate::screens::lock;
 use crate::way::Path;
 use futures_util::StreamExt;
@@ -16,7 +17,7 @@ use linor_core::proto::{DocArgs, ErrCode, RevocationsGetArgs, RevocationsGetData
 use linor_core::time::now_ms;
 use linor_net::rpc::RpcClient;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,7 +34,7 @@ pub struct Revocations {
     /// Two new lists never take the same serial.
     gate: Mutex<()>,
     /// Computers that are left alone until our serial, kept here, changes.
-    refused: Mutex<HashMap<Pk, u64>>,
+    refused: Refusals,
     /// A permit revoked here is missing in the newest list of the organization.
     stale: AtomicBool,
 }
@@ -45,7 +46,7 @@ impl Revocations {
 
     /// Asks every computer again, for example with a new permit.
     pub fn ask_again(&self) {
-        lock(&self.refused).clear();
+        self.refused.clear();
     }
 }
 
@@ -77,10 +78,17 @@ fn extra(app: &App) -> Result<Vec<Uuid>> {
         .unwrap_or_default())
 }
 
+/// Every permit that is known here as revoked.
+pub fn all(app: &App) -> Result<HashSet<Uuid>> {
+    let rows = app.db.permits()?.into_iter().filter(|r| r.revoked);
+    let mut all: HashSet<Uuid> = rows.map(|r| r.permit.serial).collect();
+    all.extend(listed(app)?);
+    all.extend(extra(app)?);
+    Ok(all)
+}
+
 pub fn is_revoked(app: &App, permit: Uuid) -> Result<bool> {
-    let rows = app.db.permits()?;
-    let here = rows.iter().any(|r| r.revoked && r.permit.serial == permit);
-    Ok(here || listed(app)?.contains(&permit))
+    Ok(all(app)?.contains(&permit))
 }
 
 fn needed(permit: &PermitDoc) -> bool {
@@ -259,7 +267,6 @@ async fn sync_one(app: &App, pk: &Pk, theirs: u64) -> Result<u64> {
 pub async fn sync(app: &App) -> Result<()> {
     let ours = serial(app)?;
     let kept = app.db.revocations_sync()?;
-    let refused = lock(&app.revocations.refused).clone();
     let waiting: Vec<(Pk, u64)> = app
         .db
         .agents()?
@@ -270,7 +277,9 @@ pub async fn sync(app: &App) -> Result<()> {
             (a.agent_pk, theirs)
         })
         .filter(|(pk, theirs)| {
-            *theirs != ours && refused.get(pk) != Some(&ours) && app.engine.address(pk).is_ok()
+            *theirs != ours
+                && !app.revocations.refused.holds(pk, ours)
+                && app.engine.address(pk).is_ok()
         })
         .collect();
     futures_util::stream::iter(waiting)
@@ -280,7 +289,7 @@ pub async fn sync(app: &App) -> Result<()> {
                 Err(e) if e.is_network() || e.code == LAN_ONLY => None,
                 Err(e) if e.code == ErrCode::Busy.as_str() => None,
                 Err(e) => {
-                    lock(&app.revocations.refused).insert(pk.clone(), ours);
+                    app.revocations.refused.add(&pk, ours, &e);
                     Some(e)
                 }
             };

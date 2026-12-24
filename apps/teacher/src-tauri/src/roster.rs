@@ -5,7 +5,6 @@ use crate::app::App;
 use crate::db::{ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
 use crate::error::{AppError, Result};
 use crate::policy::REQUEST_EXTRA;
-use crate::screens::lock;
 use futures_util::StreamExt;
 use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, RPC_TIMEOUT_MS, SERIAL_MAX};
 use linor_core::crypto::Pk;
@@ -14,19 +13,12 @@ use linor_core::proto::DocArgs;
 use linor_core::time::now_ms;
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::MissedTickBehavior;
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 const PARALLEL: usize = 8;
-
-/// Computers that refused a roster: its serial and the code of the error (7.1.6).
-#[derive(Default)]
-pub struct Roster {
-    refused: Mutex<HashMap<Pk, (u64, String)>>,
-}
 
 /// Serial of the newest roster known here; 0 before the first one.
 pub fn serial(app: &App) -> Result<u64> {
@@ -98,7 +90,7 @@ enum Outcome {
     /// The computer keeps the roster with this serial.
     Keeps(u64),
     /// Not sent there again.
-    Refused(String),
+    Refused(AppError),
     /// Sent again in the next cycle.
     Retry,
 }
@@ -116,7 +108,7 @@ fn outcome(serial: u64, answer: Result<()>) -> Outcome {
     match stored {
         // Equal or newer there, for example after a restore from an older backup here.
         Some(stored) if e.code == "conflict" && stored >= serial => Outcome::Keeps(stored),
-        _ => Outcome::Refused(e.code),
+        _ => Outcome::Refused(e),
     }
 }
 
@@ -126,15 +118,16 @@ pub async fn sync(app: &App) -> Result<()> {
         return Ok(());
     };
     let sync = app.db.roster_sync()?;
-    let refused = lock(&app.roster.refused).clone();
     let waiting: Vec<Pk> = app
         .db
         .agents()?
         .into_iter()
-        .filter(|a| a.state == ACTIVE)
+        // Names and PINs go only to a computer that an administrator has approved with a
+        // signature.
+        .filter(|a| a.state == ACTIVE && a.membership_doc.is_some())
         .map(|a| a.agent_pk)
         .filter(|pk| sync.get(pk.as_str()).copied().unwrap_or(0) < serial)
-        .filter(|pk| refused.get(pk).map(|r| r.0) != Some(serial))
+        .filter(|pk| !app.roster_refused.holds(pk, serial))
         .filter(|pk| app.engine.address(pk).is_ok())
         .collect();
     let doc = &doc;
@@ -148,9 +141,9 @@ pub async fn sync(app: &App) -> Result<()> {
                     .db
                     .roster_sent(&pk, kept)
                     .and_then(|()| app.db.raise_meta(M_ROSTER_SERIAL, kept)),
-                Outcome::Refused(code) => {
-                    tracing::info!(agent = %pk, "roster refused: {code}");
-                    lock(&app.roster.refused).insert(pk.clone(), (serial, code));
+                Outcome::Refused(e) => {
+                    tracing::info!(agent = %pk, "roster refused: {e}");
+                    app.roster_refused.add(&pk, serial, &e);
                     Ok(())
                 }
                 Outcome::Retry => Ok(()),
@@ -205,7 +198,6 @@ pub fn info(app: &App) -> Result<RosterInfo> {
         None => Default::default(),
     };
     let sync = app.db.roster_sync()?;
-    let refused = lock(&app.roster.refused).clone();
     let agents: Vec<_> = app
         .db
         .agents()?
@@ -225,10 +217,9 @@ pub fn info(app: &App) -> Result<RosterInfo> {
         refused: agents
             .iter()
             .filter_map(|a| {
-                let (refused, code) = refused.get(&a.agent_pk)?;
-                (*refused == serial).then(|| RosterRefusal {
+                Some(RosterRefusal {
                     pc_name: a.pc_name.clone(),
-                    code: code.clone(),
+                    code: app.roster_refused.code(&a.agent_pk, serial)?,
                 })
             })
             .collect(),
@@ -309,14 +300,17 @@ mod tests {
         // A smaller stored serial is no conflict; something is wrong there.
         assert_eq!(
             outcome(5, conflict(Some(4))),
-            Outcome::Refused("conflict".into())
+            Outcome::Refused(AppError::new("conflict").with("stored_serial", 4))
         );
         assert_eq!(
             outcome(5, conflict(None)),
-            Outcome::Refused("conflict".into())
+            Outcome::Refused(AppError::new("conflict"))
         );
         let bad = Err(AppError::new("bad_request"));
-        assert_eq!(outcome(5, bad), Outcome::Refused("bad_request".into()));
+        assert_eq!(
+            outcome(5, bad),
+            Outcome::Refused(AppError::new("bad_request"))
+        );
     }
 
     #[test]
@@ -342,7 +336,8 @@ mod tests {
         assert!(state.stale && state.synced == 1);
         assert_eq!(publish(&app).unwrap(), 8);
         assert!(!info(&app).unwrap().stale);
-        lock(&app.roster.refused).insert(pc, (8, "bad_request".into()));
+        app.roster_refused
+            .add(&pc, 8, &AppError::new("bad_request"));
         let refused = info(&app).unwrap().refused;
         assert_eq!(
             refused,

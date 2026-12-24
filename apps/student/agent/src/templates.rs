@@ -9,7 +9,7 @@ use anyhow::{ensure, Result};
 use linor_core::consts::{STATE_DIR, TEMPLATES_DIR, TEMPLATES_PER_OWNER};
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, SignedDoc, TemplateDoc};
-use linor_core::permit::check_teacher_signed;
+use linor_core::permit::SignerCheck;
 use linor_core::policy::Layer;
 use linor_core::proto::{DocArgs, ErrCode, TemplateIdArgs, TemplateInfo, TemplateListData};
 use linor_core::state::{atomic_write, read_json_opt};
@@ -76,8 +76,13 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         return Err(bad("not a template".into()));
     }
     let forbidden = |msg: &str| CmdError::new(ErrCode::Forbidden, msg);
-    let now_ms = app.clock.now_ms();
-    check_teacher_signed(&doc, &room.org_pk, now_ms, &app.revoked().revoked)
+    let signer = SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: Some(room.room_id),
+        revoked: &app.revoked().revoked,
+    };
+    signer
+        .teacher(&doc, app.clock.now_ms())
         .map_err(|e| forbidden(e.code()))?;
     if doc.signer != ctx.peer_pk {
         return Err(forbidden("signed by another teacher"));

@@ -101,7 +101,9 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 
 - **Nima bo'lishi mumkin:** begona noutbuk o'zini xona kompyuteri qilib ko'rsatadi yoki so'rovlar bilan band qiladi.
 - **Himoya:** yangi kompyuter faqat administrator tasdig'idan keyin ishlaydi; tasdiqlashda ekrandagi kod solishtiriladi. Topish
-  javoblariga ishonilmaydi: ulanishda kalit tekshiriladi. Agent topish so'rovlariga soniyasiga ko'pi bilan 5 ta javob beradi.
+  javobi kompyuter kaliti bilan imzolanadi va faqat o'z manzilidan qabul qilinadi. "Tasdiqlangan" degan javobga
+  ishonilmaydi: ilova kompyuterdan administrator imzolagan tasdiq hujjatini so'raydi va o'quvchilar ro'yxatini faqat
+  shundan keyin yuboradi. Agent topish so'rovlariga soniyasiga ko'pi bilan 5 ta javob beradi.
 - **Ochiq qoladi:** adashib tasdiqlangan qurilma xona siyosatini, ro'yxatlarni va andozalarni oladi va o'zi haqida yolg'on
   holat yubora oladi. Boshqa kompyuterlarga ta'sir qilmaydi. Uni xonadan chiqarish kerak.
 

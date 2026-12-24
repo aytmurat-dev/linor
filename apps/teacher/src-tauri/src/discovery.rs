@@ -4,22 +4,33 @@ use crate::app::App;
 use crate::db::{ACTIVE, PENDING, REMOVED};
 use crate::engine::Seen;
 use crate::error::{AppError, Result};
+use crate::link::open;
+use crate::revocations;
 use crate::scan::{due, expand};
 use linor_core::consts::{
-    DISCOVERY_INTERVAL_MS, PORT_DISCOVERY, SCAN_SWEEP_IDLE_MS, SCAN_SWEEP_MS,
+    ALPN_SESSION, DISCOVERY_INTERVAL_MS, PORT_DISCOVERY, SCAN_SWEEP_IDLE_MS, SCAN_SWEEP_MS,
 };
 use linor_core::crypto::{org_hash, Pk};
-use linor_core::proto::{AgentState, Here};
+use linor_core::doc::{DocKind, MembershipDoc, SignedDoc};
+use linor_core::permit::SignerCheck;
+use linor_core::proto::{valid_pc_name, AgentState, Here};
 use linor_net::discovery::DiscoveryClient;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
+use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
 const SWEEP_TICK: Duration = Duration::from_millis(200);
 const SCAN_NOW_GAP: Duration = Duration::from_millis(10);
 const MAX_TEXT: usize = 64;
+/// Computers that wait for the approval. Anyone in the network can make keys.
+const MAX_PENDING: usize = 500;
+/// A computer is asked for its approval again after this time.
+const CHECK_AGAIN: Duration = Duration::from_secs(30);
+const PARALLEL_CHECKS: usize = 8;
 
 fn target(ip: Ipv4Addr) -> SocketAddr {
     SocketAddrV4::new(ip, PORT_DISCOVERY).into()
@@ -49,58 +60,140 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
-/// Processes one reply (1.9.2).
-pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<()> {
-    let IpAddr::V4(ip) = ip else { return Ok(()) };
-    let Some(room_id) = here.room_id else {
-        return Ok(());
+/// Processes one reply (1.9.2). The computer has signed it, so it speaks only for itself.
+/// `true`: it says that it is approved, and `check_membership` has to look at the proof.
+pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
+    let IpAddr::V4(ip) = ip else {
+        return Ok(false);
     };
-    let state = match here.state {
-        AgentState::Unpaired => return Ok(()),
-        AgentState::Pending => PENDING,
-        AgentState::Active => ACTIVE,
+    let Some(room_id) = here.room_id else {
+        return Ok(false);
+    };
+    let active = match here.state {
+        AgentState::Unpaired => return Ok(false),
+        AgentState::Pending => false,
+        AgentState::Active => true,
     };
     if !app.db.rooms()?.iter().any(|r| r.room_id == room_id) {
-        return Ok(());
+        return Ok(false);
     }
     let pk = &here.agent_pk;
     let name = clean(&here.pc_name);
     let known = app.db.find_agent(pk)?;
-    // Set when the active computers, which the backup holds, become different.
-    let mut changed = false;
-    match &known {
+    let proven = match &known {
         None => {
-            app.db.insert_agent(pk, room_id, &name, state)?;
-            tracing::info!(agent = %pk, state, "new computer");
-            changed = state == ACTIVE;
-        }
-        // Moved to another room by the installer.
-        Some(row) if row.room_id != room_id && [PENDING, ACTIVE].contains(&row.state.as_str()) => {
-            app.db.move_agent(pk, room_id, state, &name)?;
-            changed = row.state == ACTIVE || state == ACTIVE;
-        }
-        Some(row) => match (row.state.as_str(), state) {
-            // Also a removed computer that was installed again.
-            (PENDING | REMOVED, PENDING) => app.db.move_agent(pk, room_id, state, &name)?,
-            // Approved from another teacher application.
-            (PENDING, ACTIVE) => {
-                app.db.move_agent(pk, room_id, state, &name)?;
-                changed = true;
+            let agents = app.db.agents()?;
+            if agents.iter().filter(|a| a.state == PENDING).count() >= MAX_PENDING {
+                tracing::warn!(agent = %pk, "too many computers wait for the approval");
+                return Ok(false);
             }
-            // `ignored` stays. An active row is never changed by an unsigned datagram.
-            _ => {}
+            app.db.insert_agent(pk, room_id, &name, PENDING)?;
+            tracing::info!(agent = %pk, active, "new computer");
+            false
+        }
+        Some(row) => match row.state.as_str() {
+            // Moved to another room by the installer.
+            PENDING | ACTIVE if row.room_id != room_id => {
+                app.db.move_agent(pk, room_id, PENDING, &name)?;
+                if row.state == ACTIVE {
+                    app.db.mark_changed()?;
+                }
+                false
+            }
+            ACTIVE => {
+                // Renamed from another teacher application.
+                if active && row.pc_name != name && valid_pc_name(&name) {
+                    app.db.rename_agent(pk, &name)?;
+                    app.db.mark_changed()?;
+                }
+                if row.membership_doc.is_some() {
+                    app.db.set_kept(pk, room_id, row.base_serial, &here.kept)?;
+                }
+                row.membership_doc.is_some()
+            }
+            PENDING => {
+                if row.pc_name != name {
+                    app.db.rename_agent(pk, &name)?;
+                }
+                false
+            }
+            // Installed again after the removal.
+            REMOVED if !active => {
+                app.db.move_agent(pk, room_id, PENDING, &name)?;
+                true
+            }
+            // `ignored` stays, and a removed computer does not come back by itself.
+            _ => true,
         },
-    }
-    if changed {
-        app.db.mark_changed()?;
-    }
+    };
     app.db.agent_seen(pk, ip, &clean(&here.ver))?;
     let seen = Seen {
         addr: SocketAddr::new(ip.into(), here.lan_port),
         at: Instant::now(),
     };
     app.engine.state().seen.insert(pk.clone(), seen);
-    Ok(())
+    Ok(active && !proven)
+}
+
+/// The document says that an administrator of the organization has approved this computer for
+/// the room.
+fn proves(app: &App, doc: &SignedDoc, pk: &Pk, room_id: Uuid) -> Result<bool> {
+    let org_pk = app
+        .org_pk()?
+        .ok_or_else(|| AppError::new("not_configured"))?;
+    let payload = match doc.payload::<MembershipDoc>() {
+        Ok(payload) if doc.kind == DocKind::Membership => payload,
+        _ => return Ok(false),
+    };
+    // The permit of a deputy may have ended since the approval, but not have been revoked.
+    let revoked: Vec<Uuid> = revocations::all(app)?.into_iter().collect();
+    let signer = SignerCheck {
+        org_pk: &org_pk,
+        room_id: Some(room_id),
+        revoked: &revoked,
+    };
+    let signed = signer.stored_admin(doc, payload.approved_ms).is_ok();
+    Ok(signed && payload.agent_pk == *pk && payload.room_id == room_id)
+}
+
+/// Asks a computer for the proof of its approval; with it the row becomes active.
+pub async fn check_membership(app: &App, pk: &Pk) -> Result<()> {
+    let addr = app.engine.address(pk)?;
+    let (rpc, hello) = open(app, pk, addr, ALPN_SESSION).await?;
+    rpc.close();
+    let row = app.db.agent(pk)?;
+    let Some(doc) = hello.membership else {
+        return Ok(());
+    };
+    // The approval that ended with the removal is not one for the computer that came back.
+    let old = row.membership_doc.as_ref() == Some(&doc);
+    if old || ![PENDING, ACTIVE].contains(&row.state.as_str()) {
+        return Ok(());
+    }
+    if !proves(app, &doc, pk, row.room_id)? {
+        tracing::warn!(agent = %pk, "the approval of this computer is not valid");
+        return Ok(());
+    }
+    let name = clean(&hello.pc_name);
+    app.db.approve_agent(pk, &name, &doc)?;
+    app.policy_refused.forget(pk);
+    tracing::info!(agent = %pk, "approved by another application");
+    app.db.mark_changed()
+}
+
+/// Limits the questions of `check_membership`.
+#[derive(Default)]
+struct Checks(HashMap<Pk, Instant>);
+
+impl Checks {
+    fn due(&mut self, pk: &Pk, now: Instant) -> bool {
+        self.0.retain(|_, at| now - *at < CHECK_AGAIN);
+        if self.0.contains_key(pk) {
+            return false;
+        }
+        self.0.insert(pk.clone(), now);
+        true
+    }
 }
 
 /// Addresses that every cycle asks directly.
@@ -123,9 +216,26 @@ impl Discovery {
         let this = Arc::new(Self { app, client });
         let reader = this.app.clone();
         tokio::spawn(async move {
+            let mut checks = Checks::default();
+            let places = Arc::new(Semaphore::new(PARALLEL_CHECKS));
             while let Some((here, ip)) = replies.recv().await {
-                if let Err(e) = on_here(&reader, &here, ip) {
-                    tracing::error!("discovery reply: {e}");
+                match on_here(&reader, &here, ip) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        let Ok(place) = places.clone().try_acquire_owned() else {
+                            continue;
+                        };
+                        if checks.due(&here.agent_pk, Instant::now()) {
+                            let app = reader.clone();
+                            tokio::spawn(async move {
+                                let _place = place;
+                                if let Err(e) = check_membership(&app, &here.agent_pk).await {
+                                    tracing::info!(agent = %here.agent_pk, "approval: {e}");
+                                }
+                            });
+                        }
+                    }
+                    Err(e) => tracing::error!("discovery reply: {e}"),
                 }
             }
         });
@@ -140,6 +250,7 @@ impl Discovery {
 
     async fn probe_loop(self: Arc<Self>) {
         let mut every = tokio::time::interval(Duration::from_millis(DISCOVERY_INTERVAL_MS));
+        every.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             every.tick().await;
             let Some(org) = self.org() else { continue };
@@ -157,6 +268,7 @@ impl Discovery {
     async fn sweep_loop(self: Arc<Self>) {
         let mut sweeps: HashMap<Uuid, Sweep> = HashMap::new();
         let mut every = tokio::time::interval(SWEEP_TICK);
+        every.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             every.tick().await;
             let Some(org) = self.org() else { continue };
@@ -249,6 +361,7 @@ mod tests {
     use crate::testing::TempDir;
     use crate::{org, rooms};
     use linor_core::crypto::KeyPair;
+    use linor_core::proto::Kept;
 
     fn here(pk: &Pk, room_id: Option<Uuid>, state: AgentState, name: &str) -> Here {
         Here {
@@ -260,6 +373,9 @@ mod tests {
             room_id,
             pc_name: name.into(),
             ver: "0.1.0".into(),
+            kept: Kept::default(),
+            ip: "10.0.0.5".parse().unwrap(),
+            sig: String::new(),
         }
     }
 
@@ -299,8 +415,10 @@ mod tests {
         assert_eq!(get(), row(room, IGNORED, "B"));
 
         app.db.set_agent_state(&pk, PENDING).unwrap();
-        on_here(&app, &here(&pk, Some(room), Active, "PC-1"), ip).unwrap();
-        assert_eq!(get(), row(room, ACTIVE, "PC-1"));
+        // Its word is not enough: the approval has to be proven.
+        assert!(on_here(&app, &here(&pk, Some(room), Active, "PC-1"), ip).unwrap());
+        assert_eq!(get(), row(room, PENDING, "PC-1"));
+        app.db.set_agent_state(&pk, ACTIVE).unwrap();
         // A forged or late reply does not take the approval away.
         on_here(&app, &here(&pk, Some(room), Pending, "X"), ip).unwrap();
         assert_eq!(get(), row(room, ACTIVE, "PC-1"));
@@ -359,12 +477,10 @@ mod tests {
             app.db.backup_stale().unwrap()
         };
         assert!(!stale_after(&pk, room, Pending));
-        assert!(!stale_after(&pk, other, Pending));
-        assert!(stale_after(&pk, other, Active));
+        assert!(!stale_after(&pk, other, Active));
+        app.db.set_agent_state(&pk, ACTIVE).unwrap();
         assert!(!stale_after(&pk, other, Active));
         assert!(stale_after(&pk, room, Pending));
         assert!(!stale_after(&pk, room, Pending));
-        let new = KeyPair::generate().unwrap().public();
-        assert!(stale_after(&new, room, Active));
     }
 }

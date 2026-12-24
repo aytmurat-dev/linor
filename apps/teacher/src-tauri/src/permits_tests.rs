@@ -1,18 +1,22 @@
 //! Permits of other teachers and deputy administrators (8.1).
 
 use crate::app::App;
+use crate::db::{ACTIVE, PENDING, REMOVED};
+use crate::discovery::{check_membership, on_here};
 use crate::error::Result;
-use crate::lesson_tests::Room;
+use crate::lesson_tests::{Pc, Room};
 use crate::permits::{self, Candidate, IssueArgs, PermitState};
 use crate::policy::{self, accept_elsewhere, publish, published};
 use crate::testing::TempDir;
 use crate::{agents, lesson, org, rooms};
-use linor_core::crypto::KeyPair;
+use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
-use linor_core::permit::check_admin_signed;
+use linor_core::permit::SignerCheck;
 use linor_core::policy::base::PolicySettings;
+use linor_core::proto::{AgentState, Here, Kept};
 use linor_core::time::now_ms;
 use serde_json::{json, Value};
+use std::net::Ipv4Addr;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -223,7 +227,12 @@ async fn a_deputy_approves_and_publishes() {
     let doc = deputy.app.db.policy(id).unwrap().published.unwrap().doc;
     let org_pk = room.app.org_pk().unwrap().unwrap();
     assert_ne!(doc.signer, org_pk);
-    check_admin_signed(&doc, &org_pk, now_ms(), &[]).unwrap();
+    let signer = SignerCheck {
+        org_pk: &org_pk,
+        room_id: Some(id),
+        revoked: &[],
+    };
+    signer.new_admin(&doc, now_ms(), now_ms()).unwrap();
     agents::rename(&deputy.app, &pc.pk, "PC-07").await.unwrap();
 
     // The owner is told about it before the own rules go out, and takes them.
@@ -262,4 +271,82 @@ async fn a_new_teacher_runs_a_lesson() {
         .unwrap();
     let owner = pc.app.inner().lesson.as_ref().map(|l| l.owner_name.clone());
     assert_eq!(owner.as_deref(), Some("Karim"));
+}
+
+/// The reply of a computer to a probe, signed as in the network.
+fn reply(key: &KeyPair, room: &Room, pc: Option<&Pc>) -> Here {
+    let info = pc.map(|pc| pc.app.here(pc.addr.port()));
+    let kept = info.map(|i| i.kept).unwrap_or_default();
+    let mut here = Here {
+        v: 1,
+        nonce: String::new(),
+        agent_pk: key.public(),
+        lan_port: pc.map_or(9, |pc| pc.addr.port()),
+        state: AgentState::Active,
+        room_id: Some(room.room_id),
+        pc_name: "PC-01".into(),
+        ver: "1".into(),
+        kept,
+        ip: Ipv4Addr::LOCALHOST.into(),
+        sig: String::new(),
+    };
+    here.sign(key);
+    here
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_signed_approval_makes_a_computer_active() {
+    let room = Room::new().await;
+    let pc = room.add("PC-01").await;
+    let deputy = room.other("Yordamchi", true).await;
+    let app = &deputy.app;
+    let ip = Ipv4Addr::LOCALHOST.into();
+    let state = |pk: &Pk| app.db.agent(pk).unwrap().state;
+
+    // A computer that the owner has approved proves it to the deputy. The permit file named it.
+    assert!(app.db.agent(&pc.pk).unwrap().membership_doc.is_none());
+    app.db.set_agent_state(&pc.pk, PENDING).unwrap();
+    let identity = pc.app.identity.clone();
+    assert!(on_here(app, &reply(&identity, &room, Some(&pc)), ip).unwrap());
+    assert_eq!(state(&pc.pk), PENDING);
+    check_membership(app, &pc.pk).await.unwrap();
+    assert_eq!(state(&pc.pk), ACTIVE);
+    assert!(!on_here(app, &reply(&identity, &room, Some(&pc)), ip).unwrap());
+
+    // A key without an approval only says so.
+    let thief = KeyPair::generate().unwrap();
+    assert!(on_here(app, &reply(&thief, &room, None), ip).unwrap());
+    assert!(check_membership(app, &thief.public()).await.is_err());
+    assert_eq!(state(&thief.public()), PENDING);
+
+    // After the removal the old approval does not bring the computer back.
+    app.db.set_agent_state(&pc.pk, REMOVED).unwrap();
+    on_here(app, &reply(&identity, &room, Some(&pc)), ip).unwrap();
+    check_membership(app, &pc.pk).await.unwrap();
+    assert_eq!(state(&pc.pk), REMOVED);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_that_lost_its_documents_gets_them_again() {
+    let room = Room::new().await;
+    let (app, id) = (&room.app, room.room_id);
+    let pc = room.add("PC-01").await;
+    let ip = Ipv4Addr::LOCALHOST.into();
+    publish(app, id, false).await.unwrap();
+    crate::roster::publish(app).unwrap();
+    crate::roster::sync(app).await.unwrap();
+    let known = || {
+        let roster = app.db.roster_sync().unwrap()[pc.pk.as_str()];
+        (app.db.agent(&pc.pk).unwrap().base_serial, roster)
+    };
+    assert_eq!(known(), (1, 1));
+    let mut here = reply(&pc.app.identity, &room, Some(&pc));
+    on_here(app, &here, ip).unwrap();
+    assert_eq!(known(), (1, 1));
+    here.kept = Kept::default();
+    on_here(app, &here, ip).unwrap();
+    assert_eq!(known(), (0, 0));
+    // Sent again; the computer has it, so this is no refusal.
+    policy::send_waiting(app).await.unwrap();
+    assert_eq!(known(), (1, 0));
 }

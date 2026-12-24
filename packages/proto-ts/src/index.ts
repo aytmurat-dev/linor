@@ -42,6 +42,7 @@ export type { HelperMsg } from "./generated/HelperMsg";
 export type { Here } from "./generated/Here";
 export type { InputEvent } from "./generated/InputEvent";
 export type { InputMode } from "./generated/InputMode";
+export type { Kept } from "./generated/Kept";
 export type { Launcher } from "./generated/Launcher";
 export type { Layer } from "./generated/Layer";
 export type { LayerApplyArgs } from "./generated/LayerApplyArgs";

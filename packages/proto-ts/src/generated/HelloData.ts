@@ -2,5 +2,10 @@
 import type { AgentState } from "./AgentState";
 import type { LessonState } from "./LessonState";
 import type { Pk } from "./Pk";
+import type { SignedDoc } from "./SignedDoc";
 
-export type HelloData = { agent_pk: Pk, pc_name: string, agent_ver: string, state: AgentState, room_id: string | null, time_ms: number, lesson: LessonState | null, caps: Array<string>, };
+export type HelloData = { agent_pk: Pk, pc_name: string, agent_ver: string, state: AgentState, room_id: string | null, time_ms: number, lesson: LessonState | null, caps: Array<string>, 
+/**
+ * Proof of the approval, signed by an administrator.
+ */
+membership: SignedDoc | null, };

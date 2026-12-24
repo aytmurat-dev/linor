@@ -211,6 +211,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.6.7 | `enforce`dan keyin 60 soniya ichida UI 3 marta ishga tushmasa | muddat yo'q; faqat AppLocker to'xtatgan (1260-xato) ishga tushirishlar sanaladi; yangi siyosat kelguncha `audit` | o'quvchi kechroq kirishi mumkin; UI'ni o'zi yopib, himoyani o'chira olmasin |
 | 5.6.8, 5.6.10 | hodisalar | agent birinchi o'qishda jurnal oxirini belgilaydi, eskilari yozilmaydi; PowerShell'ning `__PSScriptPolicyTest_` fayllari tashlab ketiladi | takror va keraksiz qatorlar bo'lmasin |
 | E.5 | kirish so'rovlari | faqat o'z darsida; bitta kompyuterdan 10 tagacha; sayt ochilsa qator yo'qoladi | bitta kompyuter boshqalarnikini siqib chiqarmasin |
+| 1.9.2, E.2 | topish javobi imzosiz, undagi `active` holatiga ishoniladi | javob kompyuter kaliti bilan imzolanadi; `active` faqat `hello`dagi imzolangan tasdiq hujjati bilan qabul qilinadi; ro'yxat (ism va PIN xeshlari) faqat shunday isbotlangan kompyuterga boradi | audit V09S-01: tarmoqdagi begona qurilma o'zini tasdiqlangan deb ko'rsatib, o'quvchilar ro'yxatini olishi mumkin edi. 0.9.1 va undan eski agent imzosiz javob beradi, uni yangi ilova ko'rmaydi: o'rnatuvchi bilan yangilanadi |
+| 2.7.7, 7.1.6 | rad etgan kompyuterga hujjat qayta yuborilmaydi | faqat o'zgarmaydigan sabablar (`conflict`, `forbidden`, `serial_jump` va hokazo) shunday; boshqa xatodan keyin 60 soniyada qayta yuboriladi | vaqtinchalik xato (masalan to'lgan disk) kompyuterni eski qoidada qoldirmasin |
+| D.3 | admin imzosi: ruxsatnoma hozir amalda | ruxsatnoma hujjat imzolangan vaqtda ham amalda bo'lishi va shu xonani o'z ichiga olishi kerak; aks holda `clock` yoki `room_denied` | soati noto'g'ri admin imzolagan hujjat qabul qilinib, qayta ishga tushganda rad etilardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -54,6 +54,7 @@ mod policy_tests;
 mod quiz;
 #[cfg(test)]
 mod quiz_tests;
+mod refusals;
 mod reports;
 #[cfg(test)]
 mod reports_tests;

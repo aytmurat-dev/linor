@@ -80,6 +80,12 @@ impl From<RpcError> for AppError {
             } if ["expired", "revoked"].contains(&msg.as_str()) => {
                 Self::new(&format!("permit_{msg}"))
             }
+            // Documents signed by a deputy administrator.
+            RpcError::Remote {
+                code: ErrCode::Forbidden,
+                msg,
+                ..
+            } if msg == "clock" => Self::new("clock"),
             RpcError::Remote { code, msg, extra } => {
                 tracing::info!(code = code.as_str(), "agent: {msg}");
                 Self {

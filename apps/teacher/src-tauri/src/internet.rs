@@ -5,6 +5,7 @@ use crate::agents::admin_ask;
 use crate::app::App;
 use crate::db::{ACTIVE, M_RELAY_URL};
 use crate::error::{AppError, Result};
+use crate::refusals::Refusals;
 use crate::screens::lock;
 use futures_util::StreamExt;
 use linor_core::consts::{DEFAULT_RELAY_URL, RPC_TIMEOUT_MS};
@@ -16,7 +17,6 @@ use linor_net::endpoint::{build_net_endpoint, net_addr, watch_relay, EndpointErr
 use linor_net::iroh::{Endpoint, EndpointAddr};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +64,7 @@ pub struct Internet {
     pub relays: Box<dyn Relays>,
     up: Mutex<Option<Up>>,
     /// Computers that refused a room document, by its hash and their version.
-    refused: Mutex<HashMap<Pk, (String, Option<String>)>>,
+    refused: Refusals,
 }
 
 impl Default for Internet {
@@ -72,7 +72,7 @@ impl Default for Internet {
         Self {
             relays: Box::new(RealRelays),
             up: Mutex::default(),
-            refused: Mutex::default(),
+            refused: Refusals::default(),
         }
     }
 }
@@ -304,6 +304,11 @@ fn has(sync: &crate::db::RoomSync, agent: &crate::db::AgentRow, hash: &str) -> b
         .is_some_and(|sent| sent == hash)
 }
 
+/// The document and the version that answered.
+fn sent_to(hash: &str, agent: &crate::db::AgentRow) -> String {
+    format!("{hash} {}", agent.agent_ver.as_deref().unwrap_or_default())
+}
+
 /// One cycle: every computer on the local network gets the newest document of its room.
 pub async fn sync(app: &App) -> Result<()> {
     let agents = app.db.agents()?;
@@ -315,8 +320,7 @@ pub async fn sync(app: &App) -> Result<()> {
             .iter()
             .filter(|a| a.room_id == room.room_id && a.state == ACTIVE);
         for a in own {
-            let refused = lock(&app.internet.refused).get(&a.agent_pk).cloned();
-            let refused = refused == Some((hash.clone(), a.agent_ver.clone()));
+            let refused = app.internet.refused.holds(&a.agent_pk, sent_to(&hash, a));
             if !refused && !has(&sync, a, &hash) && app.engine.address(&a.agent_pk).is_ok() {
                 waiting.push((a, room.doc.clone(), hash.clone()));
             }
@@ -333,8 +337,7 @@ pub async fn sync(app: &App) -> Result<()> {
                     if !e.is_network() {
                         // An older version does not know the command. It is asked again after
                         // its update or a new document.
-                        let refusal = (hash, agent.agent_ver.clone());
-                        lock(&app.internet.refused).insert(pk.clone(), refusal);
+                        app.internet.refused.add(pk, sent_to(&hash, agent), &e);
                     }
                     Err(e)
                 }

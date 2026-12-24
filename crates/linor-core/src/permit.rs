@@ -22,6 +22,9 @@ pub enum PermitError {
     RoomDenied,
     #[error("expired")]
     Expired,
+    /// The time of the signature is outside of the signer's permit: a wrong clock there.
+    #[error("clock")]
+    Clock,
 }
 
 impl PermitError {
@@ -34,6 +37,7 @@ impl PermitError {
             Self::Revoked => "revoked",
             Self::RoomDenied => "room_denied",
             Self::Expired => "expired",
+            Self::Clock => "clock",
         }
     }
 }
@@ -115,31 +119,78 @@ pub fn verify_permit(
     .run(doc)
 }
 
-fn check_chain(
-    doc: &SignedDoc,
-    role: Role,
-    org_pk: &Pk,
-    now_ms: i64,
-    revoked: &[Uuid],
-    build_time_ms: i64,
-) -> Result<(), PermitError> {
-    if !doc.verify_sig() {
-        return Err(PermitError::BadSignature);
+/// Authority of the signer of a document (D.3).
+pub struct SignerCheck<'a> {
+    pub org_pk: &'a Pk,
+    /// Room of the document; `None` when it is for the whole organization.
+    pub room_id: Option<Uuid>,
+    pub revoked: &'a [Uuid],
+}
+
+impl SignerCheck<'_> {
+    fn chain(
+        &self,
+        doc: &SignedDoc,
+        role: Role,
+        now_ms: i64,
+        build_time_ms: i64,
+    ) -> Result<(), PermitError> {
+        if !doc.verify_sig() {
+            return Err(PermitError::BadSignature);
+        }
+        let permit_doc = doc.chain.first().ok_or(PermitError::WrongSigner)?;
+        let permit = PermitCheck {
+            org_pk: self.org_pk,
+            holder_pk: &doc.signer,
+            room_id: self.room_id,
+            now_ms,
+            revoked: self.revoked,
+            build_time_ms,
+        }
+        .run(permit_doc)?;
+        if permit.roles.contains(&role) {
+            Ok(())
+        } else {
+            Err(PermitError::WrongSigner)
+        }
     }
-    let permit_doc = doc.chain.first().ok_or(PermitError::WrongSigner)?;
-    let permit = PermitCheck {
-        org_pk,
-        holder_pk: &doc.signer,
-        room_id: None,
-        now_ms,
-        revoked,
-        build_time_ms,
+
+    fn admin(&self, doc: &SignedDoc, now_ms: i64, build_time_ms: i64) -> Result<(), PermitError> {
+        if doc.signer != *self.org_pk {
+            return self.chain(doc, Role::Admin, now_ms, build_time_ms);
+        }
+        if doc.verify_sig() {
+            Ok(())
+        } else {
+            Err(PermitError::BadSignature)
+        }
     }
-    .run(permit_doc)?;
-    if permit.roles.contains(&role) {
-        Ok(())
-    } else {
-        Err(PermitError::WrongSigner)
+
+    /// A new document is signed by the organization key or by an admin with a valid permit.
+    /// It must also pass `stored_admin`, or it would be lost at the next start.
+    pub fn new_admin(
+        &self,
+        doc: &SignedDoc,
+        issued_ms: i64,
+        now_ms: i64,
+    ) -> Result<(), PermitError> {
+        self.admin(doc, now_ms, BUILD_TIME_MS)?;
+        self.stored_admin(doc, issued_ms).map_err(|e| match e {
+            PermitError::Expired => PermitError::Clock,
+            e => e,
+        })
+    }
+
+    /// The same check for a document that was accepted earlier, for example one read back from
+    /// disk: the permit must have been valid at `issued_ms`. The clock and a newer build do not
+    /// matter.
+    pub fn stored_admin(&self, doc: &SignedDoc, issued_ms: i64) -> Result<(), PermitError> {
+        self.admin(doc, issued_ms, i64::MIN)
+    }
+
+    /// The document is signed by a teacher whose valid permit is in the chain.
+    pub fn teacher(&self, doc: &SignedDoc, now_ms: i64) -> Result<(), PermitError> {
+        self.chain(doc, Role::Teacher, now_ms, BUILD_TIME_MS)
     }
 }
 
@@ -161,7 +212,12 @@ impl GrantCheck<'_> {
         if doc.kind != DocKind::Grant {
             return Err("bad_kind");
         }
-        check_teacher_signed(doc, self.org_pk, self.now_ms, self.revoked).map_err(|e| e.code())?;
+        let signer = SignerCheck {
+            org_pk: self.org_pk,
+            room_id: Some(self.room_id),
+            revoked: self.revoked,
+        };
+        signer.teacher(doc, self.now_ms).map_err(|e| e.code())?;
         if Some(&doc.signer) != self.owner_pk {
             return Err("not_owner");
         }
@@ -179,46 +235,6 @@ impl GrantCheck<'_> {
         let permit = permit.and_then(Result::ok).ok_or("wrong_signer")?;
         Ok((grant, permit.serial))
     }
-}
-
-/// The document is signed by the organization key or by an admin with a valid permit.
-pub fn check_admin_signed(
-    doc: &SignedDoc,
-    org_pk: &Pk,
-    now_ms: i64,
-    revoked: &[Uuid],
-) -> Result<(), PermitError> {
-    if doc.signer == *org_pk {
-        return if doc.verify_sig() {
-            Ok(())
-        } else {
-            Err(PermitError::BadSignature)
-        };
-    }
-    check_chain(doc, Role::Admin, org_pk, now_ms, revoked, BUILD_TIME_MS)
-}
-
-/// The same check for a document that was accepted earlier and is read back from disk: the
-/// permit must have been valid at `issued_ms`. The clock and a newer build do not matter.
-pub fn check_stored_admin_signed(
-    doc: &SignedDoc,
-    org_pk: &Pk,
-    issued_ms: i64,
-) -> Result<(), PermitError> {
-    if doc.signer == *org_pk {
-        return check_admin_signed(doc, org_pk, issued_ms, &[]);
-    }
-    check_chain(doc, Role::Admin, org_pk, issued_ms, &[], i64::MIN)
-}
-
-/// The document is signed by a teacher whose valid permit is in the chain.
-pub fn check_teacher_signed(
-    doc: &SignedDoc,
-    org_pk: &Pk,
-    now_ms: i64,
-    revoked: &[Uuid],
-) -> Result<(), PermitError> {
-    check_chain(doc, Role::Teacher, org_pk, now_ms, revoked, BUILD_TIME_MS)
 }
 
 #[cfg(test)]
@@ -347,7 +363,7 @@ mod tests {
 
     #[test]
     fn admin_and_teacher_authority() {
-        let mut f = fx();
+        let f = fx();
         let org = f.org.public();
         let payload = MembershipDoc {
             room_id: f.room,
@@ -357,35 +373,62 @@ mod tests {
         };
         let sign = |k: &KeyPair, chain| sign_doc(DocKind::Membership, &payload, k, chain).unwrap();
 
-        let by_org = sign(&f.org, None);
-        assert_eq!(check_admin_signed(&by_org, &org, f.now, &[]), Ok(()));
+        let check = |revoked| SignerCheck {
+            org_pk: &org,
+            room_id: Some(f.room),
+            revoked,
+        };
+        let any = check(&[]);
+        let admin = |doc: &SignedDoc| any.new_admin(doc, f.now, f.now);
 
+        assert_eq!(admin(&sign(&f.org, None)), Ok(()));
         let no_chain = sign(&f.holder, None);
-        assert_eq!(
-            check_admin_signed(&no_chain, &org, f.now, &[]),
-            Err(PermitError::WrongSigner)
-        );
+        assert_eq!(admin(&no_chain), Err(PermitError::WrongSigner));
 
         let teacher = sign(&f.holder, Some(f.doc()));
-        assert_eq!(check_teacher_signed(&teacher, &org, f.now, &[]), Ok(()));
+        assert_eq!(any.teacher(&teacher, f.now), Ok(()));
+        assert_eq!(admin(&teacher), Err(PermitError::WrongSigner));
+        // The end of the permit does not make a teacher an administrator.
         assert_eq!(
-            check_admin_signed(&teacher, &org, f.now, &[]),
+            any.stored_admin(&teacher, f.now),
             Err(PermitError::WrongSigner)
         );
 
-        f.permit.roles = vec![Role::Admin];
-        let admin = sign(&f.holder, Some(f.doc()));
-        assert_eq!(check_admin_signed(&admin, &org, f.now, &[]), Ok(()));
+        let permit = PermitDoc {
+            roles: vec![Role::Admin],
+            rooms: vec![f.room.to_string()],
+            ..f.permit.clone()
+        };
+        let permit_doc = sign_doc(DocKind::Permit, &permit, &f.org, None).unwrap();
+        let deputy = sign(&f.holder, Some(permit_doc.clone()));
+        assert_eq!(admin(&deputy), Ok(()));
+        let revoked = [permit.serial];
         assert_eq!(
-            check_admin_signed(&admin, &org, f.now, &[f.permit.serial]),
+            check(&revoked).new_admin(&deputy, f.now, f.now),
             Err(PermitError::Revoked)
+        );
+        // Accepted earlier: the permit has ended since then.
+        let late = permit.not_after_ms + 2 * PERMIT_SKEW_MS;
+        assert_eq!(any.stored_admin(&deputy, f.now), Ok(()));
+        assert_eq!(
+            any.new_admin(&deputy, f.now, late),
+            Err(PermitError::Expired)
+        );
+        // The clock of the signer was wrong: the document would not be read back.
+        assert_eq!(any.new_admin(&deputy, late, f.now), Err(PermitError::Clock));
+
+        // Rooms outside the permit, and the whole organization.
+        let elsewhere = SignerCheck {
+            room_id: Some(Uuid::new_v4()),
+            ..check(&[])
+        };
+        assert_eq!(
+            elsewhere.new_admin(&deputy, f.now, f.now),
+            Err(PermitError::RoomDenied)
         );
 
         // A permit that belongs to somebody else proves nothing.
-        let thief = sign(&KeyPair::generate().unwrap(), Some(f.doc()));
-        assert_eq!(
-            check_admin_signed(&thief, &org, f.now, &[]),
-            Err(PermitError::HolderMismatch)
-        );
+        let thief = sign(&KeyPair::generate().unwrap(), Some(permit_doc));
+        assert_eq!(admin(&thief), Err(PermitError::HolderMismatch));
     }
 }

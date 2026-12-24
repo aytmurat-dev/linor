@@ -128,6 +128,9 @@ pub async fn delete_room(app: &App, room_id: Uuid) -> Result<()> {
 /// Connects again with the new permit: now, or when the running lesson ends.
 pub async fn reopen(app: &App) {
     app.revocations.ask_again();
+    // Signed with, or shown to them by, the new permit the documents may be accepted.
+    app.policy_refused.clear();
+    app.roster_refused.clear();
     let _gate = app.engine.lesson_gate.lock().await;
     let mut state = app.engine.state();
     if state.lesson.is_some() {

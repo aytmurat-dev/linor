@@ -1,7 +1,15 @@
 target/
 node_modules/
 dist/
-*.lnrkey
+audit/
+*.lnr*
 release_sk*
+*.key
+*.pem
+*.pfx
+*.p12
+*.sqlite
+*.sqlite-*
 .env
+.env.*
 **/src-tauri/gen/

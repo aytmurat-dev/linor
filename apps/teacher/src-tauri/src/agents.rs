@@ -134,7 +134,7 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     admin_call(app, pk, "membership.put", &args).await?;
     app.db.approve_agent(pk, &name, &args.doc)?;
     // A computer that refused the policy as `not_paired` gets it now.
-    app.engine.state().refused.remove(pk);
+    app.policy_refused.forget(pk);
     app.db
         .audit("agent_approve", Some(pk.as_str()), Some(&name))?;
     app.db.mark_changed()

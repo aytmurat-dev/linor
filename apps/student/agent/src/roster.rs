@@ -7,12 +7,13 @@ use crate::state::{load_or_mark_bad, state_file};
 use anyhow::{bail, Result};
 use linor_core::consts::{ROSTER_FILE, ROSTER_MAX};
 use linor_core::doc::{check_serial, DocKind, RoomDoc, RosterDoc, SerialError, SignedDoc};
-use linor_core::permit::{check_admin_signed, check_stored_admin_signed};
+use linor_core::permit::SignerCheck;
 use linor_core::proto::{DocArgs, ErrCode, SerialData};
 use linor_core::state::{atomic_write, read_json_opt};
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 /// The accepted roster; the lock is held while it changes.
 #[derive(Default)]
@@ -40,6 +41,15 @@ fn check_size(roster: &RosterDoc) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The roster is for the whole organization, not for one room.
+fn signer<'a>(room: &'a RoomDoc, revoked: &'a [Uuid]) -> SignerCheck<'a> {
+    SignerCheck {
+        org_pk: &room.org_pk,
+        room_id: None,
+        revoked,
+    }
+}
+
 /// Reads the stored roster and checks it again. A damaged file is set aside.
 pub fn load_roster(data_dir: &Path, room: &RoomDoc) -> Option<RosterDoc> {
     load_or_mark_bad(&state_file(data_dir, ROSTER_FILE), |path| {
@@ -50,7 +60,7 @@ pub fn load_roster(data_dir: &Path, room: &RoomDoc) -> Option<RosterDoc> {
             bail!("not a roster");
         }
         let roster: RosterDoc = doc.payload()?;
-        check_stored_admin_signed(&doc, &room.org_pk, roster.issued_ms)?;
+        signer(room, &[]).stored_admin(&doc, roster.issued_ms)?;
         if check_size(&roster).is_err() {
             bail!("too many students");
         }
@@ -67,10 +77,10 @@ pub async fn put(app: &Arc<App>, args: Value) -> Reply {
     if !doc.verify_sig() {
         return Err(bad("bad_signature"));
     }
-    let now_ms = app.clock.now_ms();
-    check_admin_signed(&doc, &room.org_pk, now_ms, &app.revoked().revoked)
-        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     let roster: RosterDoc = doc.payload().map_err(|e| bad(e.to_string()))?;
+    signer(&room, &app.revoked().revoked)
+        .new_admin(&doc, roster.issued_ms, app.clock.now_ms())
+        .map_err(|e| CmdError::new(ErrCode::Forbidden, e.code()))?;
     check_size(&roster)?;
     let by_org = doc.signer == room.org_pk;
     let serial = roster.serial;
