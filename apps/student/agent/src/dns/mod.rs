@@ -12,8 +12,8 @@ use linor_core::policy::{Decision, Engine};
 use server::Listeners;
 use stats::Stats;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use upstream::{Resolver, Upstream};
 
@@ -26,6 +26,8 @@ pub struct Dns {
     pub stats: Stats,
     /// Addresses the server listens on; empty while it does not run.
     pub listening: watch::Sender<Vec<SocketAddr>>,
+    /// There is a policy, but the server is not open since then.
+    pub closed: Mutex<Option<Instant>>,
 }
 
 impl Default for Dns {
@@ -34,6 +36,7 @@ impl Default for Dns {
             upstream: Arc::new(Upstream::default()),
             stats: Stats::default(),
             listening: watch::Sender::new(Vec::new()),
+            closed: Mutex::default(),
         }
     }
 }

@@ -31,6 +31,9 @@ pub struct SavedAdapter {
     pub static_v4: Vec<Ipv4Addr>,
     #[serde(default)]
     pub static_v6: Vec<Ipv6Addr>,
+    /// Automatic servers of IPv6. Windows does not keep them while the proxy is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_v6: Vec<Ipv6Addr>,
     pub was_dhcp: bool,
 }
 
@@ -42,18 +45,31 @@ pub struct SavedDns {
 }
 
 impl SavedDns {
-    /// Remembers the original setting once. Returns true when something was added.
+    /// Remembers the setting that the proxy replaces. An adapter that does not use the proxy
+    /// was changed by an administrator since, so the new setting counts. Returns true when
+    /// something is different.
     pub fn remember(&mut self, adapter: &Adapter, now_ms: i64) -> bool {
-        if self.adapters.contains_key(&adapter.guid) {
+        let known = self.adapters.get(&adapter.guid);
+        if known.is_some() && uses_proxy(adapter) {
             return false;
         }
         let static_v4 = without_loopback(&adapter.static_v4, Ipv4Addr::is_loopback);
         let static_v6 = without_loopback(&adapter.static_v6, Ipv6Addr::is_loopback);
+        let auto_v6 = if static_v6.is_empty() {
+            let real = |ip: &&Ipv6Addr| usable(&IpAddr::V6(**ip));
+            adapter.dns_v6.iter().filter(real).copied().collect()
+        } else {
+            Vec::new()
+        };
         let saved = SavedAdapter {
+            auto_v6,
             was_dhcp: static_v4.is_empty() && static_v6.is_empty(),
             static_v4,
             static_v6,
         };
+        if known == Some(&saved) {
+            return false;
+        }
         self.adapters.insert(adapter.guid.clone(), saved);
         self.saved_ms = now_ms;
         true
@@ -94,16 +110,34 @@ pub fn upstream_servers(
     if !configured.is_empty() {
         return configured;
     }
-    let active = || adapters.iter().filter(|a| a.up);
-    let dhcp = active().flat_map(|a| a.dhcp_dns.iter().copied());
-    let set_by_hand = active()
+    // An adapter without a way out (a virtual one) comes last.
+    let mut active: Vec<_> = adapters.iter().filter(|a| a.up).collect();
+    active.sort_by_key(|a| a.gateway_v4.is_empty());
+    // As in Windows: servers set by hand replace the ones from DHCP.
+    let own = active.iter().flat_map(|a| {
+        let s = saved.adapters.get(&a.guid);
+        let by_hand: Vec<IpAddr> = s
+            .into_iter()
+            .flat_map(|s| {
+                let v4 = s.static_v4.iter().copied().map(IpAddr::from);
+                v4.chain(s.static_v6.iter().copied().map(IpAddr::from))
+            })
+            .filter(usable)
+            .collect();
+        if by_hand.is_empty() {
+            a.dhcp_dns.clone()
+        } else {
+            by_hand
+        }
+    });
+    let auto_v6 = active
+        .iter()
         .filter_map(|a| saved.adapters.get(&a.guid))
-        .flat_map(|s| {
-            let v4 = s.static_v4.iter().copied().map(IpAddr::from);
-            v4.chain(s.static_v6.iter().copied().map(IpAddr::from))
-        });
-    let gateways = active().flat_map(|a| a.gateway_v4.iter().copied().map(IpAddr::from));
-    let found = select(dhcp.chain(set_by_hand).chain(gateways));
+        .flat_map(|s| s.auto_v6.iter().copied().map(IpAddr::from));
+    let gateways = active
+        .iter()
+        .flat_map(|a| a.gateway_v4.iter().copied().map(IpAddr::from));
+    let found = select(own.chain(auto_v6).chain(gateways));
     if !found.is_empty() {
         return found;
     }
@@ -146,6 +180,7 @@ mod tests {
         let entry = SavedAdapter {
             static_v4: ips(v4),
             static_v6: ips(v6),
+            auto_v6: Vec::new(),
             was_dhcp: false,
         };
         SavedDns {
@@ -210,6 +245,15 @@ mod tests {
             &["8.8.4.4", "2001:db8::1", "10.0.0.1"],
         );
         check(&[], &[usb], &by_hand, &["192.168.42.129"]);
+        // Servers set by hand win over DHCP; an adapter without a gateway is asked last.
+        let by_hand = saved("{a}", &["10.0.0.5"], &[]);
+        let island = adapter("{v}", &["172.16.0.1"], &[]);
+        check(
+            &[],
+            &[island, lan.clone()],
+            &by_hand,
+            &["10.0.0.5", "172.16.0.1", "10.0.0.1"],
+        );
         // Nothing usable.
         check(&[], &[down], &none, &["1.1.1.1", "8.8.8.8"]);
         check(&[], &[], &none, &["1.1.1.1", "8.8.8.8"]);
@@ -255,14 +299,22 @@ mod tests {
     }
 
     #[test]
-    fn the_original_setting_is_saved_once() {
+    fn the_setting_of_the_administrator_is_saved() {
         let mut file = SavedDns::default();
         let mut a = adapter("{a}", &["10.0.0.2"], &[]);
         assert!(file.remember(&a, 5));
         assert!(file.adapters["{a}"].was_dhcp);
-        a.static_v4 = ips(&["8.8.8.8"]);
+        assert!(!file.remember(&a, 6));
+        a.static_v4 = ips(&["127.0.0.1"]);
         assert!(!file.remember(&a, 6));
         assert_eq!((file.adapters["{a}"].was_dhcp, file.saved_ms), (true, 5));
+        // Changed by hand while the proxy was set.
+        a.static_v4 = ips(&["8.8.8.8"]);
+        a.dns_v6 = ips(&["fec0:0:0:ffff::1", "2001:db8::5"]);
+        assert!(file.remember(&a, 6));
+        let now = &file.adapters["{a}"];
+        assert_eq!((now.was_dhcp, now.static_v4.len()), (false, 1));
+        assert_eq!(now.auto_v6, ips::<Ipv6Addr>(&["2001:db8::5"]));
 
         let mut b = adapter("{b}", &[], &[]);
         b.static_v4 = ips(&["127.0.0.1", "8.8.8.8"]);

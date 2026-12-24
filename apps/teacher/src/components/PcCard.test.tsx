@@ -39,6 +39,8 @@ test("marks of the freezing", () => {
   const { rerender } = render(show({}));
   const card = screen.getByRole("button");
   expect(card).not.toHaveTextContent(/Muzlatilgan|xotira|Diskda/);
+  rerender(show({ locked: true, problems: ["lock"] }));
+  expect(card).toHaveTextContent("Qulf ekrani ko'rinmayapti");
   rerender(show({ frozen: true, overlay: "warning", disk_low: true }));
   expect(card).toHaveTextContent("Muzlatilgan");
   expect(card).toHaveTextContent("Vaqtinchalik xotira to'lib bormoqda");

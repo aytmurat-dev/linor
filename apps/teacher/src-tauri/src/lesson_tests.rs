@@ -91,6 +91,9 @@ impl Platform for FakePlatform {
         }
         Ok(())
     }
+    fn restore_dns(&self, _data_dir: &Path) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn prepare_shared_dir(&self) -> anyhow::Result<()> {
         Ok(())
     }
@@ -203,7 +206,7 @@ impl Pc {
             dir: dir.to_owned(),
             pk: app.agent_pk(),
             addr: agent.lan_addr().unwrap(),
-            task: tokio::spawn(agent.wait()),
+            task: tokio::spawn(async { agent.wait().await.unwrap() }),
             app,
             platform,
         }

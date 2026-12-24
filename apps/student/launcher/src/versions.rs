@@ -2,7 +2,8 @@
 
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{
-    BAD_VERSIONS_MAX, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, PREVIOUS_FILE, STATE_DIR,
+    BAD_VERSIONS_MAX, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, PREVIOUS_FILE,
+    PROVED_FILE, STATE_DIR,
 };
 use linor_core::state::{atomic_write, read_json_opt, set_json_field};
 use serde_json::{json, Value};
@@ -22,6 +23,17 @@ pub fn read(data: &Path, name: &str) -> Result<String> {
         bail!("{} holds an invalid version", file.display());
     }
     Ok(version.to_owned())
+}
+
+/// The current version has worked for a while.
+pub fn is_proved(data: &Path) -> bool {
+    let current = read(data, CURRENT_FILE).ok();
+    current.is_some() && current == read(data, PROVED_FILE).ok()
+}
+
+pub fn prove(data: &Path) -> Result<()> {
+    let current = read(data, CURRENT_FILE)?;
+    atomic_write(&data.join(PROVED_FILE), current.as_bytes()).context(PROVED_FILE)
 }
 
 /// Goes back to the previous version, if there is another one, and remembers the bad one.
@@ -72,6 +84,9 @@ mod tests {
         std::fs::write(&counters, r#"{"fail_mode":"open"}"#).unwrap();
 
         write(CURRENT_FILE, "0.3.2");
+        assert!(!is_proved(&data));
+        prove(&data).unwrap();
+        assert!(is_proved(&data));
         assert_eq!(roll_back(&data).unwrap(), None);
         write(PREVIOUS_FILE, "0.3.2");
         assert_eq!(roll_back(&data).unwrap(), None);
@@ -82,6 +97,7 @@ mod tests {
         let versions = ("0.3.2".to_owned(), "0.3.1".to_owned());
         assert_eq!(roll_back(&data).unwrap(), Some(versions));
         assert_eq!(read(&data, CURRENT_FILE).unwrap(), "0.3.1");
+        assert!(!is_proved(&data));
         assert!(!data.join(PREVIOUS_FILE).exists());
         assert_eq!(roll_back(&data).unwrap(), None);
 

@@ -75,6 +75,30 @@ public static class Desk {
         CloseDesktop(desk);
         return text.ToString();
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateDesktopW(string name, IntPtr a, IntPtr b, uint flags, uint access, IntPtr security);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool SwitchDesktop(IntPtr desk);
+    // A desktop with the old fixed name, as a student could prepare it; stays open.
+    public static bool Prepare(string name) {
+        return CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) != IntPtr.Zero;
+    }
+    // Goes back to the desktop of the user again and again, as a program of a student could.
+    // Returns the share of the time with that desktop on the screen, percent.
+    public static int Fight(int ms) {
+        IntPtr user = OpenDesktopW("Default", 0, false, 0x100);
+        int all = 0, open = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < ms) {
+            if (Input() == "Default") open++;
+            all++;
+            SwitchDesktop(user);
+            System.Threading.Thread.Sleep(5);
+        }
+        CloseDesktop(user);
+        return 100 * open / Math.Max(all, 1);
+    }
 }
 '@
 
@@ -183,10 +207,21 @@ $lesson = "{`"lesson_id`":`"$([Guid]::NewGuid())`",`"owner_name`":`"Smoke`"}"
 Check 'lesson starts' { $r = Call 'lesson.claim' $lesson; $r -match 'lesson.claim:' -and $r -notmatch 'error' }
 
 Check 'input desktop is Default before the lock' { [Desk]::Input() -eq 'Default' }
+Check 'a desktop with the name of the lock is prepared' { [Desk]::Prepare('LinorLock') }
 foreach ($round in 1..3) {
     $r = Call 'lock.set' '{"on":true,"text":"Smoke"}'
     $t = Wait-For { [Desk]::Input() -ne 'Default' } 10
     Check "lock $round changes the desktop ($t s after the reply; now $([Desk]::Input()))" { $null -ne $t -and $t -le 1 }
+    Check "lock $round does not use the prepared desktop" { [Desk]::Input() -ne 'LinorLock' }
+    if ($round -eq 3) {
+        Start-Sleep 4
+        $r = Call 'status.get' '{}'
+        Check 'the lock screen is reported as shown' { $r -notmatch '"lock"' }
+        $share = [Desk]::Fight(5000)
+        Write-Host "      the desktop of the user was open $share % of the time"
+        $r = Call 'status.get' '{}'
+        Check 'a program that leaves the lock screen is reported' { $r -match '"lock"' }
+    }
     $r = Call 'lock.set' '{"on":false}'
     $t = Wait-For { [Desk]::Input() -eq 'Default' } 10
     Check "unlock $round ($t s after the reply)" { $null -ne $t -and $t -le 1 }

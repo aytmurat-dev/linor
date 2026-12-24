@@ -229,6 +229,9 @@ pub struct StatusData {
     #[serde(default)]
     #[ts(type = "number")]
     pub revocations_serial: u64,
+    /// Codes of what does not work there (`problem.<code>` in the locales).
+    #[serde(default)]
+    pub problems: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1000,6 +1003,13 @@ pub enum HelperMsg {
         /// Shown in small letters at the bottom of the lock screen (1.5.8).
         #[serde(default)]
         pc_name: String,
+    },
+    /// What the student really sees; the helper sends every change.
+    #[serde(rename = "lock.state")]
+    LockState {
+        shown: bool,
+        #[serde(default)]
+        error: String,
     },
     #[serde(rename = "active_window")]
     ActiveWindow {

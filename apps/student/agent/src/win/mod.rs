@@ -61,6 +61,10 @@ impl Platform for WindowsPlatform {
         Ok(netcfg::set_dns(index, &netcfg::PROXY)?)
     }
 
+    fn restore_dns(&self, data_dir: &Path) -> Result<()> {
+        Ok(netcfg::guard_dns_restore(data_dir)?)
+    }
+
     fn flush_dns(&self) -> Result<()> {
         run_hidden(
             &system_exe("ipconfig.exe"),

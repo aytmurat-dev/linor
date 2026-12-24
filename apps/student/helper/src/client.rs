@@ -12,7 +12,9 @@ use linor_net::frame::{read_json, write_bin, write_json};
 use linor_net::tiles::{write_tile_frame, TileFrame};
 use linor_win::clipboard;
 use linor_win::input::Control;
-use linor_win::lock::{enable_dpi_awareness, wait_unlocked, LockScreen, LockText};
+use linor_win::lock::{
+    enable_dpi_awareness, lock_state, open_abandoned, wait_unlocked, LockScreen, LockText,
+};
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
@@ -28,6 +30,7 @@ use tokio::time::{sleep, Instant, MissedTickBehavior};
 
 const RETRY: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(30);
+const LOCK_STATE_EVERY: Duration = Duration::from_millis(250);
 const MAX_USER_TEXT: usize = 260;
 /// Messages that wait for the pipe. A slow pipe stops the camera, so a view skips pictures.
 const QUEUE: usize = 4;
@@ -42,6 +45,8 @@ pub enum Out {
 pub fn run(pipe: &str) -> Result<()> {
     restrict_dll_search()?;
     enable_dpi_awareness();
+    // Winlogon may refuse; an agent that wants a lock sends it again.
+    let _ = open_abandoned();
     let (mute, wanted) = jobs::channel();
     let sound = std::thread::Builder::new()
         .name("sound".into())
@@ -194,6 +199,7 @@ async fn serve(
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
     tokio::select! {
         result = obey(reader, screen, &locked, &jobs, mute, &input, &guard) => result,
+        result = watch_lock(out.clone()) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -293,6 +299,23 @@ async fn obey(
             _ => continue,
         };
         jobs.send(job).ok().context("the camera has ended")?;
+    }
+}
+
+/// Reports whether the lock screen is really there.
+async fn watch_lock(out: mpsc::Sender<Out>) -> Result<()> {
+    let mut last = None;
+    loop {
+        let state = lock_state();
+        if last.as_ref() != Some(&state) {
+            let msg = HelperMsg::LockState {
+                shown: state.shown,
+                error: state.error.clone(),
+            };
+            out.send(Out::Json(msg)).await?;
+            last = Some(state);
+        }
+        sleep(LOCK_STATE_EVERY).await;
     }
 }
 

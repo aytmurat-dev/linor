@@ -82,19 +82,19 @@ async fn serve(app: Arc<App>) -> Result<()> {
     let children = Arc::new(Children::new(dir, &pipes.helper_name, &pipes.ui_name));
     let expected = children.clone();
     let check: Check = Arc::new(move |role, pid| expected.is_expected(role, pid));
-    let mut tasks = vec![
-        tokio::spawn(pipes.serve(app.clone(), check)),
-        tokio::spawn(ensure_loop(app.clone(), dir.into())),
-    ];
+    let pipes = tokio::spawn(pipes.serve(app.clone(), check));
+    let mut tasks = vec![tokio::spawn(ensure_loop(app.clone(), dir.into()))];
     if !is_servicing_session(&app).await {
         tasks.push(tokio::spawn(supervise(app.clone(), children.clone())));
     }
-    Agent::run(app).await;
+    let result = Agent::run(app.clone()).await;
     for task in tasks {
         task.abort();
     }
+    app.open_screen().await;
+    pipes.abort();
     children.stop_all();
-    Ok(())
+    result
 }
 
 /// The launcher signals this event when the service has to stop.

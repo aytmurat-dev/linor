@@ -22,10 +22,14 @@ Eng katta hujum yuzasi. `linor-helper.exe` SYSTEM huquqi bilan o'quvchining sess
 ekran tasviri boshqacha ishonchli bo'lmaydi.
 
 - **Nima bo'lishi mumkin:** o'quvchi dasturi helper'dagi xato orqali SYSTEM huquqini olishga urinadi.
-- **Himoya:** helper `Default` desktopida oyna, dialog yoki tray belgisi ochmaydi; yagona oynasi alohida `LinorLock`
-  desktopida va matn kiritish maydoni yo'q. U fayl ochmaydi, dastur ishga tushirmaydi, tarmoqqa chiqmaydi. Buyruqni
+- **Himoya:** helper `Default` desktopida oyna, dialog yoki tray belgisi ochmaydi; yagona oynasi alohida, har safar
+  tasodifiy nomli `LinorLock-…` desktopida va matn kiritish maydoni yo'q. U fayl ochmaydi, dastur ishga tushirmaydi, tarmoqqa chiqmaydi. Buyruqni
   faqat agentning pipe'idan oladi: nomi har safar tasodifiy, ikkala tomon bir-birining jarayon raqami va fayl yo'lini
   tekshiradi, tarmoqdan ulanish rad etiladi.
+- **Qulfni chetlab o'tish:** qulf paytida o'quvchining dasturlari ishlab turadi va ekranni `Default` desktopiga qaytarishga
+  urinishi mumkin. Helper har 20 ms da qulfni tiklaydi, klaviatura va sichqonchani bloklaydi. Bunday dastur bo'lsa yoki
+  qulf ko'rinmasa, o'qituvchi kartochkada "Qulf ekrani ko'rinmayapti" yozuvini ko'radi. Ekran qancha vaqt miltillashi
+  haqiqiy kompyuterda hali o'lchanmagan (`scripts/windows-smoke.ps1`dagi `Fight`).
 - **Ochiq qoladi:** Windows'ning o'zidagi yoki helper'dagi hali noma'lum xato. Helper kodi o'zgarganda shu bo'lim
   qayta o'qiladi.
 

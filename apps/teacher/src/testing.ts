@@ -35,6 +35,7 @@ export const pc = (over: Partial<PcInfo> = {}): PcInfo => ({
   frozen: false,
   overlay: "normal",
   disk_low: false,
+  problems: [],
   picture_old: false,
   student: null,
   hand_ms: null,

@@ -74,6 +74,16 @@ Hech qaysi sayt ochilmasa:
    ataylab to'xtatadi: holat buyrug'ini bajaring, keyin o'rnatuvchini qayta ishga tushiring.
 3. Hamma kompyuterda bo'lsa, "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni tekshiring. Bo'sh qoldirib, qayta nashr qiling.
 
+## Kartochkada qizil yozuv chiqdi
+
+- **"Qulf ekrani ko'rinmayapti"**: o'quvchi qulfni chetlab o'tayotgan bo'lishi mumkin. Kompyuter oldiga boring va
+  o'quvchi o'zi olib kelgan dasturni yoping. Takrorlansa, kompyuterni qayta yoqing.
+- **"Linor yordamchi dasturi ishlamayapti"**: antivirus `linor-helper.exe` faylini to'xtatmaganini tekshiring, keyin
+  o'rnatuvchini qayta ishga tushiring.
+- **"53-portni boshqa dastur band qilgan"**: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
+  nomidan bajaring. Ko'ringan dasturni (boshqa DNS dasturi, "Mobil tarmoq nuqtasi") o'chiring.
+- **"Jurnal yozilmayapti"**: diskda bo'sh joy borligini tekshiring.
+
 ## Muzlatilgan kompyuterda fayl yo'qoldi
 
 1. Muzlatilgan kompyuterda faqat `C:\LinorData` saqlanadi. Ish stoli, "Hujjatlar" va "Yuklamalar"dagi fayllar qayta

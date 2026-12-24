@@ -144,6 +144,18 @@ impl Local {
         }
     }
 
+    /// Ends when a task has panicked. Without its loops the agent would look alive, but a
+    /// lesson would never expire.
+    async fn broken(&mut self) -> anyhow::Error {
+        loop {
+            match self.tasks.join_next().await {
+                Some(Ok(())) => {}
+                Some(Err(e)) => return anyhow::anyhow!("a task has ended: {e}"),
+                None => std::future::pending().await,
+            }
+        }
+    }
+
     async fn stop(mut self) {
         self.tasks.abort_all();
         if tokio::time::timeout(STOP_LIMIT, &mut self.focus_keys)
@@ -192,25 +204,33 @@ impl Agent {
             .and_then(|e| e.bound_sockets().first().copied())
     }
 
-    /// Runs until `shutdown` becomes true, then stops everything within five seconds.
-    pub async fn wait(self) {
-        stop_requested(&self.app).await;
+    /// Runs until `shutdown` becomes true, then stops everything within five seconds. Fails
+    /// when a task has died: the launcher then starts the agent again.
+    pub async fn wait(mut self) -> Result<()> {
+        let result = tokio::select! {
+            () = stop_requested(&self.app) => Ok(()),
+            e = self.local.broken() => Err(e),
+        };
         tokio::join!(self.network.stop(), self.local.stop());
+        result
     }
 
     /// Runs the agent until `shutdown`. A taken port only delays the network part.
-    pub async fn run(app: Arc<App>) {
+    pub async fn run(app: Arc<App>) -> Result<()> {
         let local = Local::start(&app);
         let network = tokio::select! {
             network = Network::start_patiently(&app) => network,
-            () = stop_requested(&app) => return local.stop().await,
+            () = stop_requested(&app) => {
+                local.stop().await;
+                return Ok(());
+            }
         };
         let agent = Self {
             app,
             network,
             local,
         };
-        agent.wait().await;
+        agent.wait().await
     }
 }
 

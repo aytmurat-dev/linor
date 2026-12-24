@@ -28,12 +28,16 @@ impl CrashLoop {
     const FAILURES: usize = 10;
     const REPORT_EVERY: Duration = Duration::from_secs(3600);
 
+    pub fn is_loop(failures: usize) -> bool {
+        failures >= Self::FAILURES
+    }
+
     /// `failures` counts short runs in a row.
     pub fn report(&mut self, failures: usize, now: Instant) -> bool {
         let quiet = self
             .0
             .is_some_and(|last| now.duration_since(last) < Self::REPORT_EVERY);
-        if failures < Self::FAILURES || quiet {
+        if !Self::is_loop(failures) || quiet {
             return false;
         }
         self.0 = Some(now);
@@ -43,25 +47,38 @@ impl CrashLoop {
 
 /// Decides when a new version has to give way to the previous one (3.2.6).
 #[derive(Default)]
-pub struct Rollback(u32);
+pub struct Rollback {
+    failures: u32,
+    /// The program cannot be started since then.
+    no_start: Option<Instant>,
+}
 
 impl Rollback {
     const FAILURES: u32 = 3;
+    /// A scan of an antivirus holds the file for less.
+    const NO_START: Duration = Duration::from_secs(5 * 60);
 
     /// One run of the agent has ended. `code`: how it ended; `None` when it did not start.
-    /// Returns true after three early failures in a row.
-    pub fn due(&mut self, ran: Duration, code: Option<i32>) -> bool {
+    /// `proved`: this version has worked before, so a crash is not its fault.
+    /// Returns true after three early failures in a row, or when the program cannot be
+    /// started for five minutes.
+    pub fn due(&mut self, ran: Duration, code: Option<i32>, proved: bool, now: Instant) -> bool {
         let early = ran < Duration::from_millis(EARLY_FAILURE_MS);
-        if !early || matches!(code, Some(0 | EXIT_RESTART)) {
-            self.0 = 0;
-        } else if code.is_some() {
-            self.0 += 1;
+        let due = if code.is_none() {
+            now.duration_since(*self.no_start.get_or_insert(now)) >= Self::NO_START
+        } else {
+            self.no_start = None;
+            if !early || proved || matches!(code, Some(0 | EXIT_RESTART)) {
+                self.failures = 0;
+            } else {
+                self.failures += 1;
+            }
+            self.failures >= Self::FAILURES
+        };
+        if due {
+            *self = Self::default();
         }
-        if self.0 < Self::FAILURES {
-            return false;
-        }
-        self.0 = 0;
-        true
+        due
     }
 }
 
@@ -104,10 +121,11 @@ mod tests {
 
     #[test]
     fn rollback_after_three_early_failures() {
+        let t0 = Instant::now();
         let run = |runs: &[(u64, Option<i32>)]| {
             let mut rollback = Rollback::default();
             runs.iter()
-                .map(|(s, code)| rollback.due(Duration::from_secs(*s), *code))
+                .map(|(s, code)| rollback.due(Duration::from_secs(*s), *code, false, t0))
                 .collect::<Vec<_>>()
         };
         let crash = (2, Some(1));
@@ -120,9 +138,18 @@ mod tests {
                 "{other:?}"
             );
         }
-        // A program that cannot be started is not a crash of its version.
+        // An antivirus may hold the file for a moment.
         assert_eq!(run(&[(0, None); 5]), [false; 5]);
         assert_eq!(run(&[crash, crash, (0, None), crash]).pop(), Some(true));
+
+        let mut rollback = Rollback::default();
+        let mut due = |s: u64, code, proved| {
+            rollback.due(Duration::ZERO, code, proved, t0 + Duration::from_secs(s))
+        };
+        assert!(!due(0, None, true) && !due(299, None, true) && due(300, None, true));
+        assert!(!due(301, None, true) && !due(310, Some(1), true) && !due(700, None, true));
+        // The version worked for months: the reason is not in it.
+        assert!((0..5).all(|_| !due(701, Some(1), true)));
     }
 
     #[test]

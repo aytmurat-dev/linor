@@ -195,6 +195,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         student: inner.login.student(),
         active: app.active_app(),
         revocations_serial: app.revoked().serial,
+        problems: app.problems(),
     })
 }
 

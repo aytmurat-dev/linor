@@ -35,6 +35,7 @@ pub async fn serve_helper(
                     tracing::info!(session_id, "helper is ready");
                     app.helper_ready();
                 }
+                HelperMsg::LockState { shown, error } => app.lock_state(shown, &error),
                 HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
                 HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
                 HelperMsg::Re { rid, ok, msg, w, h } => {

@@ -7,7 +7,6 @@ use linor_agent::dns::handler::{Handler, Rules};
 use linor_agent::dns::server::Listeners;
 use linor_agent::dns::stats::Stats;
 use linor_agent::dns::upstream::{read_frame, write_frame, Resolver, Upstream};
-use linor_core::consts::DNS_SOURCE_PORTS;
 use linor_core::policy::{Action, BasePolicy, Decision, Engine};
 use serde_json::{json, Value};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -247,7 +246,7 @@ async fn a_blocked_search_engine_stays_blocked() {
 }
 
 #[tokio::test]
-async fn unusual_queries_pass_and_garbage_gets_no_answer() {
+async fn unusual_queries_are_refused_and_garbage_gets_no_answer() {
     let fx = Fx::new(json!({"block": ["example.com"]}));
     let mut chaos = question("example.com.", RecordType::A);
     chaos.queries[0].query_class = DNSClass::CH;
@@ -255,9 +254,10 @@ async fn unusual_queries_pass_and_garbage_gets_no_answer() {
     two.add_query(chaos.queries[0].clone());
     for message in [chaos, two] {
         let reply = fx.handler.handle(&message.to_vec().unwrap(), false).await;
-        assert!(reply.is_some());
+        let reply = Message::from_vec(&reply.unwrap()).unwrap();
+        assert_eq!(reply.metadata.response_code, ResponseCode::NotImp);
     }
-    assert_eq!(fx.asked(), 3);
+    assert_eq!(fx.asked(), 0);
     let response = real_answer(&packet("example.com.", RecordType::A));
     for garbage in [&b""[..], &[0; 5], &[0xFF; 40], &response] {
         assert!(fx.handler.handle(garbage, false).await.is_none());
@@ -338,23 +338,24 @@ async fn real_server() -> SocketAddr {
         }
     };
     let addr = tcp.local_addr().unwrap();
-    let in_range = |port: u16| (DNS_SOURCE_PORTS.0..=DNS_SOURCE_PORTS.1).contains(&port);
     tokio::spawn(async move {
         let mut buf = [0; 4096];
         loop {
             let (len, from) = udp.recv_from(&mut buf).await.unwrap();
-            assert!(in_range(from.port()), "{from}");
             let mut answer = real_answer(&buf[..len]);
             answer[0] ^= 0xFF;
             udp.send_to(&answer, from).await.unwrap();
             answer[0] ^= 0xFF;
+            // The right id, but another question.
+            let mut other = Message::from_vec(&answer).unwrap();
+            other.queries = question("evil.example.", RecordType::A).queries;
+            udp.send_to(&other.to_vec().unwrap(), from).await.unwrap();
             udp.send_to(&answer, from).await.unwrap();
         }
     });
     tokio::spawn(async move {
         loop {
-            let (mut stream, from) = tcp.accept().await.unwrap();
-            assert!(in_range(from.port()), "{from}");
+            let (mut stream, _) = tcp.accept().await.unwrap();
             tokio::spawn(async move {
                 let request = read_frame(&mut stream).await.unwrap();
                 write_frame(&mut stream, &real_answer(&request))
@@ -367,9 +368,25 @@ async fn real_server() -> SocketAddr {
     addr
 }
 
-/// One test, because the source ports are shared by the whole computer.
+/// A DNS server that answers every query with a failure.
+async fn broken_server() -> SocketAddr {
+    let udp = UdpSocket::bind(LOOPBACK).await.unwrap();
+    let addr = udp.local_addr().unwrap();
+    tokio::spawn(async move {
+        let mut buf = [0; 4096];
+        loop {
+            let (len, from) = udp.recv_from(&mut buf).await.unwrap();
+            let mut answer = Message::from_vec(&buf[..len]).unwrap();
+            answer.metadata.message_type = MessageType::Response;
+            answer.metadata.response_code = ResponseCode::ServFail;
+            udp.send_to(&answer.to_vec().unwrap(), from).await.unwrap();
+        }
+    });
+    addr
+}
+
 #[tokio::test]
-async fn upstream_uses_the_fixed_source_ports() {
+async fn upstream_asks_the_server_that_works() {
     let server = real_server().await;
     let silent = UdpSocket::bind(LOOPBACK).await.unwrap();
     let request = packet("example.com.", RecordType::A);
@@ -384,7 +401,7 @@ async fn upstream_uses_the_fixed_source_ports() {
     for task in many {
         assert_eq!(task.await.unwrap(), Some(real_answer(&request)));
     }
-    // More connections than there are ports, one after another.
+    // Many connections, one after another.
     for i in 0..40 {
         let answer = upstream.ask(&request, true).await;
         assert_eq!(answer, Some(real_answer(&request)), "{i}");
@@ -395,6 +412,20 @@ async fn upstream_uses_the_fixed_source_ports() {
     upstream.set_servers(vec![silent.local_addr().unwrap(), server]);
     assert!(upstream.ask(&request, false).await.is_some());
     assert!(start.elapsed() >= Duration::from_secs(2));
+    // The next queries do not wait for the silent one.
+    let start = std::time::Instant::now();
+    assert!(upstream.ask(&request, false).await.is_some());
+    assert!(start.elapsed() < Duration::from_secs(1));
+
+    // A failure of one server is not the answer while another one can help.
+    let broken = broken_server().await;
+    upstream.set_servers(vec![broken, server]);
+    let answer = upstream.ask(&request, false).await;
+    assert_eq!(answer, Some(real_answer(&request)));
+    upstream.set_servers(vec![broken]);
+    let answer = upstream.ask(&request, false).await.unwrap();
+    let code = Message::from_vec(&answer).unwrap().metadata.response_code;
+    assert_eq!(code, ResponseCode::ServFail);
     upstream.set_servers(vec![]);
     assert!(upstream.ask(&request, false).await.is_none());
 }

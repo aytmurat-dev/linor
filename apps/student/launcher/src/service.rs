@@ -2,10 +2,14 @@
 
 use crate::backoff::{next_delay, CrashLoop, Rollback};
 use crate::versions;
+use crate::watchdog::fails_open;
 use anyhow::{ensure, Context, Result};
-use linor_core::consts::{AGENT_EXE, BIN_DIR, CURRENT_FILE, LOGS_DIR, STOP_EVENT};
+use linor_core::consts::{
+    AGENT_EXE, BIN_DIR, CURRENT_FILE, EARLY_FAILURE_MS, LOGS_DIR, STOP_EVENT,
+};
 use linor_core::crypto::random_bytes;
 use linor_win::event::{NamedEvent, SYSTEM_ONLY};
+use linor_win::netcfg::guard_dns_restore;
 use linor_win::paths::data_dir;
 use linor_win::proc::system_dir;
 use linor_win::process::stop_programs_in;
@@ -127,8 +131,15 @@ fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
     let mut rollback = Rollback::default();
     loop {
         let started = Instant::now();
+        let mut proved = versions::is_proved(data);
         let code = match start_agent(data, &event.name) {
             Ok(mut child) => loop {
+                if !proved && started.elapsed() >= Duration::from_millis(EARLY_FAILURE_MS) {
+                    proved = true;
+                    if let Err(e) = versions::prove(data) {
+                        tracing::error!("{e:#}");
+                    }
+                }
                 match child.try_wait() {
                     Ok(Some(status)) => break status.code(),
                     Ok(None) => {}
@@ -144,7 +155,7 @@ fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
                 None
             }
         };
-        if rollback.due(started.elapsed(), code) {
+        if rollback.due(started.elapsed(), code, proved, Instant::now()) {
             match versions::roll_back(data) {
                 Ok(Some((bad, good))) => {
                     tracing::error!(bad, good, "rollback");
@@ -159,6 +170,13 @@ fn supervise(data: &Path, event: &StopEvent, stop: &Receiver<()>) {
         tracing::warn!(?code, ?delay, "agent is not running, restart");
         if crash_loop.report(failures, Instant::now()) {
             tracing::error!(failures, "crash_loop");
+        }
+        // Every start of the agent sends the adapters to its DNS server again and renews the
+        // heartbeat, so the watchdog does not see this.
+        if CrashLoop::is_loop(failures) && fails_open(data) {
+            if let Err(e) = guard_dns_restore(data) {
+                tracing::error!("DNS: {e}");
+            }
         }
         if !delay.is_zero() && stop_requested(stop, delay) {
             return;

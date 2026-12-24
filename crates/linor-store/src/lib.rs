@@ -6,8 +6,9 @@ use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -65,6 +66,8 @@ pub struct Db {
     student: Mutex<Option<String>>,
     queue: Option<SyncSender<Job>>,
     writer: Option<JoinHandle<()>>,
+    /// The last events could not be written.
+    failing: Arc<AtomicBool>,
 }
 
 fn open_conn(path: &Path) -> Result<Connection> {
@@ -86,14 +89,17 @@ impl Db {
         let (queue, jobs) = mpsc::sync_channel(QUEUE_LEN);
         let writer_path: PathBuf = path.to_owned();
         let writer_conn = open_conn(&writer_path)?;
+        let failing = Arc::new(AtomicBool::new(false));
+        let state = failing.clone();
         let writer = std::thread::Builder::new()
             .name("db-writer".into())
-            .spawn(move || write_loop(writer_conn, &jobs))?;
+            .spawn(move || write_loop(writer_conn, &jobs, &state))?;
         Ok(Self {
             conn: Mutex::new(conn),
             student: Mutex::default(),
             queue: Some(queue),
             writer: Some(writer),
+            failing,
         })
     }
 
@@ -103,6 +109,11 @@ impl Db {
 
     fn student(&self) -> MutexGuard<'_, Option<String>> {
         self.student.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Events are being lost.
+    pub fn is_failing(&self) -> bool {
+        self.failing.load(Ordering::SeqCst)
     }
 
     /// The student of the events that follow (7.3.1).
@@ -211,11 +222,13 @@ fn write_batch(conn: &mut Connection, batch: &[NewEvent]) -> rusqlite::Result<()
     tx.commit()
 }
 
-fn write_loop(mut conn: Connection, jobs: &mpsc::Receiver<Job>) {
+fn write_loop(mut conn: Connection, jobs: &mpsc::Receiver<Job>, failing: &AtomicBool) {
     let mut batch = Vec::new();
     let mut store = |batch: &mut Vec<NewEvent>| {
         if !batch.is_empty() {
-            if let Err(e) = write_batch(&mut conn, batch) {
+            let done = write_batch(&mut conn, batch);
+            failing.store(done.is_err(), Ordering::SeqCst);
+            if let Err(e) = done {
                 tracing::error!("cannot store {} events: {e}", batch.len());
             }
             batch.clear();

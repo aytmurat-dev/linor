@@ -15,7 +15,7 @@ use crate::screens::lock;
 use crate::way::{Path, Sight, Way};
 use linor_core::consts::{
     AGENT_OFFLINE_AFTER_MS, APPLOCKER_OK, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS,
-    LOG_SYNC_INTERVAL_MS, STATUS_POLL_MS,
+    LOG_SYNC_INTERVAL_MS, PROBLEMS, STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -204,6 +204,8 @@ pub struct Link {
     /// stay after a lost connection. They end with a restart or a better `freeze.get`.
     pub overlay: Level,
     pub disk_low: bool,
+    /// What does not work there.
+    pub problems: Vec<String>,
     /// Last start of the computer, by the clock of this one.
     boot_ms: Option<i64>,
     /// Refused by the computer; stays until a `hello` succeeds.
@@ -233,6 +235,7 @@ impl Link {
         self.base_serial = None;
         self.layer = LinkLayer::default();
         self.demo = false;
+        self.problems.clear();
     }
 
     pub fn hand(&mut self, on: bool) {
@@ -250,6 +253,10 @@ impl Link {
         }
         self.user = status.user;
         self.locked = status.locked;
+        // Only the codes that have a text here.
+        self.problems = status.problems;
+        self.problems.retain(|p| PROBLEMS.contains(&p.as_str()));
+        self.problems.truncate(PROBLEMS.len());
         self.active = status.active;
         self.student = status.student;
         // The status does not tell about the maintenance.
@@ -543,6 +550,8 @@ pub struct PcInfo {
     /// Use of the overlay.
     pub overlay: Level,
     pub disk_low: bool,
+    /// Codes of what does not work there (`problem.<code>`).
+    pub problems: Vec<String>,
     /// No news of the screen for some time (4.2.8).
     pub picture_old: bool,
     /// The student who works there.
@@ -754,6 +763,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                     Level::Normal
                 },
                 disk_low: connected && link.disk_low,
+                problems: link.problems.clone(),
                 picture_old: app.screens.is_old(&row.agent_pk),
                 student: link.student.clone(),
                 hand_ms: link.hand_ms.filter(|_| link.claimed.is_some()),

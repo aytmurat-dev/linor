@@ -120,7 +120,8 @@ impl<R: Rules, U: Resolver> Handler<R, U> {
             {
                 query
             }
-            _ => return self.forward(&request, packet, tcp).await,
+            // No ordinary program asks so; passed on, it would get around the policy.
+            _ => return answer(&request, ResponseCode::NotImp, Vec::new()),
         };
         // 2, 3
         let host = host_of(&query.name);

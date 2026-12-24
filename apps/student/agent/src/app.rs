@@ -15,6 +15,7 @@ use crate::nmh::Seen;
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::poll::Poll;
+use crate::problems::{HelperState, Problems};
 use crate::relay::Relay;
 use crate::roster::Roster;
 use crate::screen::Screen;
@@ -109,6 +110,7 @@ pub struct Inner {
     /// Open streams that show the screen to the teacher.
     pub watchers: u32,
     pub login: Login,
+    pub helper: HelperState,
 }
 
 /// Connection to a local process: the newest accepted client wins.
@@ -132,6 +134,10 @@ impl<T> Link<T> {
         lock(&self.0)
             .as_ref()
             .is_some_and(|tx| tx.send(msg).is_ok())
+    }
+
+    pub fn is_connected(&self) -> bool {
+        lock(&self.0).as_ref().is_some_and(|tx| !tx.is_closed())
     }
 }
 
@@ -187,6 +193,7 @@ pub struct App {
     pub demo: Demo,
     pub audio: Audio,
     pub relay: Relay,
+    pub problems: Problems,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     inner: Mutex<Inner>,
@@ -246,6 +253,7 @@ impl App {
             demo: Demo::default(),
             audio: Audio::default(),
             relay: Relay::default(),
+            problems: Problems::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
@@ -399,6 +407,7 @@ impl App {
         self.tick_login(&mut inner);
         self.tick_poll(&mut inner);
         self.tick_input(&mut inner);
+        self.check_problems(&mut inner);
         drop(inner);
         self.log_window();
     }
@@ -434,7 +443,7 @@ impl App {
         }
     }
 
-    fn send_lock(&self, inner: &Inner) {
+    pub(crate) fn send_lock(&self, inner: &Inner) {
         let sent = self.helper.send(HelperMsg::Lock {
             on: inner.locked,
             title: t(self.lang(), "lock.title", &[]),
@@ -453,6 +462,7 @@ impl App {
         let mut inner = self.inner();
         // The mouse and the keyboard were given back with the old connection.
         inner.control = None;
+        inner.helper.lock_shown = false;
         self.send_lock(&inner);
         // Also `false`: the helper may remember the state of an agent that was restarted.
         self.helper.send(HelperMsg::SoundMute { on: inner.muted });

@@ -99,6 +99,13 @@ impl Platform for FakePlatform {
         adapter.static_v4.clone_from(&adapter.dns_v4);
         Ok(())
     }
+    fn restore_dns(&self, _data_dir: &Path) -> anyhow::Result<()> {
+        for adapter in self.adapters.lock().unwrap().iter_mut() {
+            adapter.static_v4.clear();
+            adapter.dns_v4 = vec![Ipv4Addr::new(10, 0, 0, 2)];
+        }
+        Ok(())
+    }
     fn flush_dns(&self) -> anyhow::Result<()> {
         self.flushes.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -333,7 +340,7 @@ impl TestAgent {
         Self {
             addr: agent.lan_addr().unwrap(),
             discovery: agent.discovery_addr(),
-            task: tokio::spawn(agent.wait()),
+            task: tokio::spawn(async { agent.wait().await.unwrap() }),
             dir,
             org,
             room,

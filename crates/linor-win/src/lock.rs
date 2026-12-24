@@ -1,12 +1,16 @@
 //! The lock screen: a separate desktop with one full-screen window (1.5.8).
 //!
 //! The window only paints. It is created disabled, so it receives no keyboard or mouse input,
-//! and it has no controls. The desktop can be opened by SYSTEM alone.
+//! and it has no controls. The desktop can be opened by SYSTEM alone, and its name is a new
+//! random one every time: `CreateDesktopW` opens a desktop that exists already, so a fixed name
+//! would let a student prepare one of their own. Programs of the student go on running and may
+//! switch back to `Default`; therefore the mouse and the keyboard are blocked too.
 
 use crate::error::{Ctx, Result};
 use crate::pipe::SecurityDescriptor;
 use crate::util::{from_wide, wide};
 use linor_core::consts::LOCK_DESKTOP;
+use linor_core::crypto::random_bytes;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,6 +34,7 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::BlockInput;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetSystemMetrics, IsWindow,
     LoadCursorW, MsgWaitForMultipleObjects, PeekMessageW, RegisterClassW, SetWindowPos,
@@ -38,9 +43,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_DISABLED, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
-const RESTORE_EVERY: Duration = Duration::from_millis(250);
-/// How fast an unlock request is noticed.
-const WAIT_MS: u32 = 50;
+/// How fast an unlock request and a switch to another desktop are noticed.
+const WAIT_MS: u32 = 20;
+/// So many returns to the lock desktop in this time are the work of a program.
+const FIGHT: (u32, Duration) = (10, Duration::from_secs(10));
 const RETRY: Duration = Duration::from_secs(1);
 const GENERIC_ALL: u32 = 0x1000_0000;
 const CLASS: PCWSTR = w!("LinorLockWindow");
@@ -59,6 +65,24 @@ static NEWEST: AtomicU64 = AtomicU64::new(0);
 /// Lock threads that have not returned to the user desktop yet.
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
+/// What the newest lock has reached.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LockState {
+    /// The student sees the lock screen or the secure desktop of Windows.
+    pub shown: bool,
+    /// Why the lock does not hold.
+    pub error: String,
+}
+
+static STATE: Mutex<LockState> = Mutex::new(LockState {
+    shown: false,
+    error: String::new(),
+});
+
+pub fn lock_state() -> LockState {
+    STATE.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
 struct Shared {
     id: u64,
     stop: AtomicBool,
@@ -68,6 +92,13 @@ struct Shared {
 impl Shared {
     fn replaced(&self) -> bool {
         NEWEST.load(Ordering::SeqCst) != self.id
+    }
+
+    fn report(&self, shown: bool, error: String) {
+        let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+        if !self.replaced() {
+            *state = LockState { shown, error };
+        }
     }
 }
 
@@ -146,6 +177,7 @@ fn lock_thread(shared: &Shared) {
     while !shared.stop.load(Ordering::SeqCst) {
         if let Err(e) = run_lock(shared) {
             tracing::error!("lock screen: {e}, trying again");
+            shared.report(false, e.to_string());
             std::thread::sleep(RETRY);
         }
     }
@@ -155,6 +187,18 @@ fn lock_thread(shared: &Shared) {
         Ok(user) => leave(shared, &user),
         Err(e) => tracing::error!("user desktop: {e}"),
     }
+    shared.report(false, String::new());
+}
+
+/// Returns to the user when a lock of a helper that was ended is still on the screen. Call
+/// before the first lock.
+pub fn open_abandoned() -> Result<()> {
+    if input_desktop_name().is_ok_and(|name| name.starts_with(LOCK_DESKTOP)) {
+        let user = open_user_desktop()?;
+        // SAFETY: the desktop is open.
+        unsafe { SwitchDesktop(user.0) }.ctx("SwitchDesktop")?;
+    }
+    Ok(())
 }
 
 struct Desktop(HDESK);
@@ -204,6 +248,12 @@ fn open_user_desktop() -> Result<Desktop> {
     Ok(Desktop(user))
 }
 
+fn lock_name() -> Result<String> {
+    let random = random_bytes::<16>().map_err(std::io::Error::other)?;
+    let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    Ok(format!("{LOCK_DESKTOP}-{hex}"))
+}
+
 /// Locks until `stop`. Everything created here is released on every path.
 fn run_lock(shared: &Shared) -> Result<()> {
     // SAFETY: the thread desktop is owned by the system and must not be closed.
@@ -212,7 +262,8 @@ fn run_lock(shared: &Shared) -> Result<()> {
 
     let sd = SecurityDescriptor::from_sddl("D:P(A;;GA;;;SY)")?;
     let attributes = sd.attributes();
-    let name = wide(LOCK_DESKTOP);
+    let own_name = lock_name()?;
+    let name = wide(&own_name);
     // SAFETY: `name` and `attributes` outlive the call; the handle is closed by the wrapper.
     let locked = unsafe {
         CreateDesktopW(
@@ -229,7 +280,8 @@ fn run_lock(shared: &Shared) -> Result<()> {
 
     // SAFETY: this thread has no windows yet, so its desktop may change.
     unsafe { SetThreadDesktop(locked.0) }.ctx("SetThreadDesktop")?;
-    let result = lock_loop(shared, &locked, &user);
+    let result = lock_loop(shared, &locked, &own_name, &user);
+    block_input(false);
     if result.is_err() {
         leave(shared, &user);
     }
@@ -243,7 +295,9 @@ fn run_lock(shared: &Shared) -> Result<()> {
 /// The user does not have the screen yet: the lock desktop is shown, or a system desktop
 /// that returns to it when it closes. An unknown desktop counts as not left.
 fn still_away(desktop: Option<&str>) -> bool {
-    desktop.is_none_or(|name| [LOCK_DESKTOP, "Winlogon", "Screen-saver"].contains(&name))
+    desktop.is_none_or(|name| {
+        name.starts_with(LOCK_DESKTOP) || ["Winlogon", "Screen-saver"].contains(&name)
+    })
 }
 
 /// Returns to the user desktop. Windows refuses to switch while the secure desktop is shown,
@@ -343,7 +397,7 @@ thread_local! {
     static TEXT: RefCell<LockText> = RefCell::new(LockText::default());
 }
 
-fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
+fn lock_loop(shared: &Shared, desktop: &Desktop, own: &str, user: &Desktop) -> Result<()> {
     let update_text = || {
         let new = shared.text.lock().unwrap_or_else(PoisonError::into_inner);
         TEXT.with_borrow_mut(|old| {
@@ -361,7 +415,8 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
     if let Err(e) = unsafe { SwitchDesktop(desktop.0) } {
         tracing::warn!("SwitchDesktop: {e}");
     }
-    let mut checked = Instant::now();
+    let mut fight = (0, Instant::now());
+    let mut held = true;
     while !shared.stop.load(Ordering::SeqCst) {
         pump_messages();
         if !window.alive() {
@@ -370,17 +425,34 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
         if update_text() {
             window.repaint();
         }
-        if checked.elapsed() >= RESTORE_EVERY {
-            checked = Instant::now();
-            keep_input(desktop);
-            let now = metrics();
-            if now != size {
-                size = now;
-                window.move_to(now);
-                window.repaint();
-            }
+        let place = keep_input(desktop, own);
+        // Ctrl+Alt+Del gives the input back, so it is blocked again and again. The thread that
+        // blocks must be on the desktop with the input.
+        if place == Place::Locked {
+            block_input(true);
+        }
+        fight.0 += u32::from(place == Place::Elsewhere);
+        if fight.0 >= FIGHT.0 {
+            held = false;
+        }
+        if fight.1.elapsed() >= FIGHT.1 {
+            held = fight.0 < FIGHT.0;
+            fight = (0, Instant::now());
+        }
+        let error = if held {
+            ""
+        } else {
+            "a program leaves the lock screen"
+        };
+        shared.report(held && place != Place::Elsewhere, error.into());
+        let now = metrics();
+        if now != size {
+            size = now;
+            window.move_to(now);
+            window.repaint();
         }
     }
+    block_input(false);
     // The user sees the desktop at once, before the window is destroyed.
     leave(shared, user);
     Ok(())
@@ -388,14 +460,38 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, user: &Desktop) -> Result<()> {
 
 /// Takes the input back when something switched to another desktop. The secure desktop
 /// (`Ctrl+Alt+Del`, elevation prompts) is left alone.
-fn keep_input(desktop: &Desktop) {
+fn keep_input(desktop: &Desktop, own: &str) -> Place {
     let name = input_desktop_name().unwrap_or_default();
-    if name != LOCK_DESKTOP && name != "Winlogon" {
+    let place = place_of(&name, own);
+    if place == Place::Elsewhere {
         // SAFETY: the desktop is open.
         if let Err(e) = unsafe { SwitchDesktop(desktop.0) } {
             tracing::warn!("SwitchDesktop from {name:?}: {e}");
         }
     }
+    place
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Locked,
+    Secure,
+    Elsewhere,
+}
+
+/// Another desktop with a similar name is not ours.
+fn place_of(name: &str, own: &str) -> Place {
+    match name {
+        "Winlogon" => Place::Secure,
+        _ if name == own => Place::Locked,
+        _ => Place::Elsewhere,
+    }
+}
+
+/// Fails when the input is blocked already, also by the remote control of the teacher.
+fn block_input(on: bool) {
+    // SAFETY: a plain call; the end of the thread gives the input back in any case.
+    let _ = unsafe { BlockInput(on) };
 }
 
 fn pump_messages() {
@@ -515,11 +611,23 @@ mod tests {
 
     #[test]
     fn unlock_waits_for_system_desktops() {
-        for name in [LOCK_DESKTOP, "Winlogon", "Screen-saver"] {
+        let own = lock_name().unwrap();
+        for name in [&own, "Winlogon", "Screen-saver"] {
             assert!(still_away(Some(name)), "{name}");
         }
         assert!(still_away(None));
         assert!(!still_away(Some("Default")));
+    }
+
+    #[test]
+    fn a_prepared_desktop_is_not_the_lock() {
+        let own = lock_name().unwrap();
+        assert_ne!(own, lock_name().unwrap());
+        assert_eq!(place_of(&own, &own), Place::Locked);
+        assert_eq!(place_of("Winlogon", &own), Place::Secure);
+        for name in [LOCK_DESKTOP, &lock_name().unwrap(), "Default", ""] {
+            assert_eq!(place_of(name, &own), Place::Elsewhere, "{name}");
+        }
     }
 
     /// Needs an interactive window station, so it is skipped where there is none.
@@ -551,9 +659,12 @@ mod tests {
         assert_eq!(input_desktop_name().unwrap(), before);
         assert!(dropped < Duration::from_millis(WAIT_MS.into()));
         // Only SYSTEM can read the name of the lock desktop and surely open it again.
-        if during.as_deref().is_ok_and(|name| name == LOCK_DESKTOP) {
-            assert_eq!(again.unwrap(), LOCK_DESKTOP);
+        assert_ne!(during.as_ref().ok(), Some(&before));
+        if let Ok(name) = &during {
+            assert!(name.starts_with(LOCK_DESKTOP), "{name}");
+            assert!(again.is_ok_and(|again| again != *name));
         }
+        assert_eq!(lock_state(), LockState::default());
         eprintln!("input desktop during the lock: {during:?}");
     }
 }

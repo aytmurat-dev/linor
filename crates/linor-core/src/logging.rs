@@ -65,6 +65,17 @@ impl<W: Write> Write for Capped<W> {
     }
 }
 
+/// A panic of a background thread or task is otherwise seen by nobody.
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let text = info.payload_as_str().unwrap_or_default();
+        let place = info.location().map(ToString::to_string);
+        tracing::error!(place, "panic: {}", short_text(text));
+        default(info);
+    }));
+}
+
 /// Size of the files that were written to on `day`: a program may start many times in a day.
 fn written_on(dir: &Path, name: &str, day: i64) -> u64 {
     let files = log_files(dir).into_iter().filter(|f| {
@@ -116,6 +127,7 @@ pub fn init(dir: &Path, name: &str, console: bool) -> Result<WorkerGuard> {
         .with(fmt::layer().with_ansi(false).with_writer(writer))
         .with(console.then(fmt::layer))
         .try_init();
+    log_panics();
     Ok(guard)
 }
 

@@ -52,11 +52,14 @@ impl Listeners {
     }
 }
 
+/// `WSAEAFNOSUPPORT`: the driver of IPv6 is turned off.
+const NO_FAMILY: i32 = 10047;
+
 fn no_address(e: &std::io::Error) -> bool {
     matches!(
         e.kind(),
         ErrorKind::AddrNotAvailable | ErrorKind::Unsupported
-    )
+    ) || e.raw_os_error() == Some(NO_FAMILY)
 }
 
 /// Both protocols on the same port, also when the port is chosen by the system.

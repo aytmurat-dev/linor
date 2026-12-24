@@ -2,14 +2,16 @@
 mod common;
 
 use common::{wait_for, TestAgent};
+use linor_agent::dns::system::guard_dns_apply;
 use linor_core::consts::{
     COUNTERS_FILE, DNS_PORT, HEARTBEAT_FILE, STATE_DIR, TMP_DIR, UPSTREAM_DNS_FILE,
 };
-use linor_core::dnscfg::{needs_proxy, Adapter};
+use linor_core::dnscfg::{needs_proxy, uses_proxy, Adapter};
 use linor_core::time::now_ms;
 use serde_json::{json, Value};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 const DHCP: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 2);
 const BY_HAND: Ipv4Addr = Ipv4Addr::new(8, 8, 4, 4);
@@ -49,7 +51,7 @@ async fn every_adapter_goes_through_the_proxy() {
     let saved = || json_file(&state.join(UPSTREAM_DNS_FILE));
     let done = || !a.platform.adapters.lock().unwrap().iter().any(needs_proxy);
 
-    // The agent shows a sign of life, but without a policy it does not touch the setting.
+    // The agent shows a sign of life, but without a policy it does not set the proxy.
     let heartbeat = a.dir.join(TMP_DIR).join(HEARTBEAT_FILE);
     wait_for("heartbeat", || heartbeat.exists()).await;
     let time: i64 = std::fs::read_to_string(&heartbeat)
@@ -76,7 +78,7 @@ async fn every_adapter_goes_through_the_proxy() {
     let counters = || json_file(&state.join(COUNTERS_FILE));
     assert_eq!(counters()["fail_mode"], "open");
 
-    // Someone changes the setting: it is replaced again and the first original stays.
+    // An administrator changes the setting: it is replaced again and the new one is saved.
     let changed = Ipv4Addr::new(9, 9, 9, 9);
     a.platform.adapters.lock().unwrap()[0].dns_v4 = vec![changed];
     a.platform.adapters.lock().unwrap()[0].static_v4 = vec![changed];
@@ -87,6 +89,47 @@ async fn every_adapter_goes_through_the_proxy() {
         servers() == [server(Ipv4Addr::new(1, 2, 3, 4))]
     })
     .await;
-    assert_eq!(saved(), file);
+    assert_ne!(saved(), file);
+    assert_eq!(saved()["adapters"]["{1}"]["static_v4"], json!(["9.9.9.9"]));
     assert_eq!(counters()["fail_mode"], "closed");
+}
+
+/// The computer was moved to a room without a policy: it must not stay without the internet.
+#[tokio::test]
+async fn without_a_policy_the_old_servers_come_back() {
+    let a = TestAgent::start(true, 120_000).await;
+    let file = a.dir.join(STATE_DIR).join(UPSTREAM_DNS_FILE);
+    std::fs::write(&file, r#"{"adapters":{},"saved_ms":1}"#).unwrap();
+    *a.platform.adapters.lock().unwrap() = vec![Adapter {
+        dns_v4: vec![Ipv4Addr::LOCALHOST],
+        static_v4: vec![Ipv4Addr::LOCALHOST],
+        ..adapter(1)
+    }];
+    guard_dns_apply(&a.app).unwrap();
+    assert!(!uses_proxy(&a.platform.adapters.lock().unwrap()[0]));
+    assert!(!file.exists());
+}
+
+/// Another program has the port of the DNS server.
+#[tokio::test]
+async fn a_closed_server_opens_the_internet_only_when_allowed() {
+    let a = TestAgent::start(true, 120_000).await;
+    let stuck = || uses_proxy(&a.platform.adapters.lock().unwrap()[0]);
+    a.put_policy(1, json!({"guard": {"fail_mode": "closed"}}))
+        .await;
+    wait_for("server", || !a.app.dns.listening.borrow().is_empty()).await;
+    *a.platform.adapters.lock().unwrap() = vec![Adapter {
+        dns_v4: vec![Ipv4Addr::LOCALHOST],
+        static_v4: vec![Ipv4Addr::LOCALHOST],
+        ..adapter(1)
+    }];
+    a.app.dns.listening.send_replace(Vec::new());
+    let long_ago = Instant::now().checked_sub(Duration::from_secs(61)).unwrap();
+    *a.app.dns.closed.lock().unwrap() = Some(long_ago);
+    guard_dns_apply(&a.app).unwrap();
+    assert!(stuck());
+    assert_eq!(a.app.problems(), ["dns_closed"]);
+    a.put_policy(2, json!({"guard": {"fail_mode": "open"}}))
+        .await;
+    wait_for("the internet stays closed", || !stuck()).await;
 }

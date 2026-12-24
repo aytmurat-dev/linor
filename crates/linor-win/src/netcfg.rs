@@ -135,19 +135,14 @@ unsafe fn ip_of(address: &SOCKET_ADDRESS) -> Option<IpAddr> {
     }
 }
 
-pub fn set_dns(index: u32, servers: &[IpAddr]) -> Result<()> {
+fn set_script(index: u32, servers: &[IpAddr]) -> String {
     let list: Vec<String> = servers.iter().map(|ip| ps_quote(&ip.to_string())).collect();
     let list = list.join(",");
-    let script =
-        format!("Set-DnsClientServerAddress -InterfaceIndex {index} -ServerAddresses @({list})");
-    run_powershell(&script, TIMEOUT).map(drop)
+    format!("Set-DnsClientServerAddress -InterfaceIndex {index} -ServerAddresses @({list})")
 }
 
-/// Back to the servers from DHCP.
-pub fn reset_dns(index: u32) -> Result<()> {
-    let script =
-        format!("Set-DnsClientServerAddress -InterfaceIndex {index} -ResetServerAddresses");
-    run_powershell(&script, TIMEOUT).map(drop)
+pub fn set_dns(index: u32, servers: &[IpAddr]) -> Result<()> {
+    run_powershell(&set_script(index, servers), TIMEOUT).map(drop)
 }
 
 /// Gives every adapter that uses the proxy its original servers back (2.4.6). Every adapter is
@@ -168,9 +163,16 @@ pub fn guard_dns_restore(data_dir: &Path) -> Result<()> {
             result = Err(e);
         }
     };
-    for adapter in present.iter().filter(|a| uses_proxy(a)) {
-        let done = restore(adapter.index, saved.adapters.get(&adapter.guid));
-        keep_error(done, &adapter.name);
+    for adapter in &present {
+        let original = saved.adapters.get(&adapter.guid);
+        // Left without its servers by an attempt that did not end.
+        let lost = original.is_some_and(|o| !o.was_dhcp)
+            && adapter.static_v4.is_empty()
+            && adapter.static_v6.is_empty()
+            && adapter.dhcp_dns.is_empty();
+        if uses_proxy(adapter) || lost {
+            keep_error(restore(adapter.index, original), &adapter.name);
+        }
     }
     // An adapter that is not plugged in now has only its registry values.
     for (guid, original) in &saved.adapters {
@@ -182,8 +184,9 @@ pub fn guard_dns_restore(data_dir: &Path) -> Result<()> {
 }
 
 fn restore(index: u32, original: Option<&SavedAdapter>) -> Result<()> {
-    // Also before static servers: they may cover only one of the two protocols.
-    reset_dns(index)?;
+    // Back to DHCP, also before static servers: they may cover only one of the two protocols.
+    let mut script =
+        format!("Set-DnsClientServerAddress -InterfaceIndex {index} -ResetServerAddresses");
     let servers: Vec<IpAddr> = original
         .into_iter()
         .flat_map(|o| {
@@ -191,10 +194,11 @@ fn restore(index: u32, original: Option<&SavedAdapter>) -> Result<()> {
             v4.chain(o.static_v6.iter().copied().map(IpAddr::from))
         })
         .collect();
-    if servers.is_empty() {
-        return Ok(());
+    if !servers.is_empty() {
+        script += "\n";
+        script += &set_script(index, &servers);
     }
-    set_dns(index, &servers)
+    run_powershell(&script, TIMEOUT).map(drop)
 }
 
 fn restore_absent(guid: &str, original: &SavedAdapter) -> Result<()> {

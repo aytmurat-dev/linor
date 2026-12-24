@@ -50,6 +50,11 @@ impl Login {
         })
     }
 
+    /// A user is logged on to Windows.
+    pub fn has_session(&self) -> bool {
+        self.session.is_some()
+    }
+
     pub fn window(&self) -> bool {
         self.window
     }

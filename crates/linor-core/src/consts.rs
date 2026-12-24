@@ -27,7 +27,21 @@ pub const EXT_ID_DEV: &str = "chbkjfhmjhanneloicelnbehpffmbgef";
 pub const RELAY_NAME: &str = "Linor Relay";
 pub const TASK_WATCHDOG: &str = "LinorWatchdog";
 pub const TASK_MAINTENANCE: &str = "LinorMaintenance";
+/// Beginning of the name; the rest is random (V04S-01).
 pub const LOCK_DESKTOP: &str = "LinorLock";
+/// Codes of `StatusData::problems`; the texts are `problem.<code>`.
+pub const PROBLEM_LOCK: &str = "lock";
+pub const PROBLEM_HELPER: &str = "helper";
+pub const PROBLEM_DNS_CLOSED: &str = "dns_closed";
+pub const PROBLEM_DNS_ADAPTER: &str = "dns_adapter";
+pub const PROBLEM_DB: &str = "db";
+pub const PROBLEMS: [&str; 5] = [
+    PROBLEM_LOCK,
+    PROBLEM_HELPER,
+    PROBLEM_DNS_CLOSED,
+    PROBLEM_DNS_ADAPTER,
+    PROBLEM_DB,
+];
 pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
 
 // B.3 paths
@@ -49,6 +63,8 @@ pub const UPDATES_DIR: &str = "updates";
 pub const TMP_DIR: &str = "tmp";
 pub const CURRENT_FILE: &str = "current.txt";
 pub const PREVIOUS_FILE: &str = "previous.txt";
+/// The version that has worked long enough; an early failure is not its fault.
+pub const PROVED_FILE: &str = "proved.txt";
 pub const IDENTITY_FILE: &str = "identity.key";
 pub const ROOM_FILE: &str = "room.json";
 pub const MEMBERSHIP_FILE: &str = "membership.json";
@@ -202,7 +218,8 @@ pub const FULL_FRAME_EVERY_MS: u64 = 10_000;
 pub const LOG_SYNC_INTERVAL_MS: u64 = 60_000;
 pub const ENSURE_STATE_INTERVAL_MS: u64 = 600_000;
 /// Check of the adapters and the heartbeat (2.4).
-pub const DNS_GUARD_INTERVAL_MS: u64 = 30_000;
+pub const DNS_GUARD_INTERVAL_MS: u64 = 5_000;
+pub const HEARTBEAT_INTERVAL_MS: i64 = 30_000;
 pub const HEARTBEAT_STALE_MS: i64 = 180_000;
 pub const WATCHDOG_INTERVAL_MIN: u32 = 5;
 pub const MAX_JSON_FRAME: usize = 1_048_576;

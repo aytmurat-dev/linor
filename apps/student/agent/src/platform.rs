@@ -23,6 +23,8 @@ pub trait Platform: Send + Sync + 'static {
     }
     /// Sets the DNS servers of an adapter to the local proxy.
     fn use_dns_proxy(&self, index: u32) -> Result<()>;
+    /// Gives the adapters the DNS servers back that they had before the proxy.
+    fn restore_dns(&self, data_dir: &Path) -> Result<()>;
     /// Empties the DNS cache of Windows.
     fn flush_dns(&self) -> Result<()>;
     /// Free bytes on the disk of `dir`.
