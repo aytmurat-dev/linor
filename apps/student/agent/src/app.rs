@@ -358,6 +358,7 @@ impl App {
     }
 
     pub fn start_lesson(&self, inner: &mut Inner, lesson_id: Uuid, owner_pk: &Pk, name: &str) {
+        self.login_before_lesson(inner, lesson_id);
         inner.lesson = Some(Lesson {
             lesson_id,
             owner_pk: owner_pk.clone(),
@@ -389,7 +390,7 @@ impl App {
         self.stop_demo(inner);
         self.audio.stop();
         self.relay.stop(None);
-        self.login_after_lesson(inner);
+        self.login_after_lesson(inner, lesson.lesson_id, reason);
         self.send_tray(inner);
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));

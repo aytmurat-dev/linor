@@ -134,6 +134,15 @@ tekshiring.
 Parolni tiklab bo'lmaydi va u zaxira faylini ham ochadi. Parolni eslaydigan ikkinchi odam bo'lmasa, yangi tashkilot yaratib,
 hamma kompyuterlarni qayta ulash kerak: har kompyuterda `uninstall`, keyin yangi xona fayli bilan `install`.
 
+## Ilova ishga tushmayapti
+
+Linor Teacher o'rniga xato oynasi chiqadi.
+
+1. "Yangiroq Linor Teacher bilan ochilgan" deyilsa, ilovaning oxirgi versiyasini o'rnating. Eski versiya bu bazani ochmaydi.
+2. Aks holda kompyuterni qayta yoqing va diskda bo'sh joy borligini tekshiring.
+3. Yordam bermasa, oynada ko'rsatilgan ma'lumotlar papkasining nomini o'zgartiring (o'chirmang), ilovani oching va "Zaxiradan
+   tiklash"ni tanlang. Eski papkani yordam so'raganda saqlab turing: jurnal va davomat faqat o'sha yerda.
+
 ## Yordam so'rash
 
 Diagnostika faylini oling va muammo qachon, qaysi kompyuterda chiqqanini yozing:

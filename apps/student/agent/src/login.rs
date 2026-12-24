@@ -4,6 +4,7 @@ use crate::activity::within;
 use crate::app::{App, Inner};
 use crate::commands::{empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
+use crate::lesson::EndReason;
 use linor_core::consts::{PIN_LOCK_MS, PIN_TRIES};
 use linor_core::crypto::verify_pin;
 use linor_core::doc::RosterStudent;
@@ -32,6 +33,8 @@ struct Tries {
 #[derive(Debug, Default)]
 pub struct Login {
     student: Option<Student>,
+    /// The lesson of this student that ended without a word of its teacher.
+    left: Option<Uuid>,
     /// The student UI asks this one: "is it you?"
     asked: Option<StudentState>,
     /// Somebody said "no" in this lesson, so the `seat` mode shows the login window.
@@ -152,6 +155,7 @@ impl App {
                 self.db.log_event("login", None, Some(&detail(new)));
             }
             inner.login.student = student;
+            inner.login.left = None;
             self.changed();
         }
         // Also without a change: a question may be on the screen. An open window is told by
@@ -198,10 +202,27 @@ impl App {
         self.update_login(&mut inner);
     }
 
-    /// Step of `end_lesson`.
-    pub(crate) fn login_after_lesson(&self, inner: &mut Inner) {
+    /// Step of `end_lesson`: the next class must not work under the names of this one.
+    pub(crate) fn login_after_lesson(&self, inner: &mut Inner, lesson_id: Uuid, reason: EndReason) {
         inner.login.refused = false;
-        if self.login_mode() == LoginMode::Seat {
+        if reason == EndReason::Expired && self.login_mode() == LoginMode::Pin {
+            // Perhaps only the network of the teacher is down: the same lesson may come back.
+            inner.login.left = inner.login.student.is_some().then_some(lesson_id);
+        } else if inner.login.student.is_some() || inner.login.asked.is_some() {
+            self.set_student(inner, None);
+        } else {
+            self.update_login(inner);
+        }
+    }
+
+    /// Step of `start_lesson`. Who came between the lessons stays.
+    pub(crate) fn login_before_lesson(&self, inner: &mut Inner, lesson_id: Uuid) {
+        if inner
+            .login
+            .left
+            .take()
+            .is_some_and(|left| left != lesson_id)
+        {
             self.set_student(inner, None);
         }
     }

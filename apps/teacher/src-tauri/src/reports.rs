@@ -45,7 +45,7 @@ impl ReportFilter {
 
 /// The rows of a filter; the kind is added to it.
 const ROWS: &str = "FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
-    WHERE a.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
+    WHERE e.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
     AND e.ts_ms >= ?3 AND e.ts_ms < ?4 AND e.kind =";
 
 /// The part of a host name that its owner registers (5.8.3).

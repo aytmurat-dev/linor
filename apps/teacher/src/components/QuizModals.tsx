@@ -2,8 +2,9 @@ import { Button, Modal, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
-import { letter } from "../text";
+import { dateTime, letter } from "../text";
 import { BarList } from "./BarList";
+import { ConfirmModal } from "./ConfirmModal";
 
 const MAX_OPTIONS = 6;
 const MAX_QUESTIONS = 100;
@@ -89,8 +90,14 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState([blank()]);
   const [at, setAt] = useState(0);
+  const [past, setPast] = useState<api.PastQuiz[]>([]);
+  /** The results of an earlier test are open. */
+  const [shown, setShown] = useState<string>();
 
   useEffect(() => void run(async () => setFiles(await api.quizList())), [run]);
+  useEffect(() => {
+    if (shown === undefined) void run(async () => setPast(await api.quizPast()));
+  }, [run, shown]);
 
   const open = (next: string) =>
     run(async () => {
@@ -117,6 +124,7 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
   const question = questions[at];
   const ready = questions.every(complete);
 
+  if (shown !== undefined) return <QuizResults runId={shown} onClose={() => setShown(undefined)} />;
   return (
     <Modal
       title={t("quiz.title")}
@@ -145,6 +153,20 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
             ...files.map((f) => ({ value: f.name, text: `${f.title} (${f.count})` })),
           ]}
         />
+        {past.length > 0 && (
+          <SelectField
+            label={t("quiz.past")}
+            value=""
+            onChange={setShown}
+            options={[
+              { value: "", text: t("quiz.past_choose") },
+              ...past.map((p) => ({
+                value: p.run_id,
+                text: `${dateTime(p.started_ms).slice(0, 16)}, ${p.title === "" ? t("quiz.title") : p.title}`,
+              })),
+            ]}
+          />
+        )}
         <TextField label={t("quiz.name")} hint={t("quiz.name_hint")} maxLength={100} value={title} onChange={setTitle} />
         <div role="group" aria-label={t("quiz.questions")} className="flex flex-wrap items-center gap-1">
           {questions.map((q, i) => (
@@ -227,25 +249,39 @@ export function QuizProgress({ quiz, onClose }: { quiz: api.QuizInfo; onClose: (
   );
 }
 
-/** Students and questions at the end (7.6.4). */
-export function QuizResults({ onClose }: { onClose: () => void }) {
+/** Students and questions at the end (7.6.4). `runId`: an earlier test; without it the present one. */
+export function QuizResults({ runId = null, onClose }: { runId?: string | null; onClose: () => void }) {
   const { run, notify } = useStore();
   const [results, setResults] = useState<api.QuizResults>();
-  useEffect(() => void run(async () => setResults(await api.quizResults())), [run]);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => void run(async () => setResults(await api.quizResults(runId))), [run, runId]);
   const save = () =>
     run(async () => {
       const path = await api.chooseReportTarget(results?.title || t("quiz.file_name"));
       if (path === null) return;
-      await api.quizExport(path);
+      await api.quizExport(runId, path);
       notify(t("quiz.exported"));
     });
-  const forget = () =>
-    run(async () => {
-      await api.quizClose();
+  const close = (action: () => Promise<void>) =>
+    void run(async () => {
+      await action();
       onClose();
     });
   // Without a right answer a score says nothing.
   const scored = results?.questions.some((q) => q.correct !== null) === true;
+  if (deleting && runId !== null) {
+    return (
+      <ConfirmModal
+        title={t("quiz.forget")}
+        action={t("quiz.forget")}
+        danger
+        onConfirm={() => close(() => api.quizDelete(runId))}
+        onClose={() => setDeleting(false)}
+      >
+        <p>{t("quiz.forget_confirm")}</p>
+      </ConfirmModal>
+    );
+  }
   return (
     <Modal
       title={t("quiz.results")}
@@ -255,9 +291,15 @@ export function QuizResults({ onClose }: { onClose: () => void }) {
           <Button kind="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button kind="secondary" onClick={() => void forget()}>
-            {t("quiz.forget")}
-          </Button>
+          {runId === null ? (
+            <Button kind="secondary" onClick={() => close(api.quizClose)}>
+              {t("quiz.another")}
+            </Button>
+          ) : (
+            <Button kind="danger" onClick={() => setDeleting(true)}>
+              {t("quiz.forget")}
+            </Button>
+          )}
           <Button disabled={!results} onClick={() => void save()}>
             {t("quiz.export")}
           </Button>
@@ -281,6 +323,7 @@ export function QuizResults({ onClose }: { onClose: () => void }) {
             <thead>
               <tr>
                 <th scope="col" className="py-1 pr-3">{t("quiz.student")}</th>
+                <th scope="col" className="py-1 pr-3">{t("quiz.class")}</th>
                 {results.questions.map((_, n) => (
                   <th key={n} scope="col" className="px-2 py-1 text-center">{n + 1}</th>
                 ))}
@@ -291,6 +334,7 @@ export function QuizResults({ onClose }: { onClose: () => void }) {
               {results.rows.map((row, r) => (
                 <tr key={r} className="border-t border-line">
                   <th scope="row" className="py-1 pr-3 font-medium">{row.name}</th>
+                  <td className="py-1 pr-3">{row.class}</td>
                   {row.answers.map((a, n) => (
                     <td key={n} className={`px-2 py-1 text-center ${answerColor(results.questions[n]?.correct ?? null, a)}`}>
                       {a === null ? "–" : letter(a)}

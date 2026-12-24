@@ -10,6 +10,7 @@ const { invoke } = await import("@tauri-apps/api/core");
 
 const answers: Record<string, unknown> = {};
 beforeEach(() => {
+  answers.quiz_past = [];
   vi.mocked(invoke).mockReset().mockImplementation((cmd) => Promise.resolve(answers[cmd]));
 });
 
@@ -81,11 +82,29 @@ test("the table at the end", async () => {
   answers.quiz_results = {
     title: "Test",
     questions: [question, { ...question, correct: null }],
-    rows: [{ name: "Ali", answers: [1, null], score: 1 }],
+    rows: [{ name: "Ali", class: "5-A", answers: [1, null], score: 1 }],
   };
   render(<QuizResults onClose={vi.fn()} />);
   const row = (await screen.findByRole("rowheader", { name: "Ali" })).closest("tr");
-  expect(row).toHaveTextContent("AliB–1");
+  expect(row).toHaveTextContent("Ali5-AB–1");
+  expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: null });
+  await act(() => fireEvent.click(button("Yangi so'rovnoma")));
+  expect(invoke).toHaveBeenCalledWith("quiz_close");
+});
+
+test("an earlier test is opened and deleted only after a question", async () => {
+  answers.quiz_list = [];
+  answers.quiz_past = [{ run_id: "q1", title: "Kasrlar", started_ms: 0 }];
+  answers.quiz_results = { title: "Kasrlar", questions: [question], rows: [] };
+  render(<QuizModal onStart={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByRole("option", { name: /Kasrlar/ });
+  await act(() => type("O'tgan testlar natijalari", "q1"));
+  expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: "q1" });
+  fireEvent.click(button("Natijalarni o'chirish"));
+  expect(invoke).not.toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
+  await act(() => fireEvent.click(button("Natijalarni o'chirish")));
+  expect(invoke).toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
+  expect(button("Boshlash")).toBeInTheDocument();
 });
 
 test("the answer is on the card", () => {

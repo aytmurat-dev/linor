@@ -5,6 +5,7 @@ pub mod applocker;
 pub mod browsers;
 pub mod capture;
 pub mod clipboard;
+pub mod dialog;
 pub mod dpapi;
 pub mod error;
 pub mod event;

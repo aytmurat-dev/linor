@@ -83,7 +83,7 @@ mod way;
 
 use anyhow::Context;
 use app::App;
-use linor_core::consts::{LOGS_DIR, TEACHER_DIR};
+use linor_core::consts::{DEFAULT_LANG, LOGS_DIR, TEACHER_DIR};
 use linor_net::endpoint::build_lan_endpoint;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -132,6 +132,28 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
         }
     });
     Ok(())
+}
+
+/// There is no window yet, and a program without a console ends without a word.
+fn not_started(app: &tauri::App, error: &anyhow::Error) -> ! {
+    tracing::error!("start: {error:#}");
+    let code = error.downcast_ref::<error::AppError>().map(|e| &*e.code);
+    let t = |key, params: &[(&str, &str)]| linor_core::i18n::t(DEFAULT_LANG, key, params);
+    let text = if code == Some("db_newer") {
+        t("error.db_newer", &[])
+    } else {
+        let dir = data_dir(app).unwrap_or_default();
+        let dir = dir.display().to_string();
+        t(
+            "start.failed",
+            &[("error", &format!("{error:#}")), ("dir", &dir)],
+        )
+    };
+    #[cfg(windows)]
+    linor_win::dialog::error("Linor Teacher", &text);
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+    std::process::exit(1);
 }
 
 fn main() -> anyhow::Result<()> {
@@ -256,6 +278,8 @@ fn main() -> anyhow::Result<()> {
             commands::quiz_next,
             commands::quiz_stop,
             commands::quiz_close,
+            commands::quiz_past,
+            commands::quiz_delete,
             commands::quiz_results,
             commands::quiz_export,
             commands::quiz_list,
@@ -282,7 +306,10 @@ fn main() -> anyhow::Result<()> {
             commands::update_push,
             commands::update_auto_set,
         ])
-        .setup(|app| Ok(setup(app)?))
+        .setup(|app| {
+            setup(app).unwrap_or_else(|e| not_started(app, &e));
+            Ok(())
+        })
         .on_window_event(|window, event| {
             let app = window.state::<Arc<App>>();
             let view = view::shown_in(window.label());

@@ -2,7 +2,7 @@
 //! a title.
 
 use crate::app::App;
-use crate::db::M_LANG;
+use crate::db::{text, M_LANG};
 use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
 use crate::lesson::{checked, each, ActionResult, Targets};
@@ -14,6 +14,7 @@ use linor_core::i18n;
 use linor_core::proto::{PollAnswer, PollStartArgs, PollStopArgs};
 use linor_core::state::atomic_write;
 use linor_core::time::now_ms;
+use rusqlite::params;
 use rust_xlsxwriter::Workbook;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +26,8 @@ use uuid::Uuid;
 
 const MAX_QUESTIONS: usize = 100;
 const MAX_TITLE: usize = 100;
+/// Stored tests in the list of the window.
+const PAST_RUNS: u32 = 100;
 /// The last answers are still on the way when the time is over.
 const GRACE: Duration = Duration::from_secs(1);
 const TURN: Duration = Duration::from_millis(100);
@@ -79,8 +82,29 @@ impl Quiz {
     }
 }
 
+/// A row of the results: one student at one computer. Another student there gets another row.
+struct Person {
+    pk: Pk,
+    /// Empty until somebody logs in; the answers before belong to the first one who does.
+    student: Option<Uuid>,
+    name: String,
+    class: String,
+    /// By the number of the question.
+    answers: BTreeMap<usize, u32>,
+}
+
+/// The student at a computer now.
+struct Who {
+    id: Uuid,
+    name: String,
+    class: String,
+}
+
 struct Run {
     id: Uuid,
+    lesson_id: Uuid,
+    started_ms: i64,
+    pc_names: BTreeMap<Pk, String>,
     quiz: Quiz,
     targets: Targets,
     /// Number of the present question.
@@ -93,11 +117,85 @@ struct Run {
     sent: BTreeSet<Pk>,
     /// One map for every question that was asked.
     answers: Vec<BTreeMap<Pk, u32>>,
-    /// Name of the student, or else of the computer.
-    people: BTreeMap<Pk, String>,
+    people: Vec<Person>,
     running: bool,
     /// The teacher does not wait for the rest of the answers.
     skip: bool,
+}
+
+impl Run {
+    fn person(&mut self, pk: &Pk, who: Option<Who>) -> &mut Person {
+        let id = who.as_ref().map(|w| w.id);
+        let find = |id| move |p: &Person| p.pk == *pk && p.student == id;
+        let at = self.people.iter().position(find(id));
+        let at = at.or_else(|| self.people.iter().position(find(None)));
+        let at = at.unwrap_or_else(|| {
+            self.people.push(Person {
+                pk: pk.clone(),
+                student: None,
+                name: self.pc_names.get(pk).cloned().unwrap_or_default(),
+                class: String::new(),
+                answers: BTreeMap::new(),
+            });
+            self.people.len() - 1
+        });
+        let person = &mut self.people[at];
+        if let Some(who) = who {
+            person.student = Some(who.id);
+            (person.name, person.class) = (who.name, who.class);
+        }
+        person
+    }
+
+    fn results(&self) -> Results {
+        let asked = &self.quiz.questions[..self.answers.len().min(self.quiz.questions.len())];
+        let mut rows: Vec<Row> = self
+            .people
+            .iter()
+            .map(|person| {
+                let answers = (0..asked.len()).map(|n| person.answers.get(&n).copied());
+                let answers: Vec<_> = answers.collect();
+                let right = asked.iter().zip(&answers);
+                let right = right.filter(|(q, a)| q.correct.is_some() && q.correct == **a);
+                Row {
+                    name: person.name.clone(),
+                    class: person.class.clone(),
+                    score: right.count(),
+                    answers,
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| {
+            natural_cmp(&a.class, &b.class).then_with(|| natural_cmp(&a.name, &b.name))
+        });
+        Results {
+            title: self.quiz.title.clone(),
+            questions: asked.to_vec(),
+            rows,
+        }
+    }
+
+    /// Written after every answer: neither a closed window nor a power cut loses the work of
+    /// the class.
+    fn store(&self, app: &App) {
+        let write = || -> Result<()> {
+            app.db.conn().execute(
+                "INSERT OR REPLACE INTO quiz_runs (run_id, lesson_id, title, started_ms, doc)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    self.id.to_string(),
+                    self.lesson_id.to_string(),
+                    self.quiz.title,
+                    self.started_ms,
+                    serde_json::to_string(&self.results())?
+                ],
+            )?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            tracing::error!("results of a test: {e}");
+        }
+    }
 }
 
 #[derive(Default)]
@@ -143,9 +241,19 @@ pub fn info(app: &App) -> Option<QuizInfo> {
     })
 }
 
-fn person(app: &App, pk: &Pk) -> Option<String> {
-    let state = app.engine.state();
-    Some(state.links.get(pk)?.student.as_ref()?.name.clone())
+fn who(app: &App, pk: &Pk) -> Option<Who> {
+    let student = app.engine.state().links.get(pk)?.student.clone()?;
+    let class = app.db.conn().query_row(
+        "SELECT class FROM students WHERE student_id = ?1",
+        [student.id.to_string()],
+        |row| row.get(0),
+    );
+    Some(Who {
+        id: student.id,
+        name: student.name,
+        // The application of a usual teacher does not know the students.
+        class: class.unwrap_or_default(),
+    })
 }
 
 /// Asks the first question; the rest follows by itself.
@@ -154,6 +262,8 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
     let pc_names = app.db.agents()?.into_iter();
     let pc_names = pc_names.map(|r| (r.agent_pk, r.pc_name)).collect();
     let id = Uuid::new_v4();
+    let lesson_id = app.engine.state().lesson.as_ref().map(|l| l.lesson_id);
+    let lesson_id = lesson_id.ok_or_else(|| AppError::new("no_lesson"))?;
     {
         let mut run = app.quizzes.lock();
         if run.as_ref().is_some_and(|r| r.running) {
@@ -161,6 +271,9 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
         }
         *run = Some(Run {
             id,
+            lesson_id,
+            started_ms: now_ms(),
+            pc_names,
             quiz,
             targets,
             at: 0,
@@ -170,12 +283,12 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
             asked: false,
             sent: BTreeSet::new(),
             answers: Vec::new(),
-            people: BTreeMap::new(),
+            people: Vec::new(),
             running: true,
             skip: false,
         });
     }
-    let result = ask(app, id, 0, &pc_names).await;
+    let result = ask(app, id, 0).await;
     let nobody = app.quizzes.with(id, |r| r.sent.is_empty()).unwrap_or(true);
     if nobody {
         app.quizzes.lock().take_if(|r| r.id == id);
@@ -183,16 +296,11 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
         return result;
     }
     let app = app.clone();
-    tokio::spawn(async move { drive(&app, id, &pc_names).await });
+    tokio::spawn(async move { drive(&app, id).await });
     result
 }
 
-async fn ask(
-    app: &App,
-    id: Uuid,
-    at: usize,
-    pc_names: &BTreeMap<Pk, String>,
-) -> Result<Vec<ActionResult>> {
+async fn ask(app: &App, id: Uuid, at: usize) -> Result<Vec<ActionResult>> {
     let poll_id = Uuid::new_v4();
     let begun = app.quizzes.with(id, |run| {
         let args = run.quiz.questions.get(at)?.args(poll_id);
@@ -212,11 +320,11 @@ async fn ask(
     let args = &args;
     let results = each(app, &targets, |pk, rpc| async move {
         rpc.call::<Value>("poll.start", args).await?;
-        let name = person(app, &pk).or_else(|| pc_names.get(&pk).cloned());
+        let who = who(app, &pk);
         app.quizzes.with(id, |run| {
-            run.people
-                .entry(pk.clone())
-                .or_insert(name.unwrap_or_default());
+            if who.is_some() || !run.people.iter().any(|p| p.pk == pk) {
+                run.person(&pk, who);
+            }
             run.sent.insert(pk);
         });
         Ok(())
@@ -228,7 +336,7 @@ async fn ask(
 }
 
 /// Waits for the end of every question and asks the next one.
-async fn drive(app: &App, id: Uuid, pc_names: &BTreeMap<Pk, String>) {
+async fn drive(app: &App, id: Uuid) {
     loop {
         tokio::time::sleep(TURN).await;
         let lesson = app.engine.state().lesson.is_some();
@@ -247,12 +355,15 @@ async fn drive(app: &App, id: Uuid, pc_names: &BTreeMap<Pk, String>) {
             continue;
         };
         if more {
-            if let Err(e) = ask(app, id, at, pc_names).await {
+            if let Err(e) = ask(app, id, at).await {
                 tracing::info!("poll.start: {e}");
             }
             continue;
         }
-        app.quizzes.with(id, |run| run.running = false);
+        app.quizzes.with(id, |run| {
+            run.running = false;
+            run.store(app);
+        });
         app.engine.changed.send_replace(());
         let args = &PollStopArgs { poll_id };
         // Without a lesson the computers have closed the question themselves.
@@ -267,7 +378,7 @@ async fn drive(app: &App, id: Uuid, pc_names: &BTreeMap<Pk, String>) {
 
 /// An answer of a computer; it may come twice.
 pub fn answer(app: &App, pk: &Pk, answer: &PollAnswer) {
-    let name = person(app, pk);
+    let who = who(app, pk);
     {
         let mut run = app.quizzes.lock();
         let Some(run) = run.as_mut().filter(|r| r.poll_id == answer.poll_id) else {
@@ -277,15 +388,20 @@ pub fn answer(app: &App, pk: &Pk, answer: &PollAnswer) {
         if !run.running || usize::try_from(answer.option).is_ok_and(|n| n >= options) {
             return;
         }
-        run.answers[run.at]
-            .entry(pk.clone())
-            .or_insert(answer.option);
-        if let Some(name) = name {
-            // The student may have logged in after the question.
-            run.people.insert(pk.clone(), name);
+        let at = run.at;
+        if run.answers[at].contains_key(pk) {
+            return;
         }
+        run.answers[at].insert(pk.clone(), answer.option);
+        run.person(pk, who).answers.insert(at, answer.option);
+        run.store(app);
     }
     app.engine.changed.send_replace(());
+}
+
+#[cfg(test)]
+pub fn present_poll(app: &App) -> Uuid {
+    app.quizzes.lock().as_ref().unwrap().poll_id
 }
 
 /// Goes on without the missing answers.
@@ -302,7 +418,7 @@ pub fn stop(app: &App) {
     }
 }
 
-/// Forgets the results.
+/// Makes room for another test; the results are stored.
 pub fn close(app: &App) {
     app.quizzes.lock().take_if(|r| !r.running);
     app.engine.changed.send_replace(());
@@ -310,15 +426,17 @@ pub fn close(app: &App) {
 
 // ---- results ----
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     pub name: String,
+    /// Empty without a student.
+    pub class: String,
     pub answers: Vec<Option<u32>>,
     /// Right answers.
     pub score: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Results {
     pub title: String,
     /// Only those that were asked.
@@ -326,30 +444,49 @@ pub struct Results {
     pub rows: Vec<Row>,
 }
 
-pub fn results(app: &App) -> Result<Results> {
-    let run = app.quizzes.lock();
-    let run = run.as_ref().ok_or_else(|| AppError::new("not_found"))?;
-    let asked = run.quiz.questions.iter().zip(&run.answers);
-    let mut rows: Vec<Row> = run
-        .people
-        .iter()
-        .map(|(pk, name)| {
-            let answers: Vec<_> = asked.clone().map(|(_, a)| a.get(pk).copied()).collect();
-            let right = asked.clone().zip(&answers);
-            let right = right.filter(|((q, _), a)| q.correct.is_some() && q.correct == **a);
-            Row {
-                name: name.clone(),
-                score: right.count(),
-                answers,
-            }
+/// A test that has been held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PastRun {
+    pub run_id: Uuid,
+    pub title: String,
+    pub started_ms: i64,
+}
+
+/// Newest first.
+pub fn past(app: &App) -> Result<Vec<PastRun>> {
+    let conn = app.db.conn();
+    let mut stmt = conn.prepare(
+        "SELECT run_id, title, started_ms FROM quiz_runs ORDER BY started_ms DESC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([PAST_RUNS], |row| {
+        Ok(PastRun {
+            run_id: text(row, 0, Uuid::parse_str)?,
+            title: row.get(1)?,
+            started_ms: row.get(2)?,
         })
-        .collect();
-    rows.sort_by(|a, b| natural_cmp(&a.name, &b.name));
-    Ok(Results {
-        title: run.quiz.title.clone(),
-        questions: asked.map(|(q, _)| q.clone()).collect(),
-        rows,
-    })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Without a number: of the test on the room page.
+pub fn results(app: &App, run_id: Option<Uuid>) -> Result<Results> {
+    let Some(run_id) = run_id else {
+        let run = app.quizzes.lock();
+        let run = run.as_ref().ok_or_else(|| AppError::new("not_found"))?;
+        return Ok(run.results());
+    };
+    let conn = app.db.conn();
+    let mut stmt = conn.prepare("SELECT doc FROM quiz_runs WHERE run_id = ?1")?;
+    let mut docs = stmt.query_map([run_id.to_string()], |row| row.get::<_, String>(0))?;
+    let doc = docs.next().ok_or_else(|| AppError::new("not_found"))??;
+    Ok(serde_json::from_str(&doc)?)
+}
+
+/// Deletes a stored test for good.
+pub fn delete(app: &App, run_id: Uuid) -> Result<()> {
+    let sql = "DELETE FROM quiz_runs WHERE run_id = ?1";
+    app.db.conn().execute(sql, [run_id.to_string()])?;
+    Ok(())
 }
 
 /// `A`, `B` and so on.
@@ -361,18 +498,20 @@ fn count(n: usize) -> Cell {
     number(i64::try_from(n).unwrap_or(i64::MAX))
 }
 
-pub fn export(app: &App, path: &Path) -> Result<()> {
-    let results = results(app)?;
+pub fn export(app: &App, run_id: Option<Uuid>, path: &Path) -> Result<()> {
+    let results = results(app, run_id)?;
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
     let t = |key: &str| i18n::t(lang, &format!("quiz.{key}"), &[]);
     let mut book = Workbook::new();
 
     let numbers = (1..=results.questions.len()).map(|n| n.to_string());
-    let head = std::iter::once(t("student"))
+    let head = [t("student"), t("class")]
+        .into_iter()
         .chain(numbers)
         .chain([t("score")]);
-    let widths = std::iter::once(30.0)
+    let widths = [30.0, 10.0]
+        .into_iter()
         .chain(results.questions.iter().map(|_| 6.0))
         .chain([10.0]);
     let rows = results.rows.iter().map(|row| {
@@ -380,7 +519,9 @@ pub fn export(app: &App, path: &Path) -> Result<()> {
             Some(option) => Cell::Text(letter(*option)),
             None => Cell::Empty,
         });
-        std::iter::once(Cell::Text(row.name.clone()))
+        [&row.name, &row.class]
+            .map(|text| Cell::Text(text.clone()))
+            .into_iter()
             .chain(answers)
             .chain([count(row.score)])
             .collect::<Vec<_>>()

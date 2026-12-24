@@ -457,13 +457,23 @@ pub fn quiz_close(app: AppState) {
 }
 
 #[tauri::command]
-pub fn quiz_results(app: AppState) -> Result<quiz::Results> {
-    quiz::results(&app)
+pub fn quiz_past(app: AppState) -> Result<Vec<quiz::PastRun>> {
+    quiz::past(&app)
 }
 
 #[tauri::command]
-pub fn quiz_export(app: AppState, path: PathBuf) -> Result<()> {
-    quiz::export(&app, &path)
+pub fn quiz_delete(app: AppState, run_id: Uuid) -> Result<()> {
+    quiz::delete(&app, run_id)
+}
+
+#[tauri::command]
+pub fn quiz_results(app: AppState, run_id: Option<Uuid>) -> Result<quiz::Results> {
+    quiz::results(&app, run_id)
+}
+
+#[tauri::command]
+pub fn quiz_export(app: AppState, run_id: Option<Uuid>, path: PathBuf) -> Result<()> {
+    quiz::export(&app, run_id, &path)
 }
 
 #[tauri::command]

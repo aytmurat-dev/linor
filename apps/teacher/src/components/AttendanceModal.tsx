@@ -84,7 +84,9 @@ export function AttendanceModal({ roomId, news, onClose }: { roomId: string; new
                 <tr key={row.student_id} className="border-t border-line">
                   <th scope="row" className="py-1.5 pr-3 font-medium">{row.name}</th>
                   <td className="py-1.5 pr-3 text-muted tabular-nums">
-                    {[row.pc_name, row.ts_ms !== null && clock(row.ts_ms).slice(0, 5)].filter(Boolean).join(", ")}
+                    {[row.pc_name, row.ts_ms !== null && clock(row.ts_ms).slice(0, 5), row.guest && t("attendance.guest")]
+                      .filter(Boolean)
+                      .join(", ")}
                   </td>
                   <td className="py-1.5 text-right">
                     <button

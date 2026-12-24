@@ -84,10 +84,28 @@ CREATE TABLE attendance (
   ts_ms INTEGER NOT NULL, PRIMARY KEY (lesson_id, student_id)
 );
 ",
-    // `present` = 0: the teacher has said so (7.7.2).
+    // `present` = 0: the student is absent (7.7.2).
     "
 ALTER TABLE lessons ADD COLUMN class TEXT;
 ALTER TABLE attendance ADD COLUMN present INTEGER NOT NULL DEFAULT 1;
+",
+    // The class of a lesson is written down at its start: later changes of the students do not
+    // change it. `marked`: the teacher has said so. An event stays in the room where it was.
+    "
+ALTER TABLE attendance ADD COLUMN marked INTEGER NOT NULL DEFAULT 0;
+UPDATE attendance SET marked = 1 WHERE agent_pk = '' OR present = 0;
+INSERT OR IGNORE INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
+  SELECT l.lesson_id, s.student_id, '', l.started_ms, 0
+  FROM lessons l JOIN students s ON s.active AND s.class = l.class;
+CREATE TABLE quiz_runs (
+  run_id TEXT PRIMARY KEY, lesson_id TEXT NOT NULL, title TEXT NOT NULL,
+  started_ms INTEGER NOT NULL, doc TEXT NOT NULL
+);
+ALTER TABLE events ADD COLUMN room_id TEXT;
+UPDATE events SET room_id = (SELECT a.room_id FROM agents a WHERE a.agent_pk = events.agent_pk);
+DROP INDEX events_host;
+DROP INDEX events_ts;
+CREATE INDEX events_room_ts ON events (room_id, ts_ms);
 ",
 ];
 
@@ -460,7 +478,7 @@ impl Db {
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
         let db = Self(Mutex::new(conn));
-        db.migrate()?;
+        db.migrate(path)?;
         // Reports ask for one kind of a period (5.8.5).
         db.conn()
             .execute_batch("CREATE INDEX IF NOT EXISTS events_kind_ts ON events (kind, ts_ms);")?;
@@ -471,12 +489,19 @@ impl Db {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn migrate(&self) -> Result<()> {
+    fn migrate(&self, path: &Path) -> Result<()> {
         let done: usize = match self.meta(M_SCHEMA)? {
             Some(v) => v.parse().map_err(AppError::internal)?,
             None => 0,
         };
+        if done > MIGRATIONS.len() {
+            // An old application would write into tables whose meaning it does not know.
+            return Err(AppError::new("db_newer"));
+        }
         let mut conn = self.conn();
+        if (1..MIGRATIONS.len()).contains(&done) {
+            keep_copy(&conn, path);
+        }
         let tx = conn.transaction()?;
         for block in MIGRATIONS.iter().skip(done) {
             tx.execute_batch(block)?;
@@ -761,7 +786,7 @@ impl Db {
         if active > 0 {
             return Err(AppError::new("room_in_use").with("count", active));
         }
-        for table in ["events", "template_sync"] {
+        for table in ["events", "template_sync", "seats"] {
             tx.execute(
                 &format!(
                     "DELETE FROM {table} WHERE agent_pk IN
@@ -770,10 +795,21 @@ impl Db {
                 [&id],
             )?;
         }
+        for table in ["attendance", "quiz_runs"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE lesson_id IN
+                     (SELECT lesson_id FROM lessons WHERE room_id = ?1)"
+                ),
+                [&id],
+            )?;
+        }
+        tx.execute("DELETE FROM events WHERE room_id = ?1", [&id])?;
+        tx.execute("DELETE FROM lessons WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
         let keys = foreign_keys(room_id).into_iter();
-        for key in keys.chain([scan_key(room_id)]) {
+        for key in keys.chain([scan_key(room_id), last_class_key(room_id)]) {
             tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
         }
         if tx.execute("DELETE FROM rooms WHERE room_id = ?1", [&id])? == 0 {
@@ -1291,8 +1327,9 @@ impl Db {
         {
             let mut insert = tx.prepare(
                 "INSERT OR IGNORE INTO events
-                 (agent_pk, src_id, ts_ms, kind, host, detail, student_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (agent_pk, src_id, ts_ms, kind, host, detail, student_id, room_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                 (SELECT room_id FROM agents WHERE agent_pk = ?1))",
             )?;
             for e in events {
                 insert.execute(params![
@@ -1330,7 +1367,7 @@ impl Db {
             "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail, s.name
              FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
              LEFT JOIN students s ON s.student_id = e.student_id
-             WHERE a.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
+             WHERE e.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
              AND (?3 IS NULL OR e.ts_ms >= ?3) AND (?4 IS NULL OR e.ts_ms < ?4)
              AND (?5 = '' OR instr(e.host, ?5) > 0) {kinds}
              ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?6 OFFSET ?7"
@@ -1360,13 +1397,14 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Active computers of a room and the removed ones that left a log.
+    /// Active computers of a room and the ones that left a log here.
     pub fn journal_pcs(&self, room_id: Uuid) -> Result<Vec<JournalPc>> {
         let mut pcs: Vec<JournalPc> = {
             let conn = self.conn();
             let mut stmt = conn.prepare(
-                "SELECT agent_pk, pc_name FROM agents a WHERE room_id = ?1 AND (state = 'active'
-                 OR EXISTS (SELECT 1 FROM events e WHERE e.agent_pk = a.agent_pk))",
+                "SELECT agent_pk, pc_name FROM agents a WHERE (room_id = ?1 AND state = 'active')
+                 OR EXISTS (SELECT 1 FROM events e
+                            WHERE e.agent_pk = a.agent_pk AND e.room_id = ?1)",
             )?;
             let rows = stmt.query_map([room_id.to_string()], |row| {
                 Ok(JournalPc {
@@ -1382,8 +1420,7 @@ impl Db {
 
     pub fn prune_events(&self, room_id: Uuid, before_ms: i64) -> Result<usize> {
         Ok(self.conn().execute(
-            "DELETE FROM events WHERE ts_ms < ?2 AND agent_pk IN
-             (SELECT agent_pk FROM agents WHERE room_id = ?1)",
+            "DELETE FROM events WHERE room_id = ?1 AND ts_ms < ?2",
             params![room_id.to_string(), before_ms],
         )?)
     }
@@ -1397,11 +1434,19 @@ impl Db {
         class: Option<&str>,
         at_ms: i64,
     ) -> Result<()> {
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
             "INSERT INTO lessons (lesson_id, room_id, class, started_ms) VALUES (?1, ?2, ?3, ?4)",
             params![lesson_id.to_string(), room_id.to_string(), class, at_ms],
         )?;
-        Ok(())
+        // Absent until they come.
+        tx.execute(
+            "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
+             SELECT ?1, student_id, '', ?3, 0 FROM students WHERE active AND class = ?2",
+            params![lesson_id.to_string(), class, at_ms],
+        )?;
+        Ok(tx.commit()?)
     }
 
     pub fn lesson_ended(&self, lesson_id: Uuid, at_ms: i64) -> Result<()> {
@@ -1423,6 +1468,16 @@ impl Db {
 
     pub fn set_scan_ranges(&self, room_id: Uuid, ranges: &[String]) -> Result<()> {
         self.set_meta(&scan_key(room_id), &serde_json::to_string(ranges)?)
+    }
+}
+
+/// A copy of the database next to it, before a new version changes the tables.
+fn keep_copy(conn: &Connection, path: &Path) {
+    let copy = path.with_extension("old.sqlite");
+    let _ = std::fs::remove_file(&copy);
+    if let Err(e) = conn.execute("VACUUM INTO ?1", [copy.to_string_lossy()]) {
+        // The change itself is one transaction.
+        tracing::warn!("copy of the database: {e}");
     }
 }
 
@@ -1449,13 +1504,52 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("4"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("5"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
         let db = Db::open(&path).unwrap();
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
+
+        db.set_meta(M_SCHEMA, "6").unwrap();
+        drop(db);
+        assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
+    }
+
+    #[test]
+    fn the_history_of_version_four_stays() {
+        let dir = TempDir::new();
+        let path = dir.path().join("t.sqlite");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);")
+                .unwrap();
+            for block in &MIGRATIONS[..4] {
+                conn.execute_batch(block).unwrap();
+            }
+            set_meta(&conn, M_SCHEMA, "4").unwrap();
+            conn.execute_batch(
+                "INSERT INTO students (student_id, name, class) VALUES
+                   ('ali', 'Ali', '5-A'), ('vali', 'Vali', '5-A'), ('guli', 'Guli', '5-A');
+                 INSERT INTO lessons VALUES ('l', 'r', 1, 2, '5-A');
+                 INSERT INTO attendance VALUES ('l', 'ali', 'pc', 1, 1), ('l', 'vali', '', 1, 1);
+                 INSERT INTO agents (agent_pk, room_id, pc_name, state)
+                   VALUES ('pc', 'r', 'PC', 'active');
+                 INSERT INTO events (agent_pk, src_id, ts_ms, kind) VALUES ('pc', 1, 1, 'app');",
+            )
+            .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert!(dir.path().join("t.old.sqlite").exists());
+        let conn = db.conn();
+        let sql = "SELECT group_concat(student_id || present || marked) FROM
+                   (SELECT * FROM attendance ORDER BY student_id)";
+        let rows: String = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, "ali10,guli00,vali11");
+        let sql = "SELECT room_id FROM events";
+        let room: String = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(room, "r");
     }
 
     #[test]
@@ -1478,7 +1572,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("4"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("5"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);
@@ -1493,8 +1587,8 @@ mod tests {
             .unwrap();
         for name in [
             "events",
-            "events_host",
-            "events_ts",
+            "events_room_ts",
+            "quiz_runs",
             "attendance",
             "policies",
             "seats",

@@ -83,21 +83,22 @@ async fn a_test_from_the_first_question_to_the_file() {
     quiz::next(app);
     wait(&room, "the end", |q| !q.running).await;
 
-    let results = quiz::results(app).unwrap();
-    let row = |name: &str, answers: [Option<u32>; 2], score| Row {
+    let results = quiz::results(app, None).unwrap();
+    let row = |name: &str, class: &str, answers: [Option<u32>; 2], score| Row {
         name: name.into(),
+        class: class.into(),
         answers: answers.into(),
         score,
     };
     assert_eq!(
         results.rows,
         [
-            row("Ali", [Some(1), Some(2)], 2),
-            row("PC-02", [Some(0), None], 0)
+            row("PC-02", "", [Some(0), None], 0),
+            row("Ali", "5-A", [Some(1), Some(2)], 2)
         ]
     );
     let path = room.dir.path().join("test.xlsx");
-    quiz::export(app, &path).unwrap();
+    quiz::export(app, None, &path).unwrap();
     let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
     let mut texts = String::new();
     let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
@@ -106,7 +107,71 @@ async fn a_test_from_the_first_question_to_the_file() {
 
     quiz::close(app);
     assert_eq!(room.snapshot().quiz, None);
-    assert_eq!(quiz::results(app).unwrap_err().code, "not_found");
+    assert_eq!(quiz::results(app, None).unwrap_err().code, "not_found");
+    // Stored: a closed application does not lose it.
+    let past = quiz::past(app).unwrap();
+    assert_eq!((past.len(), past[0].title.as_str()), (1, "Kasrlar"));
+    let id = past[0].run_id;
+    assert_eq!(quiz::results(app, Some(id)).unwrap(), results);
+    quiz::delete(app, id).unwrap();
+    assert_eq!(quiz::past(app).unwrap(), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_student_does_not_get_the_answers() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let ali = students::add(app, "Ali", "5-A").unwrap();
+    let vali = students::add(app, "Vali", "5-A").unwrap();
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    pupil(&pc, vec![Some(0), Some(1)]);
+    roster::publish(app).unwrap();
+    roster::sync(app).await.unwrap();
+    lesson::start(app, room.room_id, None).await.unwrap();
+    let come = async |id| {
+        lesson::student_assign(app, &pc.pk, id).await.unwrap();
+        pc.app.login_confirm(true);
+        let there =
+            |s: &crate::engine::RoomSnapshot| s.pcs[0].student.as_ref().is_some_and(|s| s.id == id);
+        room.wait("the student", there).await;
+    };
+    come(ali).await;
+    let mut slow = question("2?", Some(1));
+    slow.duration_s = 10;
+    let test = Quiz {
+        title: String::new(),
+        questions: vec![question("1?", Some(1)), slow],
+    };
+    quiz::start(app, ALL, test).await.unwrap();
+    wait(&room, "the end", |q| !q.running).await;
+    let one = quiz::results(app, None).unwrap().rows;
+    assert_eq!(
+        (one.len(), one[0].name.as_str(), one[0].score),
+        (1, "Ali", 1)
+    );
+
+    // He leaves, and the next answer from the same computer is of somebody else.
+    quiz::close(app);
+    let pupil_of = |name: &'static str| move |r: &&Row| r.name == name;
+    pupil(&pc, vec![Some(0), None]);
+    let test = Quiz {
+        title: String::new(),
+        questions: vec![question("1?", Some(1)), question("2?", Some(1))],
+    };
+    quiz::start(app, ALL, test).await.unwrap();
+    wait(&room, "second question", |q| q.at == 1).await;
+    come(vali).await;
+    let poll_id = quiz::present_poll(app);
+    quiz::answer(app, &pc.pk, &PollAnswer { poll_id, option: 1 });
+    wait(&room, "the end", |q| !q.running).await;
+    let rows = quiz::results(app, None).unwrap().rows;
+    let of = |name| rows.iter().find(pupil_of(name)).unwrap();
+    assert_eq!(of("Ali").answers, [Some(0), None]);
+    assert_eq!(
+        (of("Vali").answers.as_slice(), of("Vali").score),
+        (&[None, Some(1)][..], 1)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

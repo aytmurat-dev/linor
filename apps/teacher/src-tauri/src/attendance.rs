@@ -31,6 +31,8 @@ pub struct Presence {
     pub student_id: Uuid,
     pub name: String,
     pub present: bool,
+    /// Works here, but belongs to another class; the teacher decides.
+    pub guest: bool,
     /// Where and when the student came; empty when the teacher has marked it.
     pub pc_name: Option<String>,
     pub ts_ms: Option<i64>,
@@ -54,7 +56,8 @@ pub fn lessons(app: &App, room_id: Uuid) -> Result<Vec<ClassLesson>> {
 }
 
 /// The status of a computer names its student. The first news of a lesson is written; what the
-/// teacher has marked by hand stays.
+/// teacher has marked by hand stays. A student of another class may have been left at the
+/// computer by an earlier lesson, so nobody of them is present by itself.
 pub fn seen(app: &App, pk: &Pk) {
     let (lesson_id, student_id) = {
         let state = app.engine.state();
@@ -72,8 +75,12 @@ pub fn seen(app: &App, pk: &Pk) {
         (lesson.lesson_id, student.id)
     };
     let written = app.db.conn().execute(
-        "INSERT OR IGNORE INTO attendance (lesson_id, student_id, agent_pk, ts_ms)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
+         VALUES (?1, ?2, ?3, ?4, COALESCE((SELECT s.class = l.class
+           FROM students s, lessons l WHERE s.student_id = ?2 AND l.lesson_id = ?1), 1))
+         ON CONFLICT (lesson_id, student_id) DO UPDATE
+         SET agent_pk = excluded.agent_pk, ts_ms = excluded.ts_ms, present = excluded.present
+         WHERE marked = 0 AND agent_pk = ''",
         params![
             lesson_id.to_string(),
             student_id.to_string(),
@@ -93,16 +100,16 @@ pub fn seen(app: &App, pk: &Pk) {
     }
 }
 
-/// The class and everybody else who was there.
+/// The class, as it was at the start, and everybody else who was there.
 pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
     let conn = app.db.conn();
     let mut stmt = conn.prepare(
-        "SELECT s.student_id, s.name, COALESCE(t.present, 0), a.pc_name,
-                CASE WHEN t.agent_pk <> '' THEN t.ts_ms END
-         FROM students s JOIN lessons l ON l.lesson_id = ?1
-         LEFT JOIN attendance t ON t.lesson_id = l.lesson_id AND t.student_id = s.student_id
+        "SELECT s.student_id, s.name, t.present, a.pc_name,
+                CASE WHEN t.agent_pk <> '' THEN t.ts_ms END,
+                t.agent_pk <> '' AND NOT t.present AND NOT t.marked
+         FROM attendance t JOIN students s ON s.student_id = t.student_id
          LEFT JOIN agents a ON a.agent_pk = t.agent_pk
-         WHERE t.student_id IS NOT NULL OR (s.active AND s.class = l.class)",
+         WHERE t.lesson_id = ?1",
     )?;
     let rows = stmt.query_map([lesson_id.to_string()], |row| {
         Ok(Presence {
@@ -111,6 +118,7 @@ pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
             present: row.get(2)?,
             pc_name: row.get(3)?,
             ts_ms: row.get(4)?,
+            guest: row.get(5)?,
         })
     })?;
     let mut rows: Vec<Presence> = rows.collect::<rusqlite::Result<_>>()?;
@@ -121,9 +129,9 @@ pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
 /// Marked by the teacher.
 pub fn set(app: &App, lesson_id: Uuid, student_id: Uuid, present: bool) -> Result<()> {
     app.db.conn().execute(
-        "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
-         VALUES (?1, ?2, '', ?3, ?4)
-         ON CONFLICT (lesson_id, student_id) DO UPDATE SET present = ?4",
+        "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present, marked)
+         VALUES (?1, ?2, '', ?3, ?4, 1)
+         ON CONFLICT (lesson_id, student_id) DO UPDATE SET present = ?4, marked = 1",
         params![
             lesson_id.to_string(),
             student_id.to_string(),
@@ -141,7 +149,11 @@ pub fn export(app: &App, lesson_id: Uuid, tz_offset_min: i32, path: &Path) -> Re
     let t = |key: &str| i18n::t(lang, &format!("attendance.{key}"), &[]);
     let head = [t("student"), t("state"), t("pc"), t("time")];
     let rows = rows.into_iter().map(|r| {
-        let state = t(if r.present { "present" } else { "absent" });
+        let state = t(match (r.present, r.guest) {
+            (true, _) => "present",
+            (false, true) => "guest",
+            (false, false) => "absent",
+        });
         [
             Cell::Text(r.name),
             Cell::Text(state),

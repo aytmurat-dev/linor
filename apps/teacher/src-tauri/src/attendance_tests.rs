@@ -32,7 +32,7 @@ async fn everybody_is_written_once() {
     lesson::end(app).await.unwrap();
     assert_eq!(attendance::lessons(app, room.room_id).unwrap(), []);
 
-    // The student is there from before; then changes the computer.
+    // The lesson has ended, so the computer is free; the student comes and changes it.
     lesson::start(app, room.room_id, Some("5-A".into()))
         .await
         .unwrap();
@@ -40,11 +40,15 @@ async fn everybody_is_written_once() {
     let list = || attendance::list(app, lesson_id).unwrap();
     let count = || {
         let conn = app.db.conn();
-        conn.query_row("SELECT COUNT(*) FROM attendance", [], |r| {
-            r.get::<_, i64>(0)
-        })
+        conn.query_row(
+            "SELECT COUNT(*) FROM attendance WHERE agent_pk <> ''",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
         .unwrap()
     };
+    room.wait("nobody", |s| s.pcs[0].student.is_none()).await;
+    come(&pc1, 0, ali).await;
     room.wait("Ali", |_| count() == 1).await;
     come(&pc2, 1, ali).await;
     come(&pc1, 0, guli).await;
@@ -58,10 +62,14 @@ async fn everybody_is_written_once() {
         short(list()),
         [
             ("Ali".into(), true, pc()),
-            ("Guli".into(), true, pc()),
+            ("Guli".into(), false, pc()),
             ("Vali".into(), false, None)
         ]
     );
+
+    // She is from another class.
+    let guests = |rows: Vec<Presence>| -> Vec<_> { rows.iter().map(|r| r.guest).collect() };
+    assert_eq!(guests(list()), [false, true, false]);
 
     // What the teacher says is stronger, also while the student is at the computer.
     attendance::set(app, lesson_id, vali, true).unwrap();
@@ -70,7 +78,13 @@ async fn everybody_is_written_once() {
     let marks: Vec<_> = list().into_iter().map(|r| (r.name, r.present)).collect();
     let marks: Vec<_> = marks.iter().map(|(n, p)| (n.as_str(), *p)).collect();
     assert_eq!(marks, [("Ali", true), ("Guli", false), ("Vali", true)]);
+    assert_eq!(guests(list()), [false; 3]);
     lesson::end(app).await.unwrap();
+
+    // The next year: the lesson keeps its class.
+    students::edit(app, vali, "Vali", "6-A").unwrap();
+    students::add(app, "Yangi", "5-A").unwrap();
+    assert_eq!(list().len(), 3);
 
     let path = room.dir.path().join("a.xlsx");
     attendance::export(app, lesson_id, 300, &path).unwrap();

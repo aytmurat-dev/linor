@@ -497,6 +497,8 @@ export interface Presence {
   student_id: string;
   name: string;
   present: boolean;
+  /** Works here, but belongs to another class; the teacher decides. */
+  guest: boolean;
   /** Where and when the student came; null when the teacher has marked it. */
   pc_name: string | null;
   ts_ms: number | null;
@@ -547,16 +549,27 @@ export interface QuizInfo {
 export interface QuizResults {
   title: string;
   questions: Question[];
-  rows: { name: string; answers: (number | null)[]; score: number }[];
+  rows: { name: string; class: string; answers: (number | null)[]; score: number }[];
+}
+
+/** A test that has been held; its results are stored. */
+export interface PastQuiz {
+  run_id: string;
+  title: string;
+  started_ms: number;
 }
 
 export const quizStart = (targets: Targets, quiz: Quiz) => invoke<ActionResult[]>("quiz_start", { targets, quiz });
 export const quizNext = () => invoke<void>("quiz_next");
 export const quizStop = () => invoke<void>("quiz_stop");
-/** Forgets the results. */
+/** Makes room for another test; the results stay in the list of the past ones. */
 export const quizClose = () => invoke<void>("quiz_close");
-export const quizResults = () => invoke<QuizResults>("quiz_results");
-export const quizExport = (path: string) => invoke<void>("quiz_export", { path });
+/** Newest first. */
+export const quizPast = () => invoke<PastQuiz[]>("quiz_past");
+export const quizDelete = (runId: string) => invoke<void>("quiz_delete", { runId });
+/** Without a number: of the test on the room page. */
+export const quizResults = (runId: string | null) => invoke<QuizResults>("quiz_results", { runId });
+export const quizExport = (runId: string | null, path: string) => invoke<void>("quiz_export", { runId, path });
 export const quizList = () => invoke<QuizFile[]>("quiz_list");
 export const quizLoad = (name: string) => invoke<Quiz>("quiz_load", { name });
 /** Returns the new name of the file. */

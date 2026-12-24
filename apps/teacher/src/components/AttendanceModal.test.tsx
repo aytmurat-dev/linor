@@ -16,14 +16,16 @@ test("the class of the last lesson, changed by hand", async () => {
     }
     if (cmd === "attendance_set") present = (args as { present: boolean }).present;
     return Promise.resolve([
-      { student_id: "a", name: "Ali", present: true, pc_name: "PC-01", ts_ms: 3000 },
-      { student_id: "v", name: "Vali", present, pc_name: null, ts_ms: null },
+      { student_id: "a", name: "Ali", present: true, guest: false, pc_name: "PC-01", ts_ms: 3000 },
+      { student_id: "v", name: "Vali", present, guest: false, pc_name: null, ts_ms: null },
+      { student_id: "g", name: "Guli", present: false, guest: true, pc_name: "PC-02", ts_ms: 3000 },
     ]);
   });
   render(<AttendanceModal roomId="r1" news="" onClose={vi.fn()} />);
-  expect(await screen.findByText("Bor: 1 / 2")).toBeInTheDocument();
+  expect(await screen.findByText("Bor: 1 / 3")).toBeInTheDocument();
+  expect(screen.getByText(/^PC-02, .*boshqa sinfdan$/)).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("attendance_list", { lessonId: "l2" });
   await act(() => fireEvent.click(screen.getByRole("button", { name: "Vali: yo'q" })));
   expect(invoke).toHaveBeenCalledWith("attendance_set", { lessonId: "l2", studentId: "v", present: true });
-  expect(await screen.findByText("Bor: 2 / 2")).toBeInTheDocument();
+  expect(await screen.findByText("Bor: 2 / 3")).toBeInTheDocument();
 });

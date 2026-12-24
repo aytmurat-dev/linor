@@ -2,6 +2,7 @@
 mod common;
 
 use common::{claim, code, ok, wait_for, TestAgent};
+use linor_agent::lesson::EndReason;
 use linor_agent::pipes::serve_ui;
 use linor_core::consts::ALPN_SESSION;
 use linor_core::crypto::hash_pin;
@@ -249,6 +250,41 @@ async fn pin_login_and_its_lock() {
         pair("logout", "Vali pin"),
     ];
     assert_eq!(r.logins(), expected);
+}
+
+#[tokio::test]
+async fn the_next_class_does_not_get_the_student() {
+    let r = Room::new("pin", 0).await;
+    let here = || r.a.app.inner().login.student().map(|s| s.id);
+    let claim = |id| {
+        ok(
+            &r.rpc,
+            "lesson.claim",
+            json!({"lesson_id": id, "force": false}),
+        )
+    };
+    let release = |id| ok(&r.rpc, "lesson.release", json!({"lesson_id": id}));
+    r.a.app.session_changed(Some(1));
+    r.a.app.login_try(r.vali, "").unwrap();
+    release(r.lesson).await;
+    assert_eq!(here(), None);
+    // Who logs in before the lesson stays.
+    r.a.app.login_try(r.vali, "").unwrap();
+    let second = Uuid::new_v4();
+    claim(second).await;
+    assert_eq!(here(), Some(r.vali));
+
+    // The teacher is gone without a word, and the same lesson comes back.
+    let expire = || {
+        let mut inner = r.a.app.inner();
+        r.a.app.end_lesson(&mut inner, EndReason::Expired);
+    };
+    expire();
+    claim(second).await;
+    assert_eq!(here(), Some(r.vali));
+    expire();
+    claim(Uuid::new_v4()).await;
+    assert_eq!(here(), None);
 }
 
 #[tokio::test]

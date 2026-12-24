@@ -238,6 +238,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V09S-02 | Administrator darsni `force` bilan egallaydi | `force` uchun Boshqaruv kaliti imzolagan `takeover` hujjati kerak (dars, o'qituvchi, vaqt). Boshqaruv yopiq bo'lsa ilova parolni so'raydi | Aks holda ochiq noutbuk boshqa o'qituvchining darsini parolsiz olardi |
 | V12S-01 | Yig'ilgan fayl o'z nomi bilan saqlanadi (7.4.7) | Dastur va yorliqlarga (`exe`, `lnk`, `hta`, `url`...) `.txt` qo'shiladi, hamma faylga `Zone.Identifier` yoziladi. `js`, `bat`, `ps1`, `vbs` nomi o'zgarmaydi | `ish.docx.lnk` hujjat bo'lib ko'rinadi va o'qituvchi hisobida ishga tushardi. Skriptlar informatika ishlari |
 | V01C-05 | Bitta kodga 200 ta javob | Bitta savolning takrori hisoblanmaydi, bitta manzilga 10 xil savol. Limit tugasa oyna aytadi | Kodni xato tergan to'rtta kompyuter limitni ikki daqiqada tugatardi |
+| V11C-02 | PIN rejimida o'quvchi dars tugaganda ham tizimda qoladi (7.3) | Dars tugaganda har rejimda chiqariladi. Darsdan oldin kirgan o'quvchi qoladi. O'qituvchi 120 soniya yo'qolsa, PIN bilan kirgan o'quvchi qoladi va faqat boshqa dars boshlansa chiqariladi | Keyingi sinf oldingi o'quvchi nomida ishlardi; tarmoq uzilishi esa butun sinfni qayta PIN terishga majburlamasligi kerak |
+| V11C-02 | Tizimga kirgan har o'quvchi "bor" (7.7) | Dars sinfidan bo'lmagan o'quvchi "boshqa sinfdan" deb ko'rinadi, "bor" deb o'qituvchi belgilaydi | Oldingi darsdan qolgan o'quvchi keyingi sinf davomatiga tushardi |
+| V11C-03 | Davomat hozirgi sinf ro'yxatidan hisoblanadi | Sinf ro'yxati dars boshida `attendance`ga yoziladi (`present = 0`, `marked`). Eski darslar migratsiyada hozirgi ro'yxat bilan to'ldiriladi | Sinf almashsa, o'tgan darslar tarixi o'zgarardi |
+| V11C-01 | Test natijasi faqat xotirada | Har javobdan keyin `quiz_runs`ga yoziladi, "So'rovnoma" oynasidagi "O'tgan testlar natijalari"dan ochiladi | Oyna yopilsa yoki tok o'chsa, butun sinfning ishi yo'qolardi |
+| V11S-04 | Natija kompyuterga bog'langan | Natija (kompyuter, o'quvchi) juftligiga bog'langan, jadvalda sinf ham bor | Boshqa nom bilan kirgan o'quvchi oldingisining javoblarini olardi |
+| V11C-08, V11C-06 | - | Yangiroq bazani eski ilova ochmaydi (`db_newer`). Migratsiyadan oldin `teacher.old.sqlite` nusxasi olinadi. Ishga tushish xatosi oynada chiqadi | Eski kod yangi jadvallarga yozib, ma'lumotni buzardi |
+| V11C-18 | Hodisalar xonasi `agents`dan olinadi | `events.room_id` hodisa kelgan paytdagi xona. Xona o'chirilsa jurnali, darslari, davomati va test natijalari ham o'chadi, tasdiq matni buni aytadi | Ko'chirilgan kompyuterning tarixi yangi xonaga o'tib ketardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

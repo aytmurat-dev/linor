@@ -16,7 +16,8 @@ Ruxsatnomaning muddati bor. Tugashidan oldin ilova ogohlantiradi: administratord
 
 1. Chap tomondan xonani tanlang.
 2. "Darsni boshlash"ni bosing. Davomat kerak bo'lsa, sinfni ham tanlang.
-3. Oxirida "Darsni tugatish"ni bosing: ekranlar ochiladi, dars qoidalari olib tashlanadi.
+3. Oxirida "Darsni tugatish"ni bosing: ekranlar ochiladi, dars qoidalari olib tashlanadi, kirgan
+   o'quvchilar tizimdan chiqariladi.
 
 Bir xonada bir vaqtda bitta dars o'tadi. "Xona band" yozuvi chiqsa, dars egasi bilan kelishing. Administrator xonani majburiy
 egallashi mumkin; bunda siz xabar olasiz.
@@ -87,6 +88,7 @@ fayllar qayta yuklanganda yo'qoladi.
 
 "So'rovnoma" → "Yangi": savol, javob variantlari va vaqtni kiriting. To'g'ri javobni belgilash ixtiyoriy. "Boshlash"dan keyin
 javoblar jonli ko'rinadi. Natijani "Excel'ga saqlash" mumkin. Testni saqlab, boshqa sinfda ham ishlatsa bo'ladi.
+Natijalar o'zi saqlanadi: keyin "So'rovnoma" oynasidagi "O'tgan testlar natijalari"dan ochasiz.
 
 ## Imtihon rejimi
 
@@ -100,7 +102,8 @@ Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 
 ## Davomat va hisobotlar
 
-"Davomat" dars sinfi bo'yicha kim borligini ko'rsatadi. "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar
+"Davomat" dars sinfi bo'yicha kim borligini ko'rsatadi. "Boshqa sinfdan" yozuvi bo'lsa, o'quvchi sizning darsingizdami yoki
+oldingi darsdan qolganmi, o'zingiz belgilang. "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar
 bor. Ularni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
 
 ## Internet orqali dars
