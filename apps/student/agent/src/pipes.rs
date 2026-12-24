@@ -5,21 +5,55 @@ use crate::demo::{DemoOut, DemoOutput};
 use crate::files::{FromUi, ToUi};
 use crate::screen::Thumb;
 use linor_core::consts::{AUDIO_CHANNELS, AUDIO_RATE};
+use linor_core::logging::short_text;
 use linor_core::proto::{HelperMsg, TilesHeader, UiMsg};
 use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
 use linor_net::tiles::{read_tiles, write_tile_frame, TileError};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::Receiver;
+
+const LOG_LINES: u32 = 20;
+const LOG_TIME: Duration = Duration::from_secs(60);
+
+/// Writes the lines of a local program to the log. A student can speak for the UI, so
+/// there is a limit.
+struct Foreign {
+    from: &'static str,
+    since: Instant,
+    lines: u32,
+}
+
+impl Foreign {
+    fn new(from: &'static str) -> Self {
+        Self {
+            from,
+            since: Instant::now(),
+            lines: 0,
+        }
+    }
+
+    fn write(&mut self, text: &str) {
+        if self.since.elapsed() >= LOG_TIME {
+            *self = Self::new(self.from);
+        }
+        self.lines += 1;
+        if self.lines <= LOG_LINES {
+            tracing::warn!(from = self.from, "{}", short_text(text));
+        }
+    }
+}
 
 /// Serves one connected helper until its pipe closes or a newer one replaces it.
 pub async fn serve_helper(
     app: &App,
     pipe: impl AsyncRead + AsyncWrite,
-    mut rx: UnboundedReceiver<HelperMsg>,
+    mut rx: Receiver<HelperMsg>,
 ) -> Result<(), TileError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
+    let mut foreign = Foreign::new("helper");
     let read = async {
         loop {
             let value: Value = read_json(&mut reader).await?;
@@ -35,6 +69,7 @@ pub async fn serve_helper(
                     tracing::info!(session_id, "helper is ready");
                     app.helper_ready();
                 }
+                HelperMsg::Log { text } => foreign.write(&text),
                 HelperMsg::LockState { shown, error } => app.lock_state(shown, &error),
                 HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
                 HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
@@ -71,11 +106,12 @@ pub async fn serve_helper(
 pub async fn serve_ui(
     app: &Arc<App>,
     pipe: impl AsyncRead + AsyncWrite,
-    mut rx: UnboundedReceiver<UiMsg>,
+    mut rx: Receiver<UiMsg>,
 ) -> Result<(), TileError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
     // Dropping `out` ends the transfers of this student UI.
     let (files, mut out) = app.files.attach();
+    let mut foreign = Foreign::new("student UI");
     let read = async {
         loop {
             match read_json(&mut reader).await? {
@@ -106,24 +142,17 @@ pub async fn serve_ui(
                     msg,
                     skipped,
                     ..
-                } => files.answer(rid, FromUi::Re { ok, msg, skipped }).await,
+                } => files.answer(rid, FromUi::Re { ok, msg, skipped }),
                 UiMsg::FileData {
                     rid,
                     rel_path,
                     size,
-                } => {
-                    files.answer(rid, FromUi::File { rel_path, size }).await;
-                    let mut left = size;
-                    while left > 0 {
-                        let bytes = read_bin(&mut reader).await?;
-                        let rest = left.checked_sub(bytes.len() as u64);
-                        // Anything else and the frames would lose their meaning.
-                        left = rest
-                            .filter(|_| !bytes.is_empty())
-                            .ok_or(FrameError::TooLarge)?;
-                        files.answer(rid, FromUi::Bytes(bytes)).await;
-                    }
+                } => files.answer(rid, FromUi::File { rel_path, size }),
+                UiMsg::FileChunk { rid } => {
+                    let bytes = read_bin(&mut reader).await?;
+                    files.answer(rid, FromUi::Bytes(bytes));
                 }
+                UiMsg::Log { text } => foreign.write(&text),
                 UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
                 UiMsg::PollAnswer(answer) => app.poll_answer(answer),
                 UiMsg::Hand { on } => app.hand(on),

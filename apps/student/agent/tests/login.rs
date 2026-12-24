@@ -289,6 +289,36 @@ async fn the_next_class_does_not_get_the_student() {
 }
 
 #[tokio::test]
+async fn pins_of_many_students_cannot_be_tried() {
+    let r = Room::new("pin", 0).await;
+    let (salt, hash) = hash_pin("1234").unwrap();
+    let ids: Vec<Uuid> = (0..12).map(|_| Uuid::new_v4()).collect();
+    let students: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"id": id, "name": "N", "class": "5-A", "pin": {"salt": salt, "hash": hash}}))
+        .collect();
+    let roster = json!({"serial": 2, "issued_ms": now_ms(), "seats": {}, "students": students});
+    let doc = sign_doc(DocKind::Roster, &roster, &r.a.org, None).unwrap();
+    let admin = r.a.admin(&r.teacher).await;
+    ok(&admin, "roster.put", json!({ "doc": doc })).await;
+    let enter = |n: usize, pin: &str| r.a.app.login_try(ids[n], pin);
+    for n in 0..10 {
+        assert_eq!(enter(n, "9999"), Err("wrong_pin"));
+    }
+    assert_eq!(enter(10, "1234"), Err("locked"));
+    r.a.clock.advance(60_000);
+    assert_eq!(enter(10, "9999"), Err("wrong_pin"));
+    // The wait grows.
+    r.a.clock.advance(60_000);
+    assert_eq!(enter(11, "1234"), Err("locked"));
+    r.a.clock.advance(60_000);
+    assert_eq!(enter(11, "1234"), Ok(()));
+    let events = r.a.events();
+    let failed = events.iter().filter(|(kind, _)| kind == "login_fail");
+    assert_eq!(failed.count(), 11);
+}
+
+#[tokio::test]
 async fn the_window_shows_the_class_of_the_lesson() {
     let r = Room::new("pin", 0).await;
     let mut ui = r.ui().await;
@@ -394,4 +424,27 @@ async fn the_window_follows_the_policy() {
     r.a.put_policy(3, json!({"login": {"mode": "off"}})).await;
     ui.is_empty().await;
     wait_for("the keys stay blocked", || !r.keys_blocked()).await;
+}
+
+#[tokio::test]
+async fn a_restarted_agent_knows_the_student() {
+    let r = Room::new("pin", 0).await;
+    r.a.app.login_try(r.vali, "").unwrap();
+    // The state of a fresh start in the same session of Windows.
+    let restart = |session| {
+        r.a.app.inner().login = linor_agent::login::Login::default();
+        r.a.app.session_changed(Some(session));
+        r.a.app.inner().login.student().map(|s| s.id)
+    };
+    assert_eq!(restart(1), Some(r.vali));
+    assert_eq!(restart(2), None);
+    assert_eq!(restart(1), Some(r.vali));
+    let student = |s: &(String, String)| s.1.clone();
+    let logins: Vec<_> = r.logins().iter().map(student).collect();
+    assert_eq!(logins, ["Vali pin"]);
+    // The next lesson is for another class.
+    let next = json!({"lesson_id": Uuid::new_v4(), "force": false});
+    r.a.app.inner().lesson = None;
+    ok(&r.rpc, "lesson.claim", next).await;
+    assert_eq!(r.a.app.inner().login.student(), None);
 }

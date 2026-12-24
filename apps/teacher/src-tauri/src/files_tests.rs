@@ -51,6 +51,9 @@ fn fake_ui(pc: &Pc, works: Vec<(&'static str, &'static [u8])>) -> Saved {
                             size: bytes.len() as u64,
                         };
                         write_json(&mut pipe, &file).await.unwrap();
+                        write_json(&mut pipe, &UiMsg::FileChunk { rid })
+                            .await
+                            .unwrap();
                         write_bin(&mut pipe, bytes).await.unwrap();
                     }
                     rid

@@ -90,6 +90,13 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     check(args.check())?;
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "poll.start")?;
+    if let Some(poll) = &inner.poll {
+        // The teacher application asks again after the network was away.
+        if poll.args.poll_id == args.poll_id {
+            app.resend_poll(&inner);
+            return empty();
+        }
+    }
     let poll = Poll {
         until: Instant::now() + Duration::from_secs(args.duration_s.into()),
         args,

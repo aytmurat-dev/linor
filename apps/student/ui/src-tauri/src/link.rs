@@ -5,10 +5,11 @@ use crate::login::Asked;
 use crate::state::UiState;
 use crate::{audio, demo, files, login, tray, windows};
 use anyhow::Result;
-use linor_core::consts::LINOR_DATA_DIR;
+use linor_core::consts::{FILE_WINDOW, LINOR_DATA_DIR};
 use linor_core::i18n::t;
+use linor_core::logging::Lines;
 use linor_core::proto::{TilesHeader, TrayState, UiMsg};
-use linor_net::frame::{read_bin, read_json, write_bin, write_json, FrameError};
+use linor_net::frame::{read_bin, read_json, write_bin, write_json};
 use linor_net::tiles::read_tiles;
 use serde_json::Value;
 use std::path::Path;
@@ -21,14 +22,14 @@ use uuid::Uuid;
 /// Duration of a notice without a countdown.
 const NOTICE_S: u32 = 30;
 const RETRY: Duration = Duration::from_secs(1);
-/// Pieces of files that wait for the agent.
-const WORKS_QUEUE: usize = 4;
+/// Lines of the log go to the agent this often.
+const LOG_EVERY: Duration = Duration::from_secs(1);
 
 /// Connects again for ever.
-pub async fn run(app: AppHandle, pipe: String) {
+pub async fn run(app: AppHandle, pipe: String, lines: &'static Lines) {
     loop {
         if let Ok((client, session_id)) = connect(&pipe) {
-            if let Err(e) = serve(&app, client, session_id).await {
+            if let Err(e) = serve(&app, client, session_id, lines).await {
                 tracing::info!("pipe closed: {e}");
             }
             // Without the agent there is neither a lesson nor a viewer.
@@ -67,12 +68,13 @@ async fn serve(
     app: &AppHandle,
     pipe: impl AsyncRead + AsyncWrite + Unpin,
     session_id: u32,
+    lines: &Lines,
 ) -> Result<()> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
     let (agent, mut queue) = mpsc::unbounded_channel();
     agent.send(UiMsg::Ready { session_id })?;
     app.state::<UiState>().lock().agent = Some(agent);
-    let (files_out, mut works) = mpsc::channel(WORKS_QUEUE);
+    let (files_out, mut works) = mpsc::channel(FILE_WINDOW);
     // Lives as long as the connection: without the agent an unfinished file is useless.
     let mut files = Files::new(Path::new(LINOR_DATA_DIR), files_out);
     let read = async {
@@ -85,12 +87,14 @@ async fn serve(
             }
             match serde_json::from_value(value)? {
                 UiMsg::FileChunk { rid } => files.chunk(rid, &read_bin(&mut reader).await?),
+                UiMsg::FileNext { rid } => files.next(rid),
                 UiMsg::AudioChunk => audio::play(app, read_bin(&mut reader).await?),
                 msg => handle(app, &mut files, msg),
             }
         }
     };
     let write = async {
+        let mut log = tokio::time::interval(LOG_EVERY);
         loop {
             tokio::select! {
                 biased;
@@ -98,7 +102,16 @@ async fn serve(
                     Some(msg) => write_json(&mut writer, &msg).await?,
                     None => return Ok(()),
                 },
-                Some(work) = works.recv() => write_work(&mut writer, work, &mut works).await?,
+                Some(work) = works.recv() => match work {
+                    Out::Msg(msg) => write_json(&mut writer, &msg).await?,
+                    Out::Chunk(rid, bytes) => {
+                        write_json(&mut writer, &UiMsg::FileChunk { rid }).await?;
+                        write_bin(&mut writer, &bytes).await?;
+                    }
+                },
+                _ = log.tick() => for text in lines.take() {
+                    write_json(&mut writer, &UiMsg::Log { text }).await?;
+                },
             }
         }
     };
@@ -107,29 +120,6 @@ async fn serve(
         result = read => result,
         result = write => result,
     }
-}
-
-/// Nothing may come between `file.data` and the bytes of the file.
-async fn write_work(
-    writer: &mut (impl AsyncWrite + Unpin),
-    work: Out,
-    works: &mut mpsc::Receiver<Out>,
-) -> std::result::Result<(), FrameError> {
-    let Out::Msg(msg) = work else {
-        return Err(FrameError::Eof);
-    };
-    write_json(writer, &msg).await?;
-    let UiMsg::FileData { size: mut left, .. } = msg else {
-        return Ok(());
-    };
-    while left > 0 {
-        let Some(Out::Bytes(bytes)) = works.recv().await else {
-            return Err(FrameError::Eof);
-        };
-        left = left.saturating_sub(bytes.len() as u64);
-        write_bin(writer, &bytes).await?;
-    }
-    Ok(())
 }
 
 /// A browser may need seconds to start; the messages of the agent do not wait for it.
@@ -170,7 +160,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             let list: Vec<_> = params.iter().map(|(k, v)| (&**k, &**v)).collect();
             let text = t(state.lang(), &format!("notice.{code}"), &list);
             let seconds = params.get("seconds").and_then(|s| s.parse().ok());
-            state.set_message(text, seconds.unwrap_or(NOTICE_S));
+            state.set_notice(text, seconds.unwrap_or(NOTICE_S));
             drop(state);
             windows::open(app, windows::Msg);
         }
@@ -237,6 +227,8 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         | UiMsg::LoginConfirm { .. }
         | UiMsg::PollAnswer(_)
         | UiMsg::FileChunk { .. }
+        | UiMsg::FileNext { .. }
+        | UiMsg::Log { .. }
         | UiMsg::AudioChunk
         | UiMsg::FileData { .. }
         | UiMsg::Unknown => return,

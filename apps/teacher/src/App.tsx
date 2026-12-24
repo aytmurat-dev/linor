@@ -2,6 +2,7 @@ import { Button, t, Toast } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
+import { EndExamModal } from "./components/ExamModals";
 import { PasswordModal } from "./components/PasswordModal";
 import { Sidebar } from "./components/Sidebar";
 import { AdminPage } from "./pages/AdminPage";
@@ -72,6 +73,7 @@ function Main() {
 
 export function App() {
   const { status, unlocking, closeAsked, notice, run, refresh } = useStore();
+  const exam = useStore((s) => s.snapshot?.exam);
   // The wizard goes on after the organization is created.
   const [wizard, setWizard] = useState(false);
   const [started, setStarted] = useState(false);
@@ -132,7 +134,21 @@ export function App() {
           }}
         />
       )}
-      {closeAsked && (
+      {closeAsked && exam && exam.ended_ms === null && (
+        <EndExamModal
+          title={t("lesson.close_title")}
+          exam={exam}
+          onEnd={(both) => {
+            useStore.setState({ closeAsked: false });
+            void run(async () => {
+              if (both) await api.examEnd();
+              await api.appQuit();
+            });
+          }}
+          onClose={() => useStore.setState({ closeAsked: false })}
+        />
+      )}
+      {closeAsked && exam?.ended_ms !== null && (
         <ConfirmModal
           title={t("lesson.close_title")}
           action={t("lesson.end_and_close")}

@@ -1,21 +1,28 @@
 //! Starts and stops the helper and the student UI (1.5.4–1.5.6).
 
 use crate::app::{lock, App};
+use crate::run::backoff;
 use crate::supervisor::{decide, Action, Role, RoleState};
 use linor_core::consts::{HELPER_EXE, STUDENT_UI_EXE};
-use linor_win::process::{process_exe_path, ChildProcess};
+use linor_win::process::{process_exe_path, stop_programs_in, ChildProcess};
 use linor_win::session::{active_session, spawn_as_system_in_session, spawn_as_user};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::time::MissedTickBehavior;
 
 const PERIOD: Duration = Duration::from_secs(2);
+/// A program that ran so long did not fail at its start.
+const STABLE: Duration = Duration::from_secs(60);
+/// Starts without a pause: somebody may just have closed the program.
+const FREE_RETRIES: u32 = 3;
+const RETRY_MAX: Duration = Duration::from_secs(30);
 
 struct Child {
     process: ChildProcess,
     session: u32,
+    started: Instant,
 }
 
 /// One supervised program.
@@ -23,6 +30,9 @@ struct Slot {
     exe: PathBuf,
     pipe: String,
     child: Option<Child>,
+    /// Starts in a row that did not last.
+    failures: u32,
+    retry_at: Option<Instant>,
 }
 
 impl Slot {
@@ -34,7 +44,32 @@ impl Slot {
         }
     }
 
+    /// A program that ends at once again and again must not keep the computer busy.
+    fn failed(&mut self) {
+        self.failures += 1;
+        let pause = match self.failures.checked_sub(FREE_RETRIES) {
+            None | Some(0) => Duration::ZERO,
+            Some(n) => backoff(n, RETRY_MAX),
+        };
+        self.retry_at = Some(Instant::now() + pause);
+    }
+
+    /// Forgets a program that has ended by itself.
+    fn check(&mut self) {
+        let Some(child) = self.child.take_if(|c| !c.process.is_running()) else {
+            return;
+        };
+        if child.started.elapsed() >= STABLE {
+            self.failures = 0;
+        }
+        self.failed();
+        tracing::warn!(failures = self.failures, "{} has ended", self.exe.display());
+    }
+
     fn stop(&mut self) {
+        // Another user may have what this one lacked.
+        self.failures = 0;
+        self.retry_at = None;
         if let Some(child) = self.child.take() {
             if let Err(e) = child.process.kill() {
                 tracing::error!("cannot stop {}: {e}", self.exe.display());
@@ -65,6 +100,14 @@ fn same_path(a: &Path, b: &Path) -> bool {
     lower(a) == lower(b)
 }
 
+/// A student can start the UI by hand, and it would stand beside the real one.
+fn stop_copies(ui: &Path) {
+    let bin = ui.parent().and_then(Path::parent);
+    if let Some(Err(e)) = bin.map(|bin| stop_programs_in(bin, &[STUDENT_UI_EXE])) {
+        tracing::error!("copies of the student UI: {e}");
+    }
+}
+
 impl Children {
     /// `dir`: the directory of the agent itself.
     pub fn new(dir: &Path, helper_pipe: &str, ui_pipe: &str) -> Self {
@@ -72,6 +115,8 @@ impl Children {
             exe: dir.join(exe),
             pipe: pipe.to_owned(),
             child: None,
+            failures: 0,
+            retry_at: None,
         };
         Self(Mutex::new(Slots {
             helper: slot(HELPER_EXE, helper_pipe),
@@ -92,11 +137,19 @@ impl Children {
     pub fn step(&self, ui_blocked: &AtomicU32) -> Option<u32> {
         let session = active_session().map(|s| s.id);
         let mut slots = lock(&self.0);
+        slots.helper.check();
+        slots.ui.check();
         for action in decide(session, slots.helper.state(), slots.ui.state()) {
             match action {
                 Action::Stop(role) => slots.slot(role).stop(),
                 Action::Start(role, session) => {
                     let slot = slots.slot(role);
+                    if slot.retry_at.is_some_and(|at| Instant::now() < at) {
+                        continue;
+                    }
+                    if role == Role::Ui {
+                        stop_copies(&slot.exe);
+                    }
                     let args = ["--pipe", &slot.pipe];
                     let started = match role {
                         Role::Helper => spawn_as_system_in_session(&slot.exe, &args, session),
@@ -114,9 +167,16 @@ impl Children {
                     match started {
                         Ok(process) => {
                             tracing::info!(?role, session, pid = process.pid(), "started");
-                            slot.child = Some(Child { process, session });
+                            slot.child = Some(Child {
+                                process,
+                                session,
+                                started: Instant::now(),
+                            });
                         }
-                        Err(e) => tracing::error!(?role, session, "cannot start: {e}"),
+                        Err(e) => {
+                            tracing::error!(?role, session, "cannot start: {e}");
+                            slot.failed();
+                        }
                     }
                 }
             }

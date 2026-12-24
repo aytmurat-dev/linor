@@ -26,6 +26,7 @@ const quiz = (over: Partial<QuizInfo> = {}): QuizInfo => ({
   ends_ms: Date.now() + 30_000,
   running: true,
   sent: 3,
+  waiting: false,
   answers: { a1: 1 },
   ...over,
 });

@@ -6,6 +6,7 @@ use linor_core::consts::{
     ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, CLIPBOARD_INTERVAL_MS, IDLE_AFTER_MS,
     INPUT_SILENCE_MS, MUTE_INTERVAL_MS,
 };
+use linor_core::logging::{keep_lines, Lines};
 use linor_core::proto::{HelperMsg, InputEvent, InputMode};
 use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_bin, write_json};
@@ -43,6 +44,7 @@ pub enum Out {
 }
 
 pub fn run(pipe: &str) -> Result<()> {
+    let lines = keep_lines();
     restrict_dll_search()?;
     enable_dpi_awareness();
     // Winlogon may refuse; an agent that wants a lock sends it again.
@@ -59,7 +61,7 @@ pub fn run(pipe: &str) -> Result<()> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
-        .block_on(client_loop(pipe, &mute));
+        .block_on(client_loop(pipe, &mute, lines));
     // The sound comes back too.
     drop(mute);
     let _ = sound.join();
@@ -68,12 +70,14 @@ pub fn run(pipe: &str) -> Result<()> {
 }
 
 /// Ends when the agent cannot be reached for 30 seconds. The lock starts to open with the return.
-async fn client_loop(pipe: &str, mute: &jobs::Sender<bool>) {
+async fn client_loop(pipe: &str, mute: &jobs::Sender<bool>, lines: &Lines) {
     let mut screen = None;
     let mut lost = Instant::now();
     while lost.elapsed() < GIVE_UP {
         if let Ok(client) = connect(pipe) {
-            let _ = serve(client, &mut screen, mute).await;
+            if let Err(e) = serve(client, &mut screen, mute, lines).await {
+                tracing::warn!("pipe: {e:#}");
+            }
             lost = Instant::now();
         }
         sleep(RETRY).await;
@@ -164,6 +168,7 @@ async fn serve(
     pipe: NamedPipeClient,
     screen: &mut Option<LockScreen>,
     mute: &jobs::Sender<bool>,
+    lines: &Lines,
 ) -> Result<()> {
     let (reader, writer) = tokio::io::split(pipe);
     let user = active_session().map(|s| s.user).unwrap_or_default();
@@ -200,6 +205,7 @@ async fn serve(
     tokio::select! {
         result = obey(reader, screen, &locked, &jobs, mute, &input, &guard) => result,
         result = watch_lock(out.clone()) => result,
+        result = send_lines(out.clone(), lines) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -299,6 +305,16 @@ async fn obey(
             _ => continue,
         };
         jobs.send(job).ok().context("the camera has ended")?;
+    }
+}
+
+/// The helper opens no files: its log goes to the agent.
+async fn send_lines(out: mpsc::Sender<Out>, lines: &Lines) -> Result<()> {
+    loop {
+        for text in lines.take() {
+            out.send(Out::Json(HelperMsg::Log { text })).await?;
+        }
+        sleep(RETRY).await;
     }
 }
 

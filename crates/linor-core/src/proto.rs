@@ -1024,6 +1024,9 @@ pub enum HelperMsg {
         #[serde(default)]
         pc_name: String,
     },
+    /// A line for the log of the agent: the helper opens no files.
+    #[serde(rename = "log")]
+    Log { text: String },
     /// What the student really sees; the helper sends every change.
     #[serde(rename = "lock.state")]
     LockState {
@@ -1232,7 +1235,7 @@ pub enum UiMsg {
     /// The answers are `file.data` for every file and then `re`.
     #[serde(rename = "file.collect")]
     FileCollect { rid: Uuid, folder: String },
-    /// Binary frames with `size` bytes follow.
+    /// Bytes follow in `file.chunk` until there are `size` of them.
     #[serde(rename = "file.data")]
     FileData {
         rid: Uuid,
@@ -1240,6 +1243,13 @@ pub enum UiMsg {
         #[ts(type = "number")]
         size: u64,
     },
+    /// The agent has passed on one `file.data` or `file.chunk`; the next may come. Without it
+    /// the bytes would keep the other messages waiting.
+    #[serde(rename = "file.next")]
+    FileNext { rid: Uuid },
+    /// A line for the log of the agent: this program has no file of its own.
+    #[serde(rename = "log")]
+    Log { text: String },
     /// An address for the default browser.
     #[serde(rename = "open")]
     Open { url: String },

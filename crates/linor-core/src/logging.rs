@@ -3,10 +3,11 @@
 use crate::diag::log_files;
 use crate::error::Result;
 use crate::time::now_ms;
+use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::layer::SubscriberExt;
@@ -18,6 +19,8 @@ const KEEP_FILES: usize = 14;
 const MAX_DAY_BYTES: u64 = 20 << 20;
 const DAY_MS: i64 = 86_400_000;
 const SHORT_TEXT: usize = 200;
+/// More lines are dropped while nobody takes them.
+const MAX_LINES: usize = 50;
 
 /// Third-party crates are limited to warnings: their messages are not reviewed for secrets.
 const FILTER: &str = "warn,linor_core=info,linor_net=info,linor_win=info,linor_store=info,\
@@ -103,6 +106,48 @@ pub fn append(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Lines of a program without a log file, until the agent takes them.
+pub struct Lines(Mutex<VecDeque<String>>);
+
+impl Lines {
+    /// The lines since the last call.
+    pub fn take(&self) -> Vec<String> {
+        let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.drain(..).collect()
+    }
+}
+
+impl Write for &Lines {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let mut lines = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // The first ones tell the reason.
+        if lines.len() < MAX_LINES {
+            lines.push_back(short_text(String::from_utf8_lossy(buf).trim_end()));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// For the helper and the student UI: the agent writes their lines to its log (V08C-09).
+pub fn keep_lines() -> &'static Lines {
+    static LINES: Lines = Lines(Mutex::new(VecDeque::new()));
+    let _ = tracing_subscriber::registry()
+        .with(EnvFilter::new(FILTER))
+        .with(
+            fmt::layer()
+                .with_ansi(false)
+                .without_time()
+                .with_writer(|| &LINES),
+        )
+        .try_init();
+    log_panics();
+    &LINES
+}
+
 /// Starts logging to `<dir>/<name>.<date>`, for example `agent.log.2026-01-31`.
 /// Keep the returned guard alive: dropping it writes the remaining lines.
 pub fn init(dir: &Path, name: &str, console: bool) -> Result<WorkerGuard> {
@@ -148,6 +193,19 @@ mod tests {
         assert_eq!(log.inner, b"one\nthe log of this day is full\n");
         log.write_at(b"four\n", 6).unwrap();
         assert!(log.inner.ends_with(b"full\nfour\n"));
+    }
+
+    #[test]
+    fn lines_wait_for_the_agent() {
+        let lines = Lines(Mutex::default());
+        for n in 0..=MAX_LINES {
+            (&lines)
+                .write_all(format!("line {n}\n").as_bytes())
+                .unwrap();
+        }
+        let taken = lines.take();
+        assert_eq!((taken.len(), taken[0].as_str()), (MAX_LINES, "line 0"));
+        assert!(lines.take().is_empty());
     }
 
     #[test]

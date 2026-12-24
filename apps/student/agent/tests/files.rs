@@ -103,7 +103,10 @@ impl Ui {
         loop {
             let msg = timeout(WAIT, read_json(&mut self.0)).await.unwrap();
             let msg = msg.unwrap();
-            if !matches!(msg, UiMsg::Tray { .. } | UiMsg::Config(_)) {
+            if !matches!(
+                msg,
+                UiMsg::Tray { .. } | UiMsg::Config(_) | UiMsg::FileNext { .. }
+            ) {
                 return msg;
             }
         }
@@ -163,7 +166,18 @@ impl Ui {
         .await;
     }
 
-    async fn bytes(&mut self, bytes: &[u8]) {
+    /// Waits until the agent wants more.
+    async fn passed(&mut self, rid: Uuid) {
+        loop {
+            let msg = timeout(WAIT, read_json(&mut self.0)).await.unwrap();
+            if matches!(msg.unwrap(), UiMsg::FileNext { rid: r } if r == rid) {
+                return;
+            }
+        }
+    }
+
+    async fn bytes(&mut self, rid: Uuid, bytes: &[u8]) {
+        self.send(UiMsg::FileChunk { rid }).await;
         write_bin(&mut self.0, bytes).await.unwrap();
     }
 }
@@ -246,8 +260,8 @@ async fn works_come_to_the_teacher() {
     let student = async {
         let rid = ui.asked().await;
         ui.file(rid, "x/a.txt", 5).await;
-        ui.bytes(b"sal").await;
-        ui.bytes(b"om").await;
+        ui.bytes(rid, b"sal").await;
+        ui.bytes(rid, b"om").await;
         ui.file(rid, "empty", 0).await;
         ui.re(rid, "", 3).await;
     };
@@ -294,6 +308,9 @@ async fn a_changed_student_ui_is_not_trusted() {
         let rid = ui.asked().await;
         for n in 0..=COLLECT_MAX_FILES {
             ui.file(rid, &n.to_string(), 0).await;
+            if n < COLLECT_MAX_FILES {
+                ui.passed(rid).await;
+            }
         }
         ui.re(rid, "", 0).await;
     };
@@ -304,7 +321,7 @@ async fn a_changed_student_ui_is_not_trusted() {
     let student = async {
         let rid = ui.asked().await;
         ui.file(rid, "a", 2).await;
-        ui.bytes(b"123").await;
+        ui.bytes(rid, b"123").await;
     };
     let (result, ()) = tokio::join!(room.collect(), student);
     assert_eq!(result.unwrap(), (Vec::new(), None));

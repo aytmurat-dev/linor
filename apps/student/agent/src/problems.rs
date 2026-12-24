@@ -1,14 +1,14 @@
 //! What does not work on this computer; the teacher sees it on the card (H10-01).
 
 use crate::app::{lock, App, Inner};
-use linor_core::consts::{PROBLEM_DB, PROBLEM_HELPER, PROBLEM_LOCK};
+use linor_core::consts::{PROBLEM_DB, PROBLEM_HELPER, PROBLEM_LOCK, PROBLEM_UI};
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Time for the lock screen to appear.
 const LOCK_LATE: Duration = Duration::from_secs(3);
-/// Time for the helper to start again, for example after a logon.
+/// Time for the helper and the student UI to start again, for example after a logon.
 const HELPER_LATE: Duration = Duration::from_secs(20);
 
 /// Codes of the problems that exist now.
@@ -22,6 +22,7 @@ pub struct HelperState {
     /// The lock is wanted, but nobody sees it since then.
     unlocked_since: Option<Instant>,
     gone_since: Option<Instant>,
+    ui_gone_since: Option<Instant>,
 }
 
 /// The state holds for `limit` already. `since` keeps its beginning.
@@ -74,8 +75,11 @@ impl App {
         let open = lasts(&mut state.unlocked_since, open, LOCK_LATE);
         let gone = user && !self.helper.is_connected();
         let gone = lasts(&mut state.gone_since, gone, HELPER_LATE);
+        let ui_gone = user && !self.ui.is_connected();
+        let ui_gone = lasts(&mut state.ui_gone_since, ui_gone, HELPER_LATE);
         self.set_problem(PROBLEM_LOCK, open);
         self.set_problem(PROBLEM_HELPER, gone);
+        self.set_problem(PROBLEM_UI, ui_gone);
         self.set_problem(PROBLEM_DB, self.db.is_failing());
     }
 

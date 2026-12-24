@@ -89,6 +89,8 @@ struct Run {
     started_ms: i64,
     ends_ms: i64,
     ended_ms: Option<i64>,
+    /// Only the lesson has ended: the computers keep the rules until `ends_ms`.
+    kept: bool,
     apps: Vec<String>,
     mute: bool,
     pc_names: BTreeMap<Pk, String>,
@@ -128,6 +130,7 @@ pub struct ExamInfo {
     pub started_ms: i64,
     pub ends_ms: i64,
     pub ended_ms: Option<i64>,
+    pub kept: bool,
     pub wrong: Vec<Pk>,
     pub count: usize,
     /// Newest first.
@@ -141,6 +144,7 @@ pub fn info(app: &App) -> Option<ExamInfo> {
         started_ms: run.started_ms,
         ends_ms: run.ends_ms,
         ended_ms: run.ended_ms,
+        kept: run.kept,
         wrong: run.wrong.keys().cloned().collect(),
         count: run.violations.len(),
         violations: run.violations.iter().rev().take(SHOWN).cloned().collect(),
@@ -183,6 +187,7 @@ pub async fn start(app: &Arc<App>, args: ExamArgs) -> Result<Vec<ActionResult>> 
             started_ms,
             ends_ms: started_ms + i64::from(args.minutes) * 60_000,
             ended_ms: None,
+            kept: false,
             apps,
             mute: args.mute,
             pc_names,
@@ -228,6 +233,7 @@ async fn drive(app: &App, id: Uuid) {
             if lesson != Some(run.lesson_id) {
                 // The rules stay on the computers until their own end.
                 run.ended_ms = Some(now_ms());
+                run.kept = true;
                 run.wrong.clear();
                 break;
             }

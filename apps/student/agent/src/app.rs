@@ -105,6 +105,8 @@ pub struct Inner {
     pub lock_text: String,
     pub muted: bool,
     pub hand: bool,
+    /// Last change of `hand` by the student.
+    pub(crate) hand_ms: i64,
     /// The teacher uses the mouse and the keyboard.
     pub control: Option<Control>,
     /// The last question of the teacher.
@@ -116,7 +118,10 @@ pub struct Inner {
 }
 
 /// Connection to a local process: the newest accepted client wins.
-pub struct Link<T>(Mutex<Option<mpsc::UnboundedSender<T>>>);
+pub struct Link<T>(Mutex<Option<mpsc::Sender<T>>>);
+
+/// Messages that wait for a local program.
+const LINK_QUEUE: usize = 256;
 
 impl<T> Default for Link<T> {
     fn default() -> Self {
@@ -125,17 +130,21 @@ impl<T> Default for Link<T> {
 }
 
 impl<T> Link<T> {
-    pub fn attach(&self) -> mpsc::UnboundedReceiver<T> {
-        let (tx, rx) = mpsc::unbounded_channel();
+    pub fn attach(&self) -> mpsc::Receiver<T> {
+        let (tx, rx) = mpsc::channel(LINK_QUEUE);
         *lock(&self.0) = Some(tx);
         rx
     }
 
-    /// Returns false when no client is connected.
+    /// Returns false when no client is connected. A client that does not read is given up:
+    /// its messages must not fill the memory.
     pub fn send(&self, msg: T) -> bool {
-        lock(&self.0)
-            .as_ref()
-            .is_some_and(|tx| tx.send(msg).is_ok())
+        let mut link = lock(&self.0);
+        let sent = link.as_ref().is_some_and(|tx| tx.try_send(msg).is_ok());
+        if !sent {
+            *link = None;
+        }
+        sent
     }
 
     pub fn is_connected(&self) -> bool {
@@ -369,6 +378,7 @@ impl App {
             until: self.new_deadline(),
             class: args.class.clone(),
         });
+        self.remember(inner);
         let detail = json!({"lesson_id": lesson_id, "owner_pk": owner_pk, "owner_name": name});
         self.db.log_event("lesson_start", None, Some(&detail));
         self.send_tray(inner);

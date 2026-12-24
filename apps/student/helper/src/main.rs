@@ -7,7 +7,7 @@
 //! - The window procedure only paints; everything else goes to `DefWindowProcW`. The window
 //!   has no buttons and no text fields.
 //! - Commands come only from the `linor-helper` pipe.
-//! - It opens no files (therefore it has no log), starts no programs and uses no network.
+//! - It opens no files (its log lines go to the agent through the pipe), starts no programs and uses no network.
 //! - DLLs are loaded only from System32; the current directory is System32; the environment
 //!   is inherited from the agent, not from the user.
 //! - Text that a user controls (window titles, program names) is only passed on as data and

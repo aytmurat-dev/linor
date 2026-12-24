@@ -9,11 +9,13 @@ use linor_core::proto::{
 };
 use linor_core::time::now_ms;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use uuid::Uuid;
+
+const MAX_MESSAGES: usize = 20;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Message {
@@ -22,6 +24,8 @@ pub struct Message {
     pub duration_s: u32,
     /// The message is about a file in this folder.
     pub folder: Option<PathBuf>,
+    #[serde(skip)]
+    teacher: bool,
 }
 
 /// The open question.
@@ -58,7 +62,8 @@ pub struct Inner {
     pub agent: Option<UnboundedSender<UiMsg>>,
     /// Requests without an answer.
     waiting: HashMap<Uuid, oneshot::Sender<Result<(), String>>>,
-    message: Option<Message>,
+    /// The first one is on the screen; the others wait.
+    messages: VecDeque<Message>,
     /// Number of the newest message.
     seq: u32,
 }
@@ -78,7 +83,7 @@ impl Default for UiState {
             hand: false,
             agent: None,
             waiting: HashMap::new(),
-            message: None,
+            messages: VecDeque::new(),
             seq: 0,
         }))
     }
@@ -139,40 +144,57 @@ impl Inner {
         self.demo.as_ref().map(Demo::mode)
     }
 
-    pub fn set_message(&mut self, text: String, duration_s: u32) {
-        self.set_file_message(text, duration_s, None);
-    }
-
-    pub fn set_file_message(&mut self, text: String, duration_s: u32, folder: Option<&Path>) {
+    fn message(&mut self, text: String, duration_s: u32) -> Message {
         self.seq = self.seq.wrapping_add(1);
-        self.message = Some(Message {
+        Message {
             seq: self.seq,
             text,
             duration_s,
-            folder: folder.map(Path::to_owned),
-        });
+            folder: None,
+            teacher: false,
+        }
+    }
+
+    /// A message of the teacher replaces the one before it.
+    pub fn set_message(&mut self, text: String, duration_s: u32) {
+        let mut message = self.message(text, duration_s);
+        message.teacher = true;
+        self.messages.retain(|m| !m.teacher);
+        self.messages.push_front(message);
+    }
+
+    /// Cannot wait, for example the countdown of a restart. What was there comes back.
+    pub fn set_notice(&mut self, text: String, duration_s: u32) {
+        let message = self.message(text, duration_s);
+        self.messages.push_front(message);
+        self.messages.truncate(MAX_MESSAGES);
+    }
+
+    /// News about a file waits: it must not hide what the teacher wrote.
+    pub fn set_file_message(&mut self, text: String, duration_s: u32, folder: Option<&Path>) {
+        let mut message = self.message(text, duration_s);
+        message.folder = folder.map(Path::to_owned);
+        if self.messages.len() < MAX_MESSAGES {
+            self.messages.push_back(message);
+        }
     }
 
     pub fn message_folder(&self) -> Option<PathBuf> {
-        self.message.as_ref()?.folder.clone()
+        self.messages.front()?.folder.clone()
     }
 
     pub fn has_message(&self) -> bool {
-        self.message.is_some()
+        !self.messages.is_empty()
     }
 
     /// The person closed the window, whatever it showed.
     pub fn drop_message(&mut self) {
-        self.message = None;
+        self.messages.pop_front();
     }
 
-    /// Returns false when a newer message has replaced this one: the window must stay.
+    /// Returns false when this message is not on the screen any more.
     pub fn finish_message(&mut self, seq: u32) -> bool {
-        let current = self.message.as_ref().is_some_and(|m| m.seq == seq);
-        if current {
-            self.message = None;
-        }
-        current
+        self.messages.pop_front_if(|m| m.seq == seq).is_some()
     }
 }
 
@@ -186,7 +208,7 @@ impl UiState {
         UiInfo {
             version: env!("CARGO_PKG_VERSION"),
             config: inner.config.clone(),
-            message: inner.message.clone(),
+            message: inner.messages.front().cloned(),
             asked: inner.asked.clone(),
             poll: inner.poll.clone(),
         }
@@ -205,12 +227,29 @@ mod tests {
         let a = inner.seq;
         inner.set_message("B".into(), 0);
         assert!(!inner.finish_message(a));
-        assert_eq!(inner.message.as_ref().unwrap().text, "B");
+        assert_eq!(inner.messages[0].text, "B");
         let b = inner.seq;
         assert!(inner.finish_message(b));
         // The number never repeats, so a late second request for B cannot close C.
         inner.set_message("C".into(), 0);
         assert!(!inner.finish_message(b));
         assert!(inner.has_message());
+    }
+
+    #[test]
+    fn a_file_does_not_hide_the_words_of_the_teacher() {
+        let state = UiState::default();
+        let mut inner = state.lock();
+        inner.set_message("task".into(), 0);
+        inner.set_file_message("one".into(), 8, Some(Path::new("a")));
+        inner.set_file_message("two".into(), 8, None);
+        inner.set_notice("restart".into(), 60);
+        assert_eq!(inner.message_folder(), None);
+        for text in ["restart", "task", "one", "two"] {
+            assert_eq!(inner.messages[0].text, text);
+            let seq = inner.messages[0].seq;
+            assert!(inner.finish_message(seq));
+        }
+        assert!(!inner.has_message());
     }
 }

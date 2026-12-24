@@ -32,14 +32,17 @@ pub const LOCK_DESKTOP: &str = "LinorLock";
 /// Codes of `StatusData::problems`; the texts are `problem.<code>`.
 pub const PROBLEM_LOCK: &str = "lock";
 pub const PROBLEM_HELPER: &str = "helper";
+/// The program of the student: messages, files, the login.
+pub const PROBLEM_UI: &str = "ui";
 pub const PROBLEM_DNS_CLOSED: &str = "dns_closed";
 pub const PROBLEM_DNS_ADAPTER: &str = "dns_adapter";
 pub const PROBLEM_DB: &str = "db";
 /// The proxy of the user stays open to changes: it is the only one on the computer.
 pub const PROBLEM_PROXY: &str = "proxy_open";
-pub const PROBLEMS: [&str; 6] = [
+pub const PROBLEMS: [&str; 7] = [
     PROBLEM_LOCK,
     PROBLEM_HELPER,
+    PROBLEM_UI,
     PROBLEM_DNS_CLOSED,
     PROBLEM_DNS_ADAPTER,
     PROBLEM_DB,
@@ -384,6 +387,10 @@ pub const PIN_P: u32 = 1;
 /// Wrong PINs in a row before one student has to wait, and that time (7.3.3).
 pub const PIN_TRIES: u32 = 5;
 pub const PIN_LOCK_MS: i64 = 60_000;
+/// Wrong PINs of all students together on one computer.
+pub const PIN_TRIES_ALL: u32 = 10;
+/// The longest wait after them; a pause of this length also forgets them.
+pub const PIN_LOCK_MAX_MS: i64 = 600_000;
 pub const SALT_LEN: usize = 16;
 pub const NONCE_LEN: usize = 24;
 pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
@@ -475,6 +482,8 @@ pub const FILE_MAX_BYTES: u64 = 200 << 20;
 pub const DISK_MIN_FREE: u64 = 2 << 30;
 /// Limits of one collection from one computer (7.4.4).
 pub const COLLECT_MAX_FILES: usize = 200;
+/// Pieces of a collection on their way from the student UI to the agent.
+pub const FILE_WINDOW: usize = 4;
 pub const COLLECT_MAX_BYTES: u64 = 500 << 20;
 pub const LINOR_DATA_SDDL: &str =
     "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";

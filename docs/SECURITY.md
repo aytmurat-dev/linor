@@ -163,7 +163,9 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 - Kirish oynasi ham shu umumiy sessiyada ochiladi. Oldingi o'quvchi qoldirgan dastur uni taqlid qilib yoki tugmalarni
   yozib olib, keyingi o'quvchining PIN'ini bilib olishi mumkin. PIN hazildan himoya qiladi, bahoni emas. Imtihonda
   o'quvchini kompyuterga o'qituvchining o'zi biriktirsin va kompyuterlar muzlatilgan, dars oldidan qayta yuklangan bo'lsin.
-- Yangi PIN 6 xonali (oldin berilgan 4 xonalilar ishlayveradi, ularni qayta yarating): bitta o'quvchi uchun ketma-ket 5 xatodan keyin 60 soniya kutiladi. Hisob xotirada turadi.
+- Yangi PIN 6 xonali (oldin berilgan 4 xonalilar ishlayveradi, ularni qayta yarating): bitta o'quvchi uchun ketma-ket 5 xatodan keyin 60 soniya kutiladi. Kompyuterda
+  hamma o'quvchi bo'yicha 10 xatodan keyin ham kutiladi va kutish 10 daqiqagacha o'sadi. Har xato jurnalga yoziladi. Hisob
+  xotirada turadi va kompyuterlar orasida umumiy emas.
 
 ## 14. Kod bilan ulash
 

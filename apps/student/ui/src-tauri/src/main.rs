@@ -11,9 +11,10 @@ mod state;
 mod tray;
 mod windows;
 
+use linor_core::logging::keep_lines;
 use linor_core::proto::{PollAnswer, UiMsg};
 use state::{UiInfo, UiState};
-use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
 use uuid::Uuid;
 
 #[tauri::command]
@@ -23,8 +24,16 @@ fn ui_info(state: tauri::State<UiState>) -> UiInfo {
 
 #[tauri::command]
 fn close_message(window: WebviewWindow, state: tauri::State<UiState>, seq: u32) {
-    if !state.lock().finish_message(seq) {
-        return;
+    {
+        let mut state = state.lock();
+        if !state.finish_message(seq) {
+            return;
+        }
+        if state.has_message() {
+            drop(state);
+            let _ = window.emit("changed", ());
+            return;
+        }
     }
     if let Err(e) = window.destroy() {
         tracing::error!("close: {e}");
@@ -53,8 +62,8 @@ fn main() -> anyhow::Result<()> {
     let Some(pipe) = pipe_name() else {
         anyhow::bail!("started without --pipe");
     };
+    let lines = keep_lines();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .plugin(tauri_plugin_dialog::init())
         .manage(UiState::default())
         .invoke_handler(tauri::generate_handler![
@@ -71,7 +80,7 @@ fn main() -> anyhow::Result<()> {
         .on_window_event(windows::on_event)
         .setup(move |app| {
             tray::create(app.handle())?;
-            tauri::async_runtime::spawn(link::run(app.handle().clone(), pipe));
+            tauri::async_runtime::spawn(link::run(app.handle().clone(), pipe, lines));
             Ok(())
         })
         .build(tauri::generate_context!())?

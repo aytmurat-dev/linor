@@ -5,13 +5,16 @@ use crate::app::{App, Inner};
 use crate::commands::{empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::lesson::EndReason;
-use linor_core::consts::{PIN_LOCK_MS, PIN_TRIES};
+use linor_core::consts::{
+    BOOT_TOLERANCE_MS, PIN_LOCK_MAX_MS, PIN_LOCK_MS, PIN_TRIES, PIN_TRIES_ALL,
+};
 use linor_core::crypto::verify_pin;
 use linor_core::doc::RosterStudent;
 use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
     ErrCode, LoginStudent, StudentAssignArgs, StudentRef, StudentState, UiMsg,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -21,6 +24,18 @@ struct Student {
     state: StudentState,
     /// How the student came in: `pin` or `seat`.
     mode: &'static str,
+}
+
+const META_LOGIN: &str = "login";
+
+#[derive(Serialize, Deserialize)]
+struct Remembered {
+    session: u32,
+    boot_ms: i64,
+    student: Uuid,
+    seat: bool,
+    /// The lesson that ran.
+    lesson: Option<Uuid>,
 }
 
 /// Wrong PINs in a row for one student.
@@ -44,6 +59,8 @@ pub struct Login {
     /// The class that the window shows; `None` is everybody.
     shown: Option<String>,
     session: Option<u32>,
+    /// Wrong PINs of all students together.
+    wrong: Tries,
     tries: HashMap<Uuid, Tries>,
 }
 
@@ -171,6 +188,7 @@ impl App {
             }
             inner.login.student = student;
             inner.login.left = None;
+            self.remember(inner);
             self.changed();
         }
         // Also without a change: a question may be on the screen. An open window is told by
@@ -179,6 +197,50 @@ impl App {
             self.ui.send(inner.login.state_msg());
         }
         self.update_login(inner);
+    }
+
+    /// For the next start of the agent in the same session (V06C-16).
+    pub(crate) fn remember(&self, inner: &Inner) {
+        let login = &inner.login;
+        let text = match (&login.student, login.session) {
+            (Some(s), Some(session)) => json!(Remembered {
+                session,
+                boot_ms: self.boot_ms(),
+                student: s.state.id,
+                seat: s.mode == "seat",
+                lesson: inner.lesson.as_ref().map(|l| l.lesson_id).or(login.left),
+            })
+            .to_string(),
+            _ => String::new(),
+        };
+        if let Err(e) = self.db.meta_set(META_LOGIN, &text) {
+            tracing::error!("login: {e}");
+        }
+    }
+
+    fn boot_ms(&self) -> i64 {
+        self.clock.now_ms() - self.platform.uptime_ms()
+    }
+
+    /// The student who worked when the agent ended.
+    fn recall(&self, inner: &mut Inner, session: u32) {
+        let text = self.db.meta_get(META_LOGIN).ok().flatten();
+        let old = text.and_then(|t| serde_json::from_str::<Remembered>(&t).ok());
+        let same = |r: &Remembered| {
+            r.session == session && (r.boot_ms - self.boot_ms()).abs() <= BOOT_TOLERANCE_MS
+        };
+        let Some(old) = old.filter(same) else { return };
+        let roster = self.roster.get();
+        let known = roster.as_ref().map_or(&[][..], |r| &r.students);
+        if let Some(student) = known.iter().find(|s| s.id == old.student) {
+            self.db.set_student(Some(student.id.to_string()));
+            inner.login.student = Some(Student {
+                state: state_of(student),
+                mode: if old.seat { "seat" } else { "pin" },
+            });
+            // Another lesson is for another class.
+            inner.login.left = old.lesson;
+        }
     }
 
     /// The active session of Windows; every session begins without a student.
@@ -193,6 +255,9 @@ impl App {
             inner.login.refused = false;
             self.set_student(&mut inner, None);
         } else {
+            if let Some(session) = session {
+                self.recall(&mut inner, session);
+            }
             self.update_login(&mut inner);
         }
     }
@@ -223,6 +288,7 @@ impl App {
         if reason == EndReason::Expired && self.login_mode() == LoginMode::Pin {
             // Perhaps only the network of the teacher is down: the same lesson may come back.
             inner.login.left = inner.login.student.is_some().then_some(lesson_id);
+            self.remember(inner);
         } else if inner.login.student.is_some() || inner.login.asked.is_some() {
             self.set_student(inner, None);
         } else {
@@ -289,6 +355,15 @@ impl App {
             if pin.is_empty() {
                 return Err("need_pin");
             }
+            let all = &mut inner.login.wrong;
+            if !within(all.last_ms, now, PIN_LOCK_MAX_MS) {
+                all.wrong = 0;
+            }
+            let over = i64::from((all.wrong + 1).saturating_sub(PIN_TRIES_ALL));
+            let pause = (over * PIN_LOCK_MS).min(PIN_LOCK_MAX_MS);
+            if within(all.last_ms, now, pause) {
+                return Err("locked");
+            }
             let tries = inner.login.tries.entry(id).or_default();
             if tries.wrong >= PIN_TRIES {
                 if within(tries.last_ms, now, PIN_LOCK_MS) {
@@ -301,6 +376,12 @@ impl App {
             tries.last_ms = now;
             drop(inner);
             if !verify_pin(pin, &stored.salt, &stored.hash) {
+                let mut inner = self.inner();
+                inner.login.wrong.wrong += 1;
+                inner.login.wrong.last_ms = now;
+                drop(inner);
+                let detail = json!({"student_id": id, "name": student.name});
+                self.db.log_event("login_fail", None, Some(&detail));
                 return Err("wrong_pin");
             }
         }

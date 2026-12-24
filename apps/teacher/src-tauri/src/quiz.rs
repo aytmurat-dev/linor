@@ -115,6 +115,8 @@ struct Run {
     /// Every computer has got the question or refused it.
     asked: bool,
     sent: BTreeSet<Pk>,
+    /// Were asked since they are connected; one that comes back is asked again.
+    tried: BTreeSet<Pk>,
     /// One map for every question that was asked.
     answers: Vec<BTreeMap<Pk, u32>>,
     people: Vec<Person>,
@@ -222,6 +224,8 @@ pub struct QuizInfo {
     pub ends_ms: i64,
     pub running: bool,
     pub sent: usize,
+    /// No computer has the question: the test waits for them.
+    pub waiting: bool,
     /// To the present question.
     pub answers: BTreeMap<Pk, u32>,
 }
@@ -237,6 +241,7 @@ pub fn info(app: &App) -> Option<QuizInfo> {
         ends_ms: run.ends_ms,
         running: run.running,
         sent: run.sent.len(),
+        waiting: run.running && run.asked && run.sent.is_empty(),
         answers: run.answers.get(run.at).cloned().unwrap_or_default(),
     })
 }
@@ -282,6 +287,7 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
             ends_ms: 0,
             asked: false,
             sent: BTreeSet::new(),
+            tried: BTreeSet::new(),
             answers: Vec::new(),
             people: Vec::new(),
             running: true,
@@ -300,8 +306,18 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
     result
 }
 
+/// Computers of the lesson that can be asked now.
+fn online(app: &App) -> BTreeSet<Pk> {
+    let state = app.engine.state();
+    let links = state.links.iter();
+    let links = links.filter(|(_, l)| l.rpc.is_some() && l.claimed.is_some());
+    links.map(|(pk, _)| pk.clone()).collect()
+}
+
+/// Asks the question `at`, also once more when nobody has got it.
 async fn ask(app: &App, id: Uuid, at: usize) -> Result<Vec<ActionResult>> {
     let poll_id = Uuid::new_v4();
+    let online = online(app);
     let begun = app.quizzes.with(id, |run| {
         let args = run.quiz.questions.get(at)?.args(poll_id);
         let time = Duration::from_secs(args.duration_s.into());
@@ -312,16 +328,60 @@ async fn ask(app: &App, id: Uuid, at: usize) -> Result<Vec<ActionResult>> {
         run.asked = false;
         run.skip = false;
         run.sent.clear();
+        run.tried = online;
+        run.answers.truncate(at);
         run.answers.push(BTreeMap::new());
         Some((args, run.targets.clone()))
     });
     let (args, targets) = begun.flatten().ok_or_else(|| AppError::new("not_found"))?;
     app.engine.changed.send_replace(());
-    let args = &args;
-    let results = each(app, &targets, |pk, rpc| async move {
+    let results = send(app, id, &targets, &args).await;
+    app.quizzes.with(id, |run| run.asked = true);
+    app.engine.changed.send_replace(());
+    results
+}
+
+/// The present question for the computers that were away when it was asked.
+async fn ask_late(app: &App, id: Uuid) {
+    let online = online(app);
+    let late = app.quizzes.with(id, |run| {
+        run.tried.retain(|pk| online.contains(pk));
+        let wanted = |pk: &&Pk| match &run.targets {
+            Targets::All(_) => true,
+            Targets::Some(pks) => pks.contains(pk),
+        };
+        let late = online.difference(&run.tried).filter(wanted);
+        let late: Vec<Pk> = late.cloned().collect();
+        let mut args = run.quiz.questions.get(run.at)?.args(run.poll_id);
+        let left = run.ends.saturating_duration_since(Instant::now());
+        args.duration_s = u32::try_from(left.as_secs()).unwrap_or(0);
+        if !run.running || !run.asked || late.is_empty() || args.check().is_err() {
+            return None;
+        }
+        run.tried.extend(late.iter().cloned());
+        Some((Targets::Some(late), args))
+    });
+    if let Some((targets, args)) = late.flatten() {
+        if let Err(e) = send(app, id, &targets, &args).await {
+            tracing::info!("poll.start: {e}");
+        }
+        app.engine.changed.send_replace(());
+    }
+}
+
+async fn send(
+    app: &App,
+    id: Uuid,
+    targets: &Targets,
+    args: &PollStartArgs,
+) -> Result<Vec<ActionResult>> {
+    each(app, targets, |pk, rpc| async move {
         rpc.call::<Value>("poll.start", args).await?;
         let who = who(app, &pk);
         app.quizzes.with(id, |run| {
+            if run.poll_id != args.poll_id {
+                return;
+            }
             if who.is_some() || !run.people.iter().any(|p| p.pk == pk) {
                 run.person(&pk, who);
             }
@@ -329,25 +389,26 @@ async fn ask(app: &App, id: Uuid, at: usize) -> Result<Vec<ActionResult>> {
         });
         Ok(())
     })
-    .await;
-    app.quizzes.with(id, |run| run.asked = true);
-    app.engine.changed.send_replace(());
-    results
+    .await
 }
 
 /// Waits for the end of every question and asks the next one.
 async fn drive(app: &App, id: Uuid) {
     loop {
         tokio::time::sleep(TURN).await;
+        ask_late(app, id).await;
         let lesson = app.engine.state().lesson.is_some();
         let next = app.quizzes.with(id, |run| {
-            let all = run.asked && run.answers[run.at].len() >= run.sent.len();
+            let nobody = run.sent.is_empty();
+            let all = run.asked && !nobody && run.answers[run.at].len() >= run.sent.len();
             let over = all || run.skip || Instant::now() >= run.ends + GRACE;
             if run.running && lesson && !over {
                 return None;
             }
-            let more = run.running && lesson && run.at + 1 < run.quiz.questions.len();
-            Some((more, run.at + 1, run.poll_id, run.targets.clone()))
+            // The network was away: the class must not lose the question (V11C-09).
+            let at = run.at + usize::from(run.skip || !nobody);
+            let more = run.running && lesson && at < run.quiz.questions.len();
+            Some((more, at, run.poll_id, run.targets.clone()))
         });
         // Closed by the teacher.
         let Some(next) = next else { return };

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ExamInfo } from "../api";
 import { pc, snapshot } from "../testing";
-import { ExamModal, ExamResults } from "./ExamModals";
+import { EndExamModal, ExamModal, ExamResults } from "./ExamModals";
 import { PcCard } from "./PcCard";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: vi.fn() }));
@@ -15,13 +15,14 @@ beforeEach(() => {
     Promise.resolve(cmd === "exam_saved" ? saved : cmd === "exam_save" ? "t1" : null),
   );
 });
-const button = (name: string) => screen.getByRole("button", { name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 const exam = (over: Partial<ExamInfo> = {}): ExamInfo => ({
   started_ms: 0,
   ends_ms: 45 * 60_000,
   ended_ms: null,
+  kept: false,
   wrong: [],
   count: 0,
   violations: [],
@@ -78,6 +79,18 @@ test("violations and the end", async () => {
   fireEvent.click(button("Natijani o'chirish"));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(invoke).toHaveBeenCalledWith("exam_close");
+});
+
+test("the lesson ends during an exam", () => {
+  const end = vi.fn();
+  const { rerender } = render(<EndExamModal title="Darsni tugatish" exam={exam()} onEnd={end} onClose={vi.fn()} />);
+  fireEvent.click(button(/^Cheklov .* gacha qolsin$/));
+  expect(end).toHaveBeenLastCalledWith(false);
+  fireEvent.click(button("Imtihonni ham tugatish"));
+  expect(end).toHaveBeenLastCalledWith(true);
+  // The computers are not free yet, and the summary says so.
+  rerender(<ExamResults exam={exam({ ended_ms: 5, kept: true })} onEnd={vi.fn()} onClose={vi.fn()} />);
+  expect(screen.getByText(/gacha cheklangan/)).toBeInTheDocument();
 });
 
 test("the card of a computer that breaks the rules is red", () => {

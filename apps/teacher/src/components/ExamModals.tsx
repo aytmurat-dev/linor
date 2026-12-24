@@ -132,6 +132,32 @@ export function ExamModal({ snapshot, onStart, onClose }: {
   );
 }
 
+/** The lesson ends during an exam (H02-02). */
+export function EndExamModal({ title, exam, onEnd, onClose }: {
+  title: string;
+  exam: api.ExamInfo;
+  /** `both`: the rules on the computers end too. */
+  onEnd: (both: boolean) => void;
+  onClose: () => void;
+}) {
+  const time = clock(exam.ends_ms);
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      footer={
+        <>
+          <Button kind="secondary" onClick={onClose}>{t("common.cancel")}</Button>
+          <Button kind="secondary" onClick={() => onEnd(false)}>{t("exam.keep_rules", { time })}</Button>
+          <Button kind="danger" onClick={() => onEnd(true)}>{t("exam.end_both")}</Button>
+        </>
+      }
+    >
+      <p>{t("exam.end_question", { time })}</p>
+    </Modal>
+  );
+}
+
 /** The violations, also when the exam is over (7.9.5, 7.9.6). */
 export function ExamResults({ exam, onEnd, onClose }: {
   exam: api.ExamInfo;
@@ -173,6 +199,9 @@ export function ExamResults({ exam, onEnd, onClose }: {
           ? t("exam.until", { time: clock(exam.ends_ms) })
           : t("exam.lasted", { minutes: Math.round((exam.ended_ms - exam.started_ms) / 60_000) })}
       </p>
+      {exam.kept && (
+        <p className="mb-3 rounded-md bg-warn/10 p-3 text-warn">{t("exam.kept", { time: clock(exam.ends_ms) })}</p>
+      )}
       <h3 className="font-semibold">{t("exam.violations_count", { count: exam.count })}</h3>
       {exam.count > exam.violations.length && (
         <p className="text-xs text-muted">{t("exam.newest", { count: exam.violations.length })}</p>

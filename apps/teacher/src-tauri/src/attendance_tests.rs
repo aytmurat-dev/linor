@@ -112,6 +112,10 @@ async fn hands_are_up_until_the_end_of_the_lesson() {
     room.wait("the first hand", |s| hand(s, 0).is_some()).await;
     let now = room.snapshot();
     assert!(hand(&now, 1) < hand(&now, 0));
+    // A click right after another one is a flood.
+    pc2.app.hand(false);
+    assert!(pc2.app.inner().hand);
+    tokio::time::sleep(Duration::from_secs(1)).await;
     pc2.app.hand(false);
     room.wait("down", |s| hand(s, 1).is_none()).await;
     lesson::end(app).await.unwrap();

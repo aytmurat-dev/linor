@@ -5,7 +5,9 @@ use crate::app::{lock, App};
 use crate::commands::{check_caller, data, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::update::FRAME_WAIT;
-use linor_core::consts::{COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES};
+use linor_core::consts::{
+    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES, FILE_WINDOW,
+};
 use linor_core::files::{valid_name, valid_rel_path};
 use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, UiMsg};
 use linor_net::frame::{read_bin, write_bin, write_json, FrameError};
@@ -20,7 +22,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 /// Pieces that wait for the slower side.
-const QUEUE: usize = 4;
+const QUEUE: usize = FILE_WINDOW + 1;
 
 pub enum ToUi {
     Msg(UiMsg),
@@ -41,11 +43,16 @@ pub struct Pipe {
 }
 
 impl Pipe {
-    /// What the student UI sent for `rid`. Nobody may wait for it any more.
-    pub async fn answer(&self, rid: Uuid, item: FromUi) {
-        let ask = lock(&self.asks).get(&rid).cloned();
-        if let Some(ask) = ask {
-            let _ = ask.send(item).await;
+    /// What the student UI sent for `rid`. Nobody may wait for it any more. Never waits: the
+    /// other messages of the UI come after this one.
+    pub fn answer(&self, rid: Uuid, item: FromUi) {
+        let mut asks = lock(&self.asks);
+        if asks
+            .get(&rid)
+            .is_some_and(|ask| ask.try_send(item).is_err())
+        {
+            // It did not wait for `file.next`.
+            asks.remove(&rid);
         }
     }
 }
@@ -268,14 +275,19 @@ async fn pass_files(
         let CollectEvent::File { rel_path, size } = event else {
             return Ok(());
         };
+        ask.send(ToUi::Msg(UiMsg::FileNext { rid: ask.rid }))
+            .await?;
         let mut left = size;
         while left > 0 {
-            // `serve_ui` ends the connection when there are more bytes than announced.
             let FromUi::Bytes(bytes) = ask.next().await? else {
                 return Err(CmdError::internal("the file is shorter"));
             };
-            left = left.saturating_sub(bytes.len() as u64);
+            let rest = left.checked_sub(bytes.len() as u64);
+            let rest = rest.filter(|_| !bytes.is_empty());
+            left = rest.ok_or_else(|| CmdError::internal("the file is longer"))?;
             in_time(write_bin(send, &bytes)).await?;
+            ask.send(ToUi::Msg(UiMsg::FileNext { rid: ask.rid }))
+                .await?;
         }
         log(app, "collect", &rel_path, size);
     }

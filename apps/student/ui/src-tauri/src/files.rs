@@ -4,8 +4,8 @@
 use crate::state::UiState;
 use crate::windows;
 use linor_core::consts::{
-    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COMMON_DIR, LINOR_DATA_DIR, STUDENTS_DIR, SUBMIT_DIR,
-    SUBMIT_MAX_BYTES,
+    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COMMON_DIR, FILE_WINDOW, LINOR_DATA_DIR, STUDENTS_DIR,
+    SUBMIT_DIR, SUBMIT_MAX_BYTES,
 };
 use linor_core::files::{free_path, is_link, valid_name};
 use linor_core::i18n::t;
@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::fs::{symlink_metadata, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::mpsc::Sender;
@@ -26,10 +26,11 @@ const NOTICE_S: u32 = 8;
 /// The code of the reason for the agent.
 type Result<T> = std::result::Result<T, &'static str>;
 
-/// For the writer of the pipe. The bytes of a file follow its `file.data`.
+/// For the writer of the pipe.
 pub enum Out {
     Msg(UiMsg),
-    Bytes(Vec<u8>),
+    /// `file.chunk` and its binary frame.
+    Chunk(Uuid, Vec<u8>),
 }
 
 /// The folder of the present student, or the common one. `None`: it does not exist.
@@ -77,6 +78,8 @@ pub struct Files {
     out: Sender<Out>,
     /// Held while the files of one folder are sent.
     turn: Arc<Mutex<()>>,
+    /// `file.next` for the collections.
+    next: HashMap<Uuid, mpsc::Sender<()>>,
 }
 
 impl Files {
@@ -86,6 +89,14 @@ impl Files {
             saving: HashMap::new(),
             out,
             turn: Arc::default(),
+            next: HashMap::new(),
+        }
+    }
+
+    /// `file.next`.
+    pub fn next(&mut self, rid: Uuid) {
+        if self.next.get(&rid).is_some_and(|n| n.send(()).is_err()) {
+            self.next.remove(&rid);
         }
     }
 
@@ -137,12 +148,19 @@ impl Files {
     }
 
     /// `file.collect`, in a thread of its own.
-    pub fn collect(&self, student: Option<Uuid>, rid: Uuid, name: String) {
+    pub fn collect(&mut self, student: Option<Uuid>, rid: Uuid, name: String) {
+        let (ready, next) = mpsc::channel();
+        for _ in 0..FILE_WINDOW {
+            let _ = ready.send(());
+        }
+        self.next.insert(rid, ready);
         let (root, out, turn) = (self.root.clone(), self.out.clone(), self.turn.clone());
         std::thread::spawn(move || {
             let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+            // The end of the connection ends `next`.
+            let mut send = |item| next.recv().is_ok() && out.blocking_send(item).is_ok();
             let sent = folder(&root, student, &name, false).and_then(|dir| match dir {
-                Some(dir) => send_files(&dir, rid, &mut |item| out.blocking_send(item).is_ok()),
+                Some(dir) => send_files(&dir, rid, &mut send),
                 None => Ok((0, 0)),
             });
             let (count, skipped) = sent.unwrap_or_default();
@@ -162,7 +180,20 @@ fn send_files(dir: &Path, rid: Uuid, out: &mut dyn FnMut(Out) -> bool) -> Result
     let (mut count, mut skipped, mut total) = (0usize, 0u32, 0u64);
     let mut dirs = vec![(dir.to_owned(), String::new())];
     while let Some((dir, prefix)) = dirs.pop() {
-        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        // Silence would mean that the student has handed in nothing.
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) if prefix.is_empty() => return Err("disk"),
+            Err(_) => {
+                skipped += 1;
+                continue;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                skipped += 1;
+                continue;
+            };
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_str().filter(|n| valid_name(n));
@@ -214,7 +245,7 @@ fn send_file(
         let mut bytes = vec![0; usize::try_from(frame).unwrap_or(FRAME)];
         // A file that became shorter is filled up with zeros and the collection fails.
         whole = whole && file.read_exact(&mut bytes).is_ok();
-        if !out(Out::Bytes(bytes)) {
+        if !out(Out::Chunk(rid, bytes)) {
             return Err("closed");
         }
         left -= frame;
@@ -352,7 +383,7 @@ mod tests {
 
     /// Collects until `re`: the files and the answer.
     fn collected(
-        files: &Files,
+        files: &mut Files,
         rx: &mut mpsc::Receiver<Out>,
         name: &str,
     ) -> (Vec<(String, Vec<u8>)>, UiMsg) {
@@ -360,8 +391,14 @@ mod tests {
         let mut list: Vec<(String, Vec<u8>)> = Vec::new();
         loop {
             match rx.blocking_recv().unwrap() {
-                Out::Msg(UiMsg::FileData { rel_path, .. }) => list.push((rel_path, Vec::new())),
-                Out::Bytes(bytes) => list.last_mut().unwrap().1.extend(bytes),
+                Out::Msg(UiMsg::FileData { rel_path, .. }) => {
+                    list.push((rel_path, Vec::new()));
+                    files.next(Uuid::nil());
+                }
+                Out::Chunk(_, bytes) => {
+                    list.last_mut().unwrap().1.extend(bytes);
+                    files.next(Uuid::nil());
+                }
                 Out::Msg(re) => {
                     list.sort();
                     return (list, re);
@@ -428,9 +465,9 @@ mod tests {
         let (mut files, mut rx) = root.files();
         let saved = files.save(None, Uuid::new_v4(), "Dars", "a");
         assert_eq!(saved, Err("unsafe_path"));
-        let answer = collected(&files, &mut rx, "Dars");
+        let answer = collected(&mut files, &mut rx, "Dars");
         assert_eq!(answer, (Vec::new(), re(false, "unsafe_path", 0, 0)));
-        let answer = collected(&files, &mut rx, "Topshiriq");
+        let answer = collected(&mut files, &mut rx, "Topshiriq");
         let only = vec![("a.txt".to_owned(), b"a".to_vec())];
         assert_eq!(answer, (only, re(true, "", 1, 1)));
         assert_eq!(names(&secret), ["s.txt"]);
@@ -440,8 +477,8 @@ mod tests {
     fn works_are_collected_within_the_limits() {
         let root = Root::new();
         let dir = root.0.join("Umumiy").join("Topshiriq");
-        let (files, mut rx) = root.files();
-        let empty = collected(&files, &mut rx, "Topshiriq");
+        let (mut files, mut rx) = root.files();
+        let empty = collected(&mut files, &mut rx, "Topshiriq");
         assert_eq!(empty, (Vec::new(), re(true, "", 0, 0)));
 
         std::fs::create_dir_all(dir.join("x").join("y")).unwrap();
@@ -451,7 +488,7 @@ mod tests {
         // The size counts, not the space on the disk.
         let huge = File::create(dir.join("huge")).unwrap();
         huge.set_len(COLLECT_MAX_BYTES + 1).unwrap();
-        let (list, answer) = collected(&files, &mut rx, "Topshiriq");
+        let (list, answer) = collected(&mut files, &mut rx, "Topshiriq");
         assert_eq!(
             list,
             [("empty".to_owned(), vec![]), ("x/y/big".to_owned(), big)]
@@ -461,7 +498,7 @@ mod tests {
         for n in 0..COLLECT_MAX_FILES {
             std::fs::write(dir.join(format!("f{n}")), "").unwrap();
         }
-        let (list, answer) = collected(&files, &mut rx, "Topshiriq");
+        let (list, answer) = collected(&mut files, &mut rx, "Topshiriq");
         assert_eq!(list.len(), COLLECT_MAX_FILES);
         assert_eq!(answer, re(true, "", 200, 3));
     }

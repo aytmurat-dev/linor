@@ -100,7 +100,7 @@ export interface PcInfo {
   overlay: "normal" | "warning" | "critical";
   disk_low: boolean;
   /** Codes of what does not work there (`problem.<code>`). */
-  problems: ("lock" | "helper" | "dns_closed" | "dns_adapter" | "db" | "proxy_open")[];
+  problems: ("lock" | "helper" | "ui" | "dns_closed" | "dns_adapter" | "db" | "proxy_open")[];
   /** No news of the screen for some time. */
   picture_old: boolean;
   /** The student who works there. */
@@ -548,6 +548,8 @@ export interface QuizInfo {
   running: boolean;
   /** Computers that show the question. */
   sent: number;
+  /** No computer has the question: the test waits for them. */
+  waiting: boolean;
   /** By the key of the computer. */
   answers: Partial<Record<string, number>>;
 }
@@ -602,6 +604,8 @@ export interface ExamInfo {
   started_ms: number;
   ends_ms: number;
   ended_ms: number | null;
+  /** Only the lesson has ended: the computers keep the rules until `ends_ms`. */
+  kept: boolean;
   /** Computers with a forbidden program in front. */
   wrong: string[];
   /** All violations; the list has only the newest ones. */

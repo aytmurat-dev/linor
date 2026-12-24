@@ -6,7 +6,7 @@ import { AttendanceModal } from "../components/AttendanceModal";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Menu, type MenuItem } from "../components/Menu";
-import { ExamModal, ExamResults } from "../components/ExamModals";
+import { EndExamModal, ExamModal, ExamResults } from "../components/ExamModals";
 import { FilesModal } from "../components/FilesModal";
 import { InternetPanel } from "../components/InternetPanel";
 import { Hands, Requests } from "../components/LessonParts";
@@ -32,7 +32,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating; busy: api.Busy } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating; busy: api.Busy } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "end_exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -224,7 +224,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <Button
             kind={mine ? "danger" : "primary"}
             disabled={working || busyRoom}
-            onClick={() => void toggleLesson()}
+            onClick={() =>
+              mine && exam?.ended_ms === null ? show({ kind: "end_exam" }) : void toggleLesson()
+            }
           >
             {mine ? t("lesson.end") : t("lesson.start")}
           </Button>
@@ -277,7 +279,10 @@ export function RoomPage({ roomId }: { roomId: string }) {
             {quiz.running ? t("quiz.running", { at: quiz.at + 1, count: quiz.count }) : t("quiz.finished")}
           </span>
           <span className="tabular-nums">
-            {quiz.running && t("quiz.answered", { count: Object.keys(quiz.answers).length, total: quiz.sent })}
+            {quiz.running &&
+              (quiz.waiting
+                ? t("quiz.waiting")
+                : t("quiz.answered", { count: Object.keys(quiz.answers).length, total: quiz.sent }))}
           </span>
           <Button kind="secondary" className="ml-auto" onClick={() => show({ kind: "quiz" })}>
             {t(quiz.running ? "quiz.show" : "quiz.results")}
@@ -497,6 +502,18 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ) : (
           <ExamResults exam={exam} onEnd={() => void run(endExam)} onClose={() => setDialog(undefined)} />
         ))}
+      {dialog?.kind === "end_exam" && exam && (
+        <EndExamModal
+          title={t("lesson.end")}
+          exam={exam}
+          onEnd={(both) =>
+            void (async () => {
+              if (!both || (await run(endExam))) await toggleLesson();
+            })()
+          }
+          onClose={() => setDialog(undefined)}
+        />
+      )}
       {dialog?.kind === "site" && (
         <SiteModal
           onOpen={(url) => void act(() => api.siteOpen(targets, url))}

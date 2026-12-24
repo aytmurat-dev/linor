@@ -191,6 +191,36 @@ async fn a_test_ends_with_the_lesson() {
     wait(&room, "the end", |q| !q.running && q.at == 0).await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_waits_for_the_network() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    pupil(&pc, vec![None]);
+    lesson::start(app, room.room_id, None).await.unwrap();
+    let mut second = question("2?", Some(1));
+    second.duration_s = 60;
+    let test = Quiz {
+        title: String::new(),
+        questions: vec![question("1?", None), second],
+    };
+    quiz::start(app, ALL, test).await.unwrap();
+    let dir = pc.stop().await;
+    room.wait("gone", |s| !s.pcs[0].connected).await;
+    quiz::next(app);
+    wait(&room, "nobody", |q| q.at == 1 && q.waiting).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    wait(&room, "still the same", |q| q.at == 1 && q.running).await;
+
+    let pc = Pc::start(&dir).await;
+    pupil(&pc, vec![Some(1)]);
+    room.see(&pc);
+    wait(&room, "the end", |q| !q.running).await;
+    let rows = quiz::results(app, None).unwrap().rows;
+    assert_eq!(rows[0].answers, [None, Some(1)]);
+}
+
 #[test]
 fn files_of_the_tests() {
     let dir = TempDir::new();
