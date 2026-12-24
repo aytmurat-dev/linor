@@ -11,6 +11,7 @@ use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
+use zeroize::Zeroizing;
 
 /// Fills an array from the operating system's random number generator.
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
@@ -132,12 +133,12 @@ impl KeyPair {
         Ok(Self::from_seed(&seed))
     }
 
-    pub fn seed(&self) -> [u8; 32] {
-        self.0.to_bytes()
+    pub fn seed(&self) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(self.0.to_bytes())
     }
 
-    pub fn seed_hex(&self) -> String {
-        hex::encode(self.0.to_bytes())
+    pub fn seed_hex(&self) -> Zeroizing<String> {
+        Zeroizing::new(hex::encode(self.seed()))
     }
 
     pub fn public(&self) -> Pk {
@@ -181,11 +182,17 @@ pub fn org_hash(pk: &Pk) -> String {
 }
 
 /// Argon2id key derivation.
-pub fn derive_key(password: &[u8], salt: &[u8], m_kib: u32, t: u32, p: u32) -> Result<[u8; 32]> {
+pub fn derive_key(
+    password: &[u8],
+    salt: &[u8],
+    m_kib: u32,
+    t: u32,
+    p: u32,
+) -> Result<Zeroizing<[u8; 32]>> {
     let params = Params::new(m_kib, t, p, Some(32)).map_err(|_| Error::Kdf)?;
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(password, salt, &mut out)
+        .hash_password_into(password, salt, &mut *out)
         .map_err(|_| Error::Kdf)?;
     Ok(out)
 }

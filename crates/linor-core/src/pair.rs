@@ -70,7 +70,7 @@ pub fn parse_code(text: &str) -> Option<String> {
     ok.then_some(code)
 }
 
-fn key(code: &str, salt: &[u8]) -> Result<[u8; 32]> {
+fn key(code: &str, salt: &[u8]) -> Result<zeroize::Zeroizing<[u8; 32]>> {
     derive_key(code.as_bytes(), salt, PIN_M_KIB, PIN_T, PIN_P)
 }
 
@@ -80,7 +80,7 @@ fn aad(nonce: &[u8]) -> Vec<u8> {
 
 /// The teacher's side while one code is shown.
 pub struct Responder {
-    key: [u8; 32],
+    key: zeroize::Zeroizing<[u8; 32]>,
     salt: String,
     doc: Vec<u8>,
     answered: HashMap<IpAddr, Answered>,
@@ -200,7 +200,7 @@ impl Asker {
         }
         let ct = STANDARD.decode(&answer.ct).ok()?;
         open(
-            &key(&self.code, &salt).ok()?,
+            &*key(&self.code, &salt).ok()?,
             &aad(&self.nonce),
             &nonce,
             &ct,

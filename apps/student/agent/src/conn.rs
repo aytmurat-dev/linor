@@ -17,8 +17,8 @@ use linor_core::consts::{
     HELLO_TIMEOUT_MS, MAX_CONNECTIONS,
 };
 use linor_core::crypto::Pk;
-use linor_core::doc::Role;
-use linor_core::permit::verify_permit;
+use linor_core::doc::{RevocationsDoc, Role, SignedDoc};
+use linor_core::permit::{outlived, verify_permit};
 use linor_core::proto::{ErrCode, HelloArgs, Request};
 use linor_net::endpoint::peer_pk;
 use linor_net::iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -40,6 +40,8 @@ pub struct ConnCtx {
     pub serial: Uuid,
     pub via: Via,
     pub alpn: &'static [u8],
+    /// A distributor may show only this demonstration (V01S-06).
+    pub demo_id: Option<Uuid>,
     /// The newest `screen.thumb` of this connection.
     pub thumbs: Arc<watch::Sender<Uuid>>,
 }
@@ -397,6 +399,18 @@ fn hello(
         lock(&conns.failures).record(&peer, Instant::now());
         unauthorized(e.code())
     })?;
+    let policy = app.guard.policy().map_or(0, |p| p.base.issued_ms);
+    let revoked = app.revoked();
+    let revoked = revoked
+        .doc
+        .as_ref()
+        .map(SignedDoc::payload::<RevocationsDoc>);
+    let seen_ms = revoked
+        .and_then(Result::ok)
+        .map_or(policy, |doc| policy.max(doc.issued_ms));
+    if outlived(&permit, app.clock.now_ms(), seen_ms) {
+        return Err(unauthorized("expired"));
+    }
     if alpn == ALPN_ADMIN && !permit.roles.contains(&Role::Admin) {
         return Err(CmdError::new(ErrCode::Forbidden, "admin role required"));
     }
@@ -407,6 +421,7 @@ fn hello(
         serial: permit.serial,
         via,
         alpn,
+        demo_id: None,
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     })
 }

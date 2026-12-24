@@ -122,6 +122,12 @@ pub fn verify_permit(
     .run(doc)
 }
 
+/// A clock that is certainly wrong cannot say that a permit has ended, but a signed document of
+/// `seen_ms` can: the time is not before it.
+pub fn outlived(permit: &PermitDoc, now_ms: i64, seen_ms: i64) -> bool {
+    now_ms < BUILD_TIME_MS && seen_ms.saturating_sub(PERMIT_SKEW_MS) > permit.not_after_ms
+}
+
 /// Authority of the signer of a document (D.3).
 pub struct SignerCheck<'a> {
     pub org_pk: &'a Pk,
@@ -231,7 +237,9 @@ impl GrantCheck<'_> {
         if grant.room_id != self.room_id {
             return Err("room_denied");
         }
-        if grant.not_after_ms <= self.now_ms {
+        // It belongs to this lesson and to one demonstration, so the clock may be as wrong as
+        // for a permit.
+        if grant.not_after_ms <= self.now_ms.saturating_sub(PERMIT_SKEW_MS) {
             return Err("expired");
         }
         let permit = doc.chain.first().map(SignedDoc::payload::<PermitDoc>);
@@ -361,6 +369,9 @@ mod tests {
         assert_eq!(f.check(&f.doc(), 0, &[]), Ok(()));
         f.permit.not_after_ms = BUILD_TIME_MS - PERMIT_SKEW_MS;
         assert_eq!(f.check(&f.doc(), 0, &[]), Ok(()));
+        let end = f.permit.not_after_ms + PERMIT_SKEW_MS;
+        assert!(!outlived(&f.permit, 5, end) && outlived(&f.permit, 5, end + 1));
+        assert!(!outlived(&f.permit, BUILD_TIME_MS, end + 1));
         f.permit.not_after_ms -= 1;
         assert_eq!(f.check(&f.doc(), 0, &[]), Err(PermitError::Expired));
     }

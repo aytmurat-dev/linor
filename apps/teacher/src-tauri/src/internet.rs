@@ -137,7 +137,7 @@ async fn keep(app: &App) -> Result<()> {
         return Ok(());
     };
     let relays = &app.internet.relays;
-    let endpoint = relays.build(app.teacher.seed(), &relay_url).await;
+    let endpoint = relays.build(*app.teacher.seed(), &relay_url).await;
     let endpoint = endpoint.map_err(AppError::internal)?;
     let online = Arc::new(AtomicBool::new(false));
     let (watched, state) = (endpoint.clone(), online.clone());
@@ -235,7 +235,7 @@ fn checked_url(url: &str) -> Result<String> {
 pub async fn check(app: &App, url: &str) -> Result<()> {
     let url = checked_url(url)?;
     let key = KeyPair::generate().map_err(AppError::internal)?;
-    let endpoint = app.internet.relays.build(key.seed(), &url).await;
+    let endpoint = app.internet.relays.build(*key.seed(), &url).await;
     let endpoint = endpoint.map_err(AppError::internal)?;
     let online = Arc::new(tokio::sync::Notify::new());
     let watch = watch_relay(&endpoint, |on| {

@@ -599,6 +599,17 @@ pub struct LogPullData {
     pub events: Vec<EventRow>,
     #[ts(type = "number")]
     pub last_id: i64,
+    /// Name of the log and its newest row: a new database, or one from an old disk image,
+    /// begins to count again.
+    #[serde(default)]
+    pub epoch: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub newest_id: i64,
+    /// The clock of the computer.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub now_ms: i64,
 }
 
 /// A refused host, sent at the moment it is written to the log.

@@ -539,6 +539,18 @@ Check 'the crashing version is remembered' {
     (& $logs) -match 'rollback' -and -not (Test-Path "$data\previous.txt")
 }
 Check 'the agent answers after the rollback' { (Call 'status.get') -match '"active"' }
+
+# A program that Windows cannot start at all gives way after five minutes (V06C-03, H07-04).
+Stop-Service LinorAgent
+New-Item -ItemType Directory "$data\bin\99.0.1" | Out-Null
+[IO.File]::WriteAllText("$data\bin\99.0.1\linor-agent.exe", 'damaged')
+[IO.File]::WriteAllText("$data\previous.txt", $good)
+[IO.File]::WriteAllText("$data\current.txt", '99.0.1')
+Start-Service LinorAgent
+Start-Sleep 60
+Check 'a program that does not start is not given up at once' { (Get-Content "$data\current.txt" -Raw).Trim() -eq '99.0.1' }
+$t = Wait-For { (Get-Content "$data\current.txt" -Raw).Trim() -eq $good -and (Get-Program 'linor-agent.exe').Count -eq 1 } 330
+Check "a damaged program is replaced by the previous one ($t s, limit 330)" { $null -ne $t }
 } catch {
     $script:failed++
     Write-Host "FAIL  script stopped: $($_ | Out-String)"

@@ -159,8 +159,17 @@ impl App {
     }
 }
 
+/// The grant of a distributor is for one demonstration.
+fn check_grant(ctx: &ConnCtx, demo_id: Uuid) -> Result<(), CmdError> {
+    if ctx.demo_id.is_none_or(|id| id == demo_id) {
+        return Ok(());
+    }
+    Err(CmdError::new(ErrCode::Forbidden, "another demonstration"))
+}
+
 pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: DemoStartArgs = parse(args)?;
+    check_grant(ctx, args.demo_id)?;
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "demo.start")?;
     if inner.locked {
@@ -182,6 +191,7 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
 
 pub fn stop(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: DemoArgs = parse(args)?;
+    check_grant(ctx, args.demo_id)?;
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "demo.stop")?;
     // A late message must not end a newer demonstration.
@@ -195,6 +205,7 @@ pub fn stop(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
 pub async fn frames(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStream) -> Reply {
     check_caller(app, ctx, "demo.frames")?;
     let args: DemoArgs = parse(args)?;
+    check_grant(ctx, args.demo_id)?;
     let over = || CmdError::new(ErrCode::NotFound, "no such demonstration");
     if !app.demo.is(args.demo_id) {
         return Err(over());

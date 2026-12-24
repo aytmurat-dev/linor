@@ -91,7 +91,12 @@ pub fn forget_copied_identity(data_dir: &Path, machine: &str) -> Result<()> {
 }
 
 fn load_identity(path: &Path) -> Result<KeyPair> {
-    match std::fs::read_to_string(path) {
+    let text = std::fs::read_to_string(path).or_else(|e| match e.kind() {
+        // Not a text at all: damaged as well.
+        ErrorKind::InvalidData => Ok(String::new()),
+        _ => Err(e),
+    });
+    match text {
         Ok(text) => match KeyPair::from_seed_hex(&text) {
             Ok(key) => return Ok(key),
             Err(e) => {

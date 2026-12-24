@@ -279,6 +279,8 @@ pub const DISCOVERY_REPLIES_PER_SEC: usize = 5;
 pub const DNS_OK_LOG_MS: i64 = 300_000;
 pub const DNS_BLOCK_LOG_MS: i64 = 10_000;
 pub const DNS_LOG_HOSTS: usize = 5_000;
+/// Rows about sites within `PAGE_LOG_MS`; the rest is only counted.
+pub const DNS_LOG_MAX: usize = 200;
 pub const APP_LOG_MS: i64 = 5_000;
 pub const PAGE_LOG_MS: i64 = 30_000;
 /// Different pages of one browser that are logged within `PAGE_LOG_MS`. The messages come from

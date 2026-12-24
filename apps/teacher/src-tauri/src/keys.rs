@@ -33,7 +33,7 @@ pub fn load_key(path: &Path) -> Result<KeyPair> {
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let key = KeyPair::generate()?;
-            atomic_write(path, &protect(&key.seed())?)?;
+            atomic_write(path, &protect(&*key.seed())?)?;
             Ok(key)
         }
         Err(e) => Err(AppError::internal(e)),

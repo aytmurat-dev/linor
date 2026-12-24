@@ -50,7 +50,7 @@ pub async fn net_loop(app: Arc<App>, conns: Arc<Connections>) {
     loop {
         let relay = relay_of(&rooms.borrow_and_update());
         let endpoint = match &relay {
-            Some(relay) => match app.cfg.net.build(app.identity.seed(), relay).await {
+            Some(relay) => match app.cfg.net.build(*app.identity.seed(), relay).await {
                 Ok(endpoint) => {
                     failures = 0;
                     Some(endpoint)

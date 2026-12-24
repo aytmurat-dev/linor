@@ -3,8 +3,8 @@
 use crate::app::{lock, App};
 use crate::events::Event;
 use linor_core::consts::{
-    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_OK_LOG_MS, IDLE_AFTER_MS,
-    RECENT_HOSTS,
+    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_LOG_MAX, DNS_OK_LOG_MS,
+    IDLE_AFTER_MS, PAGE_LOG_MS, RECENT_HOSTS,
 };
 use linor_core::policy::base::LogsPolicy;
 use linor_core::policy::{Action, Decision};
@@ -25,21 +25,28 @@ struct Logged {
     block: Option<i64>,
 }
 
-/// Leaves out repeated DNS rows.
+/// Leaves out repeated DNS rows, and most of a flood: a student can ask for new names as fast
+/// as the computer allows, to push the other rows out (V01S-04).
 #[derive(Default)]
-struct DnsLog(HashMap<String, Logged>);
+struct DnsLog {
+    hosts: HashMap<String, Logged>,
+    /// Beginning of the window, and the rows in it.
+    since: i64,
+    rows: usize,
+    dropped: usize,
+}
 
 impl DnsLog {
     /// The row has to be written now.
     fn due(&mut self, host: &str, action: Action, now: i64) -> bool {
-        if !self.0.contains_key(host) && self.0.len() >= DNS_LOG_HOSTS {
+        if !self.hosts.contains_key(host) && self.hosts.len() >= DNS_LOG_HOSTS {
             let newest = |l: &Logged| l.ok.max(l.block);
-            let oldest = self.0.iter().min_by_key(|(_, l)| newest(l));
+            let oldest = self.hosts.iter().min_by_key(|(_, l)| newest(l));
             if let Some(oldest) = oldest.map(|(host, _)| host.clone()) {
-                self.0.remove(&oldest);
+                self.hosts.remove(&oldest);
             }
         }
-        let logged = self.0.entry(host.to_owned()).or_default();
+        let logged = self.hosts.entry(host.to_owned()).or_default();
         let (last, window) = match action {
             Action::Allow => (&mut logged.ok, DNS_OK_LOG_MS),
             Action::Block => (&mut logged.block, DNS_BLOCK_LOG_MS),
@@ -48,7 +55,22 @@ impl DnsLog {
             return false;
         }
         *last = Some(now);
+        self.rows += 1;
+        if self.rows > DNS_LOG_MAX {
+            self.dropped += 1;
+            return false;
+        }
         true
+    }
+
+    /// Begins a new window. Returns how many rows the old one has left out.
+    fn turn(&mut self, now: i64) -> usize {
+        if within(self.since, now, PAGE_LOG_MS) {
+            return 0;
+        }
+        self.since = now;
+        self.rows = 0;
+        std::mem::take(&mut self.dropped)
     }
 }
 
@@ -118,7 +140,7 @@ impl App {
         let now = self.clock.now_ms();
         let action = decision.action;
         let logged = action == Action::Block || self.log_settings().sites;
-        let due = {
+        let (due, dropped) = {
             let mut state = lock(&self.activity.0);
             let entry = RecentHost {
                 ts_ms: now,
@@ -126,8 +148,13 @@ impl App {
                 action,
             };
             remember(&mut state.recent, entry);
-            logged && state.dns.due(host, action, now)
+            let dropped = state.dns.turn(now);
+            (logged && state.dns.due(host, action, now), dropped)
         };
+        if dropped > 0 {
+            let detail = json!({"count": dropped});
+            self.db.log_event("dns_flood", None, Some(&detail));
+        }
         if !due {
             return;
         }
@@ -255,15 +282,29 @@ mod tests {
     }
 
     #[test]
+    fn a_flood_of_names_is_only_counted() {
+        let mut log = DnsLog::default();
+        assert_eq!(log.turn(PAGE_LOG_MS), 0);
+        let rows = (0..DNS_LOG_MAX + 50)
+            .filter(|i| log.due(&format!("h{i}.com"), Action::Block, PAGE_LOG_MS))
+            .count();
+        assert_eq!(rows, DNS_LOG_MAX);
+        assert_eq!(log.turn(PAGE_LOG_MS * 2 - 1), 0);
+        assert_eq!(log.turn(PAGE_LOG_MS * 2), 50);
+        assert!(log.due("a.com", Action::Block, PAGE_LOG_MS * 2));
+    }
+
+    #[test]
     fn the_oldest_host_leaves_a_full_list() {
         let mut log = DnsLog::default();
         for i in 0..DNS_LOG_HOSTS {
             let now = i64::try_from(i).unwrap();
+            log.rows = 0;
             assert!(log.due(&format!("h{i}.com"), Action::Allow, now));
         }
         assert!(log.due("new.com", Action::Allow, 6_000));
-        assert_eq!(log.0.len(), DNS_LOG_HOSTS);
-        assert!(!log.0.contains_key("h0.com") && log.0.contains_key("h1.com"));
+        assert_eq!(log.hosts.len(), DNS_LOG_HOSTS);
+        assert!(!log.hosts.contains_key("h0.com") && log.hosts.contains_key("h1.com"));
     }
 
     #[test]

@@ -207,7 +207,11 @@ async fn log_is_read_in_pages() {
     assert_eq!(page["events"][0]["id"], last + 1);
     let last = page["last_id"].as_i64().unwrap();
     let page = ok(&rpc, "log.pull", pull(last, 1000)).await;
-    assert_eq!(page, json!({"events": [], "last_id": last}));
+    assert_eq!(
+        (&page["events"], &page["last_id"]),
+        (&json!([]), &json!(last))
+    );
+    assert_eq!(page["newest_id"], last);
 
     for limit in [0, 5001] {
         let got = code(&rpc, "log.pull", pull(0, limit)).await;
@@ -220,6 +224,7 @@ async fn log_is_read_in_pages() {
         serial: Uuid::nil(),
         via: Via::Net,
         alpn: ALPN_SESSION,
+        demo_id: None,
         thumbs: std::sync::Arc::default(),
     };
     let page = dispatch(&a.app, &net, "log.pull", pull(0, 5000)).await;

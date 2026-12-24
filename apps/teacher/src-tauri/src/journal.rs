@@ -3,10 +3,12 @@
 use crate::app::App;
 use crate::error::{AppError, Result};
 use crate::known;
+use crate::link::CLOCK_LIMIT_MS;
 use linor_core::crypto::Pk;
+use linor_core::logging::short_text;
 use linor_core::policy::base::LogsPolicy;
-use linor_core::proto::{LogPullArgs, LogPullData};
-use linor_core::time::now_ms;
+use linor_core::proto::{EventRow, LogPullArgs, LogPullData};
+use linor_core::time::{may_prune, now_ms, Prune};
 use linor_net::rpc::RpcClient;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -17,20 +19,37 @@ const PULL_ROWS: u32 = 1000;
 const PULL_PAGES: usize = 100;
 pub const PAGE_ROWS: usize = 200;
 const DAY_MS: i64 = 86_400_000;
+const M_PRUNED: &str = "pruned_ms";
+const M_PRUNE_WAIT: &str = "prune_wait_ms";
 
 /// Copies the new rows of one computer.
 pub async fn pull(app: &Arc<App>, pk: &Pk, rpc: &RpcClient) -> Result<()> {
-    let mut after_id = app.db.last_log_id(pk)?;
+    let (mut after_id, mut epoch) = app.db.log_cursor(pk)?;
     for _ in 0..PULL_PAGES {
         let args = LogPullArgs {
             after_id,
             limit: PULL_ROWS,
         };
-        let page: LogPullData = rpc.call("log.pull", &args).await?;
+        let mut page: LogPullData = rpc.call("log.pull", &args).await?;
+        // An older program does not name its log.
+        if !page.epoch.is_empty() && (page.epoch != epoch || page.newest_id < after_id) {
+            // The first name of a log that has been copied all the time changes nothing.
+            let begins = !epoch.is_empty() || page.newest_id < after_id;
+            tracing::info!(agent = %pk, begins, "log of the computer");
+            epoch = short_text(&page.epoch);
+            if begins {
+                after_id = 0;
+            }
+            app.db.set_log_cursor(pk, after_id, &epoch)?;
+            if begins {
+                continue;
+            }
+        }
         // A page may be short; only an empty one ends the log.
         if page.events.is_empty() || page.last_id <= after_id {
-            return Ok(());
+            break;
         }
+        right_times(&mut page.events, page.now_ms, now_ms());
         after_id = page.last_id;
         let (app, pk) = (app.clone(), pk.clone());
         let store = move || app.db.add_events(&pk, &page.events, page.last_id);
@@ -38,7 +57,20 @@ pub async fn pull(app: &Arc<App>, pk: &Pk, rpc: &RpcClient) -> Result<()> {
             .await
             .map_err(AppError::internal)??;
     }
-    Ok(())
+    app.db.limit_events(pk)
+}
+
+/// A computer with an empty battery writes the wrong year. The rows since its last start get
+/// the right time; older ones were perhaps written with another clock (V01C-06).
+fn right_times(events: &mut [EventRow], their_now: i64, now: i64) {
+    let shift = now.saturating_sub(their_now);
+    if their_now == 0 || shift.unsigned_abs() <= CLOCK_LIMIT_MS {
+        return;
+    }
+    let recent = their_now.saturating_sub(DAY_MS / 2)..=their_now;
+    for event in events.iter_mut().filter(|e| recent.contains(&e.ts_ms)) {
+        event.ts_ms = event.ts_ms.saturating_add(shift);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,7 +149,14 @@ pub fn query(app: &App, filter: &LogFilter) -> Result<JournalPage> {
 /// Deletes rows older than `logs.retention_days` of the room (F.9.5).
 pub fn prune(app: &App) -> Result<()> {
     let default = LogsPolicy::default().retention_days;
-    let before = |days: u16| now_ms() - i64::from(days) * DAY_MS;
+    let now = now_ms();
+    let before = |days: u16| now - i64::from(days) * DAY_MS;
+    let ms = |key| -> Result<Option<i64>> { Ok(app.db.meta(key)?.and_then(|v| v.parse().ok())) };
+    let limit = i64::from(default) * DAY_MS;
+    if let Prune::Wait(since) = may_prune(ms(M_PRUNED)?, ms(M_PRUNE_WAIT)?, now, limit) {
+        tracing::warn!("the clock has jumped, old events stay for a day");
+        return app.db.set_meta(M_PRUNE_WAIT, &since.to_string());
+    }
     let mut deleted = 0;
     for room in app.db.rooms()? {
         let policy = known::policy(app, room.room_id)?;
@@ -125,5 +164,33 @@ pub fn prune(app: &App) -> Result<()> {
         deleted += app.db.prune_events(room.room_id, before(days))?;
     }
     tracing::info!(deleted, "old events");
-    Ok(())
+    app.db.set_meta(M_PRUNE_WAIT, "")?;
+    app.db.set_meta(M_PRUNED, &now.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_of_a_wrong_clock_get_the_right_time() {
+        let row = |ts_ms| EventRow {
+            id: 1,
+            ts_ms,
+            kind: "boot".into(),
+            host: None,
+            detail: None,
+            student_id: None,
+        };
+        let times = |their_now, now| {
+            let mut rows = [row(100 * DAY_MS), row(100 * DAY_MS - DAY_MS), row(7)];
+            right_times(&mut rows, their_now, now);
+            rows.map(|r| r.ts_ms)
+        };
+        let same = [100 * DAY_MS, 99 * DAY_MS, 7];
+        assert_eq!(times(0, 900 * DAY_MS), same);
+        assert_eq!(times(100 * DAY_MS, 100 * DAY_MS + 60_000), same);
+        let shifted = [900 * DAY_MS, 99 * DAY_MS, 7];
+        assert_eq!(times(100 * DAY_MS, 900 * DAY_MS), shifted);
+    }
 }

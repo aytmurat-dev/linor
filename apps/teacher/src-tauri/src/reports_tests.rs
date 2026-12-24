@@ -71,7 +71,7 @@ fn event(ts_ms: i64, kind: &str, host: Option<&str>, detail: Option<Value>) -> E
 impl Data {
     fn add(&self, pc: usize, mut events: Vec<EventRow>) {
         let pk = &self.pcs[pc];
-        let last = self.app.db.last_log_id(pk).unwrap();
+        let last = self.app.db.log_cursor(pk).unwrap().0;
         for (id, event) in (last + 1..).zip(&mut events) {
             event.id = id;
         }

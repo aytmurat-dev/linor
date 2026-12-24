@@ -2,7 +2,7 @@
 //! Agent database (F.5): metadata and the event log.
 
 use linor_core::proto::EventRow;
-use linor_core::time::now_ms;
+use linor_core::time::{may_prune, now_ms, Prune};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -13,11 +13,20 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
-const SCHEMA_VERSION: &str = "1";
+/// Columns are only added, so that a version before still finds its own. Anything else needs
+/// a higher number: the version before then begins a new file.
+const SCHEMA_VERSION: i64 = 1;
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 /// Events waiting for the writer; when the disk stalls longer, new events are dropped.
 const QUEUE_LEN: usize = 10_000;
 const MAX_ROWS: i64 = 500_000;
+/// The size is checked after so many new rows, not only once a day.
+const CHECK_ROWS: usize = 10_000;
+const META_SCHEMA: &str = "schema_version";
+/// Names this log. A new one tells the teacher application to begin from the first row.
+const META_EPOCH: &str = "log_epoch";
+const META_PRUNED: &str = "pruned_ms";
+const META_PRUNE_WAIT: &str = "prune_wait_ms";
 const DAY_MS: i64 = 86_400_000;
 
 const SCHEMA: &str = "
@@ -41,6 +50,8 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("event writer has stopped")]
     Closed,
+    #[error("events cannot be written now")]
+    Lost,
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -55,13 +66,13 @@ struct NewEvent {
 
 enum Job {
     Event(NewEvent),
-    /// Write everything queued so far, then answer.
-    Flush(mpsc::Sender<()>),
+    /// Write everything queued so far, then answer whether it is stored.
+    Flush(mpsc::Sender<bool>),
 }
 
 /// Handle to the database. Events go through one queue and are written once a second.
 pub struct Db {
-    conn: Mutex<Connection>,
+    conn: Arc<Shared>,
     /// Written into every new event.
     student: Mutex<Option<String>>,
     queue: Option<SyncSender<Job>>,
@@ -70,41 +81,162 @@ pub struct Db {
     failing: Arc<AtomicBool>,
 }
 
-fn open_conn(path: &Path) -> Result<Connection> {
-    let conn = Connection::open(path)?;
+/// The only connection; the writer uses it too.
+struct Shared {
+    path: PathBuf,
+    conn: Mutex<Connection>,
+}
+
+fn is_damaged(e: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+    matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))
+}
+
+fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )
+}
+
+fn meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
+        .optional()
+}
+
+fn meta_ms(conn: &Connection, key: &str) -> rusqlite::Result<Option<i64>> {
+    Ok(meta(conn, key)?.and_then(|v| v.parse().ok()))
+}
+
+/// `Ok(false)`: a later version has written it.
+fn prepare(conn: &Connection) -> rusqlite::Result<bool> {
+    // FULL: rows that the teacher has got already must not disappear with the power.
     conn.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;",
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;",
     )?;
+    conn.execute_batch(SCHEMA)?;
+    let version = meta_ms(conn, META_SCHEMA)?;
+    if version.is_some_and(|v| v > SCHEMA_VERSION) {
+        return Ok(false);
+    }
+    set_meta(conn, META_SCHEMA, &SCHEMA_VERSION.to_string())?;
+    if meta(conn, META_EPOCH)?.is_none() {
+        // `randomblob` is good enough: nobody gains from guessing it.
+        conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, hex(randomblob(8)))",
+            [META_EPOCH],
+        )?;
+    }
+    Ok(true)
+}
+
+fn open_conn(path: &Path) -> rusqlite::Result<(Connection, bool)> {
+    let conn = Connection::open(path)?;
+    let known = prepare(&conn)?;
+    Ok((conn, known))
+}
+
+/// The log is a help for the teacher; without it the lock and the policy still work. So the
+/// agent always gets a database: the file, a new file, or one in the memory.
+fn open_any(path: &Path) -> rusqlite::Result<Connection> {
+    match open_conn(path) {
+        Ok((conn, true)) => return Ok(conn),
+        Ok((conn, false)) => {
+            tracing::error!("the database is of a newer version");
+            drop(conn);
+        }
+        Err(e) => {
+            tracing::error!("database: {e}");
+            if !is_damaged(&e) {
+                return in_memory();
+            }
+        }
+    }
+    move_aside(path);
+    match open_conn(path) {
+        Ok((conn, _)) => Ok(conn),
+        Err(e) => {
+            tracing::error!("new database: {e}");
+            in_memory()
+        }
+    }
+}
+
+fn in_memory() -> rusqlite::Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    prepare(&conn)?;
     Ok(conn)
+}
+
+/// `<name>`, `<name>-wal` and `<name>-shm` get `.bad` at the end; older ones are replaced.
+fn move_aside(path: &Path) {
+    for part in ["", "-wal", "-shm"] {
+        let name = |end: &str| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(part);
+            name.push(end);
+            PathBuf::from(name)
+        };
+        if let Err(e) = std::fs::rename(name(""), name(".bad")) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::error!("{}: {e}", name("").display());
+            }
+        }
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `f`. A damaged file gives way to a new one with the same settings; the caller
+    /// still gets the error.
+    fn run<T>(&self, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Result<T> {
+        let mut conn = self.lock();
+        let result = f(&mut conn);
+        if result.as_ref().is_err_and(is_damaged) {
+            tracing::error!("the database is damaged, a new one begins");
+            let old: Vec<(String, String)> = conn
+                .prepare("SELECT key, value FROM meta WHERE key <> ?1")
+                .and_then(|mut stmt| {
+                    stmt.query_map([META_EPOCH], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect()
+                })
+                .unwrap_or_default();
+            // Windows does not rename an open file.
+            *conn = Connection::open_in_memory()?;
+            move_aside(&self.path);
+            *conn = open_any(&self.path)?;
+            for (key, value) in old {
+                set_meta(&conn, &key, &value)?;
+            }
+        }
+        Ok(result?)
+    }
 }
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
-        let conn = open_conn(path)?;
-        conn.execute_batch(SCHEMA)?;
-        conn.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?1)",
-            [SCHEMA_VERSION],
-        )?;
+        let conn = Arc::new(Shared {
+            path: path.to_owned(),
+            conn: Mutex::new(open_any(path)?),
+        });
         let (queue, jobs) = mpsc::sync_channel(QUEUE_LEN);
-        let writer_path: PathBuf = path.to_owned();
-        let writer_conn = open_conn(&writer_path)?;
+        let shared = conn.clone();
         let failing = Arc::new(AtomicBool::new(false));
         let state = failing.clone();
         let writer = std::thread::Builder::new()
             .name("db-writer".into())
-            .spawn(move || write_loop(writer_conn, &jobs, &state))?;
+            .spawn(move || write_loop(&shared, &jobs, &state))?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn,
             student: Mutex::default(),
             queue: Some(queue),
             writer: Some(writer),
             failing,
         })
-    }
-
-    fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn student(&self) -> MutexGuard<'_, Option<String>> {
@@ -137,47 +269,56 @@ impl Db {
         }
     }
 
+    /// Name of this log; it changes when the rows begin again.
+    pub fn log_epoch(&self) -> Result<String> {
+        let epoch = self.meta_get(META_EPOCH)?;
+        Ok(epoch.unwrap_or_default())
+    }
+
+    /// Number of the newest row.
+    pub fn last_event_id(&self) -> Result<i64> {
+        self.conn
+            .run(|conn| conn.query_row("SELECT COALESCE(MAX(id), 0) FROM events", [], |r| r.get(0)))
+    }
+
     /// Waits until every event queued so far is on disk.
     pub fn flush(&self) -> Result<()> {
         let (tx, rx) = mpsc::channel();
         let queue = self.queue.as_ref().ok_or(StoreError::Closed)?;
         queue.send(Job::Flush(tx)).map_err(|_| StoreError::Closed)?;
-        rx.recv().map_err(|_| StoreError::Closed)
+        match rx.recv() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(StoreError::Lost),
+            Err(_) => Err(StoreError::Closed),
+        }
     }
 
     pub fn events_after(&self, after_id: i64, limit: u32) -> Result<Vec<EventRow>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare_cached(
-            "SELECT id, ts_ms, kind, host, detail, student_id FROM events
-             WHERE id > ?1 ORDER BY id LIMIT ?2",
-        )?;
-        let rows = stmt.query_map(params![after_id, limit], |r| {
-            Ok(EventRow {
-                id: r.get(0)?,
-                ts_ms: r.get(1)?,
-                kind: r.get(2)?,
-                host: r.get(3)?,
-                detail: r.get(4)?,
-                student_id: r.get(5)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        self.conn.run(|conn| {
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, ts_ms, kind, host, detail, student_id FROM events
+                 WHERE id > ?1 ORDER BY id LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![after_id, limit], |r| {
+                Ok(EventRow {
+                    id: r.get(0)?,
+                    ts_ms: r.get(1)?,
+                    kind: r.get(2)?,
+                    host: r.get(3)?,
+                    detail: r.get(4)?,
+                    student_id: r.get(5)?,
+                })
+            })?;
+            rows.collect()
+        })
     }
 
     pub fn meta_get(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.conn();
-        Ok(conn
-            .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
-            .optional()?)
+        self.conn.run(|conn| meta(conn, key))
     }
 
     pub fn meta_set(&self, key: &str, value: &str) -> Result<()> {
-        self.conn().execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        )?;
-        Ok(())
+        self.conn.run(|conn| set_meta(conn, key, value).map(|_| ()))
     }
 
     /// Deletes events older than `retention_days` and the oldest rows above the size limit.
@@ -187,15 +328,24 @@ impl Db {
     }
 
     fn prune_at(&self, now: i64, retention_days: u32, max_rows: i64) -> Result<usize> {
-        let conn = self.conn();
-        let oldest = now - i64::from(retention_days) * DAY_MS;
-        let mut deleted = conn.execute("DELETE FROM events WHERE ts_ms < ?1", [oldest])?;
-        deleted += conn.execute(
-            "DELETE FROM events WHERE id <=
-               (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?1)",
-            [max_rows],
-        )?;
-        Ok(deleted)
+        let limit = i64::from(retention_days) * DAY_MS;
+        self.conn.run(|conn| {
+            let (last, wait) = (meta_ms(conn, META_PRUNED)?, meta_ms(conn, META_PRUNE_WAIT)?);
+            let mut deleted = limit_rows(conn, max_rows)?;
+            match may_prune(last, wait, now, limit) {
+                Prune::Now => {
+                    deleted +=
+                        conn.execute("DELETE FROM events WHERE ts_ms < ?1", [now - limit])?;
+                    set_meta(conn, META_PRUNED, &now.to_string())?;
+                    set_meta(conn, META_PRUNE_WAIT, "")?;
+                }
+                Prune::Wait(since) => {
+                    tracing::warn!(now, "the clock has jumped, old events stay for a day");
+                    set_meta(conn, META_PRUNE_WAIT, &since.to_string())?;
+                }
+            }
+            Ok(deleted)
+        })
     }
 }
 
@@ -207,6 +357,14 @@ impl Drop for Db {
             let _ = writer.join();
         }
     }
+}
+
+fn limit_rows(conn: &Connection, max_rows: i64) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM events WHERE id <=
+           (SELECT id FROM events ORDER BY id DESC LIMIT 1 OFFSET ?1)",
+        [max_rows],
+    )
 }
 
 fn write_batch(conn: &mut Connection, batch: &[NewEvent]) -> rusqlite::Result<()> {
@@ -222,31 +380,53 @@ fn write_batch(conn: &mut Connection, batch: &[NewEvent]) -> rusqlite::Result<()
     tx.commit()
 }
 
-fn write_loop(mut conn: Connection, jobs: &mpsc::Receiver<Job>, failing: &AtomicBool) {
+fn write_loop(shared: &Shared, jobs: &mpsc::Receiver<Job>, failing: &AtomicBool) {
     let mut batch = Vec::new();
+    let mut since_check = 0;
+    // What cannot be stored waits for the next turn.
     let mut store = |batch: &mut Vec<NewEvent>| {
-        if !batch.is_empty() {
-            let done = write_batch(&mut conn, batch);
-            failing.store(done.is_err(), Ordering::SeqCst);
-            if let Err(e) = done {
-                tracing::error!("cannot store {} events: {e}", batch.len());
-            }
-            batch.clear();
+        if batch.is_empty() {
+            return true;
         }
+        let done = shared.run(|conn| write_batch(conn, batch));
+        failing.store(done.is_err(), Ordering::SeqCst);
+        if let Err(e) = done {
+            tracing::error!("cannot store {} events: {e}", batch.len());
+            let extra = batch.len().saturating_sub(QUEUE_LEN);
+            batch.drain(..extra);
+            return false;
+        }
+        since_check += batch.len();
+        batch.clear();
+        if since_check >= CHECK_ROWS {
+            since_check = 0;
+            if let Err(e) = shared.run(|conn| limit_rows(conn, MAX_ROWS)) {
+                tracing::error!("size of the log: {e}");
+            }
+        }
+        true
     };
     loop {
         // Sleep until something arrives, then collect for up to one second.
-        let Ok(first) = jobs.recv() else {
-            return;
+        let first = if batch.is_empty() {
+            jobs.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        } else {
+            jobs.recv_timeout(FLUSH_EVERY)
+        };
+        let mut next = match first {
+            Ok(first) => Some(first),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => {
+                store(&mut batch);
+                return;
+            }
         };
         let deadline = Instant::now() + FLUSH_EVERY;
-        let mut next = Some(first);
         loop {
             match next.take() {
                 Some(Job::Event(e)) => batch.push(e),
                 Some(Job::Flush(done)) => {
-                    store(&mut batch);
-                    let _ = done.send(());
+                    let _ = done.send(store(&mut batch));
                     break;
                 }
                 None => {}
@@ -341,6 +521,55 @@ mod tests {
         assert_eq!(db.prune(30).unwrap(), 0);
         assert_eq!(db.prune_at(now_ms(), 30, 4).unwrap(), 6);
         assert_eq!(db.events_after(0, 100).unwrap()[0].kind, "k6");
-        assert_eq!(db.prune_at(now_ms() + 31 * DAY_MS, 30, 4).unwrap(), 4);
+        // The clock jumps by a month: perhaps it is wrong, so the rows stay for a day.
+        let later = now_ms() + 31 * DAY_MS;
+        assert_eq!(db.prune_at(later, 30, 4).unwrap(), 0);
+        assert_eq!(db.prune_at(later + DAY_MS, 30, 4).unwrap(), 4);
+    }
+
+    #[test]
+    fn a_damaged_file_gives_way_to_a_new_one() {
+        let tmp = Tmp::new();
+        let file = tmp.0.join("t.sqlite");
+        let db = tmp.db();
+        let epoch = db.log_epoch().unwrap();
+        db.log_event("a", None, None);
+        drop(db);
+        assert_eq!(tmp.db().log_epoch().unwrap(), epoch);
+        std::fs::write(&file, vec![0; 20_000]).unwrap();
+        let db = tmp.db();
+        assert!(tmp.0.join("t.sqlite.bad").exists());
+        assert_ne!(db.log_epoch().unwrap(), epoch);
+        db.log_event("b", None, None);
+        db.flush().unwrap();
+        assert_eq!(db.last_event_id().unwrap(), 1);
+        // A version that this one does not know.
+        db.meta_set(META_SCHEMA, "2").unwrap();
+        drop(db);
+        let db = tmp.db();
+        assert_eq!(db.last_event_id().unwrap(), 0);
+        drop(db);
+        // No file is possible at all: the agent works without a log on the disk.
+        let db = Db::open(&tmp.0.join("none").join("t.sqlite")).unwrap();
+        db.log_event("c", None, None);
+        db.flush().unwrap();
+        assert_eq!(db.last_event_id().unwrap(), 1);
+    }
+
+    #[test]
+    fn damage_during_the_work_keeps_the_settings() {
+        let tmp = Tmp::new();
+        let db = tmp.db();
+        db.meta_set("pc_name", "PC-7").unwrap();
+        let epoch = db.log_epoch().unwrap();
+        let failed = db.conn.run(|_| -> rusqlite::Result<()> {
+            Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                None,
+            ))
+        });
+        assert!(failed.is_err());
+        assert_eq!(db.meta_get("pc_name").unwrap().as_deref(), Some("PC-7"));
+        assert_ne!(db.log_epoch().unwrap(), epoch);
     }
 }

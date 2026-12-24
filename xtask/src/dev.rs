@@ -235,7 +235,7 @@ fn code_twins() -> Result<()> {
     loop {
         let key = KeyPair::generate()?;
         if let Some(twin) = seen.insert(key.public().pc_code(), key.clone()) {
-            println!("{}\n{}", twin.seed_hex(), key.seed_hex());
+            println!("{}\n{}", *twin.seed_hex(), *key.seed_hex());
             return Ok(());
         }
     }

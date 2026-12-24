@@ -109,6 +109,20 @@ DROP INDEX events_host;
 DROP INDEX events_ts;
 CREATE INDEX events_room_ts ON events (room_id, ts_ms);
 ",
+    "
+ALTER TABLE agents ADD COLUMN log_epoch TEXT NOT NULL DEFAULT '';
+CREATE TABLE new_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, agent_pk TEXT NOT NULL, src_id INTEGER NOT NULL,
+  ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, host TEXT, detail TEXT, student_id TEXT,
+  room_id TEXT, UNIQUE (agent_pk, src_id, ts_ms)
+);
+INSERT INTO new_events (id, agent_pk, src_id, ts_ms, kind, host, detail, student_id, room_id)
+  SELECT id, agent_pk, src_id, ts_ms, kind, host, detail, student_id, room_id FROM events;
+DROP TABLE events;
+ALTER TABLE new_events RENAME TO events;
+CREATE INDEX events_room_ts ON events (room_id, ts_ms);
+CREATE INDEX events_agent ON events (agent_pk);
+",
 ];
 
 const BACKUP_DAYS: i64 = 30;
@@ -1380,12 +1394,32 @@ impl Db {
 
     // ---- logs of the computers ----
 
-    pub fn last_log_id(&self, pk: &Pk) -> Result<i64> {
+    /// The last copied row, and the log it is from.
+    pub fn log_cursor(&self, pk: &Pk) -> Result<(i64, String)> {
         Ok(self.conn().query_row(
-            "SELECT last_log_id FROM agents WHERE agent_pk = ?1",
+            "SELECT last_log_id, log_epoch FROM agents WHERE agent_pk = ?1",
             [pk.as_str()],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )?)
+    }
+
+    /// `last_id`: 0 copies the log from its first row; the rows that are here stay single.
+    pub fn set_log_cursor(&self, pk: &Pk, last_id: i64, epoch: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET last_log_id = ?2, log_epoch = ?3 WHERE agent_pk = ?1",
+            params![pk.as_str(), last_id, epoch],
+        )?;
+        Ok(())
+    }
+
+    /// The oldest rows of one computer above the limit.
+    pub fn limit_events(&self, pk: &Pk) -> Result<()> {
+        self.conn().execute(
+            "DELETE FROM events WHERE agent_pk = ?1 AND id <= (SELECT id FROM events
+             WHERE agent_pk = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+            params![pk.as_str(), MAX_EVENTS],
+        )?;
+        Ok(())
     }
 
     /// Rows that are here already are skipped. They come from a computer of students: a wrong
@@ -1421,11 +1455,6 @@ impl Db {
         tx.execute(
             "UPDATE agents SET last_log_id = MAX(last_log_id, ?2) WHERE agent_pk = ?1",
             params![pk.as_str(), last_id],
-        )?;
-        tx.execute(
-            "DELETE FROM events WHERE agent_pk = ?1 AND src_id <= (SELECT src_id FROM events
-             WHERE agent_pk = ?1 ORDER BY src_id DESC LIMIT 1 OFFSET ?2)",
-            params![pk.as_str(), MAX_EVENTS],
         )?;
         Ok(tx.commit()?)
     }
@@ -1597,7 +1626,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("5"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("6"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -1605,7 +1634,7 @@ mod tests {
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
 
-        db.set_meta(M_SCHEMA, "6").unwrap();
+        db.set_meta(M_SCHEMA, "7").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
     }
@@ -1665,7 +1694,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("5"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("6"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);

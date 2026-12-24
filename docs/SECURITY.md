@@ -122,7 +122,8 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 - **Nima bo'lishi mumkin:** BIOS batareyasi tugagan kompyuter muddati o'tgan ruxsatnomani qabul qiladi.
 - **Himoya:** soat dastur yig'ilgan kundan orqada bo'lsa, agent muddatni o'sha kun bilan solishtiradi va logga
   `clock_invalid` yozadi; ilova kartochkada ogohlantiradi.
-- **Ochiq qoladi:** bunday kompyuterda dastur yig'ilgandan **keyin** tugagan ruxsatnoma hali ishlaydi. Uni ishonchli
+  Oxirgi olingan siyosat yoki bekor qilish hujjatining sanasidan oldin tugagan ruxsatnoma ham rad etiladi.
+- **Ochiq qoladi:** o'sha sanadan **keyin** tugagan ruxsatnoma bunday kompyuterda hali ishlaydi. Uni ishonchli
   to'xtatish yo'li — bekor qilish.
 
 ## 11. Dasturlar nazoratining cheklovlari

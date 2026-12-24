@@ -10,6 +10,33 @@ pub fn now_ms() -> i64 {
     }
 }
 
+/// What `may_prune` decides.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Prune {
+    Now,
+    /// The clock may be wrong; asked again a day after this moment.
+    Wait(i64),
+}
+
+/// Old rows are deleted by the clock, and a wrong one would delete everything (V01C-06).
+/// `last`: the last deletion; `wait`: the moment of an earlier `Wait`; `limit`: age of the
+/// rows that go.
+pub fn may_prune(last: Option<i64>, wait: Option<i64>, now: i64, limit: i64) -> Prune {
+    const DAY_MS: i64 = 86_400_000;
+    if now < crate::consts::BUILD_TIME_MS {
+        return Prune::Wait(now);
+    }
+    // Also after a long holiday, which looks the same.
+    if last.is_none_or(|last| now.saturating_sub(last) <= limit) {
+        return Prune::Now;
+    }
+    match wait {
+        Some(since) if now.saturating_sub(since) >= DAY_MS => Prune::Now,
+        Some(since) if since <= now => Prune::Wait(since),
+        _ => Prune::Wait(now),
+    }
+}
+
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> i64;
 }
@@ -50,6 +77,22 @@ impl Clock for FakeClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_jump_of_the_clock_deletes_nothing_for_a_day() {
+        const DAY: i64 = 86_400_000;
+        let (now, limit) = (now_ms(), 30 * DAY);
+        let ask = |last, wait, now| may_prune(last, wait, now, limit);
+        assert_eq!(ask(None, None, now), Prune::Now);
+        assert_eq!(ask(Some(now - DAY), None, now), Prune::Now);
+        assert_eq!(ask(Some(now), None, 5), Prune::Wait(5));
+        let far = now + 31 * DAY;
+        assert_eq!(ask(Some(now), None, far), Prune::Wait(far));
+        assert_eq!(ask(Some(now), Some(far), far + DAY - 1), Prune::Wait(far));
+        assert_eq!(ask(Some(now), Some(far), far + DAY), Prune::Now);
+        // The clock was right again and jumps once more.
+        assert_eq!(ask(Some(now), Some(far + 5), far), Prune::Wait(far));
+    }
 
     #[test]
     fn fake_clock_moves_only_by_hand() {

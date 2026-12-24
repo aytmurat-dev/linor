@@ -90,7 +90,7 @@ pub(crate) fn hello(app: &App, req: Request, peer: Pk, via: Via) -> Result<ConnC
         now_ms: app.clock.now_ms(),
         revoked: &app.revoked().revoked,
     };
-    let (_, serial) = check.run(&args.grant).map_err(unauthorized)?;
+    let (grant, serial) = check.run(&args.grant).map_err(unauthorized)?;
     let owner = lesson.ok_or_else(|| unauthorized("not_owner"))?;
     Ok(ConnCtx {
         peer_pk: owner.owner_pk.clone(),
@@ -99,6 +99,7 @@ pub(crate) fn hello(app: &App, req: Request, peer: Pk, via: Via) -> Result<ConnC
         serial,
         via,
         alpn: ALPN_PEER,
+        demo_id: Some(grant.demo_id),
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     })
 }

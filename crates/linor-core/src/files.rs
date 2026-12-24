@@ -65,7 +65,6 @@ fn is_device(name: &str) -> bool {
 pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME).contains(&name.chars().count())
         && !name.contains(is_bad)
-        && !name.contains("..")
         && !name.ends_with(['.', ' '])
         && !is_device(name)
 }
@@ -160,7 +159,6 @@ mod tests {
             "",
             ".",
             "..",
-            "a..b",
             "a.",
             "a ",
             r"a\b",
@@ -185,7 +183,7 @@ mod tests {
         }
         assert_eq!(safe_name("Ali: 5/A"), "Ali_ 5_A");
         assert_eq!(safe_name(&format!("{} b", "a".repeat(119))).len(), 120);
-        assert!(valid_rel_path("a/b/c.txt"));
+        assert!(valid_rel_path("a/b/c.txt") && valid_name("referat...docx"));
         for bad in [
             "", "/a", "a/", "a//b", "../a", "a/../b", r"C:\a", "a/C:/b", r"\\h\s",
         ] {

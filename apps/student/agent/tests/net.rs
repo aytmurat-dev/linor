@@ -186,6 +186,7 @@ async fn net_matrix_every_command() {
         serial: Uuid::new_v4(),
         via: Via::Net,
         alpn,
+        demo_id: None,
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     };
     let expected = NET.len() + LAN_ONLY.len() + ADMIN_LAN_ONLY.len() + PEER_LAN_ONLY.len();

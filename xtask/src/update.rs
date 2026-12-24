@@ -144,7 +144,7 @@ mod tests {
         write_key(&root, &out, PASSWORD).unwrap();
         let text = std::fs::read_to_string(&out).unwrap();
         let file: KeyFile = serde_json::from_str(&text).unwrap();
-        assert!(!text.contains(&file.decrypt(PASSWORD).unwrap().seed_hex()));
+        assert!(!text.contains(&*file.decrypt(PASSWORD).unwrap().seed_hex()));
         assert!(write_key(&root, &out, PASSWORD).is_err());
         assert_eq!(std::fs::read_to_string(&out).unwrap(), text);
         std::fs::remove_file(&out).unwrap();

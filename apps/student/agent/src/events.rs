@@ -134,9 +134,17 @@ pub async fn log_pull(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         Via::Net => limit.min(LOG_PULL_NET_MAX),
     };
     let app = app.clone();
-    let events = fitting(blocking(move || app.db.events_after(after_id, limit)).await?);
-    let last_id = events.last().map_or(after_id, |row| row.id);
-    data(&LogPullData { events, last_id })
+    let page = blocking(move || -> anyhow::Result<LogPullData> {
+        let events = fitting(app.db.events_after(after_id, limit)?);
+        Ok(LogPullData {
+            last_id: events.last().map_or(after_id, |row| row.id),
+            events,
+            epoch: app.db.log_epoch()?,
+            newest_id: app.db.last_event_id()?,
+            now_ms: app.clock.now_ms(),
+        })
+    });
+    data(&page.await?)
 }
 
 #[cfg(test)]
@@ -159,6 +167,9 @@ mod tests {
         let size = serde_json::to_vec(&LogPullData {
             events: page,
             last_id,
+            epoch: "0".repeat(16),
+            newest_id: last_id,
+            now_ms: i64::MAX,
         });
         assert!(size.unwrap().len() < MAX_JSON_FRAME - 1000);
     }

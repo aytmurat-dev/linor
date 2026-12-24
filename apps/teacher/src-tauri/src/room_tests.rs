@@ -390,19 +390,29 @@ async fn logs_are_copied_once() {
         conn_rows.iter().filter(|r| r.kind == "dns_ok").count()
     };
     room.wait("copied", |_| total() == 2500).await;
-    let last = app.db.last_log_id(&pc.pk).unwrap();
+    let last = app.db.log_cursor(&pc.pk).unwrap().0;
     let rows = pc.app.db.events_after(0, 5000).unwrap();
     assert!(last >= rows[2499].id);
     // The same rows again, also with an old position.
     app.db.add_events(&pc.pk, &rows, 7).unwrap();
     assert_eq!(total(), 2500);
-    assert!(app.db.last_log_id(&pc.pk).unwrap() >= last);
+    assert!(app.db.log_cursor(&pc.pk).unwrap().0 >= last);
     // Only the new row is asked for.
     pc.app.db.log_event("dns_ok", Some("new.uz"), None);
     pc.app.db.flush().unwrap();
     let rpc = app.engine.state().links[&pc.pk].rpc.clone().unwrap();
     pull(app, &pc.pk, &rpc).await.unwrap();
     assert_eq!(total(), 2501);
+    // The computer has begun a new log, for example after a damaged disk: its numbers start
+    // again, and rows that are here already stay single.
+    let epoch = app.db.log_cursor(&pc.pk).unwrap().1;
+    assert_eq!(epoch, pc.app.db.log_epoch().unwrap());
+    pc.app.db.meta_set("log_epoch", "other").unwrap();
+    pc.app.db.log_event("dns_ok", Some("newer.uz"), None);
+    pc.app.db.flush().unwrap();
+    pull(app, &pc.pk, &rpc).await.unwrap();
+    assert_eq!(total(), 2502);
+    assert_eq!(app.db.log_cursor(&pc.pk).unwrap().1, "other");
 }
 
 #[tokio::test]

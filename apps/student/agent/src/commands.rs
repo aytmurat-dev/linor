@@ -420,6 +420,7 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     let app = app.clone();
     blocking(move || -> anyhow::Result<()> {
         let path = state_file(&app.cfg.data_dir, MEMBERSHIP_FILE);
+        let _write = lock(&app.room_file);
         atomic_write(&path, &serde_json::to_vec(&doc)?)?;
         let name = payload.pc_name.clone();
         app.inner().membership = Some(doc);

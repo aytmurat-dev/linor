@@ -295,11 +295,10 @@ pub fn submit(app: &AppHandle) {
                 }
                 Err(e) => {
                     let name = source.file_name().unwrap_or_default().to_string_lossy();
-                    let large = e == "too_large";
-                    let key = if large {
-                        "submit.too_large"
-                    } else {
-                        "submit.failed"
+                    let key = match e {
+                        "too_large" => "submit.too_large",
+                        "name" => "submit.bad_name",
+                        _ => "submit.failed",
                     };
                     tell(&here, key, &name, None);
                 }

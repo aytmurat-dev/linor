@@ -269,6 +269,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V08C-19 | O'quvchida bitta xabar oynasi | Xabarlar navbatda: o'qituvchi xabari fayl xabaridan oldin, sanoqli ogohlantirish hammasidan oldin turadi va keyin oldingisi qaytadi | "Fayl keldi" yozuvi o'qituvchi topshirig'ini yopib qo'yardi |
 | V11C-09 | Savolni hech kim olmasa ham test keyingisiga o'tadi | Test kutadi va savolni qayta beradi. Qayta ulangan kompyuter joriy savolni qolgan vaqt bilan oladi (10 soniyadan kam qolgan bo'lsa olmaydi) | Tarmoq uzilsa butun test bir zumda javobsiz tugardi |
 | H02-02 | Imtihon paytida "Darsni tugatish" darhol ishlaydi | "Imtihonni ham tugatish" yoki "Cheklov … gacha qolsin" so'raladi, ikkinchisida natija oynasi cheklov vaqtini aytadi | O'qituvchi imtihon tugadi deb o'ylardi, kompyuterlar esa cheklovda qolardi |
+| V01C-01, V01C-09 | `linor.sqlite` ochilmasa agent ishga tushmaydi | Buzilgan yoki yangiroq versiyaning bazasi `.bad` bo'ladi va yangisi ochiladi (`meta` saqlanadi), boshqa xatoda jurnal xotirada turadi. Bazaga bitta ulanish, `synchronous=FULL` | Jurnal yordamchi narsa: usiz ham qulf va siyosat ishlashi kerak |
+| V01C-02 | O'qituvchi oxirgi qator raqamini eslaydi | `log.pull` javobida jurnalning nomi (`epoch`), eng katta raqami va kompyuter soati bor. Nom o'zgarsa yoki raqam kichraysa jurnal boshidan olinadi, takror qatorlar yozilmaydi | Yangi bazada raqamlar 1 dan boshlanadi va hodisalar jimgina yo'qolardi |
+| V01C-06 | Eski qatorlar har kuni soat bo'yicha o'chiriladi | Soat dastur yig'ilgan kundan orqada bo'lsa o'chirilmaydi; soat saqlash muddatidan ko'proq oldinga sakrasa bir kun kutiladi. 10 daqiqadan ko'p xato soatli kompyuterning oxirgi 12 soatdagi qatorlari o'qituvchi soatiga keltiriladi | Bir marta noto'g'ri soat butun jurnalni o'chirardi |
+| V01S-04 | Har yangi sayt nomi jurnalga yoziladi | 30 soniyada 200 qator, qolgani bitta `dns_flood` qatorida son bo'lib turadi | O'quvchi minglab nom so'rab boshqa qatorlarni siqib chiqara olardi |
+| V01C-10, V01S-06 | Tarqatuvchining ruxsati aniq soat bilan, istalgan namoyishga | Muddatda 24 soatlik og'ish hisobga olinadi, ruxsat faqat o'zining `demo_id`siga yaraydi | Soati xato kompyuterda namoyish ochilmasdi; bitta ruxsat butun dars boshqa rasm ko'rsatishga yetardi |
+| V01S-07 | Xato soatli kompyuter muddatni faqat yig'ilgan kun bilan solishtiradi | Oxirgi olingan siyosat va bekor qilish hujjatining sanasi ham hisobga olinadi | Eski versiyada muddati o'tgan ruxsatnoma cheksiz ishlardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

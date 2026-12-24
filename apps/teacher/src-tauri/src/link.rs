@@ -39,7 +39,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(5);
 const EVENTS_SILENT: Duration = Duration::from_secs(20);
 /// For one attempt over the internet (6.3.2).
 const NET_LIMIT: Duration = Duration::from_secs(10);
-const CLOCK_LIMIT_MS: u64 = 10 * 60 * 1000;
+pub const CLOCK_LIMIT_MS: u64 = 10 * 60 * 1000;
 
 /// Connects over the local network and proves who we are.
 pub async fn open(

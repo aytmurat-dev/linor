@@ -4,6 +4,7 @@ use crate::consts::{AAD_ORG_KEY, NONCE_LEN, PASSWORD_M_KIB, PASSWORD_P, PASSWORD
 use crate::crypto::{derive_key, open, random_bytes, seal, KeyPair, Pk};
 use crate::error::{Error, Result};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 const DAMAGED: Error = Error::InvalidDoc("key file");
 const KDF: &str = "argon2id";
@@ -22,7 +23,7 @@ pub struct Kdf {
 }
 
 impl Kdf {
-    fn derive(&self, password: &str) -> Result<[u8; 32]> {
+    fn derive(&self, password: &str) -> Result<Zeroizing<[u8; 32]>> {
         if self.alg != KDF || self.m_kib > MAX_M_KIB || self.t > MAX_T || self.p > MAX_T {
             return Err(DAMAGED);
         }
@@ -53,7 +54,7 @@ impl KeyFile {
             PASSWORD_T,
             PASSWORD_P,
         )?;
-        let (nonce, ct) = seal(&key, AAD_ORG_KEY, &key_pair.seed())?;
+        let (nonce, ct) = seal(&key, AAD_ORG_KEY, &*key_pair.seed())?;
         Ok(Self {
             v: 1,
             org_pk: key_pair.public(),
@@ -99,7 +100,7 @@ mod tests {
         let org = KeyPair::generate().unwrap();
         let file = KeyFile::encrypt(&org, "correct horse").unwrap();
         let text = serde_json::to_string(&file).unwrap();
-        assert!(!text.contains(&org.seed_hex()));
+        assert!(!text.contains(&*org.seed_hex()));
         let file: KeyFile = serde_json::from_str(&text).unwrap();
         assert_eq!(file.decrypt("correct horse").unwrap().seed(), org.seed());
         assert!(matches!(file.decrypt("wrong"), Err(Error::Decrypt)));

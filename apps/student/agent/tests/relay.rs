@@ -3,7 +3,7 @@ mod common;
 
 use common::{claim, code, ok, wait_for, Teacher, TestAgent};
 use linor_agent::demo::{DemoOut, DemoOutput};
-use linor_core::consts::ALPN_PEER;
+use linor_core::consts::{ALPN_PEER, PERMIT_SKEW_MS};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, GrantDoc, Role, SignedDoc};
 use linor_core::proto::{ErrCode, RelayStartData, UiMsg};
@@ -78,7 +78,8 @@ async fn every_condition_of_the_grant() {
     let wrong = signed(DocKind::Grant, &wrong, &t);
     assert!(reason(wrong).await.contains("room_denied"));
     let wrong = GrantDoc {
-        not_after_ms: now_ms() - HOUR,
+        // The clock may be a day wrong.
+        not_after_ms: now_ms() - PERMIT_SKEW_MS - HOUR,
         ..good.clone()
     };
     let wrong = signed(DocKind::Grant, &wrong, &t);
@@ -90,6 +91,12 @@ async fn every_condition_of_the_grant() {
     assert_eq!(code(&rpc, "lock.set", args).await, ErrCode::Unsupported);
     let args = json!({"demo_id": id, "mode": "window", "w": 300, "h": 200});
     ok(&rpc, "demo.start", args.clone()).await;
+
+    let other_one = json!({"demo_id": Uuid::new_v4(), "mode": "window", "w": 300, "h": 200});
+    assert_eq!(
+        code(&rpc, "demo.start", other_one).await,
+        ErrCode::Forbidden
+    );
 
     // A second distributor replaces the first one.
     let newer = hello(doc).await.unwrap();

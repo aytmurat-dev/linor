@@ -4,4 +4,13 @@ import type { EventRow } from "./EventRow";
 /**
  * A page may hold fewer rows than asked; the log ends with an empty page.
  */
-export type LogPullData = { events: Array<EventRow>, last_id: number, };
+export type LogPullData = { events: Array<EventRow>, last_id: number, 
+/**
+ * Name of the log and its newest row: a new database, or one from an old disk image,
+ * begins to count again.
+ */
+epoch: string, newest_id: number, 
+/**
+ * The clock of the computer.
+ */
+now_ms: number, };
