@@ -64,13 +64,14 @@ pub struct PinCard {
     pub pin: String,
 }
 
-/// Four random digits, every value equally likely.
+/// Six random digits, every value equally likely. The hashes are on every computer of the
+/// organization, and four digits are found from a hash in minutes.
 fn new_pin() -> Result<String> {
     loop {
-        let n = u16::from_le_bytes(random_bytes::<2>()?);
-        // 60000 is a multiple of 10000.
-        if n < 60_000 {
-            return Ok(format!("{:04}", n % 10_000));
+        let n = u32::from_le_bytes(random_bytes::<4>()?);
+        // 4294 million is a multiple of a million.
+        if n < 4_294_000_000 {
+            return Ok(format!("{:06}", n % 1_000_000));
         }
     }
 }
@@ -231,7 +232,7 @@ mod tests {
         let cards = make_pins(&app, &[a, Uuid::new_v4()]).unwrap();
         assert_eq!(cards.len(), 1);
         let card = &cards[0];
-        assert_eq!((card.name.as_str(), card.pin.len()), ("Ali", 4));
+        assert_eq!((card.name.as_str(), card.pin.len()), ("Ali", 6));
         assert!(card.pin.bytes().all(|b| b.is_ascii_digit()));
         let rows = app.db.students().unwrap();
         let (salt, hash) = rows[0].pin.clone().unwrap();

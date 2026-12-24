@@ -2,6 +2,7 @@
 
 use crate::activity::Activity;
 use crate::audio::Audio;
+use crate::conn::ConnCtx;
 use crate::demo::Demo;
 use crate::dns::Dns;
 use crate::events::Event;
@@ -30,7 +31,9 @@ use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{RoomDoc, SignedDoc};
 use linor_core::i18n::t;
 use linor_core::net::url_host;
-use linor_core::proto::{AgentState, HelperMsg, Kept, LessonState, TrayState, UiConfig, UiMsg};
+use linor_core::proto::{
+    AgentState, HelperMsg, Kept, LessonClaimArgs, LessonState, TrayState, UiConfig, UiMsg,
+};
 use linor_core::time::{Clock, SystemClock};
 use linor_net::discovery::HereInfo;
 use linor_store::Db;
@@ -41,7 +44,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch, Notify, Semaphore};
-use uuid::Uuid;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Events a slow reader may be behind before it loses some.
@@ -357,13 +359,15 @@ impl App {
             .map(|l| l.to_state(Instant::now(), now_ms))
     }
 
-    pub fn start_lesson(&self, inner: &mut Inner, lesson_id: Uuid, owner_pk: &Pk, name: &str) {
+    pub fn start_lesson(&self, inner: &mut Inner, args: &LessonClaimArgs, ctx: &ConnCtx) {
+        let (lesson_id, owner_pk, name) = (args.lesson_id, &ctx.peer_pk, &ctx.holder_name);
         self.login_before_lesson(inner, lesson_id);
         inner.lesson = Some(Lesson {
             lesson_id,
             owner_pk: owner_pk.clone(),
-            owner_name: name.to_owned(),
+            owner_name: name.clone(),
             until: self.new_deadline(),
+            class: args.class.clone(),
         });
         let detail = json!({"lesson_id": lesson_id, "owner_pk": owner_pk, "owner_name": name});
         self.db.log_event("lesson_start", None, Some(&detail));

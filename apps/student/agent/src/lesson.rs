@@ -11,6 +11,7 @@ pub struct Lesson {
     pub owner_pk: Pk,
     pub owner_name: String,
     pub until: Instant,
+    pub class: Option<String>,
 }
 
 impl Lesson {
@@ -89,6 +90,7 @@ mod tests {
             owner_pk: a.clone(),
             owner_name: "A".into(),
             until: deadline(now, Duration::from_secs(1)),
+            class: None,
         };
         assert_eq!(decide_claim(None, &a, false, false), Claim::New);
         assert_eq!(

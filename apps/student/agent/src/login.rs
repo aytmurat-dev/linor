@@ -41,6 +41,8 @@ pub struct Login {
     refused: bool,
     /// The login window covers the screen.
     window: bool,
+    /// The class that the window shows; `None` is everybody.
+    shown: Option<String>,
     session: Option<u32>,
     tries: HashMap<Uuid, Tries>,
 }
@@ -84,6 +86,12 @@ pub(crate) fn state_of(s: &RosterStudent) -> StudentState {
     }
 }
 
+/// During the lesson of a class only its students come in by themselves; the teacher assigns
+/// the others.
+fn can_enter(student: &RosterStudent, class: Option<&str>) -> bool {
+    class.is_none_or(|class| student.class == class)
+}
+
 /// Why a login failed; the text goes to the student UI.
 type Refused = &'static str;
 
@@ -95,11 +103,14 @@ impl App {
             .unwrap_or_default()
     }
 
-    fn login_show(&self) -> UiMsg {
+    fn login_show(&self, class: Option<&str>) -> UiMsg {
         let roster = self.roster.get();
-        let list = roster.as_ref().map_or(&[][..], |r| &r.students);
+        let list = || {
+            let all = roster.iter().flat_map(|r| &r.students);
+            all.filter(move |s| can_enter(s, class))
+        };
         let mut classes: Vec<String> = Vec::new();
-        for s in list {
+        for s in list() {
             if !classes.contains(&s.class) {
                 classes.push(s.class.clone());
             }
@@ -108,11 +119,10 @@ impl App {
             id: s.id,
             name: s.name.clone(),
             class: s.class.clone(),
-            has_pin: s.pin.is_some(),
         };
         UiMsg::LoginShow {
             classes,
-            students: list.iter().map(student).collect(),
+            students: list().map(student).collect(),
         }
     }
 
@@ -125,19 +135,24 @@ impl App {
             LoginMode::Seat => login.refused && inner.lesson.is_some(),
             LoginMode::Pin => true,
         };
+        let class = inner.lesson.as_ref().and_then(|l| l.class.clone());
         // Without students nobody could ever open the window.
-        let students = || self.roster.get().is_some_and(|r| !r.students.is_empty());
+        let students = || {
+            let roster = self.roster.get();
+            roster.is_some_and(|r| r.students.iter().any(|s| can_enter(s, class.as_deref())))
+        };
         let free = login.student.is_none() && login.asked.is_none() && login.session.is_some();
         let on = wanted && free && students();
-        if on == login.window {
+        if on == login.window && (!on || login.shown == class) {
             return;
         }
         inner.login.window = on;
         self.ui.send(if on {
-            self.login_show()
+            self.login_show(class.as_deref())
         } else {
             inner.login.state_msg()
         });
+        inner.login.shown = class;
         self.apply_focus_keys(inner);
     }
 
@@ -190,14 +205,14 @@ impl App {
             self.ui.send(assign);
         }
         if inner.login.window {
-            self.ui.send(self.login_show());
+            self.ui.send(self.login_show(inner.login.shown.as_deref()));
         }
     }
 
     pub(crate) fn roster_changed(&self) {
         let mut inner = self.inner();
         if inner.login.window {
-            self.ui.send(self.login_show());
+            self.ui.send(self.login_show(inner.login.shown.as_deref()));
         }
         self.update_login(&mut inner);
     }
@@ -271,6 +286,9 @@ impl App {
             if !inner.login.window {
                 return Err("closed");
             }
+            if pin.is_empty() {
+                return Err("need_pin");
+            }
             let tries = inner.login.tries.entry(id).or_default();
             if tries.wrong >= PIN_TRIES {
                 if within(tries.last_ms, now, PIN_LOCK_MS) {
@@ -290,6 +308,9 @@ impl App {
         inner.login.tries.remove(&id);
         if !inner.login.window {
             return Err("closed");
+        }
+        if !can_enter(student, inner.login.shown.as_deref()) {
+            return Err("unknown_student");
         }
         let state = state_of(student);
         self.set_student(&mut inner, Some(Student { state, mode: "pin" }));

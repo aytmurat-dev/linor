@@ -3,7 +3,7 @@ import { Button, SelectField, t, TextField } from "@linor/ui-kit";
 import { useState, type SyntheticEvent } from "react";
 import { loginTry } from "../api";
 
-const REASONS = { wrong_pin: "login.wrong_pin", locked: "login.locked" } as const;
+const REASONS = { need_pin: "login.need_pin", wrong_pin: "login.wrong_pin", locked: "login.locked" } as const;
 
 /** Who are you? Class, name and PIN (7.3.3). */
 export function LoginView({ classes, students }: { classes: string[]; students: LoginStudent[] }) {
@@ -15,7 +15,7 @@ export function LoginView({ classes, students }: { classes: string[]; students: 
 
   // The list may change while the window is open.
   const student = students.find((s) => s.id === id && s.class === cls);
-  const ready = student !== undefined && (!student.has_pin || pin.length >= 4) && !busy;
+  const ready = student !== undefined && (pin === "" || pin.length >= 4) && !busy;
   const choose = (next: string) => {
     setId(next);
     setPin("");
@@ -62,9 +62,10 @@ export function LoginView({ classes, students }: { classes: string[]; students: 
             ...students.filter((s) => s.class === cls).map((s) => ({ value: s.id, text: s.name })),
           ]}
         />
-        {student?.has_pin && (
+        {student && (
           <TextField
             label={t("login.pin")}
+            hint={t("login.pin_hint")}
             type="password"
             inputMode="numeric"
             autoComplete="off"

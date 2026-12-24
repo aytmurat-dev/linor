@@ -22,6 +22,7 @@ pub async fn run(rpc: &RpcClient, out: &Path, demo_s: u64) -> Result<()> {
     fs::create_dir_all(out)?;
     let claim = LessonClaimArgs {
         order: None,
+        class: None,
         lesson_id: Uuid::new_v4(),
         owner_name: "Dev Teacher".into(),
         force: false,

@@ -37,6 +37,7 @@ pub enum Claimed {
 pub async fn claim(
     rpc: &RpcClient,
     lesson_id: Uuid,
+    class: Option<&str>,
     order: Option<&SignedDoc>,
 ) -> std::result::Result<Claimed, RpcError> {
     let args = LessonClaimArgs {
@@ -45,6 +46,7 @@ pub async fn claim(
         owner_name: String::new(),
         force: order.is_some(),
         order: order.cloned(),
+        class: class.map(Into::into),
     };
     match rpc.call::<Value>("lesson.claim", &args).await {
         Ok(_) => Ok(Claimed::Yes),
@@ -102,7 +104,11 @@ pub fn lock_gate(app: &App, pk: &Pk) -> Result<Arc<tokio::sync::Mutex<()>>> {
 /// `lock_gate` of the link, so a later change of the state is sent after this one.
 pub async fn apply_desired(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
     apply_lock(app, pk, rpc, lesson_id).await?;
-    apply_mute(app, pk, rpc, lesson_id).await?;
+    match apply_mute(app, pk, rpc, lesson_id).await {
+        // An older program on the computer does not have the command.
+        Err(e) if !e.is_network() => tracing::info!(agent = %pk, "sound.mute: {e}"),
+        result => result?,
+    }
     match layer::apply(app, pk, rpc, lesson_id).await {
         // A refused layer does not end the connection; the panel shows it.
         Err(e) if !e.is_network() => {
@@ -123,7 +129,7 @@ async fn apply_lock(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
             .map(|l| l.desired.clone())
     };
     match want {
-        Some(want) => send_lock(app, pk, rpc, &want.lock_args()).await,
+        Some(want) => send_lock(app, pk, rpc, &want.lock_args(pk)).await,
         None => Ok(()),
     }
 }
@@ -135,28 +141,31 @@ async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
         let lesson = state.lesson.as_ref();
         lesson
             .filter(|l| l.lesson_id == lesson_id)
-            .map(|l| l.desired.muted)
+            .map(|l| l.desired.muted(pk))
     };
-    let Some(on) = want else { return Ok(()) };
-    match rpc.call::<Value>("sound.mute", &SoundMuteArgs { on }).await {
-        // An older program on the computer does not have the command.
-        Err(RpcError::Remote { code, .. }) => {
-            tracing::info!(agent = %pk, code = code.as_str(), "sound.mute");
-            Ok(())
+    match want {
+        Some(on) => {
+            rpc.call::<Value>("sound.mute", &SoundMuteArgs { on })
+                .await?
         }
-        result => result.map(|_| ()).map_err(AppError::from),
-    }
+        None => return Ok(()),
+    };
+    Ok(())
 }
 
 /// Claims a computer and opens its screen, which an interrupted lesson may have left locked.
 async fn claim_fresh(
     rpc: &RpcClient,
     lesson_id: Uuid,
+    class: Option<&str>,
     order: Option<&SignedDoc>,
 ) -> std::result::Result<Claimed, RpcError> {
-    let claimed = claim(rpc, lesson_id, order).await?;
+    let claimed = claim(rpc, lesson_id, class, order).await?;
     if matches!(claimed, Claimed::Yes) {
-        let args = DesiredState::default().lock_args();
+        let args = LockSetArgs {
+            on: false,
+            text: String::new(),
+        };
         if let Err(e) = rpc.call::<Value>("lock.set", &args).await {
             release(rpc, lesson_id).await;
             return Err(e);
@@ -235,7 +244,7 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
     app.db.set_meta(&last_class_key(room_id), last)?;
     let calls = targets
         .iter()
-        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, order.as_ref()));
+        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, class.as_deref(), order.as_ref()));
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), Vec::new(), None);
     let mut waiting = Vec::new();
@@ -538,38 +547,55 @@ pub async fn lock_set(
 ) -> Result<Vec<ActionResult>> {
     let args = LockSetArgs { on, text };
     checked(args.check())?;
-    let all = matches!(targets, Targets::All(_));
     let lesson_id = {
         let mut state = app.engine.state();
         let Some(lesson) = &mut state.lesson else {
             return Err(AppError::new("no_lesson"));
         };
-        if all {
-            lesson.desired.locked = on;
-            lesson.desired.lock_text = if on { args.text.clone() } else { String::new() };
+        let desired = &mut lesson.desired;
+        if let Targets::Some(pks) = targets {
+            let own = pks.iter().map(|pk| (pk.clone(), args.clone()));
+            desired.own_lock.extend(own);
+        } else {
+            desired.own_lock.clear();
+            desired.locked = on;
+            desired.lock_text = if on { args.text } else { String::new() };
         }
         lesson.lesson_id
     };
-    let args = &args;
     each(app, targets, |pk, rpc| async move {
         let gate = lock_gate(app, &pk)?;
         let _sending = gate.lock().await;
-        if all {
-            // The newest state, also when another command overtook this one.
-            apply_lock(app, &pk, &rpc, lesson_id).await
-        } else {
-            send_lock(app, &pk, &rpc, args).await
-        }
+        // The newest state, also when another command overtook this one.
+        apply_lock(app, &pk, &rpc, lesson_id).await
     })
     .await
 }
 
-/// Like the lock: for the whole room it also holds for computers that join later.
+/// Like the lock: it also holds for computers that join later or come back.
 pub async fn sound_mute(app: &App, targets: &Targets, on: bool) -> Result<Vec<ActionResult>> {
-    if let (Targets::All(_), Some(lesson)) = (targets, &mut app.engine.state().lesson) {
-        lesson.desired.muted = on;
-    }
-    send(app, targets, "sound.mute", &SoundMuteArgs { on }).await
+    let lesson_id = {
+        let mut state = app.engine.state();
+        let Some(lesson) = &mut state.lesson else {
+            return Err(AppError::new("no_lesson"));
+        };
+        let desired = &mut lesson.desired;
+        if let Targets::Some(pks) = targets {
+            desired
+                .own_mute
+                .extend(pks.iter().map(|pk| (pk.clone(), on)));
+        } else {
+            desired.own_mute.clear();
+            desired.muted = on;
+        }
+        lesson.lesson_id
+    };
+    each(app, targets, |pk, rpc| async move {
+        let gate = lock_gate(app, &pk)?;
+        let _sending = gate.lock().await;
+        apply_mute(app, &pk, &rpc, lesson_id).await
+    })
+    .await
 }
 
 pub async fn site_open(app: &App, targets: &Targets, url: String) -> Result<Vec<ActionResult>> {

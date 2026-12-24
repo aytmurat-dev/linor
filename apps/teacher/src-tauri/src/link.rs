@@ -381,7 +381,12 @@ impl LinkTask {
         };
         let mut claimed = None;
         if let Some((id, _)) = lesson {
-            if let Claimed::Yes = claim(&rpc, id, None).await? {
+            let class = {
+                let state = self.app.engine.state();
+                let lesson = state.lesson.as_ref().filter(|l| l.lesson_id == id);
+                lesson.and_then(|l| l.desired.class.clone())
+            };
+            if let Claimed::Yes = claim(&rpc, id, class.as_deref(), None).await? {
                 claimed = Some((id, Instant::now()));
             }
         }
@@ -645,7 +650,7 @@ impl LinkTask {
 
     async fn join(&self, rpc: &RpcClient, lesson: &Lesson) -> Result<()> {
         let id = lesson.lesson_id;
-        match claim(rpc, id, None).await? {
+        match claim(rpc, id, lesson.desired.class.as_deref(), None).await? {
             Claimed::Busy(foreign) => {
                 // One computer alone cannot end the lesson of the others.
                 if self.is_over(id) {

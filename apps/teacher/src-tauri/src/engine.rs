@@ -99,6 +99,9 @@ impl Seen {
 pub struct DesiredState {
     pub locked: bool,
     pub lock_text: String,
+    /// Computers whose lock or sound the teacher changed after that of the room.
+    pub own_lock: BTreeMap<Pk, LockSetArgs>,
+    pub own_mute: BTreeMap<Pk, bool>,
     pub layer: WantedLayer,
     /// Grows with every change of `layer`.
     pub layer_rev: u64,
@@ -115,11 +118,16 @@ pub struct DesiredState {
 }
 
 impl DesiredState {
-    pub fn lock_args(&self) -> LockSetArgs {
-        LockSetArgs {
+    pub fn lock_args(&self, pk: &Pk) -> LockSetArgs {
+        let own = self.own_lock.get(pk).cloned();
+        own.unwrap_or_else(|| LockSetArgs {
             on: self.locked,
             text: self.lock_text.clone(),
-        }
+        })
+    }
+
+    pub fn muted(&self, pk: &Pk) -> bool {
+        self.own_mute.get(pk).copied().unwrap_or(self.muted)
     }
 }
 

@@ -7,8 +7,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), Channel: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
 const students = [
-  { id: "a", name: "Ali", class: "5-A", has_pin: true },
-  { id: "v", name: "Vali", class: "5-B", has_pin: false },
+  { id: "a", name: "Ali", class: "5-A" },
+  { id: "v", name: "Vali", class: "5-B" },
 ];
 const choose = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -41,7 +41,11 @@ test("a student without a PIN", async () => {
   render(<LoginView classes={["5-A", "5-B"]} students={students} />);
   choose("Sinf", "5-B");
   choose("Ism", "v");
-  expect(screen.queryByLabelText("PIN")).not.toBeInTheDocument();
+  // The window does not tell who has none.
+  expect(screen.getByLabelText("PIN")).toHaveAccessibleDescription("PIN berilmagan bo'lsa, bo'sh qoldiring.");
+  vi.mocked(invoke).mockRejectedValueOnce("need_pin");
+  await act(() => fireEvent.click(enter()));
+  expect(screen.getByText("PIN kiriting.")).toBeInTheDocument();
   await act(() => fireEvent.click(enter()));
   expect(invoke).toHaveBeenCalledWith("login_try", { studentId: "v", pin: "" });
 });

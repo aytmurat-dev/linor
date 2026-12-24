@@ -250,7 +250,7 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     }
     let current = app.current_lesson(&mut inner).cloned();
     match decide_claim(current.as_ref(), &ctx.peer_pk, args.force, admin) {
-        Claim::New => app.start_lesson(&mut inner, args.lesson_id, &ctx.peer_pk, &ctx.holder_name),
+        Claim::New => app.start_lesson(&mut inner, &args, ctx),
         Claim::Replace => {
             if current.is_some_and(|l| l.lesson_id != args.lesson_id) {
                 // Left by an interrupted lesson; nobody would turn the sound on again.
@@ -263,11 +263,13 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
             if let Some(lesson) = inner.lesson.as_mut() {
                 lesson.lesson_id = args.lesson_id;
                 lesson.until = until;
+                lesson.class = args.class;
             }
+            app.update_login(&mut inner);
         }
         Claim::Takeover => {
             app.end_lesson(&mut inner, EndReason::Takeover);
-            app.start_lesson(&mut inner, args.lesson_id, &ctx.peer_pk, &ctx.holder_name);
+            app.start_lesson(&mut inner, &args, ctx);
         }
         Claim::Busy => {
             let mut err = CmdError::new(ErrCode::Busy, "another teacher owns the lesson");

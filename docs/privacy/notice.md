@@ -18,6 +18,7 @@ shaxsiy telefon va uydagi kompyuterga aloqasi yo'q.
 - **Dasturlar:** ishlatilgan dasturlarning nomi, oyna sarlavhasi va vaqti.
 - **Kompyuter hodisalari:** yoqilishi, qulflanishi, dars boshlanishi va tugashi, topshirilgan fayllar nomi.
 - **O'quvchi ismi va sinfi,** agar xonada o'quvchi kirishi yoqilgan bo'lsa; davomat va so'rovnoma javoblari.
+  Maktab o'quvchilarining ismi va sinfi xonadagi har kompyuterda ham saqlanadi.
 - **Ekran tasviri:** dars paytida o'qituvchi ekranni jonli ko'rishi va unga yordam berish uchun boshqarishi mumkin. Tasvirlar
   yozib olinmaydi va saqlanmaydi. Kimdir ekranni katta oynada ko'rayotganda Linor belgisi to'q sariq bo'ladi.
 

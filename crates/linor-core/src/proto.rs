@@ -249,6 +249,10 @@ pub struct LessonClaimArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub order: Option<SignedDoc>,
+    /// The login window shows only its students.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub class: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1146,7 +1150,6 @@ pub struct LoginStudent {
     pub id: Uuid,
     pub name: String,
     pub class: String,
-    pub has_pin: bool,
 }
 
 /// The student who works now.
@@ -1194,7 +1197,7 @@ pub enum UiMsg {
         classes: Vec<String>,
         students: Vec<LoginStudent>,
     },
-    /// The answer is `re`; `msg` is `wrong_pin` or `locked`.
+    /// The answer is `re`; `msg` is `need_pin`, `wrong_pin` or `locked`.
     #[serde(rename = "login.try")]
     LoginTry {
         rid: Uuid,

@@ -5,4 +5,8 @@ export type LessonClaimArgs = { lesson_id: string, owner_name: string, force: bo
 /**
  * Permission of an administrator for `force`: a `TakeoverDoc`.
  */
-order?: SignedDoc, };
+order?: SignedDoc, 
+/**
+ * The login window shows only its students.
+ */
+class?: string, };

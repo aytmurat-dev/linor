@@ -3,4 +3,4 @@
 /**
  * A student in the login window.
  */
-export type LoginStudent = { id: string, name: string, class: string, has_pin: boolean, };
+export type LoginStudent = { id: string, name: string, class: string, };

@@ -129,8 +129,7 @@ impl Ui {
             panic!("login.show expected");
         };
         assert_eq!(classes, ["5-A", "5-B"]);
-        let pins: Vec<bool> = students.iter().map(|s| s.has_pin).collect();
-        assert_eq!(pins, [true, false]);
+        assert_eq!(students.len(), 2);
     }
 
     async fn has(&mut self, id: Uuid, name: &str, class: &str) {
@@ -183,6 +182,8 @@ async fn pin_login_and_its_lock() {
     ui.shows().await;
     assert!(r.keys_blocked());
     assert_eq!(ui.refused(Uuid::new_v4(), "1234").await, "unknown_student");
+    // The window learns only now that there is a PIN; this is not an attempt.
+    assert_eq!(ui.refused(r.ali, "").await, "need_pin");
     for _ in 0..5 {
         assert_eq!(ui.refused(r.ali, "9999").await, "wrong_pin");
     }
@@ -285,6 +286,27 @@ async fn the_next_class_does_not_get_the_student() {
     expire();
     claim(Uuid::new_v4()).await;
     assert_eq!(here(), None);
+}
+
+#[tokio::test]
+async fn the_window_shows_the_class_of_the_lesson() {
+    let r = Room::new("pin", 0).await;
+    let mut ui = r.ui().await;
+    ui.is_empty().await;
+    ui.shows().await;
+    let with_class = json!({"lesson_id": Uuid::new_v4(), "class": "5-A"});
+    ok(&r.rpc, "lesson.claim", with_class).await;
+    let UiMsg::LoginShow { classes, students } = ui.next().await else {
+        panic!("login.show expected");
+    };
+    assert_eq!((classes, students.len()), (vec!["5-A".to_owned()], 1));
+    assert_eq!(students[0].id, r.ali);
+    assert_eq!(ui.refused(r.vali, "").await, "unknown_student");
+    // Nobody of this class is known: the window must not cover the screen for ever.
+    let strange = json!({"lesson_id": Uuid::new_v4(), "class": "9-Z"});
+    ok(&r.rpc, "lesson.claim", strange).await;
+    ui.is_empty().await;
+    assert!(!r.keys_blocked());
 }
 
 #[tokio::test]

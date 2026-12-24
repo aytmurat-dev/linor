@@ -539,6 +539,9 @@ async fn lesson_life() {
     assert!(done.len() == 2 && done.iter().all(|r| r.error.is_none()));
     room.wait_pcs("locked", |p| p.locked).await;
     // One computer only: the desired state of the room stays.
+    lesson::sound_mute(app, &Targets::Some(vec![pc2.pk.clone()]), true)
+        .await
+        .unwrap();
     let one = Targets::Some(vec![pc1.pk.clone()]);
     lesson::lock_set(app, &one, false, String::new())
         .await
@@ -551,6 +554,21 @@ async fn lesson_life() {
     assert_eq!(*pc1.platform.power.lock().unwrap(), [PowerAction::Restart]);
     let long = lesson::msg_send(app, &ALL, "x".repeat(501), 0).await;
     assert_eq!(long.unwrap_err().code, "bad_request");
+
+    // Both keep their own state after the network was away (V05C-02).
+    let dir = [pc1.stop().await, pc2.stop().await];
+    room.wait("gone", |s| s.pcs.iter().all(|p| !p.connected))
+        .await;
+    let pc1 = Pc::start(&dir[0]).await;
+    let pc2 = Pc::start(&dir[1]).await;
+    room.see(&pc1);
+    room.see(&pc2);
+    room.wait("again", |s| {
+        s.pcs.iter().all(|p| p.connected) && s.pcs[1].locked
+    })
+    .await;
+    wait_pc(&pc2, "silent", |a| a.inner().muted).await;
+    assert!(!pc1.app.inner().locked && !pc1.app.inner().muted);
 
     // A computer that comes late joins the lesson and is locked.
     let pc3 = room.add("PC-03").await;

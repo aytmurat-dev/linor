@@ -256,6 +256,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | H02-01 | — | O'quvchilar ro'yxati imzosiz: tasdiqlangan, lekin buzilgan kompyuter noto'g'ri ro'yxat bera oladi | Imzolangan hujjatda PIN xeshlari bor, uni oddiy o'qituvchiga berib bo'lmaydi |
 | V10S-08 | O'quvchining ismi kompyuterdan olinadi | Ism o'qituvchi bazasidan olinadi. Bir kompyuterdan bir darsda ikki o'quvchi kirgan bo'lsa, davomatda belgi turadi | Bitta buzilgan kompyuter butun sinfni "keldi" qilib ko'rsata olardi |
 | V11S-01 | Jurnal qatorlari kelganicha yoziladi | JSON obyekt bo'lmagan `detail` tashlanadi, kelajakdagi vaqt hozirgi vaqtga tushadi, matn uzunligi cheklangan. Bitta so'rovda 100 sahifa, kompyuter boshiga 500 000 qator | Bitta buzuq qator hamma hisobotni to'xtatardi |
+| V11S-06 | Kirish oynasi hamma sinfni va kimda PIN borligini ko'rsatadi | Dars sinf bilan boshlansa, oyna faqat shu sinfni ko'rsatadi (`lesson.claim`dagi `class`), boshqa sinf o'quvchisini o'qituvchi biriktiradi. PIN maydoni hammada turadi, PIN borligi faqat kirishga urinilganda bilinadi | Istalgan o'quvchi butun tashkilot ro'yxatini va kimning nomidan PIN'siz kirish mumkinligini ko'rardi |
+| V01S-05 | PIN 4 xonali | Yangi PIN 6 xonali, eskilari ishlaydi. Ro'yxat hamon butun tashkilot uchun bitta | Xeshdan 4 xonali PIN daqiqalarda topiladi. Xona bo'yicha alohida ro'yxat uchun "xona qaysi sinflarniki" degan sozlama kerak, u hozir yo'q |
+| V05C-02 | Bitta kompyuterga berilgan qulf va ovoz saqlanmaydi | Dars holatida har kompyuterning o'z qulfi va ovozi turadi, xona buyrug'i ularni tozalaydi | Kabelni 10 soniya uzgan o'quvchining qulfi ochilib ketardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
