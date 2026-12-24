@@ -134,6 +134,16 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 - Domenlar DNS orqali bloklanadi. Brauzerda DNS-over-HTTPS siyosat bilan o'chiriladi, 853-port yopiladi. Boshqa
   dasturlarning tashqi DNS'ga (53-port) so'rovi hali to'silmagan (`FW_DNS_TRICK_OK` = `false`, B-1).
 - Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6).
+- Chrome, Edge, Firefox, Brave, Vivaldi va Yandex Browser'da kengaytma o'rnatish yopiq (`ExtensionInstallBlocklist = *`),
+  chunki do'kondagi bitta VPN hamma qoidani chetlab o'tardi. Maktabga kerakli kengaytmani administrator Windows
+  siyosatidagi `ExtensionInstallAllowlist` bilan ochadi. Firefox'da maktabning o'z `ExtensionSettings` qiymati bo'lsa, Linor
+  unga tegmaydi: kengaytmalarni taqiqlash maktabning o'ziga qoladi.
+- Opera'da ichki VPN bor va u siyosat bilan o'chirilmaydi. Yangi xonada u, Brave, Vivaldi, Yandex Browser va Tor yopiladigan
+  dasturlar ro'yxatida turadi. Fayl nomi o'zgartirilsa, bu taqiq ishlamaydi.
+- Proksi faqat foydalanuvchi sozlamasida turgan kompyuterda Linor proksini qulflamaydi, aks holda internet yo'qolardi.
+  Bunda o'quvchi proksini o'zgartira oladi; kartochkada qizil ogohlantirish chiqadi.
+- Ichki `bypass` ro'yxati eng mashhur veb-proksi va VPN saytlarini yopadi, hammasini emas. Kattalar saytlari ro'yxati ilovada
+  yo'q, uni administrator import qiladi.
 - O'quvchining telefoni yoki o'z interneti bu himoyadan tashqarida.
 
 ## 13. O'quvchi kirishining cheklovlari

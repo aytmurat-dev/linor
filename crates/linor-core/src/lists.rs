@@ -5,8 +5,9 @@ use fst::Set;
 use std::sync::Arc;
 
 /// Lists that come with the teacher application.
-pub const BUILTIN: [(&str, &str); 3] = [
+pub const BUILTIN: [(&str, &str); 4] = [
     ("ai", include_str!("../../../lists/builtin/ai.txt")),
+    ("bypass", include_str!("../../../lists/builtin/bypass.txt")),
     ("doh", include_str!("../../../lists/builtin/doh.txt")),
     ("games", include_str!("../../../lists/builtin/games.txt")),
 ];
@@ -24,6 +25,8 @@ fn hosts_line(line: &str) -> Option<&str> {
         .then_some(domain)
 }
 
+const COSMETIC: [&str; 4] = ["##", "#@#", "#?#", "#$#"];
+
 /// The rules of a text file in the three formats of 2.7.4: plain domains, `hosts` and
 /// `||domain^`. Empty lines and comments are left out.
 pub fn parse_rules(text: &str) -> impl Iterator<Item = Result<Rule, RuleError>> + '_ {
@@ -31,7 +34,13 @@ pub fn parse_rules(text: &str) -> impl Iterator<Item = Result<Rule, RuleError>> 
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with(['#', '!']))
-        .map(|line| normalize_rule(hosts_line(line).unwrap_or(line)))
+        .map(|line| {
+            // "Hide this part of the site" of an Adblock list says nothing about the site.
+            if COSMETIC.iter().any(|mark| line.contains(mark)) {
+                return Err(RuleError::Domain);
+            }
+            normalize_rule(hosts_line(line).unwrap_or(line))
+        })
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -81,14 +90,19 @@ impl CategoryList {
 
     /// The host itself or a domain above it is in the list. `host` is in lower case.
     pub fn contains_host(&self, host: &str) -> bool {
+        self.labels(host) > 0
+    }
+
+    /// Number of labels of the most specific domain that matches; 0 without one.
+    pub fn labels(&self, host: &str) -> usize {
         let mut suffix = Some(host);
         while let Some(name) = suffix {
             if self.0.contains(name) {
-                return true;
+                return name.split('.').count();
             }
             suffix = name.split_once('.').map(|(_, rest)| rest);
         }
-        false
+        0
     }
 }
 
@@ -121,10 +135,11 @@ mod tests {
     #[test]
     fn three_formats() {
         let text = "\u{feff}# c\r\n! c\n\nB.uz\n0.0.0.0 a.uz # note\n127.0.0.1\tc.uz\n\
-                    ||d.uz^\nd.uz/path\n0.0.0.0 x.uz y.uz\nnot a domain\n";
+                    ||d.uz^\nd.uz/path\n0.0.0.0 x.uz y.uz\nnot a domain\n\
+                    e.uz##.promo\nf.uz#@#.ad\ng.uz#?#div\nh.uz#$#x\n";
         let got = parse_domain_list(text);
         assert_eq!(got.domains, ["b.uz", "a.uz", "c.uz", "d.uz"]);
-        assert_eq!(got.bad, 3);
+        assert_eq!(got.bad, 7);
     }
 
     #[test]

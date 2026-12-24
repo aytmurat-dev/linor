@@ -640,7 +640,7 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     step("DNS", dns);
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
     step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
-    step("browser policy", browsers::set_policy(None));
+    step("browser policy", browsers::set_policy(None).map(|_| ()));
     step("AppLocker", applocker::clear());
     for key in REG_NATIVE_HOSTS {
         step(key, registry::delete_tree(key));

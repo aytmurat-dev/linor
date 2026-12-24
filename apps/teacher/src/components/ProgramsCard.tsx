@@ -6,7 +6,7 @@ import { Check } from "./Check";
 
 /** Ready sets of programs (5.6.9, 5.6.10). */
 export const SETS = {
-  browsers: ["firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe", "browser.exe", "tor.exe"],
+  browsers: ["opera.exe", "brave.exe", "vivaldi.exe", "browser.exe", "tor.exe"],
   messengers: ["telegram.exe", "discord.exe", "whatsapp.exe"],
   system: [
     "taskmgr.exe",

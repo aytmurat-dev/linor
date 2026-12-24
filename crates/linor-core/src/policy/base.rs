@@ -445,12 +445,9 @@ mod tests {
                 "apps.deny_exe",
             ),
             (json!({"apps": {"deny_exe": [".exe"]}}), "apps.deny_exe"),
+            (json!({"apps": {"deny_exe": ["svchost"]}}), "apps.deny_exe"),
             (
-                json!({"apps": {"deny_exe": ["svchost.exe"]}}),
-                "apps.deny_exe",
-            ),
-            (
-                json!({"apps": {"deny_exe": ["linor-agent.exe"]}}),
+                json!({"apps": {"deny_exe": ["bin/a.exe"]}}),
                 "apps.deny_exe",
             ),
             (

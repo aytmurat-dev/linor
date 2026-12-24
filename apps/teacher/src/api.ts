@@ -98,7 +98,7 @@ export interface PcInfo {
   overlay: "normal" | "warning" | "critical";
   disk_low: boolean;
   /** Codes of what does not work there (`problem.<code>`). */
-  problems: ("lock" | "helper" | "dns_closed" | "dns_adapter" | "db")[];
+  problems: ("lock" | "helper" | "dns_closed" | "dns_adapter" | "db" | "proxy_open")[];
   /** No news of the screen for some time. */
   picture_old: boolean;
   /** The student who works there. */

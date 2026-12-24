@@ -9,6 +9,7 @@ pub mod rule;
 pub mod safesearch;
 
 use crate::consts::PROTECTED_EXE;
+use crate::files::valid_name;
 pub use base::BasePolicy;
 pub use decide::{Action, Decision, Engine};
 pub use effective::{effective, effective_path_rules, Effective};
@@ -37,20 +38,16 @@ pub fn valid_category(name: &str) -> bool {
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
-/// A program that Windows or Linor needs; the name is in small letters.
+/// The name of a program that Windows or Linor needs, in small letters. A student may give
+/// any file such a name, so the place of the file decides as well (`linor-win`).
 pub fn is_protected(name: &str) -> bool {
     name.starts_with("linor-") || PROTECTED_EXE.contains(&name)
 }
 
-/// `^[a-z0-9._-]{1,64}\.exe$`, and not a program that Windows or Linor needs (5.6.3).
+/// File name of a program in small letters (5.6.3).
 pub fn valid_exe(name: &str) -> bool {
-    if is_protected(name) {
-        return false;
-    }
-    name.strip_suffix(".exe").is_some_and(|stem| {
-        (1..=64).contains(&stem.len())
-            && stem
-                .bytes()
-                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
-    })
+    valid_name(name)
+        && name.len() > ".exe".len()
+        && name.ends_with(".exe")
+        && *name == name.to_lowercase()
 }

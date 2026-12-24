@@ -7,14 +7,15 @@ use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
     ENSURE_STATE_INTERVAL_MS, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DNS_TRICK_OK, FW_NET, KF_STATIC,
-    LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST, REG_DISABLE_LOCK, REG_NATIVE_HOSTS,
-    REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
+    LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST, PROBLEM_PROXY, REG_DISABLE_LOCK,
+    REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
 };
 use linor_core::hardening::desired_block_rules;
-use linor_core::policy::base::BrowserPolicy;
+use linor_core::policy::base::PolicySettings;
 use linor_core::state::atomic_write;
 use linor_win::paths::install_dir;
 use linor_win::{browsers, firewall, registry, tasks};
+use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -44,7 +45,9 @@ fn native_host(bin: &Path) -> Result<()> {
 }
 
 /// The steps do not depend on each other: a failed one is logged and the rest still run.
-pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>, relay: bool) {
+/// Returns whether the student can change the proxy.
+pub fn ensure_state(bin: &Path, settings: Option<&PolicySettings>, relay: bool) -> bool {
+    let proxy_open = Cell::new(false);
     let steps: [(&str, &dyn Fn() -> Result<()>); 8] = [
         ("DisableLockWorkstation", &disable_lock_workstation),
         ("firewall", &|| Ok(firewall::ensure_lan_rules()?)),
@@ -54,9 +57,12 @@ pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>, relay: bool) {
             Ok(tasks::ensure_watchdog(&install_dir().join(LAUNCHER_EXE))?)
         }),
         (NMH_HOST, &|| native_host(bin)),
-        ("browser policy", &|| Ok(browsers::set_policy(browser)?)),
+        ("browser policy", &|| {
+            proxy_open.set(browsers::set_policy(settings)?);
+            Ok(())
+        }),
         ("blocking rules", &|| {
-            let rules = desired_block_rules(browser.is_some(), FW_DNS_TRICK_OK);
+            let rules = desired_block_rules(settings.is_some(), FW_DNS_TRICK_OK);
             let known = [FW_BLOCK_DOT, FW_BLOCK_DNS].concat();
             Ok(firewall::ensure_block_rules(&rules, &known)?)
         }),
@@ -66,6 +72,7 @@ pub fn ensure_state(bin: &Path, browser: Option<&BrowserPolicy>, relay: bool) {
             tracing::error!("ensure_state, {name}: {e:#}");
         }
     }
+    proxy_open.get()
 }
 
 /// The folder of the students exists also on a computer that is never frozen (3.5.1).
@@ -101,7 +108,7 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
             () = app.ensure.notified() => {}
         }
         let policy = app.guard.policy();
-        let browser = policy.as_ref().map(|p| p.base.settings.browser.clone());
+        let settings = policy.as_ref().map(|p| p.base.settings.clone());
         let window = policy.and_then(|p| {
             let window = &p.base.settings.freeze.maintenance;
             window.enabled.then_some((window.weekday, window.hour))
@@ -115,7 +122,9 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
         }
         let bin = bin.clone();
         let relay = app.room().is_some_and(|r| r.relay_url.is_some());
-        let work = move || ensure_state(&bin, browser.as_ref(), relay);
-        let _ = tokio::task::spawn_blocking(work).await;
+        let work = move || ensure_state(&bin, settings.as_ref(), relay);
+        if let Ok(open) = tokio::task::spawn_blocking(work).await {
+            app.set_problem(PROBLEM_PROXY, open);
+        }
     }
 }

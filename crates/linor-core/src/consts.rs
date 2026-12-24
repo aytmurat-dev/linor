@@ -35,12 +35,15 @@ pub const PROBLEM_HELPER: &str = "helper";
 pub const PROBLEM_DNS_CLOSED: &str = "dns_closed";
 pub const PROBLEM_DNS_ADAPTER: &str = "dns_adapter";
 pub const PROBLEM_DB: &str = "db";
-pub const PROBLEMS: [&str; 5] = [
+/// The proxy of the user stays open to changes: it is the only one on the computer.
+pub const PROBLEM_PROXY: &str = "proxy_open";
+pub const PROBLEMS: [&str; 6] = [
     PROBLEM_LOCK,
     PROBLEM_HELPER,
     PROBLEM_DNS_CLOSED,
     PROBLEM_DNS_ADAPTER,
     PROBLEM_DB,
+    PROBLEM_PROXY,
 ];
 pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
 
@@ -130,13 +133,25 @@ pub const FW_DNS_TRICK_OK: bool = false;
 pub const APPLOCKER_OK: bool = false;
 pub const PORT_DNS: u16 = 53;
 pub const PORT_DOT: u16 = 853;
-/// Programs that neither the policy nor a lesson may close; also every `linor-` program.
+/// Programs that neither the policy nor a lesson closes when their file is in a folder of
+/// Windows or of the programs; also every `linor-` program.
 pub const PROTECTED_EXE: &[&str] = &[
     "explorer.exe",
     "csrss.exe",
     "winlogon.exe",
     "dwm.exe",
     "svchost.exe",
+    "applicationframehost.exe",
+    "startmenuexperiencehost.exe",
+    "shellexperiencehost.exe",
+    "searchhost.exe",
+    "textinputhost.exe",
+    "runtimebroker.exe",
+    "lockapp.exe",
+    "logonui.exe",
+    "userinit.exe",
+    "conhost.exe",
+    "msedgewebview2.exe",
     "lsass.exe",
     "services.exe",
     "smss.exe",
@@ -292,8 +307,53 @@ pub const LAYER_MIN_MS: i64 = 60_000;
 pub const TEMPLATES_PER_OWNER: usize = 50;
 pub const MAX_UPSTREAMS: usize = 4;
 pub const MAX_LAUNCHERS: usize = 50;
-/// Always open: Windows uses them to detect the internet connection (F.4).
-pub const SYSTEM_ALLOW: &[&str] = &["msftconnecttest.com", "msftncsi.com"];
+/// Always open: Windows uses them for the state of the connection, its updates, the clock and
+/// the check of certificates (F.4). No host here may show other sites.
+pub const SYSTEM_ALLOW: &[&str] = &[
+    "msftconnecttest.com",
+    "msftncsi.com",
+    "windowsupdate.com",
+    "update.microsoft.com",
+    "windowsupdate.microsoft.com",
+    "delivery.mp.microsoft.com",
+    "definitionupdates.microsoft.com",
+    "wdcp.microsoft.com",
+    "smartscreen.microsoft.com",
+    "time.windows.com",
+    "crl.microsoft.com",
+    "oneocsp.microsoft.com",
+    "ocsp.digicert.com",
+    "crl3.digicert.com",
+    "crl4.digicert.com",
+    "cacerts.digicert.com",
+    "pki.goog",
+    "lencr.org",
+    "ocsp.globalsign.com",
+    "crl.globalsign.com",
+    "ocsp.sectigo.com",
+    "crl.sectigo.com",
+];
+/// Search engines that cannot be made to filter by DNS; closed together with the safe search.
+pub const SEARCH_UNSAFE: &[&str] = &[
+    "html.duckduckgo.com",
+    "lite.duckduckgo.com",
+    "cn.bing.com",
+    "search.yahoo.com",
+    "search.yahoo.co.jp",
+    "search.brave.com",
+    "startpage.com",
+    "ecosia.org",
+    "go.mail.ru",
+    "qwant.com",
+    "mojeek.com",
+    "search.aol.com",
+    "ask.com",
+    "presearch.com",
+    "nova.rambler.ru",
+    "dogpile.com",
+    "metager.org",
+    "searx.be",
+];
 
 // F.4 DNS answers
 /// Lifetime of a block answer and the longest lifetime of any other answer, in seconds.
@@ -369,6 +429,14 @@ pub const KF_FOCUS: &[&str] = &[
 pub const REG_CHROME: &str = r"SOFTWARE\Policies\Google\Chrome";
 pub const REG_EDGE: &str = r"SOFTWARE\Policies\Microsoft\Edge";
 pub const REG_FIREFOX: &str = r"SOFTWARE\Policies\Mozilla\Firefox";
+pub const REG_FIREFOX_PROXY: &str = r"SOFTWARE\Policies\Mozilla\Firefox\Proxy";
+/// Browsers made from Chromium that read its policies below their own key.
+pub const REG_CHROMIUM: [&str; 4] = [
+    r"SOFTWARE\Policies\Chromium",
+    r"SOFTWARE\Policies\BraveSoftware\Brave",
+    r"SOFTWARE\Policies\Vivaldi",
+    r"SOFTWARE\Policies\YandexBrowser",
+];
 pub const REG_INTERNET_SETTINGS: &str =
     r"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings";
 pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS";

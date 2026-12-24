@@ -142,6 +142,7 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
           })}
         </tbody>
       </table>
+      {lists.every((l) => l.builtin) && <p className="mt-3 text-sm text-warn">{t("lists.no_adult")}</p>}
       <Button kind="secondary" className="mt-3" onClick={() => setImporting(true)}>
         {t("lists.import")}
       </Button>

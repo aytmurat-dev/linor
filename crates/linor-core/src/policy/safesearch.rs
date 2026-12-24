@@ -13,6 +13,10 @@ const SEARCH: &[(&str, &str)] = &[
     ("yandex.ru", "familysearch.yandex.ru"),
     ("yandex.com", "familysearch.yandex.ru"),
     ("yandex.uz", "familysearch.yandex.ru"),
+    ("yandex.kz", "familysearch.yandex.ru"),
+    ("yandex.by", "familysearch.yandex.ru"),
+    ("yandex.ua", "familysearch.yandex.ru"),
+    ("yandex.com.tr", "familysearch.yandex.ru"),
     ("ya.ru", "familysearch.yandex.ru"),
 ];
 const YOUTUBE: &[&str] = &[

@@ -225,6 +225,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.3 | so'rovlar 53000–53015 portlaridan ketadi | faqat firewall qoidasi yoqilganda (`FW_DNS_TRICK_OK`), hozir port tasodifiy; javobdagi savol solishtiriladi; `IN` bo'lmagan yoki bir nechta savolli so'rovga `NotImp` | Windows bu portlarni band qilsa internet uzilardi (V06C-02, V06S-08, V06S-09) |
 | 2.4.8 | qorovul faqat DNS'ni ochadi | 45 soniyadan keyin ikkinchi marta qaraydi; osilgan agentni to'xtatadi, launcher uni qayta ishga tushiradi; agent ketma-ket 10 marta yiqilsa launcher `open` rejimida DNS'ni o'zi qaytaradi | osilgan agentni hech kim ko'rmasdi (V08C-05, V08C-11, V06C-04) |
 | 3.2.6 | 120 soniyadan oldin uch marta yiqilsa oldingi versiyaga qaytiladi | faqat hali 120 soniya ishlamagan versiya uchun (`proved.txt`); dastur 5 daqiqa davomida umuman ishga tushmasa ham qaytiladi | oylar keyingi disk xatosi sog'lom versiyani "yomon" qilardi; antivirus o'chirgan versiyadan esa qaytilmasdi (V08C-04, V06C-03) |
+| 5.5.2 | kengaytmalarni taqiqlash faqat Linor kengaytmasi majburiy bo'lganda | taqiq doim yoziladi; `ProxyMode = system`; ro'yxatdagi raqam `4701`; Brave, Vivaldi, Yandex va Chromium ham | do'kondagi VPN hamma qoidani chetlab o'tardi (V06S-01); `1` raqami maktabniki bo'lishi mumkin (V02C-14) |
+| 5.5.4 | `ProxySettingsPerUser = 0` doim | proksi faqat foydalanuvchida bo'lsa yozilmaydi, `proxy_open` ko'rsatiladi; bor qulf ochilmaydi | proksi orqali ishlaydigan maktab internetsiz qolardi (V02C-06) |
+| F.4, 7 | dars ruxsati har qanday yumshoq blokdan ustun | ruxsat faqat blok qoidasidan kam aniq bo'lmasa ustun | `google.com` ruxsati `gemini.google.com`ni ham ochardi (V02S-03) |
+| 5.3.6 | xavfsiz qidiruv 4 ta tizimda | filtrini majburlab bo'lmaydigan qidiruvlar yopiladi (`unsafe_search`) | filtrsiz qidiruv ochiq qolardi (V02S-02) |
+| 5.6.3 | himoyalangan nom siyosatga yozilmaydi | nom yoziladi; himoya fayl joyi bo'yicha (Windows, Program Files, Linor papkasi) | o'quvchi o'yinini `svchost.exe` deb nomlasa, uni yopib bo'lmasdi (V02S-06) |
+| 5.4.4 | ichki ro'yxatlar: `ai`, `doh`, `games` | `bypass` (veb-proksi, VPN) qo'shildi, yangi xonada qat'iy | bitta proksi sayt hamma qoidani ochardi (V02S-05) |
+| 5.2.6 | ishlab chiqish kengaytmasi har doim ishonchli | faqat debug build'da | uning kaliti repoda ochiq (V03S-09) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

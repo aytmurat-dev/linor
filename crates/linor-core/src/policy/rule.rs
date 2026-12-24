@@ -135,6 +135,34 @@ fn valid_path(path: &str) -> bool {
             .any(|c| matches!(c, '?' | '#') || c.is_whitespace())
 }
 
+/// Zones of two labels below which anybody has a site.
+/// shortcut: only the ones likely in these schools, take the public suffix list when others appear.
+const PUBLIC_ZONES: &[&str] = &[
+    "ac.uz",
+    "co.uz",
+    "com.uz",
+    "edu.uz",
+    "gov.uz",
+    "net.uz",
+    "org.uz",
+    "com.ru",
+    "co.uk",
+    "ac.uk",
+    "gov.uk",
+    "org.uk",
+    "com.tr",
+    "edu.tr",
+    "gov.tr",
+    "com.kz",
+    "edu.kz",
+    "gov.kz",
+    "org.kz",
+    "com.ua",
+    "edu.ru",
+    "gov.ru",
+    "github.io",
+];
+
 /// Turns text typed by a person into a canonical rule: the seven steps of F.3 in order.
 pub fn normalize_rule(input: &str) -> Result<Rule, RuleError> {
     let lower = input.trim().to_lowercase();
@@ -155,7 +183,11 @@ pub fn normalize_rule(input: &str) -> Result<Rule, RuleError> {
         Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
         _ => domain,
     };
-    let domain = domain.strip_prefix("www.").unwrap_or(domain);
+    let domain = match domain.strip_prefix("www.") {
+        // `www.uz` and `www.gov.uz` are sites; without `www.` they would mean the whole zone.
+        Some(rest) if rest.contains('.') && !PUBLIC_ZONES.contains(&rest) => rest,
+        _ => domain,
+    };
     // Hyphens anywhere are part of F.3 and of real names such as `r3---sn-x.example.com`.
     let domain = Uts46::new()
         .to_ascii(
@@ -198,6 +230,9 @@ mod tests {
             ("example.com#top", "example.com"),
             ("example.com/A/B", "example.com/a/b"),
             ("www.docs.google.com", "docs.google.com"),
+            ("www.uz", "www.uz"),
+            ("https://www.gov.uz/ru", "www.gov.uz/ru"),
+            ("www.my.gov.uz", "my.gov.uz"),
             ("мактаб.уз", "xn--80aad8ai2b.xn--g1ax"),
             ("bücher.example", "xn--bcher-kva.example"),
             ("xn--bcher-kva.example", "xn--bcher-kva.example"),

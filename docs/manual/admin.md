@@ -85,11 +85,14 @@ Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinm
    - "Qat'iy bloklangan saytlar": o'qituvchi ham ocha olmaydi;
    - "Bloklangan saytlar": o'qituvchi dars vaqtida ochishi mumkin;
    - "Ruxsat berilgan saytlar": bloklangan domen ichidagi istisnolar.
-3. "Kategoriyalar"da kerakli ro'yxatlarni yoqing. Katta tayyor ro'yxatlarni "Ro'yxat import qilish" bilan qo'shish mumkin.
+3. "Kategoriyalar"da kerakli ro'yxatlarni yoqing. **Kattalar saytlari ro'yxatini "Ro'yxat import qilish" bilan albatta
+   qo'shing** va "Qat'iy bloklangan" qiling: ilovaning o'zida u yo'q. `bypass` (veb-proksi va VPN) va `doh` yoqiq tursin.
+   "Dasturlar"da "Boshqa brauzerlar" to'plami ham yoqiq tursin: Opera'ning ichki VPN'i cheklovni chetlab o'tadi.
 4. "Xavfsiz qidiruv" va "YouTube cheklovi"ni belgilang.
 5. "Jurnal" bo'limida nima yozilishi va necha kun saqlanishini tanlang. Tanlovingizni o'quvchilar va ota-onalarga
    [yozma e'lon qiling](../privacy/notice.md).
-6. "Nashr qilish"ni bosing. Yoniq kompyuterlar qoidalarni darhol, o'chiqlari yoqilganda oladi.
+6. "Nashr qilish"ni bosing. Shundan keyin o'quvchi brauzerga kengaytma o'rnata olmaydi va oldin o'rnatilganlari ham o'chadi.
+   Yoniq kompyuterlar qoidalarni darhol, o'chiqlari yoqilganda oladi.
 
 "Agent ishlamay qolsa" sozlamasi "Internet yopiladi" bo'lsa, Linor nosoz kompyuterda internet ham ishlamaydi. Bu ataylab
 shunday: aks holda o'quvchi dasturni ishdan chiqarib, qoidalarni chetlab o'tadi.

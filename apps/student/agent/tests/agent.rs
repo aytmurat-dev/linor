@@ -311,7 +311,7 @@ async fn sites_programs_and_the_sound() {
     let (path, args) = (r"C:\Windows\mspaint.exe".to_owned(), "/p".to_owned());
     assert_eq!(ui.recv().await, Some(UiMsg::Run { path, args }));
 
-    for exe in ["Explorer.exe", "linor-agent.exe", "calc"] {
+    for exe in [r"C:\a.exe", "calc"] {
         let bad = json!({ "exe": exe });
         assert_eq!(code(&rpc, "app.close", bad).await, ErrCode::BadRequest);
     }

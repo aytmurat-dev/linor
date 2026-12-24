@@ -82,6 +82,11 @@ Hech qaysi sayt ochilmasa:
   o'rnatuvchini qayta ishga tushiring.
 - **"53-portni boshqa dastur band qilgan"**: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
   nomidan bajaring. Ko'ringan dasturni (boshqa DNS dasturi, "Mobil tarmoq nuqtasi") o'chiring.
+- **"Proksi sozlamasi ochiq"**: maktab proksisi faqat Windows foydalanuvchisida yozilgan, shuning uchun Linor uni qulflamadi.
+  Proksini kompyuter darajasida yozing (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings`), keyin qulf
+  o'zi yoqiladi. Maktabda proksi bo'lmasa, uni o'quvchi yozgan: Windows sozlamalaridan o'chiring.
+- **Nashrdan keyin internet umuman yo'q, maktabda proksi bor**: 0.9.1 va undan eski versiya proksini qulflab qo'ygan bo'lishi
+  mumkin. Proksini yuqoridagi joyga yozing.
 - **"Jurnal yozilmayapti"**: diskda bo'sh joy borligini tekshiring.
 
 ## Muzlatilgan kompyuterda fayl yo'qoldi

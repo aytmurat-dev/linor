@@ -117,7 +117,7 @@ mod tests {
             ),
             (json!({"open_categories": ["a b"]}), "open_categories"),
             (json!({"block_exe": ["a"]}), "block_exe"),
-            (json!({"block_exe": ["explorer.exe"]}), "block_exe"),
+            (json!({"block_exe": ["Explorer.exe"]}), "block_exe"),
         ] {
             assert_eq!(check(value), Err(InvalidField(field)));
         }

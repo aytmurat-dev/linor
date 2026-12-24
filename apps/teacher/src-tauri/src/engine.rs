@@ -23,7 +23,7 @@ use linor_core::freeze::Level;
 use linor_core::logging::short_text;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, FreezePolicy, MayAllow};
 use linor_core::policy::decide::CategoryLists;
-use linor_core::policy::{normalize_rule, valid_exe, Engine as Rules, Layer, Rule};
+use linor_core::policy::{is_protected, normalize_rule, valid_exe, Engine as Rules, Layer, Rule};
 use linor_core::proto::{
     ActiveApp, BlockedEvent, FreezeGetData, FreezeState, LessonState, LockSetArgs, OverlayEvent,
     StatusData, StudentRef,
@@ -831,7 +831,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
     let programs: BTreeSet<String> = pcs
         .iter()
         .filter_map(|p| Some(p.active.as_ref()?.exe.to_lowercase()))
-        .filter(|exe| valid_exe(exe))
+        .filter(|exe| valid_exe(exe) && !is_protected(exe))
         .collect();
     let requests = requests.unwrap_or_default();
     let programs = programs.into_iter().collect();

@@ -4,7 +4,7 @@ use crate::consts::{AUDIO_CHANNELS, AUDIO_RATE, SITE_URL_MAX, THAW_BOOTS_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
-use crate::policy::{is_protected, Action, Effective, Layer, Rule};
+use crate::policy::{valid_exe, Action, Effective, Layer, Rule};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -827,11 +827,11 @@ impl PollStartArgs {
 impl AppCloseArgs {
     pub fn check(&self) -> ArgCheck {
         let exe = self.exe.to_lowercase();
-        let file_name = crate::files::valid_name(&exe) && exe.ends_with(".exe");
-        if !file_name || is_protected(&exe) {
-            return Err("exe");
+        if valid_exe(&exe) {
+            Ok(())
+        } else {
+            Err("exe")
         }
-        Ok(())
     }
 }
 
@@ -1352,14 +1352,7 @@ mod tests {
         }
         let exe = |exe: &str| AppCloseArgs { exe: exe.into() }.check().is_ok();
         assert!(exe("WINWORD.EXE") && exe("unity hub.exe"));
-        for bad in [
-            "",
-            "a",
-            "Explorer.exe",
-            "linor-agent.exe",
-            r"C:\a.exe",
-            "../a.exe",
-        ] {
+        for bad in ["", "a", "con.exe", r"C:\a.exe", "../a.exe"] {
             assert!(!exe(bad), "{bad}");
         }
     }

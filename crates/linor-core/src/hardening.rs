@@ -3,14 +3,17 @@
 
 use crate::consts::{
     DNS_SOURCE_PORTS, EXT_ID_CHROME, EXT_ID_EDGE, FW_BLOCK_DNS, FW_BLOCK_DOT, PORT_DNS, PORT_DOT,
-    REG_CHROME, REG_EDGE, REG_FIREFOX, REG_FIREFOX_DOH, REG_INTERNET_SETTINGS,
+    REG_CHROME, REG_CHROMIUM, REG_EDGE, REG_FIREFOX, REG_FIREFOX_DOH, REG_FIREFOX_PROXY,
+    REG_INTERNET_SETTINGS,
 };
-use crate::policy::base::BrowserPolicy;
+use crate::policy::base::{BrowserPolicy, PolicySettings, YoutubeMode};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum RegData {
     Text(String),
+    /// One line in a value of several lines.
+    Multi(String),
     Dword(u32),
 }
 
@@ -43,6 +46,47 @@ const EDGE: Browser = Browser {
     update_url: "https://edge.microsoft.com/extensionwebstorebase/v1/crx",
 };
 
+/// The other ones made from Chromium; no store has an extension of Linor for them.
+const OTHERS: [Browser; 4] = [
+    other(REG_CHROMIUM[0]),
+    other(REG_CHROMIUM[1]),
+    other(REG_CHROMIUM[2]),
+    other(REG_CHROMIUM[3]),
+];
+
+const fn other(key: &'static str) -> Browser {
+    Browser {
+        key,
+        extension: "",
+        ..CHROME
+    }
+}
+
+/// Number of our value in the lists of extensions: a school that has its own lists numbers
+/// them from 1.
+const LIST_ENTRY: &str = "4701";
+
+/// The part of a policy that the browsers get.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserRules {
+    pub browser: BrowserPolicy,
+    pub safe_search: bool,
+    pub youtube: YoutubeMode,
+    /// Only an administrator changes the proxy.
+    pub lock_proxy: bool,
+}
+
+impl BrowserRules {
+    pub fn new(settings: &PolicySettings, lock_proxy: bool) -> Self {
+        Self {
+            browser: settings.browser.clone(),
+            safe_search: settings.guard.safe_search,
+            youtube: settings.guard.youtube,
+            lock_proxy,
+        }
+    }
+}
+
 fn dword(key: &str, name: &'static str, value: u32) -> RegValue {
     RegValue {
         key: key.into(),
@@ -59,7 +103,8 @@ fn text(key: String, name: &'static str, value: impl Into<String>) -> RegValue {
     }
 }
 
-fn chromium(browser: &Browser, policy: &BrowserPolicy) -> Vec<RegValue> {
+fn chromium(browser: &Browser, rules: &BrowserRules) -> Vec<RegValue> {
+    let policy = &rules.browser;
     let Browser { key, extension, .. } = *browser;
     let mut out = vec![
         text(key.into(), "DnsOverHttpsMode", "off"),
@@ -71,46 +116,78 @@ fn chromium(browser: &Browser, policy: &BrowserPolicy) -> Vec<RegValue> {
         dword(key, "BrowserGuestModeEnabled", 0),
         dword(key, "BrowserAddPersonEnabled", 0),
         dword(key, browser.private_mode, u32::from(!policy.incognito)),
+        // Neither an extension nor the command line sets another proxy.
+        text(key.into(), "ProxyMode", "system"),
     ];
-    // Without an identifier the browser could not install the extension, and the other two
-    // lists would only forbid every extension, ours too.
+    let list = |list: &str| format!("{key}\\ExtensionInstall{list}");
+    // A VPN from the store would go around every rule (V06S-01).
+    out.push(text(list("Blocklist"), LIST_ENTRY, "*"));
     if policy.force_extension && !extension.is_empty() {
-        let list = |list: &str| format!("{key}\\ExtensionInstall{list}");
         let source = format!("{extension};{}", browser.update_url);
-        out.push(text(list("Forcelist"), "1", source));
-        out.push(text(list("Blocklist"), "1", "*"));
-        out.push(text(list("Allowlist"), "1", extension));
+        out.push(text(list("Forcelist"), LIST_ENTRY, source));
+        out.push(text(list("Allowlist"), LIST_ENTRY, extension));
+    }
+    // The second layer of the rules that the DNS keeps.
+    if rules.safe_search {
+        out.push(dword(key, "ForceGoogleSafeSearch", 1));
+        if key == REG_EDGE {
+            out.push(dword(key, "ForceBingSafeSearch", 2));
+        }
+    }
+    match rules.youtube {
+        YoutubeMode::Off => {}
+        YoutubeMode::Moderate => out.push(dword(key, "ForceYouTubeRestrict", 1)),
+        YoutubeMode::Strict => out.push(dword(key, "ForceYouTubeRestrict", 2)),
+    }
+    if key == REG_CHROMIUM[1] {
+        out.push(dword(key, "TorDisabled", 1));
+        out.push(dword(key, "BraveVPNDisabled", 1));
     }
     out
 }
 
-fn desired(browsers: [&Browser; 2], policy: &BrowserPolicy) -> Vec<RegValue> {
-    let mut out: Vec<_> = browsers.iter().flat_map(|b| chromium(b, policy)).collect();
+/// What the registry has to hold while the computer has a policy (5.5.1–5.5.5).
+fn desired(browsers: [&Browser; 2], rules: &BrowserRules) -> Vec<RegValue> {
+    let browsers = browsers.into_iter().chain(&OTHERS);
+    let mut out: Vec<_> = browsers.flat_map(|b| chromium(b, rules)).collect();
     out.extend([
-        // Only an administrator changes the proxy.
-        dword(REG_INTERNET_SETTINGS, "ProxySettingsPerUser", 0),
         dword(REG_FIREFOX_DOH, "Enabled", 0),
         dword(REG_FIREFOX_DOH, "Locked", 1),
         dword(REG_FIREFOX, "DisablePrivateBrowsing", 1),
+        text(REG_FIREFOX_PROXY.into(), "Mode", "system"),
+        dword(REG_FIREFOX_PROXY, "Locked", 1),
+        RegValue {
+            key: REG_FIREFOX.into(),
+            name: "ExtensionSettings",
+            data: RegData::Multi(r#"{"*": {"installation_mode": "blocked"}}"#.into()),
+        },
     ]);
+    if !rules.browser.devtools {
+        out.push(dword(REG_FIREFOX, "DisableDeveloperTools", 1));
+    }
+    if rules.lock_proxy {
+        out.push(dword(REG_INTERNET_SETTINGS, PROXY_PER_USER, 0));
+    }
     out
 }
 
-/// What the registry has to hold while the computer has a policy (5.5.1–5.5.5).
-pub fn desired_browser_policy(policy: &BrowserPolicy) -> Vec<RegValue> {
-    desired([&CHROME, &EDGE], policy)
-}
-
-/// Everything that `desired_browser_policy` can ask for. Only these values may be deleted.
+/// Everything that `desired` can ask for. Only these values may be deleted.
 fn possible(browsers: [&Browser; 2]) -> BTreeSet<RegValue> {
     let mut all = BTreeSet::new();
-    for bits in 0..8 {
-        let policy = BrowserPolicy {
-            force_extension: bits & 1 != 0,
-            incognito: bits & 2 != 0,
-            devtools: bits & 4 != 0,
-        };
-        all.extend(desired(browsers, &policy));
+    for bits in 0..32 {
+        for youtube in [YoutubeMode::Off, YoutubeMode::Moderate, YoutubeMode::Strict] {
+            let rules = BrowserRules {
+                browser: BrowserPolicy {
+                    force_extension: bits & 1 != 0,
+                    incognito: bits & 2 != 0,
+                    devtools: bits & 4 != 0,
+                },
+                safe_search: bits & 8 != 0,
+                youtube,
+                lock_proxy: bits & 16 != 0,
+            };
+            all.extend(desired(browsers, &rules));
+        }
     }
     all
 }
@@ -129,7 +206,10 @@ fn apply<R: Registry>(
     possible: &BTreeSet<RegValue>,
 ) -> Result<(), R::Error> {
     for value in wanted {
-        if registry.get(value)?.as_ref() != Some(&value.data) {
+        let now = registry.get(value)?;
+        // The school may have its own list of extensions for Firefox in this single value.
+        let foreign = matches!((&value.data, &now), (RegData::Multi(_), Some(_)));
+        if !foreign && now.as_ref() != Some(&value.data) {
             registry.set(value)?;
         }
     }
@@ -149,10 +229,38 @@ fn apply<R: Registry>(
 /// of them are deleted.
 pub fn apply_browser_policy<R: Registry>(
     registry: &R,
-    policy: Option<&BrowserPolicy>,
+    rules: Option<&BrowserRules>,
 ) -> Result<(), R::Error> {
-    let wanted = policy.map(desired_browser_policy).unwrap_or_default();
-    apply(registry, &wanted, &possible([&CHROME, &EDGE]))
+    let browsers = [&CHROME, &EDGE];
+    let wanted = rules.map(|r| desired(browsers, r)).unwrap_or_default();
+    apply(registry, &wanted, &possible(browsers))
+}
+
+/// 0: every user has the proxy of the computer.
+pub const PROXY_PER_USER: &str = "ProxySettingsPerUser";
+
+/// What the registry says about the proxy of Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProxyState {
+    pub locked: bool,
+    /// The computer itself has a proxy.
+    pub machine: bool,
+    /// `None`: nobody has logged on. Else whether a user has a proxy.
+    pub user: Option<bool>,
+}
+
+impl ProxyState {
+    /// The proxy of a user is the only way to the internet in some schools, and the lock would
+    /// take it away (V02C-06). A lock that exists stays: a student could else set a proxy to
+    /// open it.
+    pub fn may_lock(self) -> bool {
+        self.locked || self.machine || self.user == Some(false)
+    }
+
+    /// The student can change the proxy, and the teacher has to know it.
+    pub fn is_open(self) -> bool {
+        !self.may_lock() && self.user == Some(true)
+    }
 }
 
 /// An outbound rule that blocks a remote port.
@@ -227,11 +335,20 @@ mod tests {
         ..CHROME
     };
 
-    fn policy(force_extension: bool, incognito: bool, devtools: bool) -> BrowserPolicy {
-        BrowserPolicy {
-            force_extension,
-            incognito,
-            devtools,
+    fn policy(force_extension: bool, incognito: bool, devtools: bool) -> BrowserRules {
+        BrowserRules {
+            browser: BrowserPolicy {
+                force_extension,
+                incognito,
+                devtools,
+            },
+            safe_search: devtools,
+            youtube: if incognito {
+                YoutubeMode::Strict
+            } else {
+                YoutubeMode::Off
+            },
+            lock_proxy: force_extension,
         }
     }
 
@@ -245,9 +362,10 @@ mod tests {
     #[test]
     fn every_combination() {
         for bits in 0..8 {
-            let p = policy(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
-            let got = desired([&STORE, &EDGE], &p);
-            for browser in [&STORE, &EDGE] {
+            let rules = policy(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0);
+            let p = &rules.browser;
+            let got = desired([&STORE, &EDGE], &rules);
+            for browser in [&STORE, &EDGE].into_iter().chain(&OTHERS) {
                 let get = |name| find(&got, browser.key, name);
                 let number = |n| Some(RegData::Dword(n));
                 assert_eq!(get("DnsOverHttpsMode"), Some(RegData::Text("off".into())));
@@ -256,6 +374,11 @@ mod tests {
                 assert_eq!(get("BrowserGuestModeEnabled"), number(0));
                 assert_eq!(get("BrowserAddPersonEnabled"), number(0));
                 assert_eq!(get(browser.private_mode), number(u32::from(!p.incognito)));
+                assert_eq!(get("ProxyMode"), Some(RegData::Text("system".into())));
+                let safe = rules.safe_search.then_some(RegData::Dword(1));
+                assert_eq!(get("ForceGoogleSafeSearch"), safe);
+                let youtube = p.incognito.then_some(RegData::Dword(2));
+                assert_eq!(get("ForceYouTubeRestrict"), youtube);
                 let forced = p.force_extension && !browser.extension.is_empty();
                 for (list, value) in [
                     (
@@ -266,13 +389,16 @@ mod tests {
                     ("Allowlist", "abc"),
                 ] {
                     let key = format!("{}\\ExtensionInstall{list}", browser.key);
-                    let want = forced.then(|| RegData::Text(value.into()));
-                    assert_eq!(find(&got, &key, "1"), want, "{key}");
+                    let wanted = forced || list == "Blocklist";
+                    let want = wanted.then(|| RegData::Text(value.into()));
+                    assert_eq!(find(&got, &key, LIST_ENTRY), want, "{key}");
                 }
             }
             let settings = REG_INTERNET_SETTINGS;
-            let proxy = find(&got, settings, "ProxySettingsPerUser");
-            assert_eq!(proxy, Some(RegData::Dword(0)));
+            let proxy = find(&got, settings, PROXY_PER_USER);
+            assert_eq!(proxy, rules.lock_proxy.then_some(RegData::Dword(0)));
+            let tools = find(&got, REG_FIREFOX, "DisableDeveloperTools");
+            assert_eq!(tools, (!p.devtools).then_some(RegData::Dword(1)));
             let private = find(&got, REG_FIREFOX, "DisablePrivateBrowsing");
             assert_eq!(private, Some(RegData::Dword(1)));
             for (name, value) in [("Enabled", 0), ("Locked", 1)] {
@@ -303,17 +429,53 @@ mod tests {
         // The extension comes and goes with the setting.
         let forced = desired([&STORE, &EDGE], &policy(true, true, true));
         apply(&registry, &forced, &all).unwrap();
-        assert_eq!(registry.values.borrow().len(), forced.len() + 1);
+        assert_eq!(registry.get(&foreign).unwrap(), Some(foreign.data.clone()));
+        assert_eq!(registry.values.borrow().len(), forced.len() + 2);
         apply(&registry, &wanted, &all).unwrap();
-        assert_eq!(registry.values.borrow().len(), wanted.len() + 1);
+        assert_eq!(registry.values.borrow().len(), wanted.len() + 2);
         apply(&registry, &[], &all).unwrap();
-        assert_eq!(registry.values.borrow().len(), 1);
+        assert_eq!(registry.values.borrow().len(), 2);
+    }
+
+    #[test]
+    fn firefox_extensions_of_the_school_stay() {
+        let registry = Fake::default();
+        let theirs = RegValue {
+            key: REG_FIREFOX.into(),
+            name: "ExtensionSettings",
+            data: RegData::Multi("{}".into()),
+        };
+        registry.set(&theirs).unwrap();
+        for rules in [Some(policy(true, false, false)), None] {
+            apply_browser_policy(&registry, rules.as_ref()).unwrap();
+            assert_eq!(registry.get(&theirs).unwrap(), Some(theirs.data.clone()));
+        }
+    }
+
+    #[test]
+    fn proxy_of_a_user_is_not_taken_away() {
+        let state = |locked, machine, user| ProxyState {
+            locked,
+            machine,
+            user,
+        };
+        for (state, may_lock, open) in [
+            (state(false, false, Some(false)), true, false),
+            (state(false, false, Some(true)), false, true),
+            (state(false, true, Some(true)), true, false),
+            (state(true, false, Some(true)), true, false),
+            (state(false, false, None), false, false),
+        ] {
+            assert_eq!(state.may_lock(), may_lock, "{state:?}");
+            assert_eq!(state.is_open(), open, "{state:?}");
+        }
     }
 
     #[test]
     fn without_a_policy_nothing_stays() {
         let registry = Fake::default();
-        apply_browser_policy(&registry, Some(&BrowserPolicy::default())).unwrap();
+        let rules = BrowserRules::new(&PolicySettings::default(), true);
+        apply_browser_policy(&registry, Some(&rules)).unwrap();
         assert!(!registry.values.borrow().is_empty());
         apply_browser_policy(&registry, None).unwrap();
         assert!(registry.values.borrow().is_empty());

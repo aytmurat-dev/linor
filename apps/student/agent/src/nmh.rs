@@ -51,7 +51,13 @@ impl<K: Eq + Hash> Seen<K> {
 
 /// Manifest of the native messaging host for the browsers.
 pub fn manifest_text(exe: &Path) -> serde_json::Result<String> {
-    let origins: Vec<String> = [EXT_ID_CHROME, EXT_ID_EDGE, EXT_ID_DEV]
+    // The key of the development build is public, so a release does not trust it.
+    let dev = if cfg!(debug_assertions) {
+        EXT_ID_DEV
+    } else {
+        ""
+    };
+    let origins: Vec<String> = [EXT_ID_CHROME, EXT_ID_EDGE, dev]
         .iter()
         .filter(|id| !id.is_empty())
         .map(|id| format!("chrome-extension://{id}/"))

@@ -394,6 +394,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
               on={guard.safe_search}
               onChange={(safe_search) => setGuard({ safe_search })}
             />
+            <p className="text-xs text-muted">{t("policy.safe_search_help")}</p>
             <SelectField
               label={t("policy.youtube")}
               value={guard.youtube}

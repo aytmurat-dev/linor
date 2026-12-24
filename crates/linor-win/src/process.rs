@@ -1,7 +1,10 @@
 //! Information about other processes, and handles of started ones.
 
 use crate::error::{Ctx, Result};
+use crate::paths::data_dir;
+use crate::proc::system_dir;
 use crate::util::{from_wide, OwnedHandle};
+use linor_core::policy::is_protected;
 use std::path::{Path, PathBuf};
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -189,10 +192,33 @@ fn kill_pid(pid: u32) -> Result<()> {
     unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
 }
 
-/// Programs of one session with their file names.
+/// Windows or Linor needs this program: its name is protected and an ordinary user cannot
+/// have put the file there.
+fn is_needed(name: &str, path: &Path) -> bool {
+    let below = |root: PathBuf| {
+        let root = root.to_string_lossy().to_lowercase() + "\\";
+        root.len() > 1 && path.to_string_lossy().to_lowercase().starts_with(&root)
+    };
+    let programs = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"];
+    is_protected(&name.to_lowercase())
+        && (system_dir().parent().is_some_and(|dir| below(dir.into()))
+            || below(data_dir())
+            || programs
+                .iter()
+                .filter_map(std::env::var_os)
+                .any(|dir| below(dir.into())))
+}
+
+/// Programs of one session with their file names, without the ones that must not be ended.
 pub fn session_programs(session: u32) -> Result<Vec<Process>> {
     let mut list = list_processes()?;
-    list.retain(|p| session_of(p.pid).is_ok_and(|s| s == session));
+    list.retain(|p| {
+        // Only a protected name needs the slower look at the file. A process without a path
+        // belongs to Windows.
+        session_of(p.pid).is_ok_and(|s| s == session)
+            && (!is_protected(&p.name.to_lowercase())
+                || process_exe_path(p.pid).is_ok_and(|path| !is_needed(&p.name, &path)))
+    });
     Ok(list)
 }
 
@@ -205,7 +231,7 @@ pub fn kill_named(pid: u32, name: &str) -> Result<()> {
     let same = path
         .file_name()
         .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
-    if !same {
+    if !same || is_needed(name, &path) {
         return Ok(());
     }
     // SAFETY: the handle was opened with terminate rights.
@@ -260,6 +286,25 @@ mod tests {
         is_elevated().unwrap();
         session_of(pid).unwrap();
         assert!(process_exe_path(0xFFFF_FFF0).is_err());
+        let system = system_dir();
+        for (name, path, needed) in [
+            ("svchost.exe", system.join("svchost.exe"), true),
+            (
+                "SearchHost.exe",
+                system.with_file_name("SystemApps").join("SearchHost.exe"),
+                true,
+            ),
+            ("svchost.exe", r"C:\Users\Student\svchost.exe".into(), false),
+            ("notepad.exe", system.join("notepad.exe"), false),
+            (
+                "linor-agent.exe",
+                data_dir().join("bin").join("linor-agent.exe"),
+                true,
+            ),
+            ("linor-game.exe", r"D:\linor-game.exe".into(), false),
+        ] {
+            assert_eq!(is_needed(name, &path), needed, "{path:?}");
+        }
         let session = session_programs(session_of(pid).unwrap()).unwrap();
         assert!(session.iter().any(|p| p.pid == pid));
         // Another name: this test goes on.

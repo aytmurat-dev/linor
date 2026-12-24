@@ -51,11 +51,21 @@ pub fn normalize(text: &str) -> Result<String> {
         .map_err(|_| AppError::new("bad_rule"))
 }
 
+/// Browsers without the policies of the room; the same set as `SETS.browsers` of the page.
+const OTHER_BROWSERS: [&str; 5] = [
+    "brave.exe",
+    "browser.exe",
+    "opera.exe",
+    "tor.exe",
+    "vivaldi.exe",
+];
+
 /// Draft of a new room. The setting for the extension waits until both stores have it (5.5.7).
 pub fn new_draft() -> PolicySettings {
     let mut draft = PolicySettings::default();
-    let doh = ("doh".to_owned(), CategoryLevel::Hard);
-    draft.guard.categories.extend([doh]);
+    let around = ["bypass", "doh"].map(|name| (name.to_owned(), CategoryLevel::Hard));
+    draft.guard.categories.extend(around);
+    draft.apps.deny_exe = OTHER_BROWSERS.map(str::to_owned).into();
     draft.browser.force_extension = EXTENSION_READY;
     draft
 }

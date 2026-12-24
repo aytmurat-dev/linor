@@ -54,7 +54,7 @@ fn import_of_a_list() {
         let all = app.lists.list().into_iter();
         all.map(|l| (l.name, l.builtin)).collect::<Vec<_>>()
     };
-    let builtin = ["ai", "doh", "games"].map(|n| (n.to_owned(), true));
+    let builtin = ["ai", "bypass", "doh", "games"].map(|n| (n.to_owned(), true));
     assert_eq!(names(&app), builtin);
     assert!(app.lists.list().iter().all(|l| l.domains >= 30));
 
@@ -104,7 +104,10 @@ fn draft_of_a_new_room() {
     let id = rooms::create(&app, "A").unwrap();
     let draft = app.db.policy(id).unwrap().draft;
     assert_eq!(draft, new_draft());
-    assert_eq!(draft.guard.categories["doh"], CategoryLevel::Hard);
+    for name in ["bypass", "doh"] {
+        assert_eq!(draft.guard.categories[name], CategoryLevel::Hard);
+    }
+    assert!(draft.apps.deny_exe.iter().any(|exe| exe == "opera.exe"));
     let published = !EXT_ID_CHROME.is_empty() && !EXT_ID_EDGE.is_empty();
     assert_eq!(draft.browser.force_extension, published);
     draft.validate().unwrap();
@@ -118,7 +121,11 @@ fn draft_of_a_new_room() {
 #[test]
 fn names_of_programs_and_folders() {
     assert_eq!(normalize_exe(" Telegram.EXE ").unwrap(), "telegram.exe");
-    for bad in ["telegram", "a b.exe", "explorer.exe", "linor-agent.exe", ""] {
+    // The agent looks at the place of the file, so a protected name can be forbidden.
+    for good in ["a b.exe", "svchost.exe", "игра.exe"] {
+        assert_eq!(normalize_exe(good).unwrap(), good);
+    }
+    for bad in ["telegram", "a/b.exe", ".exe", "con.exe", ""] {
         assert_eq!(normalize_exe(bad).unwrap_err().code, "bad_exe", "{bad}");
     }
     assert_eq!(normalize_folder(" D:\\Apps ").unwrap(), "D:\\Apps\\");
@@ -150,11 +157,11 @@ fn categories_and_programs_of_a_layer() {
     assert_eq!(layer.open_categories, ["games"]);
     assert_eq!(layer.block_exe, ["chrome.exe"]);
     assert!(layer.dev_mode && layer.validate().is_ok());
-    let protected = LayerChange::Exe {
-        name: "explorer.exe".into(),
+    let bad = LayerChange::Exe {
+        name: "explorer".into(),
         block: true,
     };
-    let refused = changed(layer.clone(), protected).unwrap_err();
+    let refused = changed(layer.clone(), bad).unwrap_err();
     assert_eq!(refused.code, "bad_exe");
     layer = run(
         layer,

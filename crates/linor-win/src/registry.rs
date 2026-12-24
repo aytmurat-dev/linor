@@ -1,14 +1,16 @@
-//! `HKEY_LOCAL_MACHINE` values, always in the 64-bit view.
+//! `HKEY_LOCAL_MACHINE` values, always in the 64-bit view, and a look at `HKEY_USERS`.
 
 use crate::error::{Ctx, Result};
 use crate::util::{from_wide, wide};
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, WIN32_ERROR};
+use windows::core::{PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, WIN32_ERROR,
+};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegGetValueW, RegOpenKeyExW,
-    RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD,
-    REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE,
-    RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW,
+    RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_SET_VALUE,
+    KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ,
+    REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
 };
 
 struct Key(HKEY);
@@ -58,6 +60,15 @@ fn set(path: &str, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> 
 }
 
 fn get(path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u8>>> {
+    get_below(HKEY_LOCAL_MACHINE, path, name, flags)
+}
+
+fn get_below(
+    root: HKEY,
+    path: &str,
+    name: &str,
+    flags: REG_ROUTINE_FLAGS,
+) -> Result<Option<Vec<u8>>> {
     let (path, name) = (wide(path), wide(name));
     let mut size = 0u32;
     let mut data: Vec<u8> = Vec::new();
@@ -68,7 +79,7 @@ fn get(path: &str, name: &str, flags: REG_ROUTINE_FLAGS) -> Result<Option<Vec<u8
         // SAFETY: strings are zero-terminated; `data` holds `size` bytes in the second round.
         let status = unsafe {
             RegGetValueW(
-                HKEY_LOCAL_MACHINE,
+                root,
                 PCWSTR(path.as_ptr()),
                 PCWSTR(name.as_ptr()),
                 flags | RRF_SUBKEY_WOW6464KEY,
@@ -115,6 +126,51 @@ pub fn get_dword(path: &str, name: &str) -> Result<Option<u32>> {
 
 pub fn set_dword(path: &str, name: &str, value: u32) -> Result<()> {
     set(path, name, REG_DWORD, &value.to_le_bytes())
+}
+
+/// Identifiers of the people whose registry is loaded, without the accounts of Windows.
+pub fn logged_on_users() -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    for index in 0.. {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        // SAFETY: `name` holds `len` characters; the root key is always open.
+        let status = unsafe {
+            RegEnumKeyExW(
+                HKEY_USERS,
+                index,
+                Some(PWSTR(name.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if status == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        status.ok().ctx("RegEnumKeyExW")?;
+        let sid = String::from_utf16_lossy(&name[..len as usize]);
+        // Local and domain accounts, then the ones of Entra.
+        let person = sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-");
+        if person && !sid.ends_with("_Classes") {
+            found.push(sid);
+        }
+    }
+    Ok(found)
+}
+
+pub fn user_string(sid: &str, path: &str, name: &str) -> Result<Option<String>> {
+    let path = format!("{sid}\\{path}");
+    Ok(get_below(HKEY_USERS, &path, name, RRF_RT_REG_SZ)?.map(|b| from_wide(&to_u16(&b))))
+}
+
+pub fn user_dword(sid: &str, path: &str, name: &str) -> Result<Option<u32>> {
+    let path = format!("{sid}\\{path}");
+    Ok(get_below(HKEY_USERS, &path, name, RRF_RT_REG_DWORD)?
+        .and_then(|b| b.try_into().ok())
+        .map(u32::from_le_bytes))
 }
 
 /// Missing value reads as an empty list.
@@ -179,6 +235,18 @@ pub fn delete_tree(path: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_user_of_the_test_is_logged_on() {
+        let users = logged_on_users().unwrap();
+        // A build server may run the tests as SYSTEM.
+        for sid in &users {
+            assert_eq!(
+                user_string(sid, "Environment", "no such value").unwrap(),
+                None
+            );
+        }
+    }
 
     #[test]
     fn values_round_trip() {
