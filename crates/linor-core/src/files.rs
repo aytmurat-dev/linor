@@ -10,12 +10,27 @@ fn is_bad(c: char) -> bool {
     FORBIDDEN.contains(&c) || c.is_control()
 }
 
+/// Windows opens a device under these names, with any extension.
+fn is_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or_default().trim_end();
+    let stem = stem.to_ascii_uppercase();
+    let port = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    matches!(&*stem, "CON" | "PRN" | "AUX" | "NUL")
+        || port.is_some_and(|n| {
+            let mut n = n.chars();
+            matches!(n.next(), Some('0'..='9' | '¹' | '²' | '³')) && n.next().is_none()
+        })
+}
+
 /// The name of one file or folder.
 pub fn valid_name(name: &str) -> bool {
     (1..=MAX_NAME).contains(&name.chars().count())
         && !name.contains(is_bad)
         && !name.contains("..")
         && !name.ends_with(['.', ' '])
+        && !is_device(name)
 }
 
 /// A path below the chosen folder; its parts are separated with `/`.
@@ -31,6 +46,12 @@ pub fn safe_name(text: &str) -> String {
         .take(MAX_NAME)
         .collect();
     let mut clean = clean.replace("..", "__");
+    if is_device(&clean) {
+        clean = std::iter::once('_')
+            .chain(clean.chars())
+            .take(MAX_NAME)
+            .collect();
+    }
     if clean.is_empty() || clean.ends_with(['.', ' ']) {
         clean.pop();
         clean.push('_');
@@ -83,14 +104,18 @@ mod tests {
             ".gitignore",
             "O'quvchi ishi (2).txt",
             "ў",
+            "console.txt",
+            "COM10",
+            "LPT",
         ] {
             assert!(valid_name(good), "{good}");
         }
         assert!(valid_name(&"ў".repeat(120)));
         let long = "a".repeat(121);
+        let device = format!("nul.{}", "a".repeat(116));
         let bad = [
-            "", ".", "..", "a..b", "a.", "a ", r"a\b", "a/b", "C:", "a*", "a?", "\"", "<", ">",
-            "|", "a\nb", &long,
+            "CON", "nul.txt", "Aux .c", "com1", "LPT³.x", &device, "", ".", "..", "a..b", "a.",
+            "a ", r"a\b", "a/b", "C:", "a*", "a?", "\"", "<", ">", "|", "a\nb", &long,
         ];
         for bad in bad {
             assert!(!valid_name(bad), "{bad}");
