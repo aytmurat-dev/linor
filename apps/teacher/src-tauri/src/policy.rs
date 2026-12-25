@@ -16,7 +16,7 @@ use linor_core::consts::{
     POLICY_MAX_RULES, RPC_TIMEOUT_MS, SERIAL_MAX,
 };
 use linor_core::crypto::Pk;
-use linor_core::doc::{DocKind, PermitDoc, SignedDoc};
+use linor_core::doc::{check_serial, DocKind, PermitDoc, SerialError, SignedDoc};
 use linor_core::lists::parse_rules;
 use linor_core::permit::SignerCheck;
 use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings, POLICY_FORMAT};
@@ -244,7 +244,10 @@ fn signer_gone(app: &App, doc: &SignedDoc) -> Result<bool> {
 
 fn sign(app: &App, room_id: Uuid, row: PolicyRow, lists: BTreeMap<String, String>) -> Result<()> {
     let own = row.published.map_or(0, |p| p.serial);
-    let foreign = app.db.foreign_policy(room_id)?.map_or(0, |f| f.serial);
+    let foreign = app.db.foreign_policy(room_id)?;
+    // Written down before the limit existed: a serial that no computer would have accepted.
+    let foreign = foreign.filter(|f| fits(f.serial, Some(own), f.permit.is_none()));
+    let foreign = foreign.map_or(0, |f| f.serial);
     let policy = BasePolicy {
         format: POLICY_FORMAT,
         serial: own.max(foreign) + 1,
@@ -301,7 +304,7 @@ async fn check_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
     if let Some(doc) = found {
         if let Some(theirs) = foreign(app, room_id, &doc)? {
             app.db.raise_foreign_policy(room_id, &theirs)?;
-            if theirs.serial >= serial && !signer_revoked(app, &theirs)? {
+            if theirs.serial >= serial && !signer_left(app, &doc)? {
                 elsewhere.insert(room_id, doc);
             }
         }
@@ -323,6 +326,24 @@ fn signer_revoked(app: &App, policy: &ForeignPolicy) -> Result<bool> {
         Some(permit) => revocations::is_revoked(app, permit),
         None => Ok(false),
     }
+}
+
+/// The same for a document in hand; also when the permit is over.
+fn signer_left(app: &App, doc: &SignedDoc) -> Result<bool> {
+    let Some(permit) = doc.chain.first() else {
+        return Ok(false);
+    };
+    let permit: PermitDoc = permit.payload()?;
+    Ok(now_ms() > permit.not_after_ms || revocations::is_revoked(app, permit.serial)?)
+}
+
+/// The same limit as on the computers (D.8): one document of an administrator must not use up
+/// the serials (V12S-02). The organization key may take any.
+fn fits(serial: u64, known: Option<u64>, by_org: bool) -> bool {
+    !matches!(
+        check_serial(serial, known.filter(|k| *k > 0), by_org),
+        Err(SerialError::Jump)
+    )
 }
 
 /// Takes the policy that stopped the last publication.
@@ -460,6 +481,17 @@ pub fn foreign(app: &App, room_id: Uuid, doc: &SignedDoc) -> Result<Option<Forei
         }
         None => (app.db.meta(M_ORG_NAME)?.unwrap_or_default(), None),
     };
+    // Also of a revoked one: the next publication has to be above it.
+    let known = crate::known::policy_serial(app, room_id)?;
+    let foreign = app.db.foreign_policy(room_id)?.map_or(0, |f| f.serial);
+    if !fits(policy.serial, Some(known.max(foreign)), permit.is_none()) {
+        tracing::warn!(
+            name,
+            serial = policy.serial,
+            "the serial of a policy is too far"
+        );
+        return Ok(None);
+    }
     Ok(Some(ForeignPolicy {
         serial: policy.serial,
         name,

@@ -254,10 +254,8 @@ test("the microphone", async () => {
   fireEvent.click(microphone);
   await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/Mikrofon ochilmadi/));
   expect(invoke).not.toHaveBeenCalledWith("audio_start");
-  expect(screen.queryByRole("meter")).toBeNull();
   act(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot!, audio: true } })));
   expect(microphone).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByRole("meter")).toBeInTheDocument();
   fireEvent.click(microphone);
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("audio_stop"));
 });
@@ -279,11 +277,7 @@ test("the demonstration", async () => {
   );
   const demo = { mode: "full" as const, shown: 1, targets: 2, level: 1, kbps: 12_340 };
   act(() => useStore.setState((s) => ({ snapshot: { ...s.snapshot!, demo } })));
-  expect(screen.getByText("Ekraningiz ko'rsatilmoqda: 1/2 kompyuter")).toBeInTheDocument();
-  expect(screen.getByText("Daraja: 1/4, 12.3 Mbit/s")).toBeInTheDocument();
   expect(button("Ekranni ko'rsatish")).toBeDisabled();
-  fireEvent.click(button("To'xtatish"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_stop"));
 });
 
 test("computers on the internet", () => {

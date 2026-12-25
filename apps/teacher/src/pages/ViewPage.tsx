@@ -3,6 +3,7 @@ import type { InputMode } from "@linor/proto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import { LockModal, MessageModal } from "../components/ActionModals";
+import { OnAir } from "../components/OnAir";
 import { reportResults, useStore } from "../store";
 
 const MODES = ["shared", "exclusive"] as const;
@@ -96,6 +97,7 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
 
   return (
     <div className="flex h-full flex-col">
+      <OnAir />
       <div role="toolbar" className="flex flex-wrap items-center gap-2 border-b border-line bg-white px-3 py-2">
         <h1 className="mr-2 min-w-0 truncate text-base font-semibold">{pc?.pc_name}</h1>
         <div role="group" aria-label={t("view.quality")} className="flex">

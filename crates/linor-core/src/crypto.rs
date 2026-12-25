@@ -147,7 +147,11 @@ impl KeyPair {
 
     /// Signature as 128 lowercase hex characters.
     pub fn sign(&self, bytes: &[u8]) -> String {
-        hex::encode(self.0.sign(bytes).to_bytes())
+        hex::encode(self.sign_raw(bytes))
+    }
+
+    pub fn sign_raw(&self, bytes: &[u8]) -> [u8; 64] {
+        self.0.sign(bytes).to_bytes()
     }
 }
 
@@ -159,12 +163,13 @@ impl fmt::Debug for KeyPair {
 
 pub fn verify(pk: &Pk, bytes: &[u8], sig_hex: &str) -> bool {
     let mut sig = [0u8; 64];
-    if hex::decode_to_slice(sig_hex, &mut sig).is_err() {
-        return false;
-    }
+    hex::decode_to_slice(sig_hex, &mut sig).is_ok() && verify_raw(pk, bytes, &sig)
+}
+
+pub fn verify_raw(pk: &Pk, bytes: &[u8], sig: &[u8; 64]) -> bool {
     match VerifyingKey::from_bytes(&pk.to_bytes()) {
         Ok(key) => key
-            .verify_strict(bytes, &Signature::from_bytes(&sig))
+            .verify_strict(bytes, &Signature::from_bytes(sig))
             .is_ok(),
         Err(_) => false,
     }

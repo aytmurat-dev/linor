@@ -7,6 +7,7 @@ use crate::engine::by_name;
 use crate::error::{AppError, Result};
 use crate::lesson::Targets;
 use crate::link::open;
+use futures_util::StreamExt;
 use linor_core::consts::{ALPN_SESSION, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -77,6 +78,8 @@ struct State {
 
 pub struct Update {
     state: Mutex<State>,
+    /// Versions from the discovery. Nobody has signed them, so they only tell whom to ask.
+    heard: Mutex<HashMap<Pk, String>>,
     /// Held while a package is checked and stored.
     loading: Mutex<()>,
     places: Semaphore,
@@ -89,12 +92,19 @@ impl Default for Update {
     fn default() -> Self {
         Self {
             state: Mutex::default(),
+            heard: Mutex::default(),
             loading: Mutex::default(),
             places: Semaphore::new(PARALLEL),
             prove: PROVE,
             #[cfg(test)]
             most: Default::default(),
         }
+    }
+}
+
+impl Update {
+    pub fn heard(&self, pk: &Pk, version: String) {
+        lock(&self.heard).insert(pk.clone(), version);
     }
 }
 
@@ -107,6 +117,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Bad {
     version: String,
     pcs: Vec<Pk>,
+    /// The administrator goes on without these computers.
+    #[serde(default)]
+    go_on: bool,
 }
 
 fn bad(app: &App, version: &str) -> Result<Option<Bad>> {
@@ -345,6 +358,7 @@ pub fn status(app: &App) -> Result<UpdateStatus> {
         Some(p) => bad(app, &p.version)?,
         None => None,
     };
+    let broken = bad.as_ref().is_some_and(|b| !b.go_on);
     let pcs = rows.into_iter().map(|row| {
         let online = last_seen(app, &row.agent_pk);
         let refused = bad.as_ref().is_some_and(|b| b.pcs.contains(&row.agent_pk));
@@ -379,8 +393,8 @@ pub fn status(app: &App) -> Result<UpdateStatus> {
     Ok(UpdateStatus {
         pcs: pcs.collect(),
         auto: auto(app)?,
-        rolled_back: bad.is_some(),
-        tested: tested && bad.is_none(),
+        rolled_back: broken,
+        tested: tested && !broken,
         package,
     })
 }
@@ -395,11 +409,28 @@ fn check_tested(app: &App) -> Result<()> {
         let package = package.ok_or_else(|| AppError::new("update_no_package"))?;
         (package.manifest.version.clone(), state.tested)
     };
-    if bad(app, &version)?.is_some() {
+    if bad(app, &version)?.is_some_and(|b| !b.go_on) {
         return Err(AppError::new("update_rolled_back"));
     }
     if !tested {
         return Err(AppError::new("update_not_tested"));
+    }
+    Ok(())
+}
+
+/// One computer, perhaps a broken one or one in wrong hands, must not stop the update of all
+/// others: the administrator leaves it out (V12S-04). The next one stops it again.
+pub fn go_on(app: &App) -> Result<()> {
+    app.admin.touch()?;
+    let state = lock(&app.update.state);
+    let package = state.package.as_ref();
+    let package = package.ok_or_else(|| AppError::new("update_no_package"))?;
+    let version = &package.manifest.version;
+    if let Some(mut known) = bad(app, version)? {
+        known.go_on = true;
+        app.db
+            .set_meta(M_UPDATE_BAD, &serde_json::to_string(&known)?)?;
+        app.db.audit("update_go_on", None, Some(version))?;
     }
     Ok(())
 }
@@ -520,6 +551,7 @@ fn finish(app: &App, job: &Job, result: Result<()>) -> Result<()> {
         if matches!(&result, Err(e) if e.code == "update_rolled_back") {
             let mut known = bad(app, version)?.unwrap_or_default();
             known.version.clone_from(version);
+            known.go_on = false;
             if !known.pcs.contains(&job.pk) {
                 known.pcs.push(job.pk.clone());
             }
@@ -559,8 +591,12 @@ fn answer_error(e: RpcError) -> AppError {
 
 async fn send(app: &App, job: &Job) -> Result<()> {
     let addr = app.engine.address(&job.pk)?;
-    let (rpc, _) = open(app, &job.pk, addr, ALPN_SESSION).await?;
-    let result = upload(app, job, &rpc).await;
+    let (rpc, hello) = open(app, &job.pk, addr, ALPN_SESSION).await?;
+    // It has got the version from somebody else.
+    let result = match is_newer(&job.package.manifest.version, &hello.agent_ver) {
+        true => upload(app, job, &rpc).await,
+        false => Err(AppError::new(ErrCode::Conflict.as_str())),
+    };
     rpc.close();
     result
 }
@@ -624,6 +660,40 @@ pub fn auto_jobs(app: &App) -> Result<Vec<Job>> {
         return Ok(Vec::new());
     }
     claim(app, |_, progress| due(progress))
+}
+
+/// Asks the computers that announce another version than the known one. `open` keeps the answer.
+async fn ask_versions(app: &App) -> Result<()> {
+    let rows = rows(app)?.into_iter();
+    let heard = lock(&app.update.heard).clone();
+    let changed = rows.filter(|r| {
+        let ver = heard.get(&r.agent_pk);
+        ver.is_some_and(|v| r.agent_ver.as_ref() != Some(v)) && last_seen(app, &r.agent_pk)
+    });
+    futures_util::stream::iter(changed)
+        .for_each_concurrent(PARALLEL, |row| async move {
+            let Ok(addr) = app.engine.address(&row.agent_pk) else {
+                return;
+            };
+            match open(app, &row.agent_pk, addr, ALPN_SESSION).await {
+                Ok((rpc, _)) => rpc.close(),
+                Err(e) => tracing::debug!(agent = %row.agent_pk, "version: {e}"),
+            }
+        })
+        .await;
+    Ok(())
+}
+
+/// Beside `watch_loop`: a silent computer must not hold up the rest.
+pub async fn version_loop(app: Arc<App>) {
+    let mut every = tokio::time::interval(AUTO_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if let Err(e) = ask_versions(&app).await {
+            tracing::error!("versions: {e}");
+        }
+    }
 }
 
 pub async fn watch_loop(app: Arc<App>) {

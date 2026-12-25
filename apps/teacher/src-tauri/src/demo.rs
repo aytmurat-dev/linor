@@ -13,7 +13,7 @@ use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_json};
 use linor_net::img::resize_bgra;
 use linor_net::rpc::RpcClient;
-use linor_net::tiles::{write_tile_frame, TileError, TileSender, TileStore};
+use linor_net::tiles::{write_tile_frame, TileError, TileFrame, TileSender, TileStore};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -125,7 +125,12 @@ impl Cast {
     }
 
     /// Writes the pictures for one computer. A slow one skips pictures and holds up nobody.
-    async fn feed<W>(&self, to: &mut W, sent: impl Fn(usize)) -> std::result::Result<(), TileError>
+    async fn feed<W>(
+        &self,
+        to: &mut W,
+        seal: impl Fn(&mut TileFrame, u64),
+        sent: impl Fn(usize),
+    ) -> std::result::Result<(), TileError>
     where
         W: AsyncWrite + Unpin,
     {
@@ -136,7 +141,8 @@ impl Cast {
             let hold = *lock(&self.hold);
             tokio::time::sleep_until(hold.into()).await;
             let next = sender.next_frame(&*self.store.lock().await);
-            if let Some(frame) = next {
+            if let Some(mut frame) = next {
+                seal(&mut frame, sender.version());
                 write_tile_frame(to, &frame).await?;
                 sent(frame.bytes());
             } else {
@@ -334,8 +340,14 @@ async fn show(app: &App, pk: &Pk, rpc: &RpcClient, cast: &Cast, id: Uuid) -> any
     };
     write_json(&mut send, &request).await?;
     mark(app, pk, true);
+    let through = lock(&app.demo.share).seals(pk);
+    let seal = |frame: &mut TileFrame, version| {
+        if through {
+            frame.seal(&app.teacher, id, version);
+        }
+    };
     tokio::select! {
-        result = cast.feed(&mut send, |bytes| app.traffic.add(Stream::Demo, pk, bytes)) => {
+        result = cast.feed(&mut send, seal, |bytes| app.traffic.add(Stream::Demo, pk, bytes)) => {
             Ok(result?)
         }
         // The computer answers only when it wants no more.
@@ -442,7 +454,12 @@ pub mod tests {
         for (buffer, pause) in [(1 << 20, 0), (1 << 20, 0), (64, 300)] {
             let (mut to, mut from) = tokio::io::duplex(buffer);
             let feeding = cast.clone();
-            tokio::spawn(async move { feeding.feed(&mut to, |_| {}).await.map_err(|_| ()) });
+            tokio::spawn(async move {
+                feeding
+                    .feed(&mut to, |_, _| {}, |_| {})
+                    .await
+                    .map_err(|_| ())
+            });
             let got = Arc::new((Mutex::new(TileStore::default()), AtomicU8::new(0)));
             stores.push(got.clone());
             tokio::spawn(async move {

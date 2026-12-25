@@ -958,10 +958,19 @@ impl Db {
         Ok(())
     }
 
-    pub fn agent_seen(&self, pk: &Pk, ip: Ipv4Addr, ver: &str) -> Result<()> {
+    pub fn agent_seen(&self, pk: &Pk, ip: Ipv4Addr) -> Result<()> {
         self.conn().execute(
-            "UPDATE agents SET last_ip = ?2, last_seen_ms = ?3, agent_ver = ?4 WHERE agent_pk = ?1",
-            params![pk.as_str(), ip.to_string(), now_ms(), ver],
+            "UPDATE agents SET last_ip = ?2, last_seen_ms = ?3 WHERE agent_pk = ?1",
+            params![pk.as_str(), ip.to_string(), now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Only from a connection, which proves the key: updates depend on it (V12S-03).
+    pub fn set_agent_ver(&self, pk: &Pk, ver: &str) -> Result<()> {
+        self.conn().execute(
+            "UPDATE agents SET agent_ver = ?2 WHERE agent_pk = ?1 AND agent_ver IS NOT ?2",
+            params![pk.as_str(), ver],
         )?;
         Ok(())
     }

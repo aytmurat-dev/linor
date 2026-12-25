@@ -73,9 +73,14 @@ test("an old launcher needs the installer", async () => {
 });
 
 test("a broken package is announced", async () => {
-  await show({ rolled_back: true });
-  expect(screen.getByRole("alert")).toHaveTextContent("Bu paket nosoz");
+  await show({ rolled_back: true, pcs: [pcUpdate({ state: "rolled_back" })] });
+  expect(screen.getByRole("alert")).toHaveTextContent("PC-01 eski versiyaga qaytdi");
   expect(button("Hammasiga")).toBeDisabled();
+  const name = "Bu kompyuterlarsiz davom etish";
+  fireEvent.click(button(name));
+  expect(invoke).not.toHaveBeenCalledWith("update_go_on");
+  fireEvent.click(screen.getAllByRole("button", { name }).at(-1)!);
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("update_go_on"));
 });
 
 test.each([

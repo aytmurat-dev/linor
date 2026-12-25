@@ -9,4 +9,12 @@ export type StatusData = { pc_name: string, agent_ver: string, uptime_ms: number
 /**
  * Codes of what does not work there (`problem.<code>` in the locales).
  */
-problems: Array<string>, };
+problems: Array<string>, 
+/**
+ * The demonstration that is on its screen.
+ */
+demo: string | null, 
+/**
+ * It passes on and checks the seals of tiles (V10S-03).
+ */
+sealed_demo: boolean, };

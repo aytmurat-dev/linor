@@ -6,7 +6,8 @@ use crate::screens::lock;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::image::Image;
+use tauri::{AppHandle, Emitter, Manager};
 
 /// `RoomSnapshot | null`, at most four times a second.
 const ROOM_STATE: &str = "room_state";
@@ -20,6 +21,7 @@ const TAKEN_OVER: &str = "taken_over";
 const PAIR_FULL: &str = "pair_full";
 /// The person closes the window while a lesson is running.
 const CLOSE_ASKED: &str = "close_asked";
+const MAIN: &str = "main";
 const EVERY: Duration = Duration::from_millis(250);
 
 fn emit(handle: &AppHandle, name: &str, payload: impl serde::Serialize + Clone) {
@@ -32,9 +34,47 @@ pub fn ask_close(handle: &AppHandle) {
     emit(handle, CLOSE_ASKED, ());
 }
 
+/// The main window can show new PINs and the journal, so the pictures of a demonstration do not
+/// contain it. The windows of the screens stay: a teacher may show the work of a student.
+pub fn hide_from_demo(handle: &AppHandle, on: bool) {
+    let Some(window) = handle.get_webview_window(MAIN) else {
+        return;
+    };
+    if let Err(e) = window.set_content_protected(on) {
+        tracing::warn!("the window stays in the pictures: {e}");
+    }
+}
+
+/// A red point on the taskbar: the class sees or hears the teacher, also while the window is
+/// minimized.
+fn show_on_air(handle: &AppHandle, on: bool) {
+    #[cfg(windows)]
+    if let Some(window) = handle.get_webview_window(MAIN) {
+        if let Err(e) = window.set_overlay_icon(on.then(red_point)) {
+            tracing::warn!("mark on the taskbar: {e}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (handle, on);
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn red_point() -> Image<'static> {
+    const SIDE: i32 = 16;
+    let pixels = (0..SIDE * SIDE).flat_map(|i| {
+        let (x, y) = (2 * (i % SIDE) + 1 - SIDE, 2 * (i / SIDE) + 1 - SIDE);
+        match x * x + y * y <= SIDE * SIDE {
+            true => [0xD9, 0x2D, 0x20, 0xFF],
+            false => [0; 4],
+        }
+    });
+    Image::new_owned(pixels.collect(), SIDE as u32, SIDE as u32)
+}
+
 pub async fn run(handle: AppHandle, app: Arc<App>) {
     let mut last: Option<RoomSnapshot> = None;
     let mut stale = false;
+    let (mut demo, mut on_air) = (false, false);
     let mut every = tokio::time::interval(EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -46,6 +86,14 @@ pub async fn run(handle: AppHandle, app: Arc<App>) {
             }
             Ok(_) => {}
             Err(e) => tracing::error!("snapshot: {e}"),
+        }
+        let shown = last.as_ref().is_some_and(|s| s.demo.is_some());
+        if std::mem::replace(&mut demo, shown) != shown {
+            hide_from_demo(&handle, shown);
+        }
+        let live = shown || last.as_ref().is_some_and(|s| s.audio);
+        if std::mem::replace(&mut on_air, live) != live {
+            show_on_air(&handle, live);
         }
         let taken = lock(&app.engine.taken_over).take();
         if let Some(owner) = taken {

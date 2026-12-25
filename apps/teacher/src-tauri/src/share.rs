@@ -62,6 +62,16 @@ impl Share {
         matches!(&self.way, Way::Through { others, .. } if others.contains(pk))
     }
 
+    /// It says itself that it shows the pictures: the word of the distributor is not enough.
+    pub fn shows(&self, pk: &Pk, demo: Option<Uuid>) -> bool {
+        self.covers(pk) && demo == Some(self.demo_id)
+    }
+
+    /// The stream to this computer goes on to others, so its tiles are sealed.
+    pub fn seals(&self, pk: &Pk) -> bool {
+        matches!(&self.way, Way::Through { distributor, .. } if distributor == pk)
+    }
+
     /// This computer gets a stream from here now.
     pub fn allows(&self, pk: &Pk, path: Path) -> bool {
         match &self.way {
@@ -72,9 +82,7 @@ impl Share {
     }
 
     pub fn started(&mut self, pk: &Pk) {
-        let distributor =
-            matches!(&self.way, Way::Through { distributor, .. } if distributor == pk);
-        if !distributor {
+        if !self.seals(pk) {
             self.direct.insert(pk.clone());
         }
     }
@@ -120,11 +128,11 @@ fn choosing(app: &App) -> Option<Uuid> {
     (share.way == Way::Choosing).then_some(share.demo_id)
 }
 
-/// Time of the answer to `status.get`.
+/// Time of the answer to `status.get`. An older program does not know the seals.
 async fn speed(rpc: &RpcClient) -> Option<Duration> {
     let start = Instant::now();
     let answer = rpc.call::<StatusData>("status.get", &json!({})).await;
-    answer.ok().map(|_| start.elapsed())
+    answer.ok()?.sealed_demo.then(|| start.elapsed())
 }
 
 async fn give(
@@ -145,14 +153,16 @@ async fn give(
     };
     let args = RelayStartArgs {
         demo_id,
-        targets,
+        targets: targets.clone(),
         grant: sign_doc(DocKind::Grant, &grant, &app.teacher, Some(permit))?,
     };
     let rpc = rpc.clone().with_timeout(START_LIMIT);
     let answer: RelayStartData = rpc.call("relay.start", &args).await?;
     tracing::info!(agent = %distributor, connected = answer.connected.len(),
         failed = answer.failed.len(), "distributor");
-    Ok(answer.connected.into_iter().collect())
+    // It names only computers that it was asked for.
+    let connected = answer.connected.into_iter();
+    Ok(connected.filter(|pk| targets.contains(pk)).collect())
 }
 
 /// Finds a distributor, the fastest computer first.

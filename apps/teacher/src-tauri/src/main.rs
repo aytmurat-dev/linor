@@ -140,6 +140,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(templates::sync_loop(app.clone()));
     tauri::async_runtime::spawn(lists::sync_loop(app.clone()));
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
+    tauri::async_runtime::spawn(update::version_loop(app.clone()));
     tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = journal::prune(&app) {
@@ -321,6 +322,7 @@ fn main() -> anyhow::Result<()> {
             commands::update_status,
             commands::update_push,
             commands::update_auto_set,
+            commands::update_go_on,
         ])
         .setup(|app| {
             setup(app).unwrap_or_else(|e| not_started(app, &e));
@@ -338,8 +340,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 WindowEvent::Destroyed => match view {
                     Some(pk) => {
-                        app.inputs.stop(&pk);
+                        // In this order: `input::start` looks whether the window is open.
                         app.views.close(&pk);
+                        app.inputs.stop(&pk);
                     }
                     // The windows of the students' screens do not stay alone.
                     None => window.app_handle().exit(0),

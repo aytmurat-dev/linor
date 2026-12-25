@@ -134,7 +134,8 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
             _ => true,
         },
     };
-    app.db.agent_seen(pk, ip, &clean(&here.ver))?;
+    app.db.agent_seen(pk, ip)?;
+    app.update.heard(pk, clean(&here.ver));
     let seen = Seen {
         addr: SocketAddr::new(ip.into(), here.lan_port),
         at: Instant::now(),

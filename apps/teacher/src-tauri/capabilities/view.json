@@ -16,6 +16,8 @@
     "allow-room-state",
     "allow-settings-get",
     "allow-lock-set",
-    "allow-msg-send"
+    "allow-msg-send",
+    "allow-demo-stop",
+    "allow-audio-stop"
   ]
 }

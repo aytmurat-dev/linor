@@ -3,12 +3,14 @@
 use crate::frame::{read_bin_up_to, read_json, write_bin, write_json, FrameError};
 use crate::img::{bgra_to_rgb, encode_jpeg, ImgError};
 use linor_core::consts::{FULL_FRAME_EVERY_MS, TILE_SIZE};
+use linor_core::crypto::{verify_raw, KeyPair, Pk};
 use linor_core::proto::{TilesEv, TilesHeader};
 use linor_core::screen::Frame;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::io::{AsyncRead, AsyncWrite};
+use uuid::Uuid;
 use xxhash_rust::xxh3::Xxh3Default;
 
 /// Largest accepted side of a picture.
@@ -96,6 +98,7 @@ struct Stored {
     hash: u64,
     /// 0: nothing is stored yet.
     version: u64,
+    seal: Option<Seal>,
     jpeg: Arc<Vec<u8>>,
 }
 
@@ -150,6 +153,7 @@ impl TileStore {
             *tile = Stored {
                 hash,
                 version: self.version,
+                seal: None,
                 jpeg: Arc::new(jpeg),
             };
         }
@@ -165,9 +169,14 @@ impl TileStore {
         self.cursor = (head.cx, head.cy);
         for tile in &frame.tiles {
             if let Some(i) = self.grid.index(tile.tx.into(), tile.ty.into()) {
+                // Who passes the tiles on must not bring back an older one.
+                if tile.seal.as_ref().map(|s| s.seq) < self.tiles[i].seal.as_ref().map(|s| s.seq) {
+                    continue;
+                }
                 self.tiles[i] = Stored {
                     hash: 0,
                     version: self.version,
+                    seal: tile.seal.clone(),
                     jpeg: tile.jpeg.clone(),
                 };
             }
@@ -187,10 +196,24 @@ impl TileStore {
     }
 }
 
+/// Signature of the teacher for one tile. The computer in between chooses the tiles for every
+/// receiver, so a signature of the frame would not survive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seal {
+    /// Version of the teacher's picture; it grows during the whole demonstration.
+    pub seq: u64,
+    pub sig: [u8; 64],
+}
+
+impl Seal {
+    const LEN: usize = 8 + 64;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tile {
     pub tx: u16,
     pub ty: u16,
+    pub seal: Option<Seal>,
     pub jpeg: Arc<Vec<u8>>,
 }
 
@@ -200,7 +223,43 @@ pub struct TileFrame {
     pub tiles: Vec<Tile>,
 }
 
+fn sealed_bytes(demo_id: Uuid, size: (u32, u32), tile: &Tile, seq: u64) -> Vec<u8> {
+    let mut bytes = b"linor-tile-1\0".to_vec();
+    bytes.extend(demo_id.as_bytes());
+    bytes.extend(seq.to_be_bytes());
+    bytes.extend(size.0.to_be_bytes());
+    bytes.extend(size.1.to_be_bytes());
+    bytes.extend(tile.tx.to_be_bytes());
+    bytes.extend(tile.ty.to_be_bytes());
+    bytes.extend_from_slice(&tile.jpeg);
+    bytes
+}
+
 impl TileFrame {
+    /// Signs every tile for a demonstration that another computer passes on.
+    pub fn seal(&mut self, key: &KeyPair, demo_id: Uuid, seq: u64) {
+        let size = (self.header.w, self.header.h);
+        for tile in &mut self.tiles {
+            let sig = key.sign_raw(&sealed_bytes(demo_id, size, tile, seq));
+            tile.seal = Some(Seal { seq, sig });
+        }
+        self.header.sealed = true;
+    }
+
+    /// Every tile was signed by `owner` for this demonstration.
+    pub fn is_sealed_by(&self, owner: &Pk, demo_id: Uuid) -> bool {
+        let size = (self.header.w, self.header.h);
+        self.tiles.iter().all(|tile| {
+            tile.seal.as_ref().is_some_and(|seal| {
+                verify_raw(
+                    owner,
+                    &sealed_bytes(demo_id, size, tile, seal.seq),
+                    &seal.sig,
+                )
+            })
+        })
+    }
+
     /// Bytes on the wire, without the headers.
     pub fn bytes(&self) -> usize {
         self.tiles.iter().map(|t| t.jpeg.len()).sum()
@@ -223,6 +282,11 @@ impl TileSender {
     /// The next frame will be complete.
     pub fn refresh(&mut self) {
         self.full_at = None;
+    }
+
+    /// Version of the picture that `next_frame` gave last.
+    pub fn version(&self) -> u64 {
+        self.version
     }
 
     pub fn next_frame(&mut self, store: &TileStore) -> Option<TileFrame> {
@@ -269,6 +333,7 @@ impl TileSender {
             ts_ms: store.ts_ms,
             cx,
             cy,
+            sealed: tiles.iter().all(|t| t.seal.is_some()),
         };
         Some(TileFrame { header, tiles })
     }
@@ -278,6 +343,7 @@ fn to_tile(tile: &Stored, (tx, ty): (u32, u32)) -> Option<Tile> {
     Some(Tile {
         tx: tx.try_into().ok()?,
         ty: ty.try_into().ok()?,
+        seal: tile.seal.clone(),
         jpeg: tile.jpeg.clone(),
     })
 }
@@ -288,9 +354,13 @@ where
 {
     write_json(w, &frame.header).await?;
     for tile in &frame.tiles {
-        let mut body = Vec::with_capacity(4 + tile.jpeg.len());
+        let mut body = Vec::with_capacity(4 + Seal::LEN + tile.jpeg.len());
         body.extend(tile.tx.to_be_bytes());
         body.extend(tile.ty.to_be_bytes());
+        if let Some(seal) = tile.seal.as_ref().filter(|_| frame.header.sealed) {
+            body.extend(seal.seq.to_be_bytes());
+            body.extend(seal.sig);
+        }
         body.extend_from_slice(&tile.jpeg);
         write_bin(w, &body).await?;
     }
@@ -331,14 +401,29 @@ where
         if grid.index(tx.into(), ty.into()).is_none() {
             return Err(TileError::Damaged);
         }
-        body.drain(..4);
+        let seal = match header.sealed {
+            true => Some(read_seal(&body[4..]).ok_or(TileError::Damaged)?),
+            false => None,
+        };
+        body.drain(..4 + seal.as_ref().map_or(0, |_| Seal::LEN));
         tiles.push(Tile {
             tx,
             ty,
+            seal,
             jpeg: Arc::new(body),
         });
     }
     Ok(TileFrame { header, tiles })
+}
+
+/// A picture must follow the seal.
+fn read_seal(body: &[u8]) -> Option<Seal> {
+    let (seq, rest) = body.split_first_chunk::<8>()?;
+    let (sig, jpeg) = rest.split_first_chunk::<64>()?;
+    (!jpeg.is_empty()).then(|| Seal {
+        seq: u64::from_be_bytes(*seq),
+        sig: *sig,
+    })
 }
 
 /// One buffer for `TileCanvas`: length of the header (u32, big-endian), the header as JSON,
@@ -545,6 +630,45 @@ mod tests {
         write_tile_frame(&mut wire, &outside).await.unwrap();
         let result = read_tile_frame(&mut wire.as_slice()).await;
         assert!(matches!(result, Err(TileError::Damaged)));
+    }
+
+    #[tokio::test]
+    async fn a_seal_survives_the_computer_in_between() {
+        let key = KeyPair::generate().unwrap();
+        let demo = Uuid::new_v4();
+        let mut picture = gradient(300, 200);
+        let mut source = store(&picture);
+        let mut sender = TileSender::default();
+        let mut first = sender.next_frame(&source).unwrap();
+        first.seal(&key, demo, sender.version());
+        paint(&mut picture, 5, 5);
+        source.update(&picture, (0, 0), 2, 80).unwrap();
+        let mut second = sender.next_frame(&source).unwrap();
+        second.seal(&key, demo, sender.version());
+
+        // It has skipped a frame and sends all tiles at once.
+        let mut between = TileStore::default();
+        between.apply_remote(&first);
+        between.apply_remote(&second);
+        let passed = TileSender::default().next_frame(&between).unwrap();
+        let mut wire = Vec::new();
+        write_tile_frame(&mut wire, &passed).await.unwrap();
+        let got = read_tile_frame(&mut wire.as_slice()).await.unwrap();
+        assert!(got.is_sealed_by(&key.public(), demo));
+        assert!(!got.is_sealed_by(&key.public(), Uuid::new_v4()));
+        assert!(!got.is_sealed_by(&KeyPair::generate().unwrap().public(), demo));
+
+        let mut own = got.clone();
+        own.tiles[2].jpeg = own.tiles[1].jpeg.clone();
+        assert!(!own.is_sealed_by(&key.public(), demo));
+        own.tiles[2].seal = None;
+        assert!(!own.is_sealed_by(&key.public(), demo));
+
+        // An older tile is not taken back.
+        let mut last = TileStore::default();
+        last.apply_remote(&got);
+        last.apply_remote(&first);
+        assert_eq!(last.tiles[0].jpeg, second.tiles[0].jpeg);
     }
 
     #[test]

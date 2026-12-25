@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
 import { EndExamModal } from "./components/ExamModals";
+import { OnAir } from "./components/OnAir";
 import { PasswordModal } from "./components/PasswordModal";
 import { Sidebar } from "./components/Sidebar";
 import { AdminPage } from "./pages/AdminPage";
@@ -42,6 +43,7 @@ function Main() {
   const until = status?.permit_until_ms ?? null;
   return (
     <div className="flex h-full flex-col">
+      <OnAir />
       {status?.backup_stale === true && (
         <button
           type="button"

@@ -234,6 +234,12 @@ async fn conflicts() {
     assert_eq!((now.published_serial, now.foreign), (8, None));
     assert_eq!(shown(&room), (PcPolicy::Current, None));
 
+    // One document cannot use up the serials, also when its signer is trusted (V12S-02).
+    let far = signed_by_deputy(&room, Role::Admin, linor_core::consts::SERIAL_MAX);
+    assert!(crate::policy::foreign(app, id, &far).unwrap().is_none());
+    let next = signed_by_deputy(&room, Role::Admin, 1008);
+    assert!(crate::policy::foreign(app, id, &next).unwrap().is_some());
+
     // The same serial with another content is foreign too.
     app.db.set_base_serial(&pc.pk, id, 0).unwrap();
     let twin = signed_by_deputy(&room, Role::Admin, 8);

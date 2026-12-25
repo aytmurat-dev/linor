@@ -1,7 +1,9 @@
 //! The update sheet against real agent cores (3.3.9).
 
 use crate::lesson_tests::{release_key, Pc, Room, ALL};
-use crate::update::{auto_jobs, deliver, load, push, restore, set_auto, status, PcState, PcUpdate};
+use crate::update::{
+    auto_jobs, deliver, go_on, load, push, restore, set_auto, status, PcState, PcUpdate,
+};
 use crate::{app::App, lesson, lesson::Targets};
 use linor_core::consts::{COUNTERS_FILE, CURRENT_FILE, UPDATES_DIR, UPDATE_MAX_BYTES};
 use linor_core::crypto::{random_bytes, KeyPair, Pk};
@@ -61,10 +63,9 @@ fn state(app: &App, pc: &Pc) -> PcState {
     pc_of(app, &pc.pk).state
 }
 
-/// Stands in for a discovery reply with a version.
+/// Stands in for the version that a connection told.
 fn version(room: &Room, pc: &Pc, version: &str) {
-    let ip = "127.0.0.1".parse().unwrap();
-    room.app.db.agent_seen(&pc.pk, ip, version).unwrap();
+    room.app.db.set_agent_ver(&pc.pk, version).unwrap();
 }
 
 fn forget(room: &Room, pc: &Pc) {
@@ -325,6 +326,19 @@ async fn automatic_delivery() {
     let broken = "update_rolled_back";
     assert_eq!(push(app, &ALL).err().unwrap().code, broken);
     assert_eq!(set_auto(app, true).unwrap_err().code, broken);
+    // The administrator may leave this computer out.
+    go_on(app).unwrap();
+    let shown = status(app).unwrap();
+    assert!(!shown.rolled_back && shown.tested);
+    push_now(app, &ALL).await;
+    assert_eq!(state(app, &pcs[2]), PcState::RolledBack);
+    set_auto(app, true).unwrap();
+    app.db
+        .set_meta(
+            crate::db::M_UPDATE_BAD,
+            &json!({"version": NEXT, "pcs": []}).to_string(),
+        )
+        .unwrap();
     // Known also after the package is chosen again; another version starts clean.
     load(app, &good(&room, NEXT)).unwrap();
     assert!(status(app).unwrap().rolled_back);

@@ -16,7 +16,7 @@ import { QuizModal, QuizProgress, QuizResults } from "../components/QuizModals";
 import { RoomLayout } from "../components/RoomLayout";
 import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModal";
 import { CloseModal, RunModal, SiteModal } from "../components/ToolModals";
-import { micStart, micStop, useLevel } from "../mic";
+import { micStart, micStop } from "../mic";
 import { reportResults, useStore } from "../store";
 import { clock, mbps } from "../text";
 import { useVisibleCards } from "../visible";
@@ -48,11 +48,6 @@ function Elapsed({ from }: { from: number }) {
     return () => clearInterval(timer);
   }, []);
   return <span className="tabular-nums">{elapsed(from, now)}</span>;
-}
-
-function MicLevel() {
-  const level = useLevel((s) => s.level);
-  return <meter aria-label={t("audio.level")} value={level} className="w-20" />;
 }
 
 export function RoomPage({ roomId }: { roomId: string }) {
@@ -260,19 +255,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
           {t("net.relay_down")}
         </p>
       )}
-      {demo && (
-        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-accent px-6 py-2 text-white">
-          <span className="font-medium">
-            {t("demo.running", { shown: demo.shown, total: demo.targets })}
-          </span>
-          <span className="tabular-nums">
-            {t("demo.speed", { level: demo.level, speed: mbps(demo.kbps) })}
-          </span>
-          <Button kind="secondary" className="ml-auto text-ink" onClick={() => void run(api.demoStop)}>
-            {t("demo.stop")}
-          </Button>
-        </div>
-      )}
       {quiz && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-accent/10 px-6 py-2">
           <span className="font-medium">
@@ -344,7 +326,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
         >
           {t("audio.button")}
         </Button>
-        {voice && <MicLevel />}
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "quiz" })}>
           {t("quiz.title")}
         </Button>

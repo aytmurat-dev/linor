@@ -235,6 +235,12 @@ pub struct StatusData {
     /// Codes of what does not work there (`problem.<code>` in the locales).
     #[serde(default)]
     pub problems: Vec<String>,
+    /// The demonstration that is on its screen.
+    #[serde(default)]
+    pub demo: Option<Uuid>,
+    /// It passes on and checks the seals of tiles (V10S-03).
+    #[serde(default)]
+    pub sealed_demo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -780,6 +786,9 @@ pub struct TilesHeader {
     pub ts_ms: i64,
     pub cx: i32,
     pub cy: i32,
+    /// Every tile carries a seal of the teacher, because another computer passes it on.
+    #[serde(default)]
+    pub sealed: bool,
 }
 
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.

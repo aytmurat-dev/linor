@@ -32,6 +32,7 @@ export function FilesModal({ collect, targets, pcs, onClose }: {
   const [results, setResults] = useState<api.PcFiles[]>();
   /** Where the works are. */
   const [dir, setDir] = useState<string>();
+  const [doubled, setDoubled] = useState<string[]>([]);
 
   const start = async () => {
     setWorking(true);
@@ -40,6 +41,7 @@ export function FilesModal({ collect, targets, pcs, onClose }: {
       if (collect) {
         const done = await api.filesCollect(targets, folder, today());
         setDir(done.pcs.some((pc) => pc.files > 0) ? done.dir : undefined);
+        setDoubled(done.doubled);
         setResults(done.pcs);
       } else {
         setResults(await api.filesPush(targets, paths, folder));
@@ -98,6 +100,11 @@ export function FilesModal({ collect, targets, pcs, onClose }: {
           value={folder}
           onChange={setFolder}
         />
+        {doubled.length > 0 && (
+          <p role="alert" className="rounded-md bg-warn/10 p-3 text-warn">
+            {t("files.doubled", { names: doubled.join(", ") })}
+          </p>
+        )}
         {results && (
           <table className="w-full text-left">
             <tbody>

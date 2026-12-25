@@ -4,4 +4,8 @@ import type { TilesEv } from "./TilesEv";
 /**
  * The JSON frame before the tiles (E.6.2). `cx` and `cy` are -1 without a cursor.
  */
-export type TilesHeader = { ev: TilesEv, seq: number, w: number, h: number, full: boolean, n: number, ts_ms: number, cx: number, cy: number, };
+export type TilesHeader = { ev: TilesEv, seq: number, w: number, h: number, full: boolean, n: number, ts_ms: number, cx: number, cy: number, 
+/**
+ * Every tile carries a seal of the teacher, because another computer passes it on.
+ */
+sealed: boolean, };

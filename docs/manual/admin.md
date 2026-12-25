@@ -217,6 +217,8 @@ keyin qayta muzlating.
 Paket nosoz bo'lsa, kompyuter o'zi eski versiyaga qaytadi va ilova buni ko'rsatadi. Paket rad etilsa, o'sha versiyaning
 `linor-student-setup.exe` faylini har kompyuterda ishga tushiring: sozlamalar va xona saqlanib qoladi. Muzlatilgan kompyuterni
 avval "doimiy" eriting.
+Bitta kompyuter orqaga qaytsa, tarqatish hamma uchun to'xtaydi. Boshqa kompyuterda yangi versiya yaxshi ishlayotgan
+bo'lsa, "Bu kompyuterlarsiz davom etish"ni bosing: o'sha kompyuter chetda qoladi.
 
 ### O'qituvchi ilovasi
 

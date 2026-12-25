@@ -16,9 +16,15 @@ async fn control_from_the_window_of_a_screen() {
     let ends = Arc::new(AtomicUsize::new(0));
     let start = |mode| {
         let ends = ends.clone();
-        input::start(app, &pc.pk, mode, move || {
-            ends.fetch_add(1, Ordering::SeqCst);
-        })
+        input::start(
+            app,
+            &pc.pk,
+            mode,
+            || true,
+            move || {
+                ends.fetch_add(1, Ordering::SeqCst);
+            },
+        )
     };
     let refused = async |mode| start(mode).await.unwrap_err().code;
     assert_eq!(refused(InputMode::Shared).await, "no_lesson");
@@ -63,6 +69,11 @@ async fn control_from_the_window_of_a_screen() {
     assert_eq!(ends.load(Ordering::SeqCst), 0);
 
     app.inputs.stop(&pc.pk);
+    assert_eq!(next().await, mode(InputMode::None));
+    // The window was closed before the computer answered.
+    let closed = input::start(app, &pc.pk, InputMode::Exclusive, || false, || {});
+    closed.await.unwrap();
+    assert_eq!(next().await, mode(InputMode::Exclusive));
     assert_eq!(next().await, mode(InputMode::None));
     start(InputMode::Exclusive).await.unwrap();
     assert_eq!(next().await, mode(InputMode::Exclusive));

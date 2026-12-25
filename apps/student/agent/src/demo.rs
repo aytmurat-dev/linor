@@ -52,7 +52,11 @@ impl Demo {
     }
 
     pub(crate) fn is(&self, id: Uuid) -> bool {
-        lock(&self.running).as_ref().is_some_and(|d| d.id == id)
+        self.id() == Some(id)
+    }
+
+    pub(crate) fn id(&self) -> Option<Uuid> {
+        lock(&self.running).as_ref().map(|d| d.id)
     }
 }
 
@@ -134,6 +138,7 @@ impl App {
         if lock(&self.demo.running).take().is_some() {
             self.demo.changed.send_replace(());
             self.apply_focus_keys(inner);
+            self.changed();
         }
     }
 
@@ -189,6 +194,7 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     });
     app.demo.changed.send_replace(());
     app.apply_focus_keys(&inner);
+    app.changed();
     empty()
 }
 
@@ -227,6 +233,13 @@ pub async fn frames(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvS
                 }
             }
         };
+        // The distributor is one of the students' computers: it shows nothing of its own.
+        if let (Some(_), Ok(frame)) = (ctx.demo_id, &frame) {
+            if !frame.is_sealed_by(&ctx.peer_pk, args.demo_id) {
+                tracing::warn!("a picture without the seal of the teacher");
+                return Err(CmdError::new(ErrCode::Forbidden, "seal"));
+            }
+        }
         match frame {
             Ok(frame) if app.demo_frame(args.demo_id, &frame) => {}
             Ok(_) => return Err(over()),

@@ -206,6 +206,8 @@ pub struct Link {
     pub layer: LinkLayer,
     /// Gets the pictures of the demonstration.
     pub demo: bool,
+    /// The demonstration that the computer itself says it shows.
+    pub shows: Option<Uuid>,
     pub clock_bad: bool,
     /// The computer can send pictures.
     pub screen: bool,
@@ -245,6 +247,7 @@ impl Link {
         self.base_serial = None;
         self.layer = LinkLayer::default();
         self.demo = false;
+        self.shows = None;
         self.problems.clear();
     }
 
@@ -263,6 +266,7 @@ impl Link {
         }
         self.user = status.user;
         self.locked = status.locked;
+        self.shows = status.demo;
         // Only the codes that have a text here.
         self.problems = status.problems;
         self.problems.retain(|p| PROBLEMS.contains(&p.as_str()));
@@ -821,7 +825,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             shown: state
                 .links
                 .iter()
-                .filter(|(pk, l)| l.demo || (l.rpc.is_some() && share.covers(pk)))
+                .filter(|(pk, l)| l.demo || (l.rpc.is_some() && share.shows(pk, l.shows)))
                 .count(),
             targets: pcs.iter().filter(|p| demo.is_for(&p.agent_pk)).count(),
             level,

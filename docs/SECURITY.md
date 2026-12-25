@@ -52,6 +52,11 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
 - **Ochiq qoladi:** kirish oynasi va namoyish oynasi **kafolat emas**, faqat qulay to'siq: o'quvchi ularni bir necha soniyaga
   yopa oladi.
 
+**Internet orqali namoyish:** ekranni bitta kompyuter olib, qolganlariga tarqatadi va u kompyuter o'quvchi qo'lida. Har bir
+rasm bo'lagini o'qituvchi ilovasi imzolaydi, qabul qiluvchi kompyuter imzosiz yoki boshqa namoyishdan olingan bo'lakni
+ko'rsatmaydi. Tarqatuvchi rasmni almashtira olmaydi, faqat to'xtatib qo'ya oladi: ilova "ko'rsatilmoqda" sonini har
+kompyuterning o'z javobidan oladi.
+
 ## 4. Rele egallab olinsa
 
 - **Nima bo'lishi mumkin:** Linor Relay serverini begona boshqaradi.

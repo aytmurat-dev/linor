@@ -199,6 +199,8 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         revocations_serial: app.revoked().serial,
         roster_serial: app.roster.get().map_or(0, |r| r.serial),
         problems: app.problems(),
+        demo: app.demo.id(),
+        sealed_demo: true,
     })
 }
 

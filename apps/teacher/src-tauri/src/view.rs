@@ -107,6 +107,10 @@ impl Views {
         state.views.remove(pk);
     }
 
+    pub fn is_open(&self, pk: &Pk) -> bool {
+        lock(&self.0).windows.contains(pk)
+    }
+
     /// The person or the page needs a complete picture.
     pub fn refresh(&self, pk: &Pk) {
         if let Some(view) = lock(&self.0).views.get(pk) {

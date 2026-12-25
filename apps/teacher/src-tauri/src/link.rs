@@ -15,7 +15,7 @@ use linor_core::proto::{
     LessonState, StatusData,
 };
 use linor_core::time::now_ms;
-use linor_net::endpoint::lan_addr;
+use linor_net::endpoint::{lan_addr, peer_pk};
 use linor_net::frame::read_json;
 use linor_net::iroh::endpoint::RecvStream;
 use linor_net::iroh::{Endpoint, EndpointAddr};
@@ -83,8 +83,13 @@ async fn greet(
         app_ver: env!("CARGO_PKG_VERSION").into(),
         lang: app.db.meta(crate::db::M_LANG)?.unwrap_or_default(),
     };
-    match rpc.call("hello", &args).await {
-        Ok(hello) => Ok((rpc, hello)),
+    match rpc.call::<HelloData>("hello", &args).await {
+        Ok(hello) => {
+            let pk = peer_pk(rpc.connection());
+            app.db
+                .set_agent_ver(&pk, &linor_core::logging::short_text(&hello.agent_ver))?;
+            Ok((rpc, hello))
+        }
         Err(e) => {
             rpc.close();
             Err(e.into())

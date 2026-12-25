@@ -46,11 +46,12 @@ fn refused(e: RpcError) -> AppError {
     }
 }
 
-/// `ended` is called when the control stops by itself.
+/// `open`: the window is still there. `ended` is called when the control stops by itself.
 pub async fn start(
     app: &App,
     pk: &Pk,
     mode: InputMode,
+    open: impl Fn() -> bool,
     ended: impl FnOnce() + Send + 'static,
 ) -> Result<()> {
     let args = InputStartArgs { mode };
@@ -65,7 +66,16 @@ pub async fn start(
         .await
         .map_err(refused)?;
     let (events, mut wanted) = mpsc::unbounded_channel();
-    lock(&app.inputs.0).insert(pk.clone(), events);
+    // The window may have been closed while the computer was answering: without it nobody would
+    // give the mouse and the keyboard back.
+    let mut inputs = lock(&app.inputs.0);
+    if !open() {
+        drop(inputs);
+        let _ = send.finish();
+        return Ok(());
+    }
+    inputs.insert(pk.clone(), events);
+    drop(inputs);
     tokio::spawn(async move {
         let mut alive = tokio::time::interval(Duration::from_millis(INPUT_ALIVE_MS));
         alive.set_missed_tick_behavior(MissedTickBehavior::Delay);

@@ -1,6 +1,7 @@
 import { Button, Card, errorText, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { useStore } from "../store";
 import { dateTime } from "../text";
 
@@ -40,6 +41,7 @@ export function UpdateTab() {
   const [status, setStatus] = useState<api.UpdateStatus>();
   const [chosen, setChosen] = useState<string>();
   const [working, setWorking] = useState(false);
+  const [asking, setAsking] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -75,9 +77,16 @@ export function UpdateTab() {
   return (
     <div className="space-y-4">
       {status.rolled_back && (
-        <p role="alert" className="rounded-md bg-danger/10 p-3 font-medium text-danger">
-          {t("update.rolled_back")}
-        </p>
+        <div role="alert" className="flex items-center gap-4 rounded-md bg-danger/10 p-3 text-danger">
+          <p className="flex-1 font-medium">
+            {t("update.rolled_back", {
+              names: pcs.filter((pc) => pc.state === "rolled_back").map((pc) => pc.pc_name).join(", "),
+            })}
+          </p>
+          <Button kind="secondary" disabled={working} onClick={() => setAsking(true)}>
+            {t("update.go_on")}
+          </Button>
+        </div>
       )}
       <Card>
         <div className="flex items-start gap-4">
@@ -194,6 +203,20 @@ export function UpdateTab() {
           </table>
         )}
       </Card>
+      {asking && (
+        <ConfirmModal
+          title={t("update.go_on")}
+          action={t("update.go_on")}
+          danger
+          onConfirm={() => {
+            setAsking(false);
+            void act(api.updateGoOn);
+          }}
+          onClose={() => setAsking(false)}
+        >
+          <p>{t("update.go_on_confirm")}</p>
+        </ConfirmModal>
+      )}
     </div>
   );
 }

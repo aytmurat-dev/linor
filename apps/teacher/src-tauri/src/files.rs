@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::error::{AppError, Result};
 use crate::lesson::{each_value, Targets};
 use crate::update::{copy_hashed, FRAME};
-use linor_core::consts::{COLLECT_MAX_BYTES, COLLECT_MAX_FILES, FILE_MAX_BYTES};
+use linor_core::consts::{COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES};
 use linor_core::crypto::Pk;
 use linor_core::files::{is_program, numbered, safe_name, valid_name, valid_rel_path};
 use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs};
@@ -14,7 +14,7 @@ use linor_net::rpc::{RpcClient, RpcError};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::File;
 use std::future::Future;
 use std::io::{Read, Write};
@@ -48,6 +48,8 @@ pub struct Count {
 pub struct Collected {
     /// The folder of this day.
     pub dir: PathBuf,
+    /// Students who are on more than one computer: one of them may be somebody else.
+    pub doubled: Vec<String>,
     pub pcs: Vec<PcFiles>,
 }
 
@@ -175,22 +177,45 @@ async fn send(rpc: &RpcClient, prepared: &Prepared) -> Result<()> {
 
 // ---- to the teacher ----
 
-/// The folder of every computer: the name of the student, or else of the computer.
-fn folders(app: &App) -> Result<BTreeMap<Pk, String>> {
+/// The folder of every computer: the student and the computer, because a name alone does not
+/// prove whose work it is. Also the students who are on more than one computer.
+fn folders(app: &App) -> Result<(BTreeMap<Pk, String>, Vec<String>)> {
     let rows = app.db.agents()?;
     let state = app.engine.state();
-    let mut used = BTreeSet::new();
+    let (mut seen, mut doubled) = (BTreeSet::new(), BTreeSet::new());
     let folders = rows.into_iter().map(|row| {
         let student = state.links.get(&row.agent_pk);
-        let student = student.and_then(|l| l.student.as_ref());
-        let mut name = safe_name(student.map_or(&row.pc_name, |s| &s.name));
-        if !used.insert(name.to_lowercase()) {
-            // Two students with one name.
-            name = safe_name(&format!("{} ({name})", row.pc_name));
+        let Some(student) = student.and_then(|l| l.student.as_ref()) else {
+            return (row.agent_pk, safe_name(&row.pc_name));
+        };
+        if !seen.insert(student.id) {
+            doubled.insert(student.name.clone());
         }
-        (row.agent_pk, name)
+        (row.agent_pk, folder_name(&student.name, &row.pc_name))
     });
-    Ok(folders.collect())
+    let folders = folders.collect();
+    Ok((folders, doubled.into_iter().collect()))
+}
+
+/// A long name is cut, not the computer.
+fn folder_name(student: &str, pc: &str) -> String {
+    let end = format!(" ({pc})");
+    let left = 120usize.saturating_sub(end.chars().count());
+    let name: String = student.chars().take(left).collect();
+    safe_name(&format!("{name}{end}"))
+}
+
+/// The database of the application needs room on the same disk.
+fn check_space(dir: &Path, size: u64) -> Result<()> {
+    #[cfg(windows)]
+    {
+        let free = linor_win::fs::free_space(dir).map_err(AppError::internal)?;
+        if free.saturating_sub(size) < DISK_MIN_FREE {
+            return Err(AppError::new("no_space_here"));
+        }
+    }
+    let _ = (dir, size);
+    Ok(())
 }
 
 /// `root`: "Linor" in the documents of the teacher; `date`: today, as the teacher sees it.
@@ -208,16 +233,18 @@ pub async fn collect(
     let room = room.into_iter().find(|r| Some(r.room_id) == room_id);
     let room = room.ok_or_else(|| AppError::new("not_found"))?;
     let dir = root.join(safe_name(&room.name)).join(date);
-    let folders = folders(app)?;
+    std::fs::create_dir_all(&dir).map_err(AppError::file)?;
+    check_space(&dir, 0)?;
+    let (folders, doubled) = folders(app)?;
     let (args, folders, day) = (&FilesCollectArgs { folder }, &folders, &dir);
     let pcs = transfer(app, targets, |pk, rpc| async move {
         let name = folders.get(&pk).map_or(pk.as_str(), String::as_str);
         let stream = rpc.open_stream::<Value>("files.collect", args).await;
         let (_, _send, mut recv) = stream.map_err(answer_error)?;
-        receive(&mut recv, &day.join(name)).await
+        receive(&mut recv, day, name).await
     })
     .await?;
-    Ok(Collected { dir, pcs })
+    Ok(Collected { dir, doubled, pcs })
 }
 
 async fn in_time<T>(read: impl Future<Output = std::result::Result<T, FrameError>>) -> Result<T> {
@@ -227,7 +254,9 @@ async fn in_time<T>(read: impl Future<Output = std::result::Result<T, FrameError
         .map_err(AppError::internal)
 }
 
-async fn receive(recv: &mut RecvStream, dir: &Path) -> Result<Count> {
+async fn receive(recv: &mut RecvStream, day: &Path, name: &str) -> Result<Count> {
+    let dir = day.join(name);
+    let mut paths = HashSet::new();
     let (mut count, mut seen, mut total) = (Count::default(), 0, 0u64);
     loop {
         let (rel_path, size) = match in_time(read_json(recv)).await? {
@@ -243,11 +272,13 @@ async fn receive(recv: &mut RecvStream, dir: &Path) -> Result<Count> {
         if seen > COLLECT_MAX_FILES || total > COLLECT_MAX_BYTES {
             return Err(AppError::new("too_large"));
         }
-        let mut part = if valid_rel_path(&rel_path) {
+        // The same path twice would only make this computer compare files.
+        let mut part = if valid_rel_path(&rel_path) && paths.insert(rel_path.to_lowercase()) {
+            check_space(day, size)?;
             let path = dir.join(rel_path.split('/').collect::<PathBuf>());
             Some(blocking(move || Part::create(&path)).await?)
         } else {
-            tracing::warn!("a file with a dangerous path is left out");
+            tracing::warn!("a file with a dangerous or repeated path is left out");
             None
         };
         let mut left = size;
@@ -386,7 +417,15 @@ mod tests {
             reply_ok(&mut send, req.id, &serde_json::json!({}))
                 .await
                 .unwrap();
-            for path in ["../a", r"C:\a", "x/../../a", "/a", "good", "ish.docx.lnk"] {
+            for path in [
+                "../a",
+                r"C:\a",
+                "x/../../a",
+                "/a",
+                "good",
+                "GOOD",
+                "ish.docx.lnk",
+            ] {
                 let file = CollectEvent::File {
                     rel_path: path.into(),
                     size: 2,
@@ -405,8 +444,9 @@ mod tests {
             .await
             .unwrap();
         let base = std::env::temp_dir().join(format!("linor-works-{}", uuid::Uuid::new_v4()));
-        let count = receive(&mut recv, &base.join("pc")).await.unwrap();
-        assert_eq!((count.files, count.skipped, count.unmarked), (2, 5, 0));
+        std::fs::create_dir_all(&base).unwrap();
+        let count = receive(&mut recv, &base, "pc").await.unwrap();
+        assert_eq!((count.files, count.skipped, count.unmarked), (2, 6, 0));
         let names = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
         assert_eq!((names(&base), names(&base.join("pc"))), (1, 2));
         assert!(base.join("pc").join("ish.docx.lnk.txt").exists());
@@ -418,6 +458,9 @@ mod tests {
         );
         std::fs::remove_dir_all(&base).unwrap();
         rpc.close();
+        assert_eq!(folder_name("Ali", "PC-1"), "Ali (PC-1)");
+        let long = folder_name(&"a".repeat(130), "PC-1");
+        assert!(long.ends_with(" (PC-1)") && valid_name(&long));
         agent.await.unwrap();
     }
 }

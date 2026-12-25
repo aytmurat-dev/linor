@@ -653,7 +653,7 @@ export const chooseFiles = () => open({ multiple: true });
 export const filesPush = (targets: Targets, paths: string[], folder: string) =>
   invoke<PcFiles[]>("files_push", { targets, paths, folder });
 export const filesCollect = (targets: Targets, folder: string, date: string) =>
-  invoke<{ dir: string; pcs: PcFiles[] }>("files_collect", { targets, folder, date });
+  invoke<{ dir: string; doubled: string[]; pcs: PcFiles[] }>("files_collect", { targets, folder, date });
 export const filesOpen = (dir: string) => invoke<void>("files_open", { dir });
 export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
 export const seatsSet = (roomId: string, seats: Seats) => invoke<void>("seats_set", { roomId, seats });
@@ -853,6 +853,8 @@ export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query"
 export const updateLoadPackage = (path: string) => invoke<void>("update_load_package", { path });
 export const updateStatus = () => invoke<UpdateStatus>("update_status");
 export const updatePush = (targets: Targets) => invoke<void>("update_push", { targets });
+/** Leaves the computers that took the package back out and goes on with the others. */
+export const updateGoOn = () => invoke<void>("update_go_on");
 export const updateAutoSet = (on: boolean) => invoke<void>("update_auto_set", { on });
 
 export const freezeStatus = (roomId: string) => invoke<PcFreeze[]>("freeze_status", { roomId });

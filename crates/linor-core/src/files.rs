@@ -4,6 +4,8 @@ use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 const MAX_NAME: usize = 120;
+const MAX_PATH: usize = 200;
+const MAX_PARTS: usize = 16;
 const FORBIDDEN: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
 /// Characters that hide the real end of a name: `ish<U+202E>xcod.exe` looks like a document.
@@ -69,9 +71,12 @@ pub fn valid_name(name: &str) -> bool {
         && !is_device(name)
 }
 
-/// A path below the chosen folder; its parts are separated with `/`.
+/// A path below the chosen folder; its parts are separated with `/`. Explorer cannot open or
+/// delete what is much deeper.
 pub fn valid_rel_path(path: &str) -> bool {
-    path.split('/').all(valid_name)
+    path.chars().count() <= MAX_PATH
+        && path.split('/').count() <= MAX_PARTS
+        && path.split('/').all(valid_name)
 }
 
 /// Turns any text, for example the name of a person, into the name of a folder.
@@ -189,6 +194,10 @@ mod tests {
         ] {
             assert!(!valid_rel_path(bad), "{bad}");
         }
+        assert!(valid_rel_path(&["a"; 16].join("/")) && !valid_rel_path(&["a"; 17].join("/")));
+        assert!(!valid_rel_path(
+            &["a".repeat(100), "b".repeat(100)].join("/")
+        ));
     }
 
     #[test]

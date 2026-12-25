@@ -39,6 +39,7 @@ test("chosen files are sent and every computer has its result", async () => {
 test("works are collected and their folder opens", async () => {
   vi.mocked(invoke).mockResolvedValue({
     dir: "C:\\Linor\\9\\2026",
+    doubled: ["Ali"],
     pcs: [{ agent_pk: "a1", error: null, files: 2, skipped: 3, unmarked: 0 }],
   });
   show(true);
@@ -50,6 +51,7 @@ test("works are collected and their folder opens", async () => {
     folder: "Topshiriq",
     date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
   });
+  expect(screen.getByRole("alert")).toHaveTextContent("bir nechta kompyuterda: Ali");
   fireEvent.click(button("Papkani ochish"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("files_open", { dir: "C:\\Linor\\9\\2026" }));
 });

@@ -546,7 +546,7 @@ async fn full_computer_has_a_place_for_an_administrator() {
     assert_eq!(e.remote_code(), Some(ErrCode::Busy));
     let boss = a.teacher("Boss", &[Admin]).await;
     a.session(&boss).await.close();
-    open.pop().unwrap().0.close();
+    open[0].0.close();
     tokio::time::sleep(Duration::from_millis(300)).await;
     a.session(&t).await;
 }

@@ -944,6 +944,11 @@ pub fn update_auto_set(app: AppState, on: bool) -> Result<()> {
     update::set_auto(&app, on)
 }
 
+#[tauri::command(async)]
+pub fn update_go_on(app: AppState) -> Result<()> {
+    update::go_on(&app)
+}
+
 #[tauri::command]
 pub async fn freeze_status(app: AppState<'_>, room_id: Uuid) -> Result<Vec<freeze::PcFreeze>> {
     freeze::status(&app, room_id).await
@@ -1012,7 +1017,8 @@ pub async fn input_start(
         // Fails only when the page has gone.
         let _ = ended.send(());
     };
-    input::start(&app, &agent_pk, mode, ended).await
+    let open = || app.views.is_open(&agent_pk);
+    input::start(&app, &agent_pk, mode, open, ended).await
 }
 
 #[tauri::command]
@@ -1028,10 +1034,17 @@ pub fn input_stop(app: AppState, agent_pk: Pk) {
 #[tauri::command]
 pub async fn demo_start(
     app: AppState<'_>,
+    handle: AppHandle,
     targets: Targets,
     mode: DemoMode,
 ) -> Result<Vec<ActionResult>> {
-    demo::start(&app, &targets, mode).await
+    // Before the first picture; the end is seen by `events::run`.
+    crate::events::hide_from_demo(&handle, true);
+    let started = demo::start(&app, &targets, mode).await;
+    if started.as_ref().is_err_and(|e| e.code != "demo_active") {
+        crate::events::hide_from_demo(&handle, false);
+    }
+    started
 }
 
 #[tauri::command]

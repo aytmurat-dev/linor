@@ -60,7 +60,7 @@ async fn every_condition_of_the_grant() {
     // Nobody has a lesson here yet.
     let doc = signed(DocKind::Grant, &good, &t);
     assert!(reason(doc.clone()).await.contains("not_owner"));
-    let _owner = lesson(&a, &t).await;
+    let owner = lesson(&a, &t).await;
 
     let wrong = signed(DocKind::Template, &good, &t);
     assert!(reason(wrong).await.contains("bad_kind"));
@@ -97,6 +97,28 @@ async fn every_condition_of_the_grant() {
         code(&rpc, "demo.start", other_one).await,
         ErrCode::Forbidden
     );
+
+    // The pictures must be those of the teacher.
+    let status = ok(&owner, "status.get", json!({})).await;
+    assert_eq!(status["demo"], json!(id));
+    let mut store = TileStore::default();
+    paint(&mut store, 10);
+    let mut sender = TileSender::default();
+    let mut frame = sender.next_frame(&store).unwrap();
+    for (key, shown) in [
+        (None, false),
+        (Some(&peer.key), false),
+        (Some(&t.key), true),
+    ] {
+        if let Some(key) = key {
+            frame.seal(key, id, sender.version());
+        }
+        let upload = rpc.upload("demo.frames", &json!({ "demo_id": id })).await;
+        let mut send = upload.unwrap().into_stream();
+        write_tile_frame(&mut send, &frame).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(picture(&a).is_some(), shown);
+    }
 
     // A second distributor replaces the first one.
     let newer = hello(doc).await.unwrap();
@@ -164,7 +186,8 @@ async fn three_computers_show_the_same_picture() {
     let (mut store, mut sender) = (TileStore::default(), TileSender::default());
     for shade in [50, 90, 130] {
         paint(&mut store, shade);
-        let frame = sender.next_frame(&store).unwrap();
+        let mut frame = sender.next_frame(&store).unwrap();
+        frame.seal(&t.key, id, sender.version());
         write_tile_frame(&mut send, &frame).await.unwrap();
         let wanted: Vec<_> = frame.tiles.iter().map(|t| t.jpeg.to_vec()).collect();
         for pc in [&first, &a, &b] {
@@ -183,7 +206,8 @@ async fn three_computers_show_the_same_picture() {
     let mut send = show(&rpc).await;
     sender.refresh();
     paint(&mut store, 200);
-    let frame = sender.next_frame(&store).unwrap();
+    let mut frame = sender.next_frame(&store).unwrap();
+    frame.seal(&t.key, id, sender.version());
     write_tile_frame(&mut send, &frame).await.unwrap();
     let wanted: Vec<_> = frame.tiles.iter().map(|t| t.jpeg.to_vec()).collect();
     for pc in [&second, &a, &b] {
