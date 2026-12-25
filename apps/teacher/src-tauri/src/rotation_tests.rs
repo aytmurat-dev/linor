@@ -56,6 +56,11 @@ async fn every_side_moves_to_the_new_key() {
     assert_eq!(make(RECOVERY), "");
     assert_eq!(make(RECOVERY), "recovery_exists");
     assert!(rotation::info(app).unwrap().recovery);
+    // Passwords take long on a slow machine: the addresses are forgotten meanwhile.
+    let slow = || app.engine.state().seen.clear();
+    slow();
+    room.see(&pc);
+    room.see(&away);
     internet::sync(app).await.unwrap();
     let old = app.admin.key().unwrap();
     let pinned = pc.app.room().unwrap().recovery_pk.clone();
@@ -74,8 +79,6 @@ async fn every_side_moves_to_the_new_key() {
     org::export_backup(app, &backup).unwrap();
     assert_eq!(rotate(&backup, RECOVERY, NEW), "bad_recovery");
     let offline = away.stop().await;
-    app.engine.state().seen.clear();
-    room.see(&pc);
     assert_eq!(rotate(&file, RECOVERY, NEW), "");
     assert_ne!(org_pk(app), old.public());
     assert_eq!(rotation::info(app).unwrap().left, ["PC-01", "PC-02"]);
@@ -86,6 +89,8 @@ async fn every_side_moves_to_the_new_key() {
 
     // The computers follow, each of them when it is switched on. The section may be closed.
     app.admin.lock();
+    slow();
+    room.see(&pc);
     rotation::sync(app).await.unwrap();
     assert_eq!(rotation::info(app).unwrap_err().code, "admin_locked");
     org::unlock(app, NEW).unwrap();
@@ -117,6 +122,8 @@ async fn every_side_moves_to_the_new_key() {
         revoked: Vec::new(),
     };
     let doc = sign_doc(DocKind::Revocations, &list, &old, None).unwrap();
+    slow();
+    room.see(&pc);
     let refused = agents::carry(app, &pc.pk, "revocations.put", doc).await;
     assert_eq!(code(refused), "forbidden");
 
