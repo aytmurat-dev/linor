@@ -73,7 +73,7 @@ Linor allaqachon o'rnatilgan bo'lsa, `linor-student-setup.exe pair` yetarli.
 
 1. O'quvchi kompyuterida "Kompyuter tasdiqlanishini kutmoqda" oynasi va kod chiqadi.
 2. Ilovada "Boshqaruv" → "Kompyuterlar" varag'ini oching. Kompyuter "Tasdiqlanishini kutmoqda" ro'yxatida turadi.
-3. **Ikkala koddagi belgilarni solishtiring.** Bir xil bo'lsa, nom bering (masalan `PC-01`) va "Tasdiqlash"ni bosing.
+3. **Ikkala uzun kodni solishtiring.** Bir xil bo'lsa, nom bering (masalan `PC-01`) va "Tasdiqlash"ni bosing.
 4. Kod mos kelmasa yoki kompyuterni tanimasangiz, "Rad etish"ni bosing.
 
 Kompyuter ro'yxatda ko'rinmasa: [nosozliklar](troubleshooting.md#kompyuterlar-umuman-korinmayapti).
@@ -161,8 +161,20 @@ Rollar:
 0.9.1 yoki undan eski versiyada yordamchi admin bo'lgan o'qituvchi yangilanishdan keyin yangi so'rov fayli yuborsin: eski
 ruxsatnoma endi administrator huquqini bermaydi.
 
+Shu o'qituvchining amaldagi ruxsatnomasi bo'lsa (masalan rolini yoki xonalarini kamaytirsangiz), yangi fayl saqlanishi bilan
+eskisi bekor qilinadi. O'qituvchi yangi faylni "Sozlamalar" → "Ruxsatnomani yangilash"da yuklaydi.
+
 O'qituvchi ketsa yoki kompyuteri yo'qolsa, shu varaqda "Ruxsatnomani bekor qilish"ni bosing. Bekor qilish kompyuterlarga siz yoki
-boshqa o'qituvchi ular bilan mahalliy tarmoqda bog'langanda yetib boradi.
+boshqa o'qituvchi ular bilan bog'langanda yetib boradi.
+
+### Kalitni almashtirish
+
+Kimdir ochiq qolgan kompyuterda ishlagan bo'lsa va ilova kalitidan nusxa olgan bo'lishi mumkin bo'lsa:
+
+1. Linor Teacher'ni yoping.
+2. `%LOCALAPPDATA%\Linor\Teacher` papkasidagi `teacher_key.bin` faylini o'chiring va ilovani oching.
+3. Egasi Boshqaruvni parol bilan ochadi: yangi kalitga yangi ruxsatnoma chiqadi, eskisi bekor bo'ladi. O'qituvchi sariq
+   yozuvdagi tugma bilan yangi so'rov faylini saqlab, sizga beradi; siz eski ruxsatnomasini bekor qilib, yangisini berasiz.
 
 ## 8. O'quvchilar ro'yxati (ixtiyoriy)
 
@@ -221,8 +233,13 @@ tushiring. Yangi versiyada kiritilgan davomat va jurnal eski bazada bo'lmaydi.
 ## 11. Zaxira
 
 Ilova zaxira eskirganini yoki oxirgi zaxiradan 30 kun o'tganini aytsa, "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash"ni
-bosing. Fayl kompyuterdan tashqarida tursin. Unda tashkilot kaliti (parol bilan shifrlangan), xonalar, kompyuterlar,
-ruxsatnomalar, siyosatlar, andozalar va o'quvchilar ro'yxati bor. Jurnal zaxiraga kirmaydi.
+bosing. Fayl kompyuterdan tashqarida tursin. Unda tashkilot kaliti, xonalar, kompyuterlar, ruxsatnomalar, siyosatlar, andozalar,
+o'quvchilar ro'yxati va davomat bor, hammasi parol bilan shifrlangan. Jurnal, so'rovnoma natijalari va fayldan yuklangan sayt
+ro'yxatlari zaxiraga kirmaydi. O'sha ro'yxatlarning fayllarini saqlab qo'ying: tiklashdan keyin "Xona siyosati"da "ro'yxat yo'q"
+deb turgan kategoriyani qayta yuklab, siyosatni nashr qilasiz.
+
+Parolni almashtirsangiz ("Boshqaruv" → "Parolni almashtirish"), eski zaxiralar eski parol bilan ochiladi. Yangisini saqlab,
+eskilarini o'chiring.
 
 Kompyuteringiz almashganda:
 
@@ -234,7 +251,8 @@ Kompyuteringiz almashganda:
 
 - **Boshqa xonaga:** o'sha kompyuterda `linor-student-setup.exe pair` ni yangi xona kodi bilan bajaring va yangi xonada tasdiqlang.
 - **Butunlay chiqarish:** kompyuterni eriting, tarmoqqa ulang va "Kompyuterlar" varag'ida "Ro'yxatdan olib tashlash"ni bosing.
-  Kompyuter xonani unutadi, internet qoidalari olib tashlanadi.
+  Kompyuter xonani unutadi, internet qoidalari olib tashlanadi. U o'chiq bo'lsa, keyin tarmoqda ko'ringanda va Boshqaruv ochiq
+  bo'lganda ilova uni o'zi chiqaradi.
 - **Dasturni o'chirish:** administrator nomidan `linor-student-setup.exe uninstall`.
 
 ## 13. Internet orqali dars (ixtiyoriy)

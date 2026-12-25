@@ -19,7 +19,9 @@ U versiya, xona, service holati va kompyuter kodini chiqaradi.
    - "Linor bu kompyuterda o'rnatilmagan": o'rnatuvchini ishga tushiring;
    - service to'xtagan: o'rnatuvchini qayta ishga tushiring, sozlamalar saqlanadi;
    - holati "xonaga ulanmagan": `import-room` yoki `pair` bilan ulang va ilovada tasdiqlang;
-   - holati "tasdiqlanishini kutmoqda": "Boshqaruv" → "Kompyuterlar"da tasdiqlang.
+   - holati "tasdiqlanishini kutmoqda": "Boshqaruv" → "Kompyuterlar"da tasdiqlang. U yerda faol bo'lib tursa, Boshqaruvni
+     1 daqiqa ochiq qoldiring: ilova tasdiq hujjatini qayta yuboradi. Yordam bermasa, kompyuterni ro'yxatdan olib tashlab,
+     qayta paydo bo'lgach tasdiqlang.
 5. Kompyuter soati to'g'rimi? Kartochkada "Soati noto'g'ri" chiqsa, soatni tuzating. Har yoqilganda adashsa, BIOS batareyasini
    almashtiring.
 
@@ -128,6 +130,10 @@ Administrator: "Boshqaruv" → "O'qituvchilar"da o'qituvchi yonidagi "Uzaytirish
 
 Muddat tugamagan, lekin ulanish rad etilsa: ruxsatnoma bekor qilinganmi yoki o'qituvchi kompyuterining soati noto'g'rimi,
 tekshiring.
+
+"Windows bu ilovaning eski kalitini ochmadi" deyilsa: Windows parolini boshqa administrator majburan tiklagan yoki profil boshqa
+kompyuterga ko'chirilgan. Egasi Boshqaruvni parol bilan ochsa, yangi ruxsatnoma o'zi chiqadi. O'qituvchi yozuvdagi tugma bilan
+so'rov faylini saqlab, administratorga beradi. Eski kalit fayli o'chirilmaydi, papkada `.bad` nomi bilan turadi.
 
 ## Boshqaruv paroli unutilgan
 

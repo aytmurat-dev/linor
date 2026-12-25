@@ -32,6 +32,7 @@ fn signed_by_deputy(room: &Room, role: Role, serial: u64) -> SignedDoc {
         roles: vec![role],
         admin_pk: None,
         rooms: vec!["*".into()],
+        net: true,
         not_before_ms: 0,
         not_after_ms: now_ms() + 86_400_000,
     };
@@ -178,7 +179,7 @@ async fn queue_sends_when_a_computer_comes_back() {
     // The administration section may be closed.
     room.app.admin.lock();
     send_waiting(&room.app).await.unwrap();
-    crate::org::unlock(&room.app, "password1").unwrap();
+    crate::org::unlock(&room.app, "olma-anor-1").unwrap();
     room.see(&pc);
     assert_eq!(base_serial(&room, &pc), 1);
     assert_eq!(shown(&room), (PcPolicy::Current, None));

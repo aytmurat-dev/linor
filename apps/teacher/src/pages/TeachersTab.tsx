@@ -27,6 +27,7 @@ function IssueModal({ teacher, onIssue, onClose }: {
   const [all, setAll] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   const [role, setRole] = useState("teacher");
+  const [net, setNet] = useState(true);
   const [from, setFrom] = useState(() => dayText(-1));
   const [to, setTo] = useState(() => dayText(VALID_DAYS));
   const start = dayStart(from);
@@ -46,6 +47,7 @@ function IssueModal({ teacher, onIssue, onClose }: {
           name: teacher.name,
           rooms: all ? null : chosen,
           admin: role === "admin",
+          net,
           not_before_ms: start,
           not_after_ms: end - 1,
         });
@@ -57,6 +59,11 @@ function IssueModal({ teacher, onIssue, onClose }: {
         <p role="note" className="rounded-md bg-warn/10 p-3 text-warn">
           {t("teachers.compare")} <strong className="font-mono text-base select-text">{teacher.code}</strong>
         </p>
+        {teacher.known && (
+          <p role="note" className="rounded-md bg-warn/10 p-3 text-warn">
+            {t("teachers.replaces", { name: teacher.name })}
+          </p>
+        )}
         <fieldset>
           <legend className="mb-1 font-medium">{t("teachers.rooms")}</legend>
           <Check label={t("teachers.all_rooms")} on={all} onChange={setAll} />
@@ -81,6 +88,7 @@ function IssueModal({ teacher, onIssue, onClose }: {
             { value: "admin", text: t("teachers.role_admin") },
           ]}
         />
+        <Check label={t("teachers.net")} on={net} onChange={setNet} />
         <div className="flex gap-3">
           <TextField className="flex-1" type="date" label={t("teachers.from")} value={from} onChange={setFrom} />
           <TextField
@@ -177,7 +185,10 @@ export function TeachersTab() {
                   {p.mine ? t("teachers.me", { name: p.name }) : p.name}
                   <span className="ml-2 font-mono text-xs text-muted">{p.code}</span>
                 </td>
-                <td className="py-2 pr-3">{t(p.admin ? "teachers.role_admin" : "teachers.role_teacher")}</td>
+                <td className="py-2 pr-3">
+                  {t(p.admin ? "teachers.role_admin" : "teachers.role_teacher")}
+                  {!p.net && <div className="text-xs text-muted">{t("teachers.lan_only")}</div>}
+                </td>
                 <td className="py-2 pr-3">{p.rooms === null ? t("teachers.all_rooms") : p.rooms.join(", ")}</td>
                 <td className="py-2 pr-3 whitespace-nowrap">
                   {dateText(p.not_before_ms)} - {dateText(p.not_after_ms)}

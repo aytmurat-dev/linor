@@ -94,7 +94,7 @@ mod tests {
     fn a_class_takes_its_seats() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let ali = students::add(&app, "Ali", "5-A").unwrap();
         let vali = students::add(&app, "Vali", "5-A").unwrap();
         let guli = students::add(&app, "Guli", "5-B").unwrap();

@@ -2,9 +2,9 @@
 
 use crate::app::App;
 use crate::db::{
-    last_class_key, scan_key, Extra, PolicyRow, Published, Seats, StudentRow, TemplateRow,
-    M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA,
-    M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
+    last_class_key, scan_key, Extra, KeptLesson, PolicyRow, Published, Seats, StudentRow,
+    TemplateRow, M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC,
+    M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
 };
 use crate::error::{AppError, Result};
 use crate::org::{class_name, student_name, template_name};
@@ -29,6 +29,8 @@ pub struct More {
     students: Vec<Student>,
     /// Class, then computer, then student.
     seats: Seats,
+    /// The history of the attendance.
+    lessons: Vec<KeptLesson>,
     roster_doc: Option<SignedDoc>,
     revocations_doc: Option<SignedDoc>,
     revocations_extra: Vec<Uuid>,
@@ -119,6 +121,7 @@ pub fn collect(app: &App) -> Result<More> {
         templates: templates.collect(),
         students: students.collect(),
         seats: db.seats()?,
+        lessons: db.kept_lessons()?,
         roster_doc: roster.map(|t| serde_json::from_str(&t)).transpose()?,
         revocations_doc: revocations::stored_doc(app)?,
         revocations_extra: revocations::extra(app)?,
@@ -201,6 +204,19 @@ impl More {
             });
         }
         extra.seats = self.seats;
+        let mut seen = HashSet::new();
+        for lesson in self.lessons {
+            // The room may have been deleted since.
+            let mut there = HashSet::new();
+            let twice = lesson
+                .attendance
+                .iter()
+                .any(|a| !there.insert(a.student_id));
+            if twice || class_name(&lesson.class).is_err() || !seen.insert(lesson.lesson_id) {
+                return Err(bad());
+            }
+            extra.lessons.push(lesson);
+        }
         let keys = setting_keys(rooms);
         extra.meta = self.settings.into_iter().collect();
         extra.meta.retain(|(key, _)| keys.contains(key));
@@ -242,7 +258,7 @@ mod tests {
     async fn everything_moves_to_another_computer() {
         let (dir, dir2) = (TempDir::new(), TempDir::new());
         let first = App::open(dir.path()).unwrap();
-        org::create(&first, "Maktab", "Ustoz", "password1").unwrap();
+        org::create(&first, "Maktab", "Ustoz", "olma-anor-1").unwrap();
         let room = rooms::create(&first, "9-xona").unwrap();
         let db = &first.db;
         let pc = KeyPair::generate().unwrap().public();
@@ -270,19 +286,24 @@ mod tests {
         let seats = Seats::from([("5-A".into(), BTreeMap::from([(pc.clone(), ali)]))]);
         db.set_seats(&HashSet::from([pc.clone()]), &seats).unwrap();
         roster::publish(&first).unwrap();
+        db.lesson_started(Uuid::new_v4(), room, Some("5-A"), 1_000)
+            .unwrap();
         db.set_meta(M_LANG, "ru").unwrap();
         db.set_scan_ranges(room, &["10.1.0.0/24".into()]).unwrap();
 
         let file = dir.path().join("b.lnrkey");
         org::export_backup(&first, &file).unwrap();
         let second = App::open(dir2.path()).unwrap();
-        let former = org::restore(&second, &file, "password1", "Yangi").unwrap();
+        let former = org::restore(&second, &file, "olma-anor-1", "Yangi").unwrap();
 
         let new = &second.db;
         assert_eq!(new.policy(room).unwrap(), db.policy(room).unwrap());
         assert!(new.policy(room).unwrap().published.is_some());
         assert_eq!(new.students().unwrap(), db.students().unwrap());
         assert_eq!(new.seats().unwrap(), seats);
+        let lessons = new.kept_lessons().unwrap();
+        assert_eq!(lessons, db.kept_lessons().unwrap());
+        assert!(lessons.len() == 1 && lessons[0].attendance.len() == 1);
         assert_eq!(new.agent(&pc).unwrap().seat, Some((40, 120)));
         for key in [
             M_LANG,
@@ -323,7 +344,7 @@ mod tests {
     fn files_of_the_first_version_and_damaged_ones() {
         let (dir, dir2) = (TempDir::new(), TempDir::new());
         let first = App::open(dir.path()).unwrap();
-        org::create(&first, "Maktab", "Ustoz", "password1").unwrap();
+        org::create(&first, "Maktab", "Ustoz", "olma-anor-1").unwrap();
         let room = rooms::create(&first, "9-xona").unwrap();
         let file = dir.path().join("b.lnrkey");
         let full = org::open_copy(&first);
@@ -346,7 +367,7 @@ mod tests {
         std::fs::write(&file, old.to_string()).unwrap();
         let second = App::open(dir2.path()).unwrap();
         assert_eq!(
-            org::restore(&second, &file, "password1", "X").unwrap(),
+            org::restore(&second, &file, "olma-anor-1", "X").unwrap(),
             None
         );
         assert!(second.db.policy(room).unwrap().published.is_none());
@@ -357,7 +378,7 @@ mod tests {
         std::fs::write(&file, foreign.to_string()).unwrap();
         let dir3 = TempDir::new();
         let third = App::open(dir3.path()).unwrap();
-        let error = org::restore(&third, &file, "password1", "X").unwrap_err();
+        let error = org::restore(&third, &file, "olma-anor-1", "X").unwrap_err();
         assert_eq!(error.code, "bad_backup");
         // Nothing is written before the checks.
         org::check_new(&third).unwrap();

@@ -2,6 +2,7 @@ import { Button, Card, t } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
+import { ChangePasswordModal } from "../components/ChangePasswordModal";
 import { flushDraft } from "../draft";
 import { useStore } from "../store";
 import { FreezeTab } from "./FreezeTab";
@@ -36,6 +37,7 @@ export function AdminPage() {
   const deputy = useStore((s) => s.status?.access === "deputy");
   const tabs = deputy ? DEPUTY : TABS;
   const [tab, setTab] = useState<Tab>(deputy ? "pcs" : "rooms");
+  const [changing, setChanging] = useState(false);
   const lock = () =>
     run(async () => {
       await flushDraft();
@@ -60,9 +62,13 @@ export function AdminPage() {
             </button>
           ))}
         </div>
-        <Button kind="secondary" className="mb-2 ml-auto whitespace-nowrap" onClick={() => void lock()}>
+        <Button kind="secondary" className="mb-2 ml-auto whitespace-nowrap" onClick={() => setChanging(true)}>
+          {t("admin.change_password")}
+        </Button>
+        <Button kind="secondary" className="mb-2 -ml-3 whitespace-nowrap" onClick={() => void lock()}>
           {t("admin.lock")}
         </Button>
+        {changing && <ChangePasswordModal onClose={() => setChanging(false)} />}
       </header>
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-6">
         {tab === "rooms" && <RoomsTab />}

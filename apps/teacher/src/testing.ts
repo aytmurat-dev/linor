@@ -14,6 +14,8 @@ export const status = (over: Partial<Status> = {}): Status => ({
   version: "0.8.0",
   admin_unlocked: false,
   backup_stale: false,
+  key_lost: false,
+  unknown_room: false,
   ...over,
 });
 

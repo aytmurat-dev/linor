@@ -281,6 +281,14 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | H01-02 | `revocations.get/put` faqat tasdiqlangan kompyuterda | Tasdiqdan oldin ham ishlaydi; tasdiqlash ro'yxatni birinchi yuboradi; `.lnrroom` faylida ham bor. Kod bilan ulanganda ro'yxat javobga sig'maydi, u ilova kompyuterni ko'rganda 30 soniya ichida ketadi | Yangi kompyuter bekor qilingan yordamchi adminga ishonardi |
 | V09S-04 | Zaxiraning kalitdan boshqa qismi ochiq matn | `v: 2`: hammasi tashkilot kalitidan olingan kalit bilan XChaCha20-Poly1305'da. Eski ochiq fayl o'qiladi, lekin ilova yangi zaxira so'raydi | Fleshkani topgan odam bolalar ismi va PIN xeshlarini o'qir, faylni bildirmay o'zgartira olardi |
 | H04-06, V09C-14 | `%APPDATA%\Linor\Teacher` | `%LOCALAPPDATA%\Linor\Teacher`, eski papka bir marta ko'chiriladi. O'chirishda "ilova ma'lumotlarini o'chirish" belgilansa bu papka ham o'chadi | Ko'chadigan profil bazani serverga nusxalardi va ikki kompyuter bir-birinikini bosib yozardi |
+| D.7, 8.1, 8.2 | Ruxsatnoma eskisi bilan yonma-yon amalda qoladi | Yangi ruxsatnoma o'sha odamning eskilarini bekor qiladi (oynada aytiladi); "Uzaytirish" bekor qilmaydi | Rol yoki xona kamaytirilganda eski fayl huquqni qaytarar edi (H01-01) |
+| 8.1 | Ruxsatnoma internetda ham ishlaydi | `PermitDoc.net` belgisi, standarti `true`; bekor qilish ro'yxati internet orqali ham boradi | O'g'irlangan noutbukni masofadan cheklash (H01-05). 0.9.1 agenti belgini bilmaydi |
+| 8.1.7 | Boshqa administrator siyosati hujjati ko'chirib olinadi | Sozlamalari olinib, o'z imzomiz bilan keyingi raqamda chiqadi; imzolovchisi ketgan siyosat Boshqaruv ochilganda qayta imzolanadi | Yordamchining ruxsatnomasi tugasa, yangi kompyuter siyosatni rad etib, qoidasiz qolar edi (H01-03) |
+| 8.7 | Zaxirada davomat yo'q | Sinfli darslar va davomat bor; import qilingan ro'yxatlar yo'q, bu matnda aytilgan | Davomat hisobot hujjati (V09C-04). Ro'yxat fayli katta bo'lishi mumkin va qayta yuklash oson |
+| 8.1.1 | `replace_my_permit` faqat qo'shadi | Faylda yo'q xona yashiriladi (`rooms.hidden`), kompyuter ro'yxatdan chiqadi, jurnal qoladi | Eski nom va o'chirilgan kompyuterlar o'qituvchida abadiy turar edi (V09C-06) |
+| D.7 | DPAPI ochmasa ilova ochilmaydi | Eski kalit `.bad` bo'lib chetga suriladi, yangisi yaratiladi, ilova yangi ruxsatnoma so'raydi | Windows paroli tiklanganda ilovaga umuman kirib bo'lmasdi (V09C-07) |
+| 5.4 | Administrator istalgan ro'yxatni yubora oladi | Siyosat xeshini yozgan ro'yxat faqat o'sha xesh bilan olinadi | Ro'yxatni siyosatsiz bo'shatish mumkin edi (H01-09) |
+| 1.8 | Hamma oynada hamma buyruq ochiq | Buyruqlar Tauri ruxsatlari bilan bo'lingan: `view-*` oynasiga 9 tasi beriladi; ro'yxat `build.rs`da `main.rs`dan olinadi | O'quvchi ekrani oynasi boshqaruv buyruqlarini chaqira olmasin (V09S-09) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

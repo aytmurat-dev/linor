@@ -8,9 +8,9 @@ use crate::engine::LAN_ONLY;
 use crate::error::{AppError, Result};
 use crate::link::open;
 use crate::org::{self, Access};
+use crate::policy;
 use crate::refusals::Refusals;
 use crate::screens::lock;
-use crate::way::Path;
 use futures_util::StreamExt;
 use linor_core::consts::{ALPN_SESSION, REVOKED_DOC_MAX, SERIAL_MAX};
 use linor_core::crypto::Pk;
@@ -28,8 +28,9 @@ use uuid::Uuid;
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 const PARALLEL: usize = 8;
-/// A permit that ended earlier needs no revocation (8.2.3).
-const EXPIRED_MS: i64 = 86_400_000;
+/// A permit that ended earlier leaves the list (8.2.3). Years, not days: the clock of a computer
+/// with an empty battery shows the past.
+const EXPIRED_MS: i64 = 5 * 365 * 86_400_000;
 
 #[derive(Default)]
 pub struct Revocations {
@@ -98,14 +99,15 @@ fn needed(permit: &PermitDoc) -> bool {
 }
 
 /// Signs the next list, with `more` permits in it.
-fn issue(app: &App, more: &[Uuid]) -> Result<()> {
+pub fn issue(app: &App, more: &[Uuid]) -> Result<()> {
     let org = app.admin.key()?;
     let _gate = lock(&app.revocations.gate);
     let extra = extra(app)?;
     let mut revoked = extra.clone();
     for row in app.db.permits()? {
         let id = row.permit.serial;
-        if (row.revoked || more.contains(&id)) && needed(&row.permit) && !revoked.contains(&id) {
+        let wanted = more.contains(&id) || (row.revoked && needed(&row.permit));
+        if wanted && !revoked.contains(&id) {
             revoked.push(id);
         }
     }
@@ -127,7 +129,7 @@ fn issue(app: &App, more: &[Uuid]) -> Result<()> {
     let doc = sign_doc(DocKind::Revocations, &list, &org, None)?;
     app.db.set_revocations(serial, &doc, more, &extra)?;
     app.revocations.stale.store(false, Ordering::Relaxed);
-    Ok(())
+    app.db.mark_changed()
 }
 
 /// Signs the list again after another one took its place (8.2.2).
@@ -151,6 +153,7 @@ pub fn revoke(app: &App, serial: Uuid) -> Result<()> {
         .map(|r| r.permit.serial)
         .collect();
     issue(app, &serials)?;
+    policy::sign_again(app);
     app.db.audit(
         "permit_revoke",
         Some(&serial.to_string()),
@@ -164,7 +167,8 @@ pub fn renew_mine(app: &App) -> Result<()> {
     let me = app.teacher.public();
     let rows = app.db.permits()?.into_iter();
     let old: Vec<Uuid> = rows
-        .filter(|r| r.permit.holder_pk == me && !r.revoked)
+        // Also the one of a key that this application has lost.
+        .filter(|r| (r.mine || r.permit.holder_pk == me) && !r.revoked)
         .map(|r| r.permit.serial)
         .collect();
     let name = app.db.meta(M_MY_NAME)?.unwrap_or_default();
@@ -271,8 +275,8 @@ async fn exchange(rpc: &RpcClient, app: &App, theirs: u64) -> Result<u64> {
 async fn sync_one(app: &App, pk: &Pk, theirs: u64) -> Result<u64> {
     let linked = {
         let state = app.engine.state();
-        let link = state.links.get(pk).filter(|l| l.path() == Path::Lan);
-        link.and_then(|l| l.rpc.clone())
+        // Also over the internet: the list may be what cuts off a stolen computer (H01-05).
+        state.links.get(pk).and_then(|l| l.rpc.clone())
     };
     if let Some(rpc) = linked {
         return exchange(&rpc, app, theirs).await;
@@ -315,7 +319,7 @@ pub async fn sync(app: &App) -> Result<()> {
         .filter(|(pk, theirs)| {
             *theirs != ours
                 && !app.revocations.refused.holds(pk, ours)
-                && app.engine.address(pk).is_ok()
+                && (app.engine.address(pk).is_ok() || app.engine.over_internet(pk))
         })
         .collect();
     futures_util::stream::iter(waiting)

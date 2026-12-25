@@ -1,4 +1,7 @@
 //! Commands of the pages (1.8.13, 1.9.10).
+//!
+//! `command(async)`: whatever waits for the database runs outside the thread of the window. What
+//! has to stay in its order (keys, sound) is without it.
 
 use crate::app::App;
 use crate::attendance;
@@ -25,6 +28,7 @@ use linor_core::proto::{
 };
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, Manager, State};
@@ -62,12 +66,19 @@ pub struct Status {
     version: &'static str,
     admin_unlocked: bool,
     backup_stale: bool,
+    /// The computers refuse this application until it gets a new permit.
+    key_lost: bool,
+    /// The permit is for all rooms, and there is one that the application does not know.
+    unknown_room: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn app_status(app: AppState) -> Result<Status> {
     let access = org::access(&app)?;
+    let unknown = access != org::Access::Owner && app.unknown_room.load(Ordering::Relaxed);
     Ok(Status {
+        key_lost: org::key_lost(&app)?,
+        unknown_room: unknown && permits::for_all_rooms(&app)?,
         configured: app.org_pk()?.is_some(),
         joining: permits::joining(&app)?,
         key_code: permits::key_code(&app.teacher.public()),
@@ -115,7 +126,7 @@ pub async fn diag_save(app: AppState<'_>, path: PathBuf) -> Result<()> {
     blocking(&app, move |app| app.save_diag(&path)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn backup_export(app: AppState, path: PathBuf) -> Result<()> {
     app.admin.key()?;
     org::export_backup(&app, &path)
@@ -131,14 +142,19 @@ pub async fn admin_set_password(app: AppState<'_>, password: String) -> Result<(
     blocking(&app, move |app| org::set_password(app, &password)).await
 }
 
+#[tauri::command]
+pub async fn admin_change_password(app: AppState<'_>, old: String, new: String) -> Result<()> {
+    blocking(&app, move |app| org::change_password(app, &old, &new)).await
+}
+
 // ---- teachers and permits ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_ask(app: AppState, name: String, path: PathBuf) -> Result<()> {
     permits::ask(&app, &name, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_join(app: AppState, path: PathBuf) -> Result<()> {
     permits::join(&app, &path)
 }
@@ -150,27 +166,27 @@ pub async fn permit_renew(app: AppState<'_>, path: PathBuf) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_candidate(app: AppState, path: PathBuf) -> Result<permits::Candidate> {
     permits::candidate(&app, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_issue(app: AppState, args: permits::IssueArgs, path: PathBuf) -> Result<()> {
     permits::issue(&app, &args, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_extend(app: AppState, serial: Uuid, path: PathBuf) -> Result<()> {
     permits::extend(&app, serial, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_list(app: AppState) -> Result<Vec<permits::PermitInfo>> {
     permits::list(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permit_revoke(app: AppState, serial: Uuid) -> Result<()> {
     revocations::revoke(&app, serial)
 }
@@ -182,12 +198,12 @@ pub async fn permit_renew_mine(app: AppState<'_>) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn revocations_reissue(app: AppState) -> Result<()> {
     revocations::reissue(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn revocations_waiting(app: AppState) -> Result<Vec<String>> {
     revocations::waiting(&app)
 }
@@ -197,17 +213,17 @@ pub fn admin_lock(app: AppState) {
     app.admin.lock();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn room_list(app: AppState) -> Result<Vec<rooms::RoomInfo>> {
     rooms::list(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn room_create(app: AppState, name: String) -> Result<Uuid> {
     rooms::create(&app, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn room_rename(app: AppState, room_id: Uuid, name: String) -> Result<()> {
     rooms::rename(&app, room_id, &name)
 }
@@ -217,7 +233,7 @@ pub async fn room_delete(app: AppState<'_>, room_id: Uuid) -> Result<()> {
     link::delete_room(&app, room_id).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn room_export(app: AppState, room_id: Uuid, path: PathBuf) -> Result<()> {
     rooms::export(&app, room_id, &path)
 }
@@ -232,7 +248,7 @@ pub struct Settings {
     net_mbps: Option<u32>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn settings_get(app: AppState) -> Result<Settings> {
     Ok(Settings {
         lang: app.db.meta(M_LANG)?.unwrap_or_else(|| DEFAULT_LANG.into()),
@@ -268,7 +284,7 @@ pub async fn settings_set(
 
 // ---- internet ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn internet_info(app: AppState) -> Result<InternetInfo> {
     internet::info(&app)
 }
@@ -278,30 +294,30 @@ pub async fn internet_check(app: AppState<'_>, url: String) -> Result<()> {
     internet::check(&app, &url).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn internet_save(app: AppState, url: String) -> Result<()> {
     internet::save_url(&app, &url)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn internet_set(app: AppState, room_id: Uuid, on: bool) -> Result<()> {
     internet::set_room(&app, room_id, on)
 }
 
 /// Moves a card in the layout of the room (7.2.1).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pc_seat_set(app: AppState, agent_pk: Pk, seat: (i64, i64)) -> Result<()> {
     app.db.set_agent_seat(&agent_pk, seat)?;
     app.engine.changed.send_replace(());
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn seats_get(app: AppState, room_id: Uuid) -> Result<seats::Seating> {
     seats::get(&app, room_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn seats_set(app: AppState, room_id: Uuid, seats: Seats) -> Result<()> {
     crate::seats::set(&app, room_id, &seats)
 }
@@ -331,7 +347,7 @@ pub async fn site_open(
     lesson::site_open(&app, &targets, url).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn launchers_get(app: AppState, room_id: Uuid) -> Result<Vec<lesson::LauncherInfo>> {
     lesson::launchers(&app, room_id)
 }
@@ -392,24 +408,24 @@ pub async fn files_collect(
     files::collect(&app, &targets, folder, &root, &date).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
     files::open(&documents(&handle)?, &dir)
 }
 
 // ---- attendance ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attendance_lessons(app: AppState, room_id: Uuid) -> Result<Vec<attendance::ClassLesson>> {
     attendance::lessons(&app, room_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attendance_list(app: AppState, lesson_id: Uuid) -> Result<Vec<attendance::Presence>> {
     attendance::list(&app, lesson_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attendance_set(
     app: AppState,
     lesson_id: Uuid,
@@ -419,7 +435,7 @@ pub fn attendance_set(
     attendance::set(&app, lesson_id, student_id, present)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn attendance_export(
     app: AppState,
     lesson_id: Uuid,
@@ -444,52 +460,52 @@ pub async fn quiz_start(
     quiz::start(&app, targets, quiz).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_next(app: AppState) {
     quiz::next(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_stop(app: AppState) {
     quiz::stop(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_close(app: AppState) {
     quiz::close(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_past(app: AppState) -> Result<Vec<quiz::PastRun>> {
     quiz::past(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_delete(app: AppState, run_id: Uuid) -> Result<()> {
     quiz::delete(&app, run_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_results(app: AppState, run_id: Option<Uuid>) -> Result<quiz::Results> {
     quiz::results(&app, run_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_export(app: AppState, run_id: Option<Uuid>, path: PathBuf) -> Result<()> {
     quiz::export(&app, run_id, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_list(handle: AppHandle) -> Result<Vec<quiz::QuizFile>> {
     Ok(quiz::list(&tests(&handle)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_load(handle: AppHandle, name: String) -> Result<Quiz> {
     quiz::load(&tests(&handle)?, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quiz_save(handle: AppHandle, name: Option<String>, quiz: Quiz) -> Result<String> {
     quiz::save(&tests(&handle)?, name.as_deref(), &quiz)
 }
@@ -506,49 +522,49 @@ pub async fn exam_end(app: AppState<'_>) -> Result<Vec<ActionResult>> {
     exam::end(&app).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn exam_close(app: AppState) {
     exam::close(&app);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn exam_export(app: AppState, tz_offset_min: i32, path: PathBuf) -> Result<()> {
     exam::export(&app, &path, tz_offset_min)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn exam_saved(app: AppState) -> Result<Vec<ExamTemplate>> {
     exam::saved(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn exam_save(app: AppState, name: String, exam: ExamArgs) -> Result<Uuid> {
     exam::save(&app, &name, &exam)
 }
 
 // ---- students ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn students_list(app: AppState) -> Result<Vec<StudentInfo>> {
     students::list(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn student_add(app: AppState, name: String, class: String) -> Result<Uuid> {
     students::add(&app, &name, &class)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn student_edit(app: AppState, student_id: Uuid, name: String, class: String) -> Result<()> {
     students::edit(&app, student_id, &name, &class)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn student_set_active(app: AppState, student_id: Uuid, active: bool) -> Result<()> {
     students::set_active(&app, student_id, active)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn students_import(app: AppState, path: PathBuf) -> Result<ImportResult> {
     students::import_csv(&app, &path)
 }
@@ -558,12 +574,12 @@ pub async fn students_make_pins(app: AppState<'_>, ids: Vec<Uuid>) -> Result<Vec
     blocking(&app, move |app| students::make_pins(app, &ids)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn roster_publish(app: AppState) -> Result<u64> {
     roster::publish(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn roster_info(app: AppState) -> Result<roster::RosterInfo> {
     roster::info(&app)
 }
@@ -576,7 +592,7 @@ pub async fn room_select(app: AppState<'_>, room_id: Option<Uuid>) -> Result<()>
 }
 
 /// Current state for a page that has just been opened.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn room_state(app: AppState) -> Result<Option<RoomSnapshot>> {
     snapshot(&app)
 }
@@ -644,7 +660,7 @@ pub async fn app_quit(app: AppState<'_>, handle: AppHandle) -> Result<()> {
 
 // ---- computers ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_list(app: AppState) -> Result<Vec<agents::AgentInfo>> {
     agents::list(&app)
 }
@@ -669,12 +685,12 @@ pub async fn agent_approve_all(
     agents::approve_all(&app, room_id, &agent_pks, &prefix).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_reject(app: AppState, agent_pk: Pk) -> Result<()> {
     agents::reject(&app, &agent_pk)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_restore(app: AppState, agent_pk: Pk) -> Result<()> {
     agents::restore(&app, &agent_pk)
 }
@@ -689,12 +705,12 @@ pub async fn agent_remove(app: AppState<'_>, agent_pk: Pk) -> Result<bool> {
     agents::remove(&app, &agent_pk).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_ranges_get(app: AppState, room_id: Uuid) -> Result<Vec<String>> {
     app.db.scan_ranges(room_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn scan_ranges_set(app: AppState, room_id: Uuid, ranges: Vec<String>) -> Result<()> {
     app.admin.touch()?;
     app.db.room(room_id)?;
@@ -741,7 +757,7 @@ pub fn folder_normalize(text: &str) -> Result<String> {
     policy::normalize_folder(text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_options(app: AppState) -> Result<policy::Options> {
     policy::options(&app)
 }
@@ -755,13 +771,13 @@ pub async fn list_import(
     blocking(&app, move |app| lists::import(app, &path, &name)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_draft_get(app: AppState, room_id: Uuid) -> Result<PolicySettings> {
     app.admin.check()?;
     Ok(app.db.policy(room_id)?.draft)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_draft_set(app: AppState, room_id: Uuid, draft: PolicySettings) -> Result<()> {
     policy::set_draft(&app, room_id, &draft)
 }
@@ -786,17 +802,17 @@ pub async fn policy_publish(
     policy::publish(&app, room_id, force).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_accept(app: AppState, room_id: Uuid) -> Result<()> {
     policy::accept_elsewhere(&app, room_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_status(app: AppState, room_id: Uuid) -> Result<policy::PolicyStatus> {
     policy::status(&app, room_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn policy_copy_from(app: AppState, room_id: Uuid, from_room_id: Uuid) -> Result<()> {
     policy::copy_from(&app, room_id, from_room_id)
 }
@@ -813,12 +829,12 @@ pub async fn layer_clear(app: AppState<'_>) -> Result<Vec<ActionResult>> {
     layer::clear(&app).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn template_save(app: AppState, name: String) -> Result<Uuid> {
     templates::save(&app, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn template_list(app: AppState) -> Result<Vec<TemplateInfo>> {
     templates::list(&app)
 }
@@ -909,7 +925,7 @@ pub async fn update_load_package(app: AppState<'_>, path: PathBuf) -> Result<()>
     blocking(&app, move |app| update::load(app, &path)).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_status(app: AppState) -> Result<update::UpdateStatus> {
     update::status(&app)
 }
@@ -923,7 +939,7 @@ pub async fn update_push(app: AppState<'_>, targets: Targets) -> Result<()> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_auto_set(app: AppState, on: bool) -> Result<()> {
     update::set_auto(&app, on)
 }
@@ -1041,4 +1057,25 @@ pub fn audio_packet(app: AppState, request: Request) -> Result<()> {
 #[tauri::command]
 pub fn audio_stop(app: AppState) {
     audio::stop(&app);
+}
+
+#[cfg(test)]
+mod tests {
+    /// A new command needs its permission, or the page only gets an error.
+    #[test]
+    fn every_command_belongs_to_a_window() {
+        let main = include_str!("../capabilities/default.json");
+        let view = include_str!("../capabilities/view.json");
+        let commands = include_str!("main.rs").lines();
+        let commands = commands.filter_map(|l| l.trim().strip_prefix("commands::"));
+        let mut count = 0;
+        for name in commands.filter_map(|l| l.strip_suffix(',')) {
+            let permission = format!("\"allow-{}\"", name.replace('_', "-"));
+            let known = main.contains(&permission) || view.contains(&permission);
+            assert!(known, "{name}");
+            count += 1;
+        }
+        assert!(count > 100);
+        assert!(!view.contains("admin") && !view.contains("permit"));
+    }
 }

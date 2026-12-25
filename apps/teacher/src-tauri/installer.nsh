@@ -8,7 +8,7 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; An update must not add a second rule.
   !insertmacro RemoveLinorRule
-  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Linor Teacher" dir=in action=allow program="$INSTDIR\linor-teacher.exe" protocol=UDP'
+  nsExec::ExecToLog '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="Linor Teacher" dir=in action=allow program="$INSTDIR\linor-teacher.exe" protocol=UDP remoteip=LocalSubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,100.64.0.0/10,fc00::/7,fe80::/10'
   Pop $0
 !macroend
 

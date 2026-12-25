@@ -258,6 +258,7 @@ fn org_new(out: &Path) -> Result<()> {
         holder_name: "Dev Teacher".into(),
         roles: vec![Role::Teacher, Role::Admin],
         rooms: vec!["*".into()],
+        net: true,
         not_before_ms: now - 86_400_000,
         not_after_ms: now + 315_360_000_000,
     };

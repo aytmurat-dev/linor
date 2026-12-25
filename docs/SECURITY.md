@@ -66,11 +66,22 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   yoqilgan bo'lsa, buni maktabdan tashqarida ham qila oladi.
 - **Himoya:** o'qituvchi kaliti Windows hisobiga bog'langan (DPAPI), faylning o'zi boshqa kompyuterda ochilmaydi.
   Tashkilot kaliti Boshqaruv paroli bilan shifrlangan (Argon2id, XChaCha20-Poly1305), shuning uchun parolsiz yangi
-  siyosatni imzolab bo'lmaydi. Yordamchi adminda ham shunday: uning alohida Boshqaruv kaliti o'z paroli bilan
+  siyosatni imzolab bo'lmaydi. Oson parollar (ketma-ket yoki bir xil belgilar, keng tarqalgan so'zlar) qabul
+  qilinmaydi, parolni "Parolni almashtirish" bilan almashtirish mumkin. Yordamchi adminda ham shunday: uning alohida Boshqaruv kaliti o'z paroli bilan
   shifrlangan. Parolsiz ilovaning ulanishida administrator huquqi yo'q, agent uni o'zi tekshiradi.
 - **Nima qilish kerak:** o'sha odamning ruxsatnomasini bekor qilish. Bekor qilish ro'yxati tashkilot kaliti bilan imzolangan
-  alohida hujjat bo'lib, kompyuterlarga faqat mahalliy tarmoqda boradi. Agent uni tekshirib qabul qiladi;
-  "O'qituvchilar" varag'idagi "Ruxsatnomani bekor qilish" shu ro'yxatni yangilaydi (tayyor).
+  alohida hujjat. U kompyuterlarga mahalliy tarmoqda boradi, internet orqali esa shu ilova o'sha xonaga ulangan bo'lsa
+  boradi. Agent uni tekshirib qabul qiladi; "O'qituvchilar" varag'idagi "Ruxsatnomani bekor qilish" shu ro'yxatni
+  yangilaydi (tayyor).
+- **Internetni tez uzish:** rele serveri o'zingizniki bo'lsa, uni to'xtating: internet yo'li shu zahoti yopiladi, maktab
+  tarmog'idagi dars ishlayveradi. Internet kerak bo'lmagan o'qituvchiga ruxsatnomani "Internet orqali ham ulana oladi"
+  belgisisiz bering: unda o'g'irlangan noutbuk faqat maktab tarmog'ida ishlaydi (0.9.1 agenti bu belgini bilmaydi).
+- **Kalitdan nusxa olingan bo'lsa:** "O'z ruxsatnomamni qayta chiqarish" kalitni almashtirmaydi. Kalitni almashtirish
+  yo'li: [admin qo'llanmasi](manual/admin.md#kalitni-almashtirish).
+- **Tashkilot egasining noutbuki yoki `.lnrkey` fayli o'g'irlansa:** undagi tashkilot kaliti faqat parol bilan himoyalangan
+  va uni Windows parolisiz ham cheksiz terib ko'rish mumkin. Parol zaif yoki boshqalarga ma'lum bo'lsa, ruxsatnomani
+  bekor qilish yetmaydi: o'g'ri o'ziga yangisini chiqara oladi. Yangi tashkilot yarating va har kompyuterda `uninstall`,
+  keyin `install` bajaring. Kalitni almashtiradigan hujjat hozircha yo'q.
 - **Ochiq qoladi:** bekor qilinguncha yoki ruxsatnoma muddati tugaguncha sessiya amallari ishlaydi. Shuning uchun
   o'qituvchi noutbukida Windows paroli va BitLocker yoqilgan bo'lishi kerak.
 
@@ -85,6 +96,12 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
   undan chiqara olmaydi ham.
 - **Himoya:** administrator huquqi yordamchining kundalik kalitiga emas, paroli bilan ochiladigan alohida kalitga
   beriladi. Uning noutbukidagi yopiq Boshqaruv bu huquqni bermaydi.
+- **Kategoriya ro'yxatlari:** ular imzosiz, lekin imzolangan siyosatda xeshi yoziladi. Agent siyosatdagi xeshga mos
+  kelmagan ro'yxatni administratordan ham olmaydi. Istisno: 0.9.0 va undan oldingi siyosat xesh yozmagan, unda ro'yxat
+  administratordan olinadi; bir marta qayta nashr qilish yetarli.
+- **Iz:** kompyuter jurnali tasdiqlash, nom, siyosat, ro'yxat va xona o'zgarishini kim va qaysi ruxsatnoma bilan
+  qilganini yozadi. Yordamchi bekor qilinsa, uning imzosidagi siyosatni egasining ilovasi keyingi ochilishda o'z
+  kaliti bilan qayta imzolaydi.
 - **Ochiq qoladi:** bekor qilinguncha u ruxsat berilgan xonalarda administrator amallarini bajara oladi.
 
 ## 7. O'quvchi kompyuteri o'g'irlansa
@@ -110,7 +127,7 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 ## 9. Mahalliy tarmoqdagi begona qurilma va adashib tasdiqlangan kompyuter
 
 - **Nima bo'lishi mumkin:** begona noutbuk o'zini xona kompyuteri qilib ko'rsatadi yoki so'rovlar bilan band qiladi.
-- **Himoya:** yangi kompyuter faqat administrator tasdig'idan keyin ishlaydi; tasdiqlashda ekrandagi kod solishtiriladi. Topish
+- **Himoya:** yangi kompyuter faqat administrator tasdig'idan keyin ishlaydi; tasdiqlashda ekrandagi uzun kod (80 bit) solishtiriladi. Topish
   javobi kompyuter kaliti bilan imzolanadi va faqat o'z manzilidan qabul qilinadi. "Tasdiqlangan" degan javobga
   ishonilmaydi: ilova kompyuterdan administrator imzolagan tasdiq hujjatini so'raydi va o'quvchilar ro'yxatini faqat
   shundan keyin yuboradi. Agent topish so'rovlariga soniyasiga ko'pi bilan 5 ta javob beradi.
@@ -124,7 +141,7 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
   `clock_invalid` yozadi; ilova kartochkada ogohlantiradi.
   Oxirgi olingan siyosat yoki bekor qilish hujjatining sanasidan oldin tugagan ruxsatnoma ham rad etiladi.
 - **Ochiq qoladi:** o'sha sanadan **keyin** tugagan ruxsatnoma bunday kompyuterda hali ishlaydi. Uni ishonchli
-  to'xtatish yo'li — bekor qilish.
+  to'xtatish yo'li — bekor qilish. Bekor qilingan ruxsatnoma ro'yxatda muddati tugagandan keyin ham 5 yil turadi.
 
 ## 11. Dasturlar nazoratining cheklovlari
 

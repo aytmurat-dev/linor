@@ -229,7 +229,7 @@ pub struct Room {
 impl Room {
     pub async fn new() -> Self {
         let (dir, app) = Self::app();
-        org::create(&app, "O", "Ustoz", "password1").unwrap();
+        org::create(&app, "O", "Ustoz", "olma-anor-1").unwrap();
         let room_id = rooms::create(&app, "R").unwrap();
         Self::run(dir, app, room_id).await
     }
@@ -335,6 +335,7 @@ impl Room {
             roles: vec![Role::Teacher],
             admin_pk: None,
             rooms: vec!["*".into()],
+            net: true,
             not_before_ms: 0,
             not_after_ms: now_ms() + 86_400_000,
         };
@@ -880,7 +881,7 @@ async fn only_a_deleted_room_is_deselected() {
     app.admin.lock();
     assert_eq!(delete().await.unwrap_err().code, "admin_locked");
     assert_eq!(selected(), Some(room.room_id));
-    org::unlock(app, "password1").unwrap();
+    org::unlock(app, "olma-anor-1").unwrap();
     let pk = KeyPair::generate().unwrap().public();
     app.db
         .insert_agent(&pk, room.room_id, "PC", "active")
@@ -968,7 +969,7 @@ async fn an_administrator_takes_the_room() {
 
     let refused = lesson::force(&boss.app, id, None).await.unwrap_err();
     assert_eq!(refused.code, "admin_locked");
-    org::set_password(&boss.app, "password2").unwrap();
+    org::set_password(&boss.app, "olma-anor-2").unwrap();
     lesson::force(&boss.app, id, None).await.unwrap();
     assert_eq!(
         boss.app.db.audit_actions(),
@@ -1007,7 +1008,7 @@ async fn the_room_is_taken_while_the_teacher_is_away() {
         rpc.close();
     }
     karim.wait_pcs("away", |p| !p.connected).await;
-    org::set_password(&boss.app, "password2").unwrap();
+    org::set_password(&boss.app, "olma-anor-2").unwrap();
     lesson::force(&boss.app, room.room_id, None).await.unwrap();
     karim.see(&pc);
     assert_eq!(taken_by(&karim).await, "Boss");

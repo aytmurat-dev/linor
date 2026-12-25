@@ -6,7 +6,7 @@ use crate::db::{ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
 use crate::error::{AppError, Result};
 use crate::policy::REQUEST_EXTRA;
 use futures_util::StreamExt;
-use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, SERIAL_MAX};
+use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, SERIAL_JUMP_MAX, SERIAL_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, RosterDoc, RosterPin, RosterStudent, SignedDoc};
 use linor_core::time::now_ms;
@@ -79,6 +79,7 @@ pub fn publish(app: &App) -> Result<u64> {
     }
     app.db.set_meta(M_ROSTER_DOC, &text)?;
     app.db.set_meta(M_ROSTER_SERIAL, &serial.to_string())?;
+    app.db.mark_changed()?;
     Ok(serial)
 }
 
@@ -105,8 +106,14 @@ fn outcome(serial: u64, answer: Result<()>) -> Outcome {
     }
     let stored = e.params.get("stored_serial").and_then(Value::as_u64);
     match stored {
-        // Equal or newer there, for example after a restore from an older backup here.
-        Some(stored) if e.code == "conflict" && stored >= serial => Outcome::Keeps(stored),
+        // Equal or newer there, for example after a restore from an older backup here. The
+        // number has no signature, so one computer must not use up all the serials.
+        Some(stored)
+            if e.code == "conflict"
+                && (serial..=serial.saturating_add(SERIAL_JUMP_MAX)).contains(&stored) =>
+        {
+            Outcome::Keeps(stored)
+        }
         _ => Outcome::Refused(e),
     }
 }
@@ -238,7 +245,7 @@ mod tests {
     fn payload_and_publishing() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         assert_eq!(serial(&app).unwrap(), 0);
         let ali = students::add(&app, "Ali", "5-A").unwrap();
         let vali = students::add(&app, "Vali", "5-A").unwrap();
@@ -294,6 +301,9 @@ mod tests {
         assert_eq!(outcome(5, Err(AppError::new("offline"))), Outcome::Retry);
         assert_eq!(outcome(5, conflict(Some(9))), Outcome::Keeps(9));
         assert_eq!(outcome(5, conflict(Some(5))), Outcome::Keeps(5));
+        // One computer cannot use up the serials.
+        let far = conflict(Some(5 + SERIAL_JUMP_MAX + 1));
+        assert!(matches!(outcome(5, far), Outcome::Refused(_)));
         // A smaller stored serial is no conflict; something is wrong there.
         assert_eq!(
             outcome(5, conflict(Some(4))),
@@ -314,7 +324,7 @@ mod tests {
     fn a_newer_roster_elsewhere_makes_this_one_stale() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         assert_eq!(info(&app).unwrap().serial, 0);
         publish(&app).unwrap();
         let pc = KeyPair::generate().unwrap().public();
@@ -380,7 +390,7 @@ mod tests {
     fn at_most_two_thousand_students() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         for i in 0..=ROSTER_MAX {
             let row = crate::db::StudentRow {
                 student_id: Uuid::new_v4(),

@@ -11,4 +11,8 @@ admin_pk?: Pk,
 /**
  * Room ids, or `["*"]` for every room.
  */
-rooms: Array<string>, not_before_ms: number, not_after_ms: number, };
+rooms: Array<string>, 
+/**
+ * Works also over the internet. The permits of the first versions do.
+ */
+net: boolean, not_before_ms: number, not_after_ms: number, };

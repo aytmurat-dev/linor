@@ -141,16 +141,16 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "poll.stop" => poll::stop(app, ctx, args),
         "input.start" => input::start(app, ctx, args),
         "input.stop" => input::stop(app, ctx),
-        "membership.put" => membership_put(app, args).await,
-        "room.put" => room_put(app, args).await,
-        "agent.rename" => agent_rename(app, args).await,
-        "agent.unpair" => unpair(app).await,
-        "policy.put" => policy::policy_put(app, args).await,
+        "membership.put" => membership_put(app, ctx, args).await,
+        "room.put" => room_put(app, ctx, args).await,
+        "agent.rename" => agent_rename(app, ctx, args).await,
+        "agent.unpair" => unpair(app, ctx).await,
+        "policy.put" => policy::policy_put(app, ctx, args).await,
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,
         "policy.get" => data(&policy::policy_get(app)),
         "roster.get" => data(&roster::get(app)),
-        "roster.put" => roster::put(app, args).await,
+        "roster.put" => roster::put(app, ctx, args).await,
         "revocations.put" => policy::revocations_put(app, args).await,
         "revocations.get" => data(&policy::revocations_get(app, parse(args)?)),
         _ => Err(CmdError::new(ErrCode::Unsupported, "unknown command")),
@@ -360,8 +360,14 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
 
 // ---- administration ----
 
+/// Who did it, also when the permit is revoked later (H01-10).
+pub(crate) fn log_admin(app: &App, ctx: &ConnCtx, kind: &str, what: Option<&str>) {
+    let detail = json!({"by": ctx.holder_name, "permit": ctx.serial, "name": what});
+    app.db.log_event(kind, None, Some(&detail));
+}
+
 /// Replaces the document of this room (6.2.4). An application with an older one gets ours back.
-async fn room_put(app: &Arc<App>, args: Value) -> Reply {
+async fn room_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let doc = parse::<DocArgs>(args)?.doc;
     let room = policy::room(app)?;
     let bad = |msg: &str| CmdError::new(ErrCode::BadRequest, msg);
@@ -382,6 +388,7 @@ async fn room_put(app: &Arc<App>, args: Value) -> Reply {
     {
         return Err(bad("relay_url"));
     }
+    let state = app.clone();
     let app = app.clone();
     let newer = blocking(move || -> anyhow::Result<Option<SignedDoc>> {
         let path = state_file(&app.cfg.data_dir, ROOM_FILE);
@@ -396,6 +403,7 @@ async fn room_put(app: &Arc<App>, args: Value) -> Reply {
     })
     .await?;
     let Some(newer) = newer else {
+        log_admin(&state, ctx, "room", None);
         return empty();
     };
     let mut err = CmdError::new(ErrCode::Conflict, "a newer document is stored");
@@ -404,7 +412,7 @@ async fn room_put(app: &Arc<App>, args: Value) -> Reply {
     Err(err)
 }
 
-async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
+async fn membership_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let args: MembershipPutArgs = parse(args)?;
     let room = policy::room(app)?;
     let doc = args.doc;
@@ -425,6 +433,7 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     if !valid_pc_name(&payload.pc_name) {
         return Err(bad("invalid computer name".into()));
     }
+    log_admin(app, ctx, "membership", Some(&payload.pc_name));
     let app = app.clone();
     blocking(move || -> anyhow::Result<()> {
         let path = state_file(&app.cfg.data_dir, MEMBERSHIP_FILE);
@@ -440,11 +449,12 @@ async fn membership_put(app: &Arc<App>, args: Value) -> Reply {
     empty()
 }
 
-async fn agent_rename(app: &Arc<App>, args: Value) -> Reply {
+async fn agent_rename(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let args: AgentRenameArgs = parse(args)?;
     if !valid_pc_name(&args.pc_name) {
         return Err(CmdError::new(ErrCode::BadRequest, "invalid computer name"));
     }
+    log_admin(app, ctx, "rename", Some(&args.pc_name));
     let app = app.clone();
     blocking(move || app.set_pc_name(&args.pc_name)).await?;
     empty()

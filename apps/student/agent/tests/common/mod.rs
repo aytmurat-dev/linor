@@ -372,6 +372,7 @@ impl TestAgent {
             roles: roles.to_vec(),
             admin_pk: None,
             rooms: vec!["*".into()],
+            net: true,
             not_before_ms: not_after_ms - 60 * DAY,
             not_after_ms,
         };

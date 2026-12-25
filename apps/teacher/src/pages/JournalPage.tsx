@@ -35,7 +35,7 @@ export function detailText(row: api.JournalRow): string {
     const key = `power.do_${String(detail.action)}` as TextKey;
     return t(key);
   }
-  return ["owner_name", "name", "exe", "path", "title", "serial", "from", "to", "mode"]
+  return ["owner_name", "name", "exe", "path", "title", "serial", "from", "to", "mode", "by"]
     .map((field) => detail[field])
     .filter((v) => (typeof v === "string" && v !== "") || typeof v === "number")
     .join(" - ");

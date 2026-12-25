@@ -1,7 +1,8 @@
 //! Finding computers (1.9.2, 1.9.17, E.2).
 
+use crate::agents;
 use crate::app::App;
-use crate::db::{ACTIVE, PENDING, REMOVED};
+use crate::db::{ACTIVE, IGNORED, PENDING, REMOVED};
 use crate::engine::Seen;
 use crate::error::{AppError, Result};
 use crate::link::open;
@@ -17,6 +18,7 @@ use linor_core::proto::{valid_pc_name, AgentState, Here};
 use linor_net::discovery::DiscoveryClient;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -61,7 +63,7 @@ fn clean(text: &str) -> String {
 }
 
 /// Processes one reply (1.9.2). The computer has signed it, so it speaks only for itself.
-/// `true`: it says that it is approved, and `check_membership` has to look at the proof.
+/// `true`: what it says about its approval differs from what we know, see `check_membership`.
 pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
     let IpAddr::V4(ip) = ip else {
         return Ok(false);
@@ -75,11 +77,13 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
         AgentState::Active => true,
     };
     if !app.db.rooms()?.iter().any(|r| r.room_id == room_id) {
+        app.unknown_room.store(true, Ordering::Relaxed);
         return Ok(false);
     }
     let pk = &here.agent_pk;
     let name = clean(&here.pc_name);
     let known = app.db.find_agent(pk)?;
+    let mut lost = false;
     let proven = match &known {
         None => {
             let agents = app.db.agents()?;
@@ -109,6 +113,8 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
                 if row.membership_doc.is_some() {
                     app.db.set_kept(pk, room_id, row.base_serial, &here.kept)?;
                 }
+                // It has lost the approval: an administrator gives it back.
+                lost = !active && row.membership_doc.is_some() && app.admin.is_unlocked();
                 row.membership_doc.is_some()
             }
             PENDING => {
@@ -122,7 +128,9 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
                 app.db.move_agent(pk, room_id, PENDING, &name)?;
                 true
             }
-            // `ignored` stays, and a removed computer does not come back by itself.
+            // It was away when it was removed, or a new permit does not name it any more.
+            REMOVED => row.membership_doc.is_some() && !app.admin.is_unlocked(),
+            // `ignored` stays.
             _ => true,
         },
     };
@@ -132,7 +140,7 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
         at: Instant::now(),
     };
     app.engine.state().seen.insert(pk.clone(), seen);
-    Ok(active && !proven)
+    Ok(lost || (active && !proven))
 }
 
 /// The document says that an administrator of the organization has approved this computer for
@@ -156,8 +164,15 @@ fn proves(app: &App, doc: &SignedDoc, pk: &Pk, room_id: Uuid) -> Result<bool> {
     Ok(signed && payload.agent_pk == *pk && payload.room_id == room_id)
 }
 
-/// Asks a computer for the proof of its approval; with it the row becomes active.
+/// Asks a computer for the proof of its approval; with it the row becomes active. A removed
+/// computer that still has our approval loses it now, and one that has lost it gets it again.
 pub async fn check_membership(app: &App, pk: &Pk) -> Result<()> {
+    let row = app.db.agent(pk)?;
+    if row.state == ACTIVE {
+        if let Some(doc) = row.membership_doc {
+            return agents::approve_again(app, pk, doc).await;
+        }
+    }
     let addr = app.engine.address(pk)?;
     let (rpc, hello) = open(app, pk, addr, ALPN_SESSION).await?;
     rpc.close();
@@ -166,8 +181,15 @@ pub async fn check_membership(app: &App, pk: &Pk) -> Result<()> {
         return Ok(());
     };
     // The approval that ended with the removal is not one for the computer that came back.
-    let old = row.membership_doc.as_ref() == Some(&doc);
-    if old || ![PENDING, ACTIVE].contains(&row.state.as_str()) {
+    if row.membership_doc.as_ref() == Some(&doc) {
+        if row.state == REMOVED {
+            agents::unpair(app, pk).await?;
+            tracing::info!(agent = %pk, "taken out of the room after the removal");
+        }
+        return Ok(());
+    }
+    let removed = row.state == REMOVED && row.membership_doc.is_some();
+    if removed || row.state == IGNORED {
         return Ok(());
     }
     if !proves(app, &doc, pk, row.room_id)? {
@@ -384,7 +406,7 @@ mod tests {
         use AgentState::{Active, Pending, Unpaired};
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let room = rooms::create(&app, "R").unwrap();
         let other = rooms::create(&app, "S").unwrap();
         let pk = KeyPair::generate().unwrap().public();
@@ -466,7 +488,7 @@ mod tests {
         use AgentState::{Active, Pending};
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let room = rooms::create(&app, "R").unwrap();
         let other = rooms::create(&app, "S").unwrap();
         let ip: IpAddr = "10.0.0.5".parse().unwrap();

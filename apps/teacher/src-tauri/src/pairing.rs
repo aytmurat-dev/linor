@@ -128,7 +128,7 @@ mod tests {
             probe.local_addr().unwrap()
         };
         app.pairing.addr = addr;
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let room = rooms::create(&app, "R").unwrap();
         let pk = KeyPair::generate().unwrap().public();
         let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();

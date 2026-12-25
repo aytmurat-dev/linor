@@ -23,6 +23,17 @@ function reissueRevocations() {
   });
 }
 
+/** Windows did not open the key any more: the administrator has to give a new permit. */
+function askAgain() {
+  const { run, settings, notify } = useStore.getState();
+  void run(async () => {
+    const path = await api.chooseTeacherTarget(settings.my_name);
+    if (path === null) return;
+    await api.permitAsk(settings.my_name, path);
+    notify(t("permit.asked"));
+  });
+}
+
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
@@ -47,6 +58,25 @@ function Main() {
             {t("revocations.reissue")}
           </Button>
         </div>
+      )}
+      {status?.key_lost === true && (
+        <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          <p className="flex-1">{t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost")}</p>
+          {status.access === "owner" ? (
+            <Button kind="secondary" onClick={openAdmin}>
+              {t("admin.unlock")}
+            </Button>
+          ) : (
+            <Button kind="secondary" onClick={askAgain}>
+              {t("wizard.ask_save")}
+            </Button>
+          )}
+        </div>
+      )}
+      {status?.unknown_room === true && (
+        <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          {t("permit.unknown_room")}
+        </p>
       )}
       {until !== null && until - now < PERMIT_WARN_MS && (
         <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">

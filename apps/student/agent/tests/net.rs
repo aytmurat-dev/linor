@@ -7,7 +7,7 @@ use linor_agent::ops::{Via, OPS};
 use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ROOM_FILE};
 use linor_core::crypto::KeyPair;
 use linor_core::doc::Role::{Admin, Teacher};
-use linor_core::doc::{sign_doc, DocKind, RoomDoc, SignedDoc};
+use linor_core::doc::{sign_doc, DocKind, PermitDoc, RoomDoc, SignedDoc};
 use linor_core::proto::{AgentState, ErrCode};
 use linor_net::rpc::RpcError;
 use serde_json::{json, Value};
@@ -118,6 +118,24 @@ async fn net_matrix_admin_protocol_is_not_offered() {
     assert!(a.hello_at(addr, &t, ALPN_SESSION).await.is_ok());
 }
 
+/// The owner may give a permit only for the network of the school (H01-05).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_permit_without_the_internet() {
+    let a = TestAgent::start(true, 60_000).await;
+    let addr = a.start_net(RELAY).await;
+    // An endpoint of its own for each way: it remembers the addresses of the computer.
+    let teacher = async || {
+        let mut t = a.teacher("A", &[Teacher]).await;
+        let mut permit: PermitDoc = t.permit.payload().unwrap();
+        permit.net = false;
+        t.permit = sign_doc(DocKind::Permit, &permit, &a.org, None).unwrap();
+        t
+    };
+    let far = a.hello_at(addr, &teacher().await, ALPN_SESSION).await;
+    assert!(far.is_err());
+    a.hello(&teacher().await, ALPN_SESSION).await.unwrap();
+}
+
 /// What the internet may do, written here a second time on purpose: a change of the command
 /// table has to be repeated by hand (6.4.1).
 const NET: &[&str] = &[
@@ -158,14 +176,14 @@ const NET: &[&str] = &[
     "input.events",
     "policy.get",
     "roster.get",
+    "revocations.get",
+    "revocations.put",
 ];
 const LAN_ONLY: &[&str] = &[
     "files.push",
     "files.collect",
     "template.put",
     "template.delete",
-    "revocations.get",
-    "revocations.put",
     "policy.put",
     "room.put",
     "roster.put",

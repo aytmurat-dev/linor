@@ -1,7 +1,8 @@
 //! Taking the computer out of its room (8.5.1).
 
 use crate::app::App;
-use crate::commands::{blocking, empty, Reply};
+use crate::commands::{blocking, empty, log_admin, Reply};
+use crate::conn::ConnCtx;
 use crate::state::state_file;
 use anyhow::{Context, Result};
 use linor_core::consts::{
@@ -19,7 +20,7 @@ const ANSWER_TIME: Duration = Duration::from_millis(500);
 
 /// Deletes the binding and restarts the agent. The rest goes at the start, when no task can
 /// write it again.
-pub async fn unpair(app: &Arc<App>) -> Reply {
+pub async fn unpair(app: &Arc<App>, ctx: &ConnCtx) -> Reply {
     let here = app.clone();
     blocking(move || -> Result<()> {
         // First the approval: an interruption leaves a computer that waits for approval.
@@ -29,7 +30,7 @@ pub async fn unpair(app: &Arc<App>) -> Reply {
         Ok(())
     })
     .await?;
-    app.db.log_event("unpaired", None, None);
+    log_admin(app, ctx, "unpaired", None);
     tracing::info!("taken out of the room");
     let app = app.clone();
     tokio::spawn(async move {

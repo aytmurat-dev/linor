@@ -36,7 +36,7 @@ pub struct AgentInfo {
     pub newer: bool,
     pub online: bool,
     pub code: String,
-    /// Another computer has the same short code. The page never gets the long code: the
+    /// Another computer has the same short code. Then the page does not get the long one: the
     /// administrator reads it from the screen of the computer.
     pub code_duplicate: bool,
 }
@@ -62,11 +62,18 @@ pub fn list(app: &App) -> Result<Vec<AgentInfo>> {
     Ok(rows
         .into_iter()
         .map(|r| {
-            let code = r.agent_pk.pc_code();
+            let short = r.agent_pk.pc_code();
+            let twice = r.state != IGNORED && duplicates.contains(&short);
             AgentInfo {
                 online: last_seen(app, &r.agent_pk),
-                code_duplicate: r.state != IGNORED && duplicates.contains(&code),
-                code,
+                code_duplicate: twice,
+                // Before the approval people compare the long code: somebody can make a key with
+                // the same short one.
+                code: if r.state == PENDING && !twice {
+                    r.agent_pk.pc_code_long()
+                } else {
+                    short
+                },
                 last_ip: r.last_ip.map(|ip| ip.to_string()),
                 agent_pk: r.agent_pk,
                 room_id: r.room_id,
@@ -167,6 +174,19 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     app.db.mark_changed()
 }
 
+/// The computer has lost the document that an administrator signed for it.
+pub async fn approve_again(app: &App, pk: &Pk, doc: SignedDoc) -> Result<()> {
+    revocations::bring(app, pk).await;
+    admin_call(app, pk, "membership.put", &MembershipPutArgs { doc }).await?;
+    app.policy_refused.forget(pk);
+    tracing::info!(agent = %pk, "the approval was brought again");
+    Ok(())
+}
+
+pub async fn unpair(app: &App, pk: &Pk) -> Result<()> {
+    admin_call(app, pk, "agent.unpair", &json!({})).await
+}
+
 /// Names for the given computers: `<prefix>-01`… by address. Names in use are skipped.
 fn assign_names(rows: &mut [AgentRow], prefix: &str, used: &HashSet<String>) -> Vec<String> {
     rows.sort_by(|a, b| {
@@ -247,7 +267,7 @@ pub async fn rename(app: &App, pk: &Pk, name: &str) -> Result<()> {
 pub async fn remove(app: &App, pk: &Pk) -> Result<bool> {
     app.admin.touch()?;
     let row = row_in(app, pk, ACTIVE)?;
-    let unpaired = match admin_call(app, pk, "agent.unpair", &json!({})).await {
+    let unpaired = match unpair(app, pk).await {
         Ok(()) => true,
         Err(e) => {
             tracing::warn!(agent = %pk, "agent.unpair: {e}");
@@ -299,7 +319,7 @@ mod tests {
         let (a, b) = twins();
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let room = rooms::create(&app, "R").unwrap();
         app.db.insert_agent(&a, room, "A", PENDING).unwrap();
         assert!(!list(&app).unwrap()[0].code_duplicate);

@@ -411,6 +411,12 @@ fn hello(
     if outlived(&permit, app.clock.now_ms(), seen_ms) {
         return Err(unauthorized("expired"));
     }
+    if via == Via::Net && !permit.net {
+        return Err(CmdError::new(
+            ErrCode::LanOnly,
+            "the permit is for the local network",
+        ));
+    }
     if alpn == ALPN_ADMIN && !permit.roles.contains(&Role::Admin) {
         return Err(CmdError::new(ErrCode::Forbidden, "admin role required"));
     }

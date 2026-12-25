@@ -277,6 +277,7 @@ mod tests {
                 roles: vec![Role::Teacher],
                 admin_pk: None,
                 rooms: vec![room.to_string()],
+                net: true,
                 not_before_ms: now - DAY,
                 not_after_ms: now + DAY,
             },
@@ -413,6 +414,7 @@ mod tests {
             roles: vec![Role::Admin],
             admin_pk: None,
             rooms: vec![f.room.to_string()],
+            net: true,
             ..f.permit.clone()
         };
         let permit_doc = sign_doc(DocKind::Permit, &permit, &f.org, None).unwrap();

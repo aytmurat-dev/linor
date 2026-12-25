@@ -89,7 +89,7 @@ mod tests {
     fn life_of_a_room() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let id = create(&app, "A").unwrap();
         assert_eq!(create(&app, &"x".repeat(41)).unwrap_err().code, "bad_name");
         rename(&app, id, "B").unwrap();

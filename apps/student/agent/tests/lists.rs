@@ -120,6 +120,8 @@ async fn wrong_lists_leave_nothing() {
     let empty = list(&["x.uz"]);
     let other = args("games", &empty, 1);
     assert_eq!(put(&session, &other, &empty).await, forbidden);
+    // An administrator too: an emptied list would open the category without a new policy.
+    assert_eq!(put(&rpc, &other, &empty).await, forbidden);
     put(&session, &named, &good).await.unwrap();
     assert_eq!(action(&a, "poki.com"), Action::Block);
 }

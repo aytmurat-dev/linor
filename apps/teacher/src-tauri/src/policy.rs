@@ -2,7 +2,7 @@
 
 use crate::agents::admin_ask;
 use crate::app::App;
-use crate::db::{ForeignPolicy, Published, ACTIVE, M_ORG_NAME};
+use crate::db::{ForeignPolicy, PolicyRow, Published, ACTIVE, M_ORG_NAME};
 use crate::engine::{active_rows, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
@@ -26,7 +26,7 @@ use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
@@ -195,6 +195,54 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
     let gate = &app.engine.publish_gate;
     let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
     let row = app.db.policy(room_id)?;
+    let lists = app.lists.used(&row.draft);
+    sign(app, room_id, row, lists)
+}
+
+/// Signs the published policies whose signer has no permit any more, or a newer one: a new
+/// computer would refuse them and stay without any rules (H01-03).
+pub fn sign_again(app: &App) {
+    let one = |room_id| -> Result<()> {
+        let gate = &app.engine.publish_gate;
+        let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut row = app.db.policy(room_id)?;
+        let Some(doc) = row.published.as_ref().map(|p| p.doc.clone()) else {
+            return Ok(());
+        };
+        let newer = app.db.foreign_policy(room_id)?;
+        let newer =
+            newer.is_some_and(|f| row.published.as_ref().is_some_and(|p| f.serial > p.serial));
+        if newer || !signer_gone(app, &doc)? {
+            return Ok(());
+        }
+        // Not the draft: nobody has asked to publish that.
+        let draft = row.draft.clone();
+        let policy: BasePolicy = doc.payload()?;
+        row.draft = policy.settings;
+        sign(app, room_id, row, policy.lists)?;
+        tracing::info!(room = %room_id, "the policy is signed again");
+        app.db.set_draft(room_id, &draft)
+    };
+    let rooms = app.db.rooms().unwrap_or_default();
+    for room in rooms {
+        if let Err(e) = one(room.room_id) {
+            tracing::error!(room = %room.room_id, "the policy is not signed again: {e}");
+        }
+    }
+}
+
+fn signer_gone(app: &App, doc: &SignedDoc) -> Result<bool> {
+    let Some(permit) = doc.chain.first() else {
+        return Ok(false);
+    };
+    let permit: PermitDoc = permit.payload()?;
+    let mine = app.db.my_permit()?;
+    let mine = mine.map(|m| m.payload::<PermitDoc>()).transpose()?;
+    let renewed = mine.is_some_and(|m| m.admin_pk == permit.admin_pk && m.serial != permit.serial);
+    Ok(renewed || now_ms() > permit.not_after_ms || revocations::is_revoked(app, permit.serial)?)
+}
+
+fn sign(app: &App, room_id: Uuid, row: PolicyRow, lists: BTreeMap<String, String>) -> Result<()> {
     let own = row.published.map_or(0, |p| p.serial);
     let foreign = app.db.foreign_policy(room_id)?.map_or(0, |f| f.serial);
     let policy = BasePolicy {
@@ -202,7 +250,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
         serial: own.max(foreign) + 1,
         room_id,
         issued_ms: now_ms(),
-        lists: app.lists.used(&row.draft),
+        lists,
         settings: row.draft,
     };
     if policy.serial > SERIAL_MAX {
@@ -215,6 +263,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
         return Err(AppError::new("too_large"));
     }
     app.db.set_published(room_id, policy.serial, &doc)?;
+    app.db.mark_changed()?;
     app.db.audit(
         "policy_publish",
         Some(&room_id.to_string()),
@@ -281,9 +330,10 @@ pub fn accept_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
     app.admin.touch()?;
     let doc = lock(&app.engine.elsewhere).remove(&room_id);
     let doc = doc.ok_or_else(|| AppError::new("not_found"))?;
-    let gate = &app.engine.publish_gate;
-    let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
-    app.db.adopt_policy(&doc.payload()?, &doc)
+    // Signed by us, so that it does not depend on the permit of the other administrator.
+    let theirs: BasePolicy = doc.payload()?;
+    app.db.set_draft(room_id, &theirs.settings)?;
+    sign_draft(app, room_id)
 }
 
 /// Publishes the draft and sends it to the computers that are online. Without `force` it stops

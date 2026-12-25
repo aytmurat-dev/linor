@@ -89,12 +89,14 @@ pub fn store(app: &App, name: &str, layer: &Layer) -> Result<Uuid> {
     let permit = permit.ok_or_else(|| AppError::new("not_configured"))?;
     let doc = sign(app, id, &name, layer, permit)?;
     app.db.save_template(id, &name, layer, &doc)?;
+    app.db.mark_changed()?;
     Ok(id)
 }
 
 /// Deletes the template here and on the computers that are online.
 pub async fn delete(app: &App, id: Uuid) -> Result<()> {
     let holders = app.db.delete_template(id)?;
+    app.db.mark_changed()?;
     if let Some(lesson) = &mut app.engine.state().lesson {
         // The lesson goes on with the same rules.
         if let WantedLayer::Template(used, layer) = &lesson.desired.layer {

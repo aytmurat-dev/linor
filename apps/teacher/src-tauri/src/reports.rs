@@ -132,7 +132,7 @@ fn select<T>(
 ) -> Result<Vec<T>> {
     let (room, pc, from, to) = filter.values();
     let limit = i64::try_from(limit).map_err(AppError::internal)?;
-    let conn = app.db.conn();
+    let conn = app.db.read();
     let sql = format!("SELECT {columns} {ROWS} '{kind}' {tail} LIMIT ?5");
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![room, pc, from, to, limit], read)?;
@@ -174,7 +174,7 @@ fn blocked(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Blocked
 /// The time from a window to the next one belongs to the program of the first (5.8.4).
 fn apps(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<AppRow>> {
     let (room, pc, from, to) = filter.values();
-    let conn = app.db.conn();
+    let conn = app.db.read();
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT exe, SUM(MIN(next - ts, ?6)) AS ms FROM (
              SELECT lower(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.exe') END) AS exe, e.ts_ms AS ts,
@@ -235,7 +235,7 @@ fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonR
     }
     let (room, _, from, to) = filter.values();
     let found: Vec<(String, i64, Option<i64>)> = {
-        let conn = app.db.conn();
+        let conn = app.db.read();
         let mut stmt = conn.prepare_cached(
             "SELECT lesson_id, started_ms, ended_ms FROM lessons
              WHERE room_id = ?1 AND started_ms >= ?2 AND started_ms < ?3

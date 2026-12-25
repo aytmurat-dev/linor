@@ -18,6 +18,7 @@ const permit = (over: Partial<PermitInfo>): PermitInfo => ({
   code: "0a1b2c3d",
   admin: false,
   rooms: ["10-xona"],
+  net: true,
   not_before_ms: 0,
   not_after_ms: 1,
   state: "active",
@@ -35,7 +36,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation((name) => {
     if (name === "permit_list") return Promise.resolve(permits);
     if (name === "permit_candidate")
-      return Promise.resolve({ teacher_pk: "ff", admin_pk: "aa", name: "Lola", code: "ffeeddcc" });
+      return Promise.resolve({ teacher_pk: "ff", admin_pk: "aa", name: "Lola", code: "ffeeddcc", known: true });
     if (name === "revocations_waiting") return Promise.resolve(waiting);
     return Promise.resolve(undefined);
   });

@@ -2,8 +2,9 @@
 
 use crate::error::{AppError, Result};
 use linor_core::consts::{TEACHER_KEY_ENTROPY, TEACHER_KEY_FILE};
-use linor_core::crypto::KeyPair;
+use linor_core::crypto::{KeyPair, Zeroizing};
 use linor_core::state::atomic_write;
+use linor_core::time::now_ms;
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -26,18 +27,32 @@ pub fn load_teacher_key(dir: &Path) -> Result<KeyPair> {
 /// Reads a key that only this Windows user can open, or creates it.
 pub fn load_key(path: &Path) -> Result<KeyPair> {
     match std::fs::read(path) {
-        Ok(bytes) => {
-            let seed = unprotect(&bytes)?;
-            let seed = <&[u8; 32]>::try_from(seed.as_slice()).map_err(AppError::internal)?;
-            Ok(KeyPair::from_seed(seed))
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => {
-            let key = KeyPair::generate()?;
-            atomic_write(path, &protect(&*key.seed())?)?;
-            Ok(key)
-        }
+        Ok(bytes) => match read_seed(&bytes) {
+            Ok(key) => Ok(key),
+            // Windows does not open it any more, for example after an administrator has reset the
+            // password of the user. Without a new key the application would never start again.
+            Err(e) => {
+                let bad = path.with_extension(format!("{}.bad", now_ms()));
+                tracing::error!("{}: {e}; kept as {}", path.display(), bad.display());
+                std::fs::rename(path, bad).map_err(AppError::internal)?;
+                new_key(path)
+            }
+        },
+        Err(e) if e.kind() == ErrorKind::NotFound => new_key(path),
         Err(e) => Err(AppError::internal(e)),
     }
+}
+
+fn read_seed(bytes: &[u8]) -> Result<KeyPair> {
+    let seed = Zeroizing::new(unprotect(bytes)?);
+    let seed = <&[u8; 32]>::try_from(seed.as_slice()).map_err(AppError::internal)?;
+    Ok(KeyPair::from_seed(seed))
+}
+
+fn new_key(path: &Path) -> Result<KeyPair> {
+    let key = KeyPair::generate()?;
+    atomic_write(path, &protect(&*key.seed())?)?;
+    Ok(key)
 }
 
 #[cfg(windows)]

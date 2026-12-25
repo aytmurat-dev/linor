@@ -6,6 +6,7 @@ use crate::backup::{self, More};
 use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::keys::{load_key, OrgKeyFile};
+use crate::policy;
 use crate::revocations;
 use crate::templates;
 use base64::prelude::{Engine as _, BASE64_STANDARD as BASE64};
@@ -107,6 +108,7 @@ fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc,
         roles: vec![Role::Teacher],
         admin_pk: None,
         rooms: vec!["*".into()],
+        net: true,
         not_before_ms: now - PERMIT_BEFORE_MS,
         not_after_ms: now + PERMIT_AFTER_MS,
     };
@@ -125,6 +127,7 @@ fn owner_pass(org: &KeyPair, name: &str) -> Result<Pass> {
         roles: vec![Role::Admin],
         admin_pk: None,
         rooms: vec!["*".into()],
+        net: true,
         not_before_ms: now - PERMIT_BEFORE_MS,
         not_after_ms: now + PASS_MS,
     };
@@ -149,7 +152,16 @@ pub fn rename_me(app: &App, teacher: &str) -> Result<()> {
         templates: &templates,
         rooms: &[],
         agents: &[],
-    })
+    })?;
+    app.db.mark_changed()
+}
+
+/// The key of this application is not the one of its permit: Windows did not open the old one,
+/// or the person deleted it. The computers refuse everything until there is a new permit.
+pub fn key_lost(app: &App) -> Result<bool> {
+    let permit = app.db.my_permit()?;
+    let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
+    Ok(permit.is_some_and(|p| p.holder_pk != app.teacher.public()))
 }
 
 pub fn read_key_file(app: &App) -> Result<OrgKeyFile> {
@@ -159,13 +171,51 @@ pub fn read_key_file(app: &App) -> Result<OrgKeyFile> {
 /// The key file is written first: a database without its key would be useless, while a
 /// key file without a database is replaced by the next attempt.
 fn write_key_file(app: &App, file: &OrgKeyFile) -> Result<()> {
-    let bytes = serde_json::to_vec_pretty(file)?;
-    Ok(atomic_write(&app.dir.join(ORG_KEY_FILE), &bytes)?)
+    let path = app.dir.join(ORG_KEY_FILE);
+    if path.exists() {
+        // Left without its database. It may be the only copy of that key.
+        let kept = path.with_extension(format!("{}.json", now_ms()));
+        std::fs::rename(&path, kept).map_err(AppError::file)?;
+    }
+    save_password(&path, file)
 }
+
+fn save_password(path: &Path, file: &OrgKeyFile) -> Result<()> {
+    Ok(atomic_write(path, &serde_json::to_vec_pretty(file)?)?)
+}
+
+/// What people type first, and whoever finds the key file tries first.
+const COMMON: [&str; 12] = [
+    "password",
+    "parol",
+    "qwerty",
+    "qwertyui",
+    "asdfgh",
+    "zxcvbn",
+    "iloveyou",
+    "admin",
+    "maktab",
+    "linor",
+    "teacher",
+    "uzbekistan",
+];
 
 fn strong(password: &str) -> Result<()> {
     if password.chars().count() < MIN_PASSWORD {
         return Err(AppError::new("weak_password").with("min", MIN_PASSWORD));
+    }
+    let codes: Vec<i64> = password
+        .to_lowercase()
+        .chars()
+        .map(|c| i64::from(u32::from(c)))
+        .collect();
+    // The same character, or a run such as 12345678.
+    let run = (-1..=1).any(|step| codes.windows(2).all(|w| w[1] - w[0] == step));
+    let word: String = password.chars().filter(|c| c.is_alphabetic()).collect();
+    let tail = password.chars().count() - word.chars().count();
+    let common = tail < 5 && COMMON.contains(&word.to_lowercase().as_str());
+    if run || common {
+        return Err(AppError::new("easy_password"));
     }
     Ok(())
 }
@@ -210,8 +260,8 @@ fn seal_backup(backup: &Backup, org: &KeyPair) -> Result<Vec<u8>> {
     })?)
 }
 
-/// Returns also the key of the organization, and whether the content was protected.
-fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPair, bool)> {
+/// Returns also the key of the organization.
+fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPair)> {
     let bad = || AppError::new("bad_backup");
     let Ok(file) = serde_json::from_slice::<SealedBackup>(bytes) else {
         let backup: Backup = serde_json::from_slice(bytes).map_err(|_| bad())?;
@@ -219,7 +269,7 @@ fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPa
             return Err(bad());
         }
         let org = app.admin.open(&backup.org_key, password)?;
-        return Ok((backup, org, false));
+        return Ok((backup, org));
     };
     if file.v != 2 {
         return Err(bad());
@@ -230,7 +280,7 @@ fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPa
     let ct = BASE64.decode(&file.ct).map_err(|_| bad())?;
     let text = open(&backup_key(&org), AAD_BACKUP, &nonce, &ct).map_err(|_| bad())?;
     let backup = serde_json::from_slice(&Zeroizing::new(text)).map_err(|_| bad())?;
-    Ok((backup, org, true))
+    Ok((backup, org))
 }
 
 pub fn export_backup(app: &App, path: &Path) -> Result<()> {
@@ -276,7 +326,7 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
     let teacher = my_name(teacher)?;
     let bytes = std::fs::read(path).map_err(AppError::file)?;
     let bad = || AppError::new("bad_backup");
-    let (backup, org, sealed) = open_backup(app, &bytes, password)?;
+    let (backup, org) = open_backup(app, &bytes, password)?;
     let org_pk = org.public();
 
     // Only documents of this organization are accepted.
@@ -329,13 +379,8 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
         agents,
         extra,
     })?;
-    if sealed {
-        // The file just read is a complete backup.
-        app.db.mark_backup()?;
-    } else {
-        // An open file of an earlier version: the application asks for a new one.
-        app.db.mark_changed()?;
-    }
+    // The permit of this application is new, so the file just read is not complete any more.
+    app.db.mark_changed()?;
     let pass = owner_pass(&org, &teacher)?;
     app.admin.unlock(Some(org), pass);
     Ok(former)
@@ -363,7 +408,7 @@ pub fn access(app: &App) -> Result<Access> {
 }
 
 /// Key that the permit of this application makes an administrator.
-fn admin_pk(app: &App) -> Result<Option<Pk>> {
+pub fn admin_pk(app: &App) -> Result<Option<Pk>> {
     let permit = app.db.my_permit()?;
     let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
     Ok(permit.and_then(|p| p.admin_pk))
@@ -395,8 +440,9 @@ pub fn unlock(app: &App, password: &str) -> Result<()> {
             app.admin.unlock(Some(org), pass);
             let permit = app.db.my_permit()?;
             let permit = permit.map(|doc| doc.payload::<PermitDoc>()).transpose()?;
-            if permit.is_some_and(|p| p.roles.contains(&Role::Admin)) {
-                // Versions up to 0.9.1 kept a permit that opened everything without the password.
+            // Versions up to 0.9.1 kept a permit that opened everything without the password.
+            let open = permit.is_some_and(|p| p.roles.contains(&Role::Admin));
+            if open || key_lost(app)? {
                 revocations::renew_mine(app)?;
             }
         }
@@ -415,7 +461,28 @@ pub fn unlock(app: &App, password: &str) -> Result<()> {
         }
         Access::None => return Err(AppError::new("forbidden")),
     }
+    policy::sign_again(app);
     app.db.audit("admin_unlock", None, None)
+}
+
+/// Encrypts the key of the section with another password. The backups that were made before
+/// open only with the old one.
+pub fn change_password(app: &App, old: &str, new: &str) -> Result<()> {
+    let owner = match access(app)? {
+        Access::Owner => true,
+        Access::Deputy => false,
+        Access::None => return Err(AppError::new("forbidden")),
+    };
+    let path = app
+        .dir
+        .join(if owner { ORG_KEY_FILE } else { ADMIN_KEY_FILE });
+    let file: Option<OrgKeyFile> = read_json_opt(&path)?;
+    let file = file.ok_or_else(|| AppError::new("bad_key_file"))?;
+    let key = app.admin.open(&file, old)?;
+    strong(new)?;
+    save_password(&path, &OrgKeyFile::encrypt(&key, new)?)?;
+    app.db.mark_changed()?;
+    app.db.audit("admin_password", None, None)
 }
 
 /// The first password of a deputy administrator; opens the section.
@@ -425,8 +492,10 @@ pub fn set_password(app: &App, password: &str) -> Result<()> {
     }
     let key = new_admin_key(app)?.ok_or_else(|| AppError::new("bad_request"))?;
     strong(password)?;
-    let file = serde_json::to_vec_pretty(&OrgKeyFile::encrypt(&key, password)?)?;
-    atomic_write(&app.dir.join(ADMIN_KEY_FILE), &file)?;
+    save_password(
+        &app.dir.join(ADMIN_KEY_FILE),
+        &OrgKeyFile::encrypt(&key, password)?,
+    )?;
     std::fs::remove_file(app.dir.join(ADMIN_SEED_FILE)).map_err(AppError::internal)?;
     app.admin.unlock(None, deputy_pass(app, key)?);
     app.db.audit("admin_unlock", None, None)
@@ -470,11 +539,11 @@ mod tests {
             "weak_password"
         );
         assert_eq!(
-            create(&app, " ", "T", "password1").unwrap_err().code,
+            create(&app, " ", "T", "olma-anor-1").unwrap_err().code,
             "bad_name"
         );
-        create(&app, " Maktab ", "Ustoz", "password1").unwrap();
-        let again = create(&app, "O", "T", "password1").unwrap_err();
+        create(&app, " Maktab ", "Ustoz", "olma-anor-1").unwrap();
+        let again = create(&app, "O", "T", "olma-anor-1").unwrap_err();
         assert_eq!(again.code, "already_configured");
         assert_eq!(app.db.meta(M_ORG_NAME).unwrap().as_deref(), Some("Maktab"));
         let org_pk = Pk::new(app.db.meta(M_ORG_PK).unwrap().unwrap()).unwrap();
@@ -489,14 +558,14 @@ mod tests {
     fn unlocking_is_audited() {
         let dir = TempDir::new();
         let app = app(&dir);
-        create(&app, "O", "T", "password1").unwrap();
+        create(&app, "O", "T", "olma-anor-1").unwrap();
         app.admin.lock();
         assert_eq!(rooms::create(&app, "R").unwrap_err().code, "admin_locked");
         assert_eq!(
-            unlock(&app, "password2").unwrap_err().code,
+            unlock(&app, "olma-anor-2").unwrap_err().code,
             "wrong_password"
         );
-        unlock(&app, "password1").unwrap();
+        unlock(&app, "olma-anor-1").unwrap();
         rooms::create(&app, "R").unwrap();
         assert_eq!(app.db.audit_actions(), ["admin_unlock"]);
         rename_me(&app, "Yangi").unwrap();
@@ -505,10 +574,39 @@ mod tests {
     }
 
     #[test]
+    fn another_password() {
+        let dir = TempDir::new();
+        let app = app(&dir);
+        for easy in ["12345678", "87654321", "aaaaaaaa", "Password1", "qwerty12"] {
+            let refused = create(&app, "O", "Ega", easy).unwrap_err();
+            assert_eq!(refused.code, "easy_password", "{easy}");
+        }
+        // A key file without its database: it may be the only copy.
+        std::fs::write(dir.path().join(ORG_KEY_FILE), "old").unwrap();
+        create(&app, "O", "Ega", "olma-anor-1").unwrap();
+        let files = std::fs::read_dir(dir.path()).unwrap();
+        let kept = files.filter(|f| {
+            let path = f.as_ref().unwrap().path();
+            std::fs::read(path).is_ok_and(|text| text == b"old")
+        });
+        assert_eq!(kept.count(), 1);
+
+        let code = |r: Result<()>| r.unwrap_err().code;
+        let change = |old, new| change_password(&app, old, new);
+        assert_eq!(code(change("nope", "olma-anor-2")), "wrong_password");
+        assert_eq!(code(change("olma-anor-1", "short")), "weak_password");
+        change("olma-anor-1", "olma-anor-2").unwrap();
+        app.admin.lock();
+        assert_eq!(code(unlock(&app, "olma-anor-1")), "wrong_password");
+        unlock(&app, "olma-anor-2").unwrap();
+        assert!(app.db.backup_stale().unwrap());
+    }
+
+    #[test]
     fn backup_and_restore() {
         let (dir, dir2) = (TempDir::new(), TempDir::new());
         let first = app(&dir);
-        create(&first, "Maktab", "Ustoz", "password1").unwrap();
+        create(&first, "Maktab", "Ustoz", "olma-anor-1").unwrap();
         let room_id = rooms::create(&first, "9-xona").unwrap();
         let pc = KeyPair::generate().unwrap().public();
         let gone = KeyPair::generate().unwrap().public();
@@ -535,9 +633,9 @@ mod tests {
         assert!(!first.db.backup_stale().unwrap());
 
         let second = app(&dir2);
-        let wrong = restore(&second, &file, "password2", "Yangi").unwrap_err();
+        let wrong = restore(&second, &file, "olma-anor-2", "Yangi").unwrap_err();
         assert_eq!(wrong.code, "wrong_password");
-        restore(&second, &file, "password1", "Yangi").unwrap();
+        restore(&second, &file, "olma-anor-1", "Yangi").unwrap();
         assert_eq!(
             second.db.meta(M_ORG_PK).unwrap(),
             first.db.meta(M_ORG_PK).unwrap()
@@ -551,24 +649,25 @@ mod tests {
         );
         // Works like the original: the key opens with the same password.
         second.admin.lock();
-        unlock(&second, "password1").unwrap();
+        unlock(&second, "olma-anor-1").unwrap();
+        // The file does not know the new permit of this application.
+        assert!(second.db.backup_stale().unwrap());
 
         // Nothing but the key file can be read, and no byte can be changed.
-        assert!(!second.db.backup_stale().unwrap());
         let mut json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert!(!json.to_string().contains("PC-1"));
         json["ct"] = json["ct"].as_str().unwrap().replacen('A', "B", 1).into();
         std::fs::write(&file, json.to_string()).unwrap();
         let dir4 = TempDir::new();
-        let refused = restore(&app(&dir4), &file, "password1", "X").unwrap_err();
+        let refused = restore(&app(&dir4), &file, "olma-anor-1", "X").unwrap_err();
         assert_eq!(refused.code, "bad_backup");
 
         // An open file of an earlier version asks for a new backup.
         let mut json = open_copy(&first);
         std::fs::write(&file, json.to_string()).unwrap();
         let fourth = app(&dir4);
-        restore(&fourth, &file, "password1", "X").unwrap();
+        restore(&fourth, &file, "olma-anor-1", "X").unwrap();
         assert!(fourth.db.backup_stale().unwrap());
 
         // A room of another organization is refused.
@@ -579,7 +678,7 @@ mod tests {
         json["rooms"][0] = serde_json::to_value(doc).unwrap();
         std::fs::write(&file, json.to_string()).unwrap();
         let dir3 = TempDir::new();
-        let refused = restore(&app(&dir3), &file, "password1", "X").unwrap_err();
+        let refused = restore(&app(&dir3), &file, "olma-anor-1", "X").unwrap_err();
         assert_eq!(refused.code, "bad_backup");
     }
 }

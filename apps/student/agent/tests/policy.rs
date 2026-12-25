@@ -79,9 +79,10 @@ async fn policy_is_accepted_stored_and_used() {
     assert_eq!(engine.decide("uz.wikipedia.org").action, Action::Block);
     let flushes = || a.platform.flushes.load(Ordering::SeqCst);
     wait_for("the DNS cache is not emptied", || flushes() == 1).await;
-    assert!(a
-        .events()
-        .contains(&("policy".into(), json!({"serial": 5}))));
+    let events = a.events();
+    let event = &events.iter().find(|(kind, _)| kind == "policy").unwrap().1;
+    assert_eq!((&event["serial"], &event["by"]), (&json!(5), &json!("A")));
+    assert_eq!(event["permit"], json!(serial_of(&t)));
 
     // The same and an older document.
     let same = fails(&admin, "policy.put", args.clone()).await;
@@ -283,7 +284,7 @@ async fn wrong_revocations() {
 }
 
 #[tokio::test]
-async fn revocations_only_on_the_local_network() {
+async fn revocations_also_over_the_internet() {
     let a = TestAgent::start(true, LONG).await;
     let t = a.teacher("A", &[TeacherRole]).await;
     let ctx = ConnCtx {
@@ -296,10 +297,12 @@ async fn revocations_only_on_the_local_network() {
         demo_id: None,
         thumbs: std::sync::Arc::default(),
     };
-    for op in ["revocations.get", "revocations.put"] {
-        let e = dispatch(&a.app, &ctx, op, json!({})).await.unwrap_err();
-        assert_eq!(e.code, ErrCode::LanOnly, "{op}");
-    }
+    // The list is what cuts off a stolen application, wherever its owner is (H01-05).
+    let list = revocations(&a.org, 1, &[]);
+    dispatch(&a.app, &ctx, "revocations.put", list)
+        .await
+        .unwrap();
+    assert_eq!(a.app.revoked().serial, 1);
 }
 
 #[tokio::test]

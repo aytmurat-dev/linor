@@ -49,7 +49,7 @@ fn blocked(pc: &Pc, host: &str) -> bool {
 fn import_of_a_list() {
     let dir = TempDir::new();
     let app = App::open(dir.path()).unwrap();
-    org::create(&app, "O", "T", "password1").unwrap();
+    org::create(&app, "O", "T", "olma-anor-1").unwrap();
     let names = |app: &App| {
         let all = app.lists.list().into_iter();
         all.map(|l| (l.name, l.builtin)).collect::<Vec<_>>()
@@ -100,7 +100,7 @@ fn import_of_a_list() {
 fn draft_of_a_new_room() {
     let dir = TempDir::new();
     let app = App::open(dir.path()).unwrap();
-    org::create(&app, "O", "T", "password1").unwrap();
+    org::create(&app, "O", "T", "olma-anor-1").unwrap();
     let id = rooms::create(&app, "A").unwrap();
     let draft = app.db.policy(id).unwrap().draft;
     assert_eq!(draft, new_draft());
@@ -210,8 +210,17 @@ async fn lists_reach_the_computers() {
     sync(app).await.unwrap();
     assert!(!on_pc(&pc, "games").exists());
     // A new import is sent.
-    org::unlock(app, "password1").unwrap();
+    org::unlock(app, "olma-anor-1").unwrap();
     import(app, &text_file(&room.dir, "other.uz\n"), "adult").unwrap();
+    room.see(&pc);
+    sync(app).await.unwrap();
+    // The signed policy still names the old one (H01-09).
+    assert!(blocked(&pc, "bad.uz"));
+    publish_with(&room, |s| {
+        level(s, "adult", CategoryLevel::Hard);
+        level(s, "games", CategoryLevel::Block);
+    })
+    .await;
     room.see(&pc);
     sync(app).await.unwrap();
     assert!(blocked(&pc, "other.uz") && !blocked(&pc, "bad.uz"));

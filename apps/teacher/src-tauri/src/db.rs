@@ -9,12 +9,12 @@ use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
 use linor_core::logging::short_text;
 use linor_core::policy::base::PolicySettings;
-use linor_core::policy::{BasePolicy, Layer};
+use linor_core::policy::Layer;
 use linor_core::proto::{EventRow, Kept, RosterGetData};
 use linor_core::time::now_ms;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
@@ -122,6 +122,10 @@ DROP TABLE events;
 ALTER TABLE new_events RENAME TO events;
 CREATE INDEX events_room_ts ON events (room_id, ts_ms);
 CREATE INDEX events_agent ON events (agent_pk);
+",
+    // A room that the permit of this application does not open any more: its journal stays.
+    "
+ALTER TABLE rooms ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
 ",
 ];
 
@@ -231,7 +235,10 @@ pub struct TemplateRow {
     pub updated_ms: i64,
 }
 
-pub struct Db(Mutex<Connection>);
+pub struct Db {
+    write: Mutex<Connection>,
+    read: Mutex<Connection>,
+}
 
 /// Values stored as text are written by this program; damage is reported as an SQL error.
 pub fn text<T, E>(
@@ -294,7 +301,7 @@ fn insert_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<()> {
 
 fn update_room(c: &Connection, room: &RoomDoc, doc: &SignedDoc) -> Result<usize> {
     Ok(c.execute(
-        "UPDATE rooms SET name = ?2, doc = ?3 WHERE room_id = ?1",
+        "UPDATE rooms SET name = ?2, doc = ?3, hidden = 0 WHERE room_id = ?1",
         params![
             room.room_id.to_string(),
             room.room_name,
@@ -407,6 +414,7 @@ pub struct Extra {
     pub templates: Vec<TemplateRow>,
     pub students: Vec<StudentRow>,
     pub seats: Seats,
+    pub lessons: Vec<KeptLesson>,
     pub meta: Vec<(String, String)>,
 }
 
@@ -458,8 +466,57 @@ impl Extra {
         for (key, value) in &self.meta {
             set_meta(tx, key, value)?;
         }
+        for lesson in &self.lessons {
+            tx.execute(
+                "INSERT INTO lessons (lesson_id, room_id, class, started_ms, ended_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    lesson.lesson_id.to_string(),
+                    lesson.room_id.to_string(),
+                    lesson.class,
+                    lesson.started_ms,
+                    lesson.ended_ms
+                ],
+            )?;
+            for a in &lesson.attendance {
+                tx.execute(
+                    "INSERT INTO attendance
+                     (lesson_id, student_id, agent_pk, ts_ms, present, marked)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        lesson.lesson_id.to_string(),
+                        a.student_id.to_string(),
+                        a.agent_pk,
+                        a.ts_ms,
+                        a.present,
+                        a.marked
+                    ],
+                )?;
+            }
+        }
         Ok(())
     }
+}
+
+/// A lesson with a class: the history of the attendance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptLesson {
+    pub lesson_id: Uuid,
+    pub room_id: Uuid,
+    pub class: String,
+    pub started_ms: i64,
+    pub ended_ms: Option<i64>,
+    pub attendance: Vec<KeptAttendance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptAttendance {
+    pub student_id: Uuid,
+    /// Empty: no computer.
+    pub agent_pk: String,
+    pub ts_ms: i64,
+    pub present: bool,
+    pub marked: bool,
 }
 
 /// What a new permit of this application brings, in one transaction.
@@ -467,6 +524,7 @@ pub struct NewPermit<'a> {
     pub permit: (&'a PermitDoc, &'a SignedDoc),
     /// Signed again with the permit.
     pub templates: &'a [(Uuid, SignedDoc)],
+    /// Everything that the permit opens. Empty: nothing has changed.
     pub rooms: &'a [(RoomDoc, SignedDoc)],
     pub agents: &'a [AgentRow],
 }
@@ -492,10 +550,16 @@ impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
+            // FULL: a permit that went out must not be forgotten when the power goes off.
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
-        let db = Self(Mutex::new(conn));
+        let read = Connection::open(path)?;
+        read.execute_batch("PRAGMA busy_timeout=5000; PRAGMA query_only=ON;")?;
+        let db = Self {
+            write: Mutex::new(conn),
+            read: Mutex::new(read),
+        };
         db.migrate(path)?;
         // Reports ask for one kind of a period (5.8.5).
         db.conn()
@@ -504,7 +568,12 @@ impl Db {
     }
 
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.write.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only for long questions, such as the reports: the lesson does not wait for them.
+    pub fn read(&self) -> MutexGuard<'_, Connection> {
+        self.read.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn migrate(&self, path: &Path) -> Result<()> {
@@ -659,6 +728,18 @@ impl Db {
             )?;
         }
         tx.execute("DELETE FROM template_sync", [])?;
+        if !new.rooms.is_empty() {
+            // What the file does not name any more has been removed there. A computer that was
+            // approved after the file was written comes back with its proof.
+            tx.execute("UPDATE rooms SET hidden = 1", [])?;
+            let named: Vec<&str> = new.agents.iter().map(|a| a.agent_pk.as_str()).collect();
+            tx.execute(
+                "UPDATE agents SET state = 'removed', membership_doc = NULL
+                 WHERE state = 'active'
+                 AND agent_pk NOT IN (SELECT value FROM json_each(?1))",
+                [serde_json::to_string(&named)?],
+            )?;
+        }
         for (room, doc) in new.rooms {
             if update_room(&tx, room, doc)? == 0 {
                 insert_room(&tx, room, doc)?;
@@ -759,7 +840,7 @@ impl Db {
         let mut stmt = conn.prepare(
             "SELECT room_id, name, doc,
              (SELECT COUNT(*) FROM agents a WHERE a.room_id = r.room_id AND a.state = 'active')
-             FROM rooms r ORDER BY sort, created_ms, room_id",
+             FROM rooms r WHERE NOT hidden ORDER BY sort, created_ms, room_id",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(RoomRow {
@@ -769,6 +850,13 @@ impl Db {
                 active: row.get(3)?,
             })
         })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn hidden_rooms(&self) -> Result<Vec<Uuid>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT room_id FROM rooms WHERE hidden")?;
+        let rows = stmt.query_map([], |row| text(row, 0, Uuid::parse_str))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1113,16 +1201,6 @@ impl Db {
         Ok(())
     }
 
-    /// The policy of another administrator becomes ours, also as the draft (8.1.7).
-    pub fn adopt_policy(&self, policy: &BasePolicy, doc: &SignedDoc) -> Result<()> {
-        self.set_draft(policy.room_id, &policy.settings)?;
-        self.set_published(policy.room_id, policy.serial, doc)?;
-        // It is not foreign any more.
-        let sql = "DELETE FROM meta WHERE key IN (?1, ?2, ?3)";
-        self.conn().execute(sql, foreign_keys(policy.room_id))?;
-        Ok(())
-    }
-
     /// The room is checked too: the computer may have moved meanwhile.
     pub fn set_base_serial(&self, pk: &Pk, room_id: Uuid, serial: u64) -> Result<()> {
         self.conn().execute(
@@ -1281,7 +1359,8 @@ impl Db {
     }
 
     pub fn insert_student(&self, s: &StudentRow) -> Result<()> {
-        insert_student(&self.conn(), s)
+        insert_student(&self.conn(), s)?;
+        self.mark_changed()
     }
 
     fn change_student(&self, sql: &str, id: Uuid, values: &[&dyn rusqlite::ToSql]) -> Result<()> {
@@ -1291,7 +1370,7 @@ impl Db {
         if self.conn().execute(sql, all.as_slice())? == 0 {
             return Err(AppError::new("not_found"));
         }
-        Ok(())
+        self.mark_changed()
     }
 
     pub fn update_student(&self, id: Uuid, name: &str, class: &str) -> Result<()> {
@@ -1389,7 +1468,8 @@ impl Db {
             }
         }
         tx.commit()?;
-        Ok(())
+        drop(conn);
+        self.mark_changed()
     }
 
     // ---- logs of the computers ----
@@ -1470,7 +1550,7 @@ impl Db {
                 "AND e.kind NOT IN ('dns_ok', 'page', 'dns_block', 'app_block', 'app')"
             }
         };
-        let conn = self.conn();
+        let conn = self.read();
         // `instr` takes the text as it is, without the wildcards of LIKE.
         let mut stmt = conn.prepare(&format!(
             "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail, s.name
@@ -1527,11 +1607,20 @@ impl Db {
         Ok(pcs)
     }
 
+    /// In parts: other work goes on between them.
     pub fn prune_events(&self, room_id: Uuid, before_ms: i64) -> Result<usize> {
-        Ok(self.conn().execute(
-            "DELETE FROM events WHERE room_id = ?1 AND ts_ms < ?2",
-            params![room_id.to_string(), before_ms],
-        )?)
+        let mut all = 0;
+        loop {
+            let deleted = self.conn().execute(
+                "DELETE FROM events WHERE id IN
+                 (SELECT id FROM events WHERE room_id = ?1 AND ts_ms < ?2 LIMIT ?3)",
+                params![room_id.to_string(), before_ms, PRUNE_PART],
+            )?;
+            all += deleted;
+            if (deleted as i64) < PRUNE_PART {
+                return Ok(all);
+            }
+        }
     }
 
     // ---- lessons ----
@@ -1556,6 +1645,43 @@ impl Db {
             params![lesson_id.to_string(), class, at_ms],
         )?;
         Ok(tx.commit()?)
+    }
+
+    /// Lessons with a class and their attendance, for the backup.
+    pub fn kept_lessons(&self) -> Result<Vec<KeptLesson>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT lesson_id, room_id, class, started_ms, ended_ms FROM lessons
+             WHERE class IS NOT NULL ORDER BY started_ms",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(KeptLesson {
+                lesson_id: text(row, 0, Uuid::parse_str)?,
+                room_id: text(row, 1, Uuid::parse_str)?,
+                class: row.get(2)?,
+                started_ms: row.get(3)?,
+                ended_ms: row.get(4)?,
+                attendance: Vec::new(),
+            })
+        })?;
+        let mut lessons: Vec<KeptLesson> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare(
+            "SELECT student_id, agent_pk, ts_ms, present, marked FROM attendance
+             WHERE lesson_id = ?1",
+        )?;
+        for lesson in &mut lessons {
+            let rows = stmt.query_map([lesson.lesson_id.to_string()], |row| {
+                Ok(KeptAttendance {
+                    student_id: text(row, 0, Uuid::parse_str)?,
+                    agent_pk: row.get(1)?,
+                    ts_ms: row.get(2)?,
+                    present: row.get(3)?,
+                    marked: row.get(4)?,
+                })
+            })?;
+            lesson.attendance = rows.collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(lessons)
     }
 
     pub fn lesson_ended(&self, lesson_id: Uuid, at_ms: i64) -> Result<()> {
@@ -1590,6 +1716,8 @@ fn keep_copy(conn: &Connection, path: &Path) {
     }
 }
 
+/// Rows that one step of the cleaning deletes.
+const PRUNE_PART: i64 = 5_000;
 /// Log rows of one computer; the oldest go first.
 const MAX_EVENTS: u32 = 500_000;
 /// Longest JSON text of a log row.
@@ -1626,7 +1754,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("6"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("7"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -1634,7 +1762,7 @@ mod tests {
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
 
-        db.set_meta(M_SCHEMA, "7").unwrap();
+        db.set_meta(M_SCHEMA, "8").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
     }
@@ -1694,7 +1822,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("6"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("7"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);

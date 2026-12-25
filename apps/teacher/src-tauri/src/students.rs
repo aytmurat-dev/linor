@@ -189,7 +189,7 @@ mod tests {
     fn life_of_a_student() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let b = add(&app, " Vali ", "5-B").unwrap();
         let a = add(&app, "Ali", "5-A").unwrap();
         add(&app, "Hasan", "10-A").unwrap();
@@ -226,7 +226,7 @@ mod tests {
     fn pins_are_shown_once_and_stored_as_hashes() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         let a = add(&app, "Ali", "5-A").unwrap();
         add(&app, "Vali", "5-A").unwrap();
         let cards = make_pins(&app, &[a, Uuid::new_v4()]).unwrap();
@@ -265,7 +265,7 @@ mod tests {
     fn csv_import_counts() {
         let dir = TempDir::new();
         let app = App::open(dir.path()).unwrap();
-        org::create(&app, "O", "T", "password1").unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
         add(&app, "Ali", "5-A").unwrap();
         let file = dir.path().join("s.csv");
         let text = "5-A;ali\n5-A;Vali\n5-a;VALI\n5-B;\n5-B;Hasan;x\n;Husan\n\n5-B;\"Husan\"\n";

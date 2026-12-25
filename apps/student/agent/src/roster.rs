@@ -1,7 +1,8 @@
 //! The roster of the students (7.1.7, F.7).
 
 use crate::app::{lock, App};
-use crate::commands::{blocking, data, parse, CmdError, Reply};
+use crate::commands::{blocking, data, log_admin, parse, CmdError, Reply};
+use crate::conn::ConnCtx;
 use crate::login::state_of;
 use crate::policy::room;
 use crate::state::{load_or_mark_bad, state_file};
@@ -69,7 +70,7 @@ pub fn load_roster(data_dir: &Path, room: &RoomDoc) -> Option<RosterDoc> {
     })
 }
 
-pub async fn put(app: &Arc<App>, args: Value) -> Reply {
+pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let doc = parse::<DocArgs>(args)?.doc;
     let room = room(app)?;
     if doc.kind != DocKind::Roster {
@@ -89,6 +90,7 @@ pub async fn put(app: &Arc<App>, args: Value) -> Reply {
     blocking(move || Ok::<_, String>(accept(&state, &doc, roster, by_org))).await??;
     // After the lock of the roster: the login takes the two locks in the other order.
     app.roster_changed();
+    log_admin(app, ctx, "roster", None);
     data(&SerialData { serial })
 }
 

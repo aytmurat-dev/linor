@@ -34,7 +34,7 @@ export interface Status {
   configured: boolean;
   /** The request for a permit was written; the permit is awaited. */
   joining: boolean;
-  /** First characters of the key of this application. */
+  /** Long code of the key of this application. */
   key_code: string;
   /** What this application may do in the administration section. */
   access: "owner" | "deputy" | "none";
@@ -49,6 +49,10 @@ export interface Status {
   version: string;
   admin_unlocked: boolean;
   backup_stale: boolean;
+  /** The computers refuse this application until it gets a new permit. */
+  key_lost: boolean;
+  /** The permit is for all rooms, and there is one that the application does not know. */
+  unknown_room: boolean;
 }
 
 export interface Room {
@@ -391,6 +395,8 @@ export const orgRestore = (path: string, password: string, myName: string) =>
 export const backupExport = (path: string) => invoke<void>("backup_export", { path });
 export const adminUnlock = (password: string) => invoke<void>("admin_unlock", { password });
 export const adminLock = () => invoke<void>("admin_lock");
+export const adminChangePassword = (old: string, password: string) =>
+  invoke<void>("admin_change_password", { old, new: password });
 export const adminSetPassword = (password: string) => invoke<void>("admin_set_password", { password });
 
 /** What the administrator compares with the new teacher. */
@@ -399,6 +405,8 @@ export interface Candidate {
   admin_pk: string | null;
   name: string;
   code: string;
+  /** There is a permit in force: the new one takes its place. */
+  known: boolean;
 }
 
 export interface IssueArgs {
@@ -409,6 +417,8 @@ export interface IssueArgs {
   rooms: string[] | null;
   /** Also a deputy administrator. */
   admin: boolean;
+  /** Works also over the internet. */
+  net: boolean;
   not_before_ms: number;
   not_after_ms: number;
 }
@@ -421,6 +431,7 @@ export interface PermitInfo {
   admin: boolean;
   /** Names; null: every room. */
   rooms: string[] | null;
+  net: boolean;
   not_before_ms: number;
   not_after_ms: number;
   state: "active" | "future" | "expired" | "revoked";

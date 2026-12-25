@@ -163,6 +163,9 @@ pub fn prune(app: &App) -> Result<()> {
         let days = policy.map_or(default, |p| p.settings.logs.retention_days);
         deleted += app.db.prune_events(room.room_id, before(days))?;
     }
+    for room_id in app.db.hidden_rooms()? {
+        deleted += app.db.prune_events(room_id, before(default))?;
+    }
     tracing::info!(deleted, "old events");
     app.db.set_meta(M_PRUNE_WAIT, "")?;
     app.db.set_meta(M_PRUNED, &now.to_string())

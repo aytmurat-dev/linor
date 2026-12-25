@@ -172,6 +172,10 @@ pub enum Role {
     Unknown,
 }
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct PermitDoc {
     #[ts(type = "string")]
@@ -186,6 +190,9 @@ pub struct PermitDoc {
     pub admin_pk: Option<Pk>,
     /// Room ids, or `["*"]` for every room.
     pub rooms: Vec<String>,
+    /// Works also over the internet. The permits of the first versions do.
+    #[serde(default = "yes")]
+    pub net: bool,
     #[ts(type = "number")]
     pub not_before_ms: i64,
     #[ts(type = "number")]

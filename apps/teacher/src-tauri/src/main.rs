@@ -188,6 +188,7 @@ fn main() -> anyhow::Result<()> {
             commands::diag_save,
             commands::admin_unlock,
             commands::admin_set_password,
+            commands::admin_change_password,
             commands::permit_ask,
             commands::permit_join,
             commands::permit_renew,

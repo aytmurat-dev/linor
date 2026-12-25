@@ -28,6 +28,7 @@ fn permit(not_after_ms: i64) -> PermitDoc {
         roles: vec![Role::Teacher],
         admin_pk: None,
         rooms: vec!["*".into()],
+        net: true,
         not_before_ms: 0,
         not_after_ms,
     }
@@ -70,7 +71,7 @@ async fn put(room: &Room, pc: &Pc, key: &KeyPair, serial: u64, revoked: Vec<Uuid
 fn lists() {
     let (dir, dir2) = (TempDir::new(), TempDir::new());
     let app = App::open(dir.path()).unwrap();
-    org::create(&app, "O", "Ega", "password1").unwrap();
+    org::create(&app, "O", "Ega", "olma-anor-1").unwrap();
     rooms::create(&app, "R").unwrap();
     let karim = App::open(dir2.path()).unwrap();
     enter(&app, &karim, &dir2, "Karim", false);
@@ -92,13 +93,14 @@ fn lists() {
     assert_eq!(shown.state, PermitState::Revoked);
     assert_eq!(app.db.audit_actions().last().unwrap(), "permit_revoke");
 
-    // Ended yesterday and earlier.
+    // Ended yesterday, and many years ago. The clock of a computer may be older.
     let (late, old) = (
-        known(&app, now_ms() - DAY / 2),
         known(&app, now_ms() - 2 * DAY),
+        known(&app, now_ms() - 6 * 365 * DAY),
     );
-    revoke(&app, late.serial).unwrap();
     revoke(&app, old.serial).unwrap();
+    assert!(list(&app).revoked.contains(&old.serial));
+    revoke(&app, late.serial).unwrap();
     let now = list(&app);
     assert!(now.serial >= first + 2);
     assert_eq!(now.revoked, [row.serial, newest.serial, late.serial]);
@@ -191,7 +193,7 @@ async fn lists_from_elsewhere() {
     assert_eq!((serial(app).unwrap(), on(&pc)), (far, far));
     assert!(is_revoked(app, theirs.serial).unwrap());
     assert!(app.revocations.is_stale());
-    org::unlock(app, "password1").unwrap();
+    org::unlock(app, "olma-anor-1").unwrap();
     sync(app).await.unwrap();
     assert!(!app.revocations.is_stale());
     let now = list(app);
@@ -283,7 +285,7 @@ async fn policy_of_a_revoked_deputy() {
     let (app, id) = (&room.app, room.room_id);
     let pc = room.add("PC-01").await;
     let deputy = room.other("Yordamchi", true).await;
-    org::set_password(&deputy.app, "password2").unwrap();
+    org::set_password(&deputy.app, "olma-anor-2").unwrap();
     deputy.see(&pc);
     let done = publish(&deputy.app, id, false).await.unwrap();
     assert_eq!(done[0].error, None);

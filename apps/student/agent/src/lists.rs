@@ -1,7 +1,7 @@
 //! Files of the category lists (5.4.4, 5.4.5).
 
 use crate::app::App;
-use crate::commands::{blocking, check_caller, parse, CmdError, Reply};
+use crate::commands::{blocking, check_caller, log_admin, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::update::{receive, TempFile};
 use anyhow::{Context, Result};
@@ -33,11 +33,15 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
     if !valid_category(&args.name) {
         return Err(CmdError::new(ErrCode::BadRequest, "name"));
     }
-    // The content has no signature of its own, so the signed policy has to name it.
-    let named = |hash: &String| hash.eq_ignore_ascii_case(&args.sha256);
+    // The content has no signature of its own, so the signed policy has to name it. A policy of
+    // the first versions names nothing: then an administrator is enough.
     let policy = app.guard.policy();
-    let known = policy.is_some_and(|p| p.base.lists.get(&args.name).is_some_and(named));
-    if ctx.alpn != ALPN_ADMIN && !known {
+    let hash = policy.as_ref().and_then(|p| p.base.lists.get(&args.name));
+    let known = match hash {
+        Some(hash) => hash.eq_ignore_ascii_case(&args.sha256),
+        None => ctx.alpn == ALPN_ADMIN,
+    };
+    if !known {
         return Err(CmdError::new(ErrCode::Forbidden, "not in the policy"));
     }
     if args.size > LIST_MAX_BYTES {
@@ -55,6 +59,7 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
     let guard = TempFile(Some(part.clone()));
     receive(recv, &part, args.size, &args.sha256).await?;
 
+    let (state, name) = (app.clone(), args.name.clone());
     let app = app.clone();
     let done = move || -> Result<(), CmdError> {
         let bytes = std::fs::read(&part).map_err(CmdError::internal)?;
@@ -73,5 +78,6 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
         Ok(())
     };
     blocking(move || Ok::<_, String>(done())).await??;
+    log_admin(&state, ctx, "list", Some(&name));
     Ok(json!({}))
 }

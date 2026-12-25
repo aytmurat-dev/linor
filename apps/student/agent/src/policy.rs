@@ -2,6 +2,7 @@
 
 use crate::app::{lock, App};
 use crate::commands::{blocking, data, parse, CmdError, Reply};
+use crate::conn::ConnCtx;
 use crate::dns::system::store_fail_mode;
 use crate::lists;
 use crate::state::{load_or_mark_bad, state_file};
@@ -11,7 +12,7 @@ use linor_core::consts::{
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::{
-    check_serial, DocKind, RevocationsDoc, RoomDoc, RoomFileDoc, SerialError, SignedDoc,
+    check_serial, DocKind, PermitDoc, RevocationsDoc, RoomDoc, RoomFileDoc, SerialError, SignedDoc,
 };
 use linor_core::permit::SignerCheck;
 use linor_core::policy::base::{is_newer_policy, CategoryLevel};
@@ -241,7 +242,7 @@ fn read_policy(path: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
     })
 }
 
-pub async fn policy_put(app: &Arc<App>, args: Value) -> Reply {
+pub async fn policy_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let doc = parse::<DocArgs>(args)?.doc;
     let room = room(app)?;
     if doc.kind != DocKind::PolicyBase {
@@ -269,9 +270,22 @@ pub async fn policy_put(app: &Arc<App>, args: Value) -> Reply {
     let by_org = doc.signer == room.org_pk;
     let serial = base.serial;
 
+    // The signer may be somebody else than the one who brought it.
+    let signer = doc
+        .chain
+        .first()
+        .and_then(|p| p.payload::<PermitDoc>().ok());
+    let detail = json!({
+        "serial": serial,
+        "by": ctx.holder_name,
+        "permit": ctx.serial,
+        "signer": signer.map(|p| p.serial),
+    });
+
     let state = app.clone();
     blocking(move || Ok::<_, String>(accept_policy(&state, ActivePolicy { doc, base }, by_org)))
         .await??;
+    app.db.log_event("policy", None, Some(&detail));
     app.ensure.notify_one();
     data(&SerialData { serial })
 }
@@ -300,8 +314,6 @@ fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), Cm
     guard.replace(policy);
     // Old answers must not outlive a change of the rules.
     app.flush.notify_one();
-    app.db
-        .log_event("policy", None, Some(&json!({ "serial": serial })));
     tracing::info!(serial, "policy accepted");
     app.resend_ui_state();
     app.changed();

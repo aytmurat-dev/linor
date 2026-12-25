@@ -224,10 +224,10 @@ pub async fn sync(app: &App) -> Result<()> {
             continue;
         };
         let mut used = app.lists.used(&policy.settings);
-        if !app.admin.is_unlocked() {
-            // The computers take only what the signed policy names.
-            used.retain(|name, sha| policy.lists.get(name) == Some(sha));
-        }
+        // The computers take only what the signed policy names. A policy of the first versions
+        // names nothing: then it has to be an administrator.
+        let admin = app.admin.is_unlocked();
+        used.retain(|name, sha| policy.lists.get(name).map_or(admin, |named| named == sha));
         for a in agents.iter().filter(|a| a.room_id == room.room_id) {
             let has = |name: &str| sent.get(a.agent_pk.as_str()).and_then(|l| l.get(name));
             let missing = used.iter().filter(|(name, sha)| has(name) != Some(sha));
@@ -249,7 +249,7 @@ pub async fn sync(app: &App) -> Result<()> {
 
 async fn deliver(app: &App, pk: &Pk, names: &[String]) -> Result<()> {
     let addr = app.engine.address(pk)?;
-    // An administrator may also send a list that is newer than the policy.
+    // An administrator may also send a list that an old policy does not name.
     let pass = app.admin.pass().ok();
     let alpn = if pass.is_some() {
         ALPN_ADMIN
