@@ -117,7 +117,7 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
                       const open = next === "block" ? mayOpen : without(name);
                       onChange({ ...categories, [name]: next }, open);
                     }}
-                    className="rounded-md border border-line bg-white px-2 py-1"
+                    className="rounded-md border border-field bg-white px-2 py-1"
                   >
                     {LEVELS.map((l) => (
                       <option key={l} value={l}>

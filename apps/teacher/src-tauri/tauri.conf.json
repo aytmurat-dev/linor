@@ -17,8 +17,9 @@
         "title": "Linor Teacher",
         "width": 1280,
         "height": 800,
-        "minWidth": 1024,
-        "minHeight": 700
+        "minWidth": 900,
+        "minHeight": 500,
+        "preventOverflow": true
       }
     ],
     "security": {

@@ -348,6 +348,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 2.9 | Yetib bormagan kategoriya ro'yxati jimgina qayta yuboriladi | kompyuter rad etgan ro'yxat 10 daqiqadan keyin qayta yuboriladi; siyosat jadvalida qaysi ro'yxat yo'qligi va sababi yoziladi | 64 MB gacha fayl har siklda qayta ketardi, admin esa himoya ishlamayotganini bilmasdi (V12C-05) |
 | 3.3.4 | Bitta kompyuter 2 daqiqa onlayn tursa, paket "sinalgan" | 11 daqiqa (launcher versiyani qaytarishi mumkin bo'lgan 10 daqiqadan uzoqroq); yangi versiyada ko'ringan kompyuter eskisi bilan qaytsa, paket nosoz deb belgilanadi, tarqatish va avtomatik yuborish to'xtaydi; "Yuborishni to'xtatish" tugmasi bor | yiqilayotgan versiya "sinalgan" bo'lib, butun xonaga ketishi mumkin edi (V12C-01, V12C-13) |
 | 3.7 | Muzlatish auditga natijadan keyin yoziladi | so'rovdan oldin "so'raldi", keyin "o'zgartirildi" yoki "o'zgarmadi" yoziladi; javob kelmasa haqiqiy holat so'raladi; dars faol bo'lsa "hozir qayta yuklash" rad etiladi | 3 daqiqadan uzoq muzlatish auditda qolmasdi, dars esa 30 soniyada uzilardi (V12C-12) |
+| 4.2 | Oynaning eng kichik o'lchami 1024x700 | 900x500, oyna ekrandan oshmaydi; 1024 pikseldan tor oynada xona sahifasining o'ng paneli "Yon panel" tugmasi bilan ochiladi (tugmada qo'l ko'targan va so'rov yuborganlar soni) | masshtabi 125–150% noutbukda oynaning pasti ekrandan chiqib ketardi (H08-01) |
+| 4.2 | Xabar 5 soniyadan keyin yo'qoladi | xato yopilmaguncha turadi va boshqa xabar uni almashtirmaydi | qaysi kompyuterda amal bajarilmagani o'qib ulgurilmasdi (V16SC-08) |
+| 8.7.2 | Tiklashdan keyin eski kompyuter haqida bir marta so'raladi | javob berilmaguncha savol bazada saqlanadi va asosiy oynada turadi | oyna yopilsa, yo'qolgan kompyuterning ruxsatnomasi amal qilib qolaverardi (V17SC-04) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

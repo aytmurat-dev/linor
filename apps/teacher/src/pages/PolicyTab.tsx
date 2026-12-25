@@ -11,6 +11,7 @@ import { LangField } from "../components/LangField";
 import { ProgramsCard } from "../components/ProgramsCard";
 import { RuleListEditor } from "../components/RuleListEditor";
 import { flushDraft, saveSoon } from "../draft";
+import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
 
 const REFRESH_MS = 2_000;
@@ -222,6 +223,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   const [draft, setDraft] = useState<api.PolicyDraft>();
   const [status, setStatus] = useState<api.PolicyStatus>();
   const [options, setOptions] = useState<api.PolicyOptions>();
+  const [broken, setBroken] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [copying, setCopying] = useState(false);
   const [working, setWorking] = useState(false);
@@ -230,14 +232,9 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   // Counts the changes: an older one that was saved does not end the newer one.
   const changes = useRef(0);
 
-  const loadStatus = useCallback(async () => {
-    try {
-      setStatus(await api.policyStatus(roomId));
-    } catch (e) {
-      // The section closed itself; its event opens another page.
-      if (api.toAppError(e).code !== "admin_locked") throw e;
-    }
-  }, [roomId]);
+  const { load: loadStatus, failed } = useLoad(
+    useCallback(async () => setStatus(await api.policyStatus(roomId)), [roomId]),
+  );
   const loadOptions = useCallback(async () => setOptions(await api.policyOptions()), []);
   const loadDraft = useCallback(async () => {
     // A failure is shown; the change of another room must not leave this page empty.
@@ -245,16 +242,18 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     setDraft(await api.policyDraftGet(roomId));
     setDirty(false);
   }, [run, roomId]);
-  useEffect(() => {
-    void run(loadDraft);
-    void run(loadOptions);
+  const loadAll = useCallback(() => {
+    void Promise.all([run(loadDraft), run(loadOptions)]).then((ok) => setBroken(ok.includes(false)));
     void loadStatus();
+  }, [run, loadDraft, loadOptions, loadStatus]);
+  useEffect(() => {
+    loadAll();
     const timer = setInterval(() => void loadStatus(), REFRESH_MS);
     return () => {
       clearInterval(timer);
       void run(flushDraft);
     };
-  }, [run, loadDraft, loadOptions, loadStatus]);
+  }, [run, loadAll, loadStatus]);
 
   const change = (next: api.PolicyDraft) => {
     const id = ++changes.current;
@@ -304,7 +303,9 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     });
   };
 
-  if (draft === undefined || status === undefined || options === undefined) return null;
+  // The reason is in a message.
+  const problem = <LoadError text={failed ?? (broken ? "" : undefined)} onRetry={loadAll} />;
+  if (draft === undefined || status === undefined || options === undefined) return problem;
   const { guard, lesson, logs } = draft;
   const setGuard = (part: Partial<GuardPolicy>) => change({ ...draft, guard: { ...guard, ...part } });
   const setLesson = (part: Partial<LessonPolicy>) =>

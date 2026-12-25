@@ -116,7 +116,7 @@ export function Programs({ snapshot, act }: { snapshot: api.RoomSnapshot; act: A
           value={name}
           disabled={!mine || choices.length === 0}
           onChange={(e) => setChosen(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-line bg-white px-2 py-1.5 disabled:bg-ground"
+          className="min-w-0 flex-1 rounded-md border border-field bg-white px-2 py-1.5 disabled:bg-ground"
         >
           {choices.map((choice) => (
             <option key={choice}>{choice}</option>

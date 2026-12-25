@@ -3,7 +3,9 @@
 use crate::admin::Pass;
 use crate::app::App;
 use crate::backup::{self, More};
-use crate::db::{AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_MY_NAME, M_ORG_NAME, M_ORG_PK};
+use crate::db::{
+    AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_FORMER_PERMIT, M_MY_NAME, M_ORG_NAME, M_ORG_PK,
+};
 use crate::error::{AppError, Result};
 use crate::keys::{load_key, OrgKeyFile};
 use crate::policy;
@@ -333,6 +335,12 @@ pub fn open_copy(app: &App) -> serde_json::Value {
     serde_json::to_value(content(app).unwrap()).unwrap()
 }
 
+/// The permit that `restore` returned, until somebody decides about it.
+pub fn former(app: &App) -> Result<Option<Uuid>> {
+    let id = app.db.meta(M_FORMER_PERMIT)?;
+    Ok(id.and_then(|id| id.parse().ok()))
+}
+
 /// Returns the permit of the application that wrote the file: it is revoked when that computer
 /// is lost (8.7.2).
 pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<Option<Uuid>> {
@@ -384,6 +392,9 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
     let former = backup.more.former_permit();
     let extra = backup.more.check(app, &org_pk, &known, &doc)?;
     write_key_file(app, &backup.org_key)?;
+    // Before the rest: the question must not be lost when the application is closed here.
+    let asked = former.map(|id| id.to_string()).unwrap_or_default();
+    app.db.set_meta(M_FORMER_PERMIT, &asked)?;
     app.db.create_org(&NewOrg {
         org_pk: &org_pk,
         org_name: &backup.org_name,

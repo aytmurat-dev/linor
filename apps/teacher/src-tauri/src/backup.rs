@@ -353,7 +353,9 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(state(gone), (false, true));
         assert_eq!(state(mine.permit.serial), (false, false));
+        assert_eq!(org::former(&second).unwrap(), former);
         revocations::revoke(&second, mine.permit.serial).unwrap();
+        assert_eq!(org::former(&second).unwrap(), None);
         assert!(revocations::is_revoked(&second, mine.permit.serial).unwrap());
         assert!(new.my_permit().unwrap().is_some());
     }

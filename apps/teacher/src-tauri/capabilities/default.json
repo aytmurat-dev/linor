@@ -26,6 +26,7 @@
     "allow-permit-extend",
     "allow-permit-list",
     "allow-permit-revoke",
+    "allow-former-keep",
     "allow-permit-renew-mine",
     "allow-revocations-reissue",
     "allow-revocations-waiting",

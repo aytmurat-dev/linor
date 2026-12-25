@@ -197,6 +197,7 @@ fn main() -> anyhow::Result<()> {
             commands::permit_extend,
             commands::permit_list,
             commands::permit_revoke,
+            commands::former_keep,
             commands::permit_renew_mine,
             commands::revocations_reissue,
             commands::revocations_waiting,

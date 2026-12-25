@@ -117,19 +117,19 @@ function RestoreForm({ onDone, onBack }: { onDone: (former: string | null) => vo
 function FormerStep({ permit, onDone }: { permit: string; onDone: () => void }) {
   const run = useStore((s) => s.run);
   const [working, setWorking] = useState(false);
-  const revoke = async () => {
+  const act = async (action: () => Promise<void>) => {
     setWorking(true);
-    if (await run(() => api.permitRevoke(permit))) onDone();
+    if (await run(action)) onDone();
     setWorking(false);
   };
   return (
     <Card title={t("wizard.former_title")}>
       <p>{t("wizard.former_text")}</p>
       <div className="mt-5 flex justify-end gap-2">
-        <Button kind="secondary" disabled={working} onClick={onDone}>
+        <Button kind="secondary" disabled={working} onClick={() => void act(api.formerKeep)}>
           {t("wizard.former_no")}
         </Button>
-        <Button disabled={working} onClick={() => void revoke()}>
+        <Button disabled={working} onClick={() => void act(() => api.permitRevoke(permit))}>
           {t("wizard.former_yes")}
         </Button>
       </div>

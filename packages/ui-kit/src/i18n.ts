@@ -30,7 +30,9 @@ void i18next.use(initReactI18next).init({
 
 /** Unknown codes fall back to the source language. */
 export function setLang(lang: string): void {
-  void i18next.changeLanguage((LANGS as readonly string[]).includes(lang) ? lang : SOURCE);
+  const known = (LANGS as readonly string[]).includes(lang) ? lang : SOURCE;
+  document.documentElement.lang = known;
+  void i18next.changeLanguage(known);
 }
 
 export function t(key: TextKey, params?: Record<string, string | number>): string {

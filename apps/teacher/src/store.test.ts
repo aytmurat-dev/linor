@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import { showRoom, useStore } from "./store";
+import { hideNotice, showRoom, useStore } from "./store";
 import { pc, snapshot } from "./testing";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -31,6 +31,22 @@ test("errors show their parameters", async () => {
   const busy = () => Promise.reject({ code: "busy", params: { owner_name: "Karimov" } });
   await useStore.getState().run(busy);
   expect(useStore.getState().notice?.text).toContain("Karimov");
+});
+
+test("an error stays when another message comes", () => {
+  useStore.setState({ notice: null, failure: null });
+  const { notify } = useStore.getState();
+  const shown = () => [useStore.getState().failure?.text, useStore.getState().notice?.text];
+  notify("PC-01 failed", "error");
+  notify("hand");
+  notify("saved");
+  expect(shown()).toEqual(["PC-01 failed", "saved"]);
+  hideNotice(useStore.getState().failure!.id);
+  expect(shown()).toEqual([undefined, "saved"]);
+  // The same error twice is one message.
+  notify("again", "error");
+  notify("again", "error");
+  expect(shown()).toEqual([undefined, "again"]);
 });
 
 test("a hand is told once", () => {

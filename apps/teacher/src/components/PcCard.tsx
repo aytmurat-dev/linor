@@ -2,7 +2,7 @@ import { errorText, t } from "@linor/ui-kit";
 import type { MouseEvent } from "react";
 import type { ExamInfo, PcInfo, QuizInfo } from "../api";
 import { usePictures } from "../pictures";
-import { busyText, letter } from "../text";
+import { busyText, letter, mark } from "../text";
 
 export type CardState = "offline" | "error" | "busy" | "locked" | "online";
 
@@ -61,7 +61,11 @@ function Answer({ quiz, pk }: { quiz: QuizInfo; pk: string }) {
   if (answer === undefined) return null;
   const { correct } = quiz.question;
   const color = correct === null ? "bg-accent/10 text-accent" : answer === correct ? "bg-ok/10 text-ok" : "bg-danger/10 text-danger";
-  return <span className={`mt-1 self-start text-xs ${BADGE} ${color}`}>{t("quiz.card", { option: letter(answer) })}</span>;
+  return (
+    <span className={`mt-1 self-start text-xs ${BADGE} ${color}`}>
+      {t("quiz.card", { option: letter(answer) }) + mark(correct, answer)}
+    </span>
+  );
 }
 
 /** What is wrong with this computer during an exam (7.9.3, 7.9.5). */

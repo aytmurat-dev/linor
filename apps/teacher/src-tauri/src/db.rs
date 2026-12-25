@@ -171,6 +171,8 @@ const M_ROSTER_MIRROR: &str = "roster_mirror";
 pub const M_ROSTER_DOC: &str = "roster_doc";
 /// Serial of the roster that every computer keeps (7.1.6).
 const M_ROSTER_SYNC: &str = "roster_sync";
+/// Permit of the computer whose backup was restored, until somebody decides about it.
+pub const M_FORMER_PERMIT: &str = "former_permit";
 pub const M_REVOCATIONS_SERIAL: &str = "revocations_serial";
 pub const M_REVOCATIONS_DOC: &str = "revocations_doc";
 /// Revoked permits that the table does not know (8.2.2).

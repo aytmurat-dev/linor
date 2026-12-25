@@ -1,4 +1,4 @@
-import { Button, t, Toast } from "@linor/ui-kit";
+import { Button, t, Toasts } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
 import { ConfirmModal } from "./components/ConfirmModal";
@@ -13,7 +13,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { RoomPage } from "./pages/RoomPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
-import { showRoom, useStore } from "./store";
+import { hideNotice, showRoom, useNotices, useStore } from "./store";
 import { dateText } from "./text";
 
 function reissueRevocations() {
@@ -34,6 +34,27 @@ function askAgain() {
     await api.permitAsk(settings.my_name, path);
     notify(t("permit.asked"));
   });
+}
+
+/** The backup was restored, and nobody has said what became of the old computer (V17SC-04). */
+function Former({ permit }: { permit: string }) {
+  const { run, refresh } = useStore();
+  const act = (action: () => Promise<void>) =>
+    void run(async () => {
+      await action();
+      await refresh();
+    });
+  return (
+    <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
+      <p className="flex-1">
+        <strong className="font-medium">{t("wizard.former_title")}</strong> {t("wizard.former_text")}
+      </p>
+      <Button kind="secondary" onClick={() => act(api.formerKeep)}>
+        {t("wizard.former_no")}
+      </Button>
+      <Button onClick={() => act(() => api.permitRevoke(permit))}>{t("wizard.former_yes")}</Button>
+    </div>
+  );
 }
 
 const PERMIT_WARN_MS = 30 * 86_400_000;
@@ -67,6 +88,7 @@ function Main() {
           </Button>
         </div>
       )}
+      {status?.former_permit && <Former permit={status.former_permit} />}
       {status?.key_lost === true && (
         <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
           <p className="flex-1">{t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost")}</p>
@@ -110,12 +132,12 @@ function Main() {
 }
 
 export function App() {
-  const { status, unlocking, closeAsked, notice, pins, run, refresh } = useStore();
+  const { status, unlocking, closeAsked, pins, run, refresh } = useStore();
   const exam = useStore((s) => s.snapshot?.exam);
   // The wizard goes on after the organization is created.
   const [wizard, setWizard] = useState(false);
   const [started, setStarted] = useState(false);
-  const hideNotice = useCallback(() => useStore.setState({ notice: null }), []);
+  const notices = useNotices();
 
   useEffect(() => {
     const stops = [
@@ -202,7 +224,7 @@ export function App() {
         </ConfirmModal>
       )}
       {pins && <PinsModal cards={pins} onClose={() => useStore.setState({ pins: null })} />}
-      {notice && <Toast key={notice.id} text={notice.text} kind={notice.kind} onDone={hideNotice} />}
+      <Toasts items={notices} onDone={hideNotice} />
     </>
   );
 }

@@ -56,6 +56,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
   /** Computer shown in the side panel (2.8.8). */
   const admin = useStore((s) => s.status !== null && s.status.access !== "none");
   const [opened, setOpened] = useState<string>();
+  /** The side panel on a narrow screen, where it does not stay open (H08-01). */
+  const [panel, setPanel] = useState(false);
   const [dialog, setDialog] = useState<Dialog>();
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] }>();
   const [working, setWorking] = useState(false);
@@ -87,6 +89,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const targets: api.Targets = some ? selected : "all";
   const count = some ? selected.length : pcs.filter((pc) => pc.in_lesson).length;
   const outside = mine && !lesson.asks ? pcs.filter((pc) => pc.online && !pc.in_lesson) : [];
+  const asking = pcs.filter((pc) => pc.hand_ms !== null).length + (current?.requests.length ?? 0);
   const nameOf = (pk: string) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
 
   /** The dialog whose answer is awaited: a second click must not send it again. */
@@ -302,7 +305,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           </Button>
         </div>
       )}
-      <div role="toolbar" className="flex flex-wrap items-center gap-2 px-6 py-3">
+      <div role="toolbar" className="flex flex-wrap items-center gap-2 px-6 py-3 max-lg:gap-1 max-lg:px-3 max-lg:py-2">
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "lock" })}>
           {some ? t("room.lock") : t("room.lock_all")}
         </Button>
@@ -393,6 +396,15 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <Button kind="secondary" onClick={() => show({ kind: "attendance" })}>
           {t("attendance.title")}
         </Button>
+        <Button
+          kind="secondary"
+          aria-pressed={panel}
+          className="aria-pressed:border-accent aria-pressed:bg-accent/10 lg:hidden"
+          onClick={() => setPanel(!panel)}
+        >
+          {t("room.panel")}
+          {asking > 0 && ` (${asking})`}
+        </Button>
         {some && <span className="ml-2 text-muted">{t("room.selected", { count: selected.length })}</span>}
       </div>
       <div className="flex min-h-0 flex-1">
@@ -428,7 +440,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         {/* The key makes every panel start at its top. */}
         <aside
           key={openedPc?.agent_pk ?? ""}
-          className="w-80 shrink-0 overflow-y-auto border-l border-line bg-white p-4"
+          className={`w-80 shrink-0 overflow-y-auto border-l border-line bg-white p-4 max-lg:w-72 ${panel || openedPc ? "" : "max-lg:hidden"}`}
         >
           <Hands pcs={pcs} />
           {openedPc ? (

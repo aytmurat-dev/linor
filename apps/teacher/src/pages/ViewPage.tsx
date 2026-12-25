@@ -1,17 +1,18 @@
-import { Button, errorText, setLang, t, TileCanvas, Toast, type TileSource } from "@linor/ui-kit";
+import { Button, errorText, setLang, t, TileCanvas, Toasts, type TileSource } from "@linor/ui-kit";
 import type { InputMode } from "@linor/proto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
 import { LockModal, MessageModal } from "../components/ActionModals";
 import { OnAir } from "../components/OnAir";
-import { reportResults, useStore } from "../store";
+import { hideNotice, reportResults, useNotices, useStore } from "../store";
 
 const MODES = ["shared", "exclusive"] as const;
 const PRESETS: api.Preset[] = ["economy", "fast", "sharp"];
 
 /** Window with the screen of one computer (4.4.5, 4.4.6). */
 export function ViewPage({ agentPk }: { agentPk: string }) {
-  const { snapshot, notice, run, notify } = useStore();
+  const { snapshot, run, notify } = useStore();
+  const notices = useNotices();
   /** Known when the way to the computer is known. */
   const [preset, setPreset] = useState<api.Preset>();
   /** Grows when the stream is opened again. */
@@ -22,7 +23,6 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
   const [starting, setStarting] = useState(false);
   const controls = useRef(0);
   const [dialog, setDialog] = useState<"lock" | "message">();
-  const hideNotice = useCallback(() => useStore.setState({ notice: null }), []);
 
   useEffect(() => {
     const stop = api.onRoomState((snapshot) => useStore.setState({ snapshot }));
@@ -173,7 +173,7 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
           onClose={() => setDialog(undefined)}
         />
       )}
-      {notice && <Toast key={notice.id} text={notice.text} kind={notice.kind} onDone={hideNotice} />}
+      <Toasts items={notices} onDone={hideNotice} />
     </div>
   );
 }

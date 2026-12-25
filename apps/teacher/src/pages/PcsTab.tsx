@@ -6,6 +6,7 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
 import { PairModal } from "../components/PairModal";
 import { ScanRanges } from "../components/ScanRanges";
+import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
 
 const REFRESH_MS = 2_000;
@@ -47,7 +48,7 @@ export function PendingRow({ agent, onApprove, onReject }: {
           maxLength={32}
           placeholder="PC-01"
           onChange={(e) => setName(e.target.value)}
-          className="w-32 rounded-md border border-line bg-white px-2 py-1 text-ink"
+          className="w-32 rounded-md border border-field bg-white px-2 py-1 text-ink"
         />
       </td>
       <td className={`${CELL} whitespace-nowrap`}>
@@ -68,14 +69,7 @@ export function PcsTab() {
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
 
-  const load = useCallback(async () => {
-    try {
-      setAgents(await api.agentList());
-    } catch (e) {
-      // The section closed itself; its event opens another page.
-      if (api.toAppError(e).code !== "admin_locked") throw e;
-    }
-  }, []);
+  const { load, failed } = useLoad(useCallback(async () => setAgents(await api.agentList()), []));
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), REFRESH_MS);
@@ -104,6 +98,7 @@ export function PcsTab() {
 
   return (
     <div className="space-y-4">
+      <LoadError text={failed} onRetry={() => void load()} />
       <div className="flex items-start gap-4">
         <p className="flex-1 text-muted">{t("pcs.code_note")}</p>
         <Button disabled={rooms.length === 0} onClick={() => setDialog({ kind: "pair" })}>

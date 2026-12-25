@@ -168,10 +168,10 @@ export function JournalPage() {
           <table className="w-full table-fixed border-collapse text-left">
             <thead className="text-xs text-muted">
               <tr>
-                <th className="w-40 py-1 pr-3 font-normal">{t("journal.time")}</th>
-                <th className="w-28 py-1 pr-3 font-normal">{t("journal.pc")}</th>
-                <th className="w-36 py-1 pr-3 font-normal">{t("journal.student")}</th>
-                <th className="w-44 py-1 pr-3 font-normal">{t("journal.event")}</th>
+                <th className="w-40 py-1 pr-3 font-normal max-lg:w-28">{t("journal.time")}</th>
+                <th className="w-28 py-1 pr-3 font-normal max-lg:w-20">{t("journal.pc")}</th>
+                <th className="w-36 py-1 pr-3 font-normal max-lg:w-28">{t("journal.student")}</th>
+                <th className="w-44 py-1 pr-3 font-normal max-lg:w-32">{t("journal.event")}</th>
                 <th className="py-1 pr-3 font-normal">{t("policy.rule")}</th>
                 <th className="py-1 font-normal">{t("journal.detail")}</th>
               </tr>

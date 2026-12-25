@@ -1,13 +1,7 @@
-import { errorText, setLang, t } from "@linor/ui-kit";
+import { errorText, setLang, t, type ToastItem } from "@linor/ui-kit";
 import { create } from "zustand";
 import * as api from "./api";
 import { busyText, personText } from "./text";
-
-export interface Notice {
-  id: number;
-  text: string;
-  kind: "info" | "error";
-}
 
 interface Store {
   status: api.Status | null;
@@ -20,7 +14,9 @@ interface Store {
   /** Set while the password is asked. */
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
-  notice: Notice | null;
+  notice: ToastItem | null;
+  /** An error that `notice` has replaced; it stays until somebody closes it. */
+  failure: ToastItem | null;
   /** New PINs. They stay when the administration section locks itself: nothing else has them. */
   pins: api.PinCard[] | null;
 
@@ -29,7 +25,7 @@ interface Store {
   openAdmin: () => void;
   openJournal: () => void;
   openReports: () => void;
-  notify: (text: string, kind?: Notice["kind"]) => void;
+  notify: (text: string, kind?: ToastItem["kind"]) => void;
   /**
    * Runs a command and shows its error. When the administration section is closed, asks for
    * the password and tries once more. Returns true on success.
@@ -48,6 +44,7 @@ export const useStore = create<Store>()((set, get) => ({
   unlocking: null,
   closeAsked: false,
   notice: null,
+  failure: null,
   pins: null,
 
   refresh: async () => {
@@ -83,7 +80,11 @@ export const useStore = create<Store>()((set, get) => ({
   openReports: () => set({ page: "reports" }),
 
   notify: (text, kind = "info") =>
-    set((s) => ({ notice: { id: (s.notice?.id ?? 0) + 1, text, kind } })),
+    set((s) => {
+      const old = s.notice?.kind === "error" ? s.notice : s.failure;
+      const id = Math.max(s.notice?.id ?? 0, s.failure?.id ?? 0) + 1;
+      return { notice: { id, text, kind }, failure: old?.text === text ? null : old };
+    }),
 
   run: async (action) => {
     try {
@@ -111,6 +112,18 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 }));
+
+export const hideNotice = (id: number): void =>
+  useStore.setState((s) => ({
+    notice: s.notice?.id === id ? null : s.notice,
+    failure: s.failure?.id === id ? null : s.failure,
+  }));
+
+/** All messages of the window. */
+export const useNotices = (): ToastItem[] => {
+  const { notice, failure } = useStore();
+  return [failure, notice].filter((item) => item !== null);
+};
 
 /** The new state of the room; tells about the hands that have just gone up (7.7.4). */
 export function showRoom(snapshot: api.RoomSnapshot | null): void {

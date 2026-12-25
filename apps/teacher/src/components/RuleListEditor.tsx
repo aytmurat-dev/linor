@@ -94,7 +94,7 @@ export function RuleListEditor({ list, rules, onChange }: {
           placeholder={t("policy.search")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="mt-3 w-full rounded-md border border-line bg-white px-2.5 py-1.5"
+          className="mt-3 w-full rounded-md border border-field bg-white px-2.5 py-1.5"
         />
       )}
       <ul className="mt-2 max-h-64 overflow-y-auto">

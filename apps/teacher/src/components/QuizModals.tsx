@@ -2,7 +2,7 @@ import { Button, Modal, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
-import { dateTime, letter } from "../text";
+import { dateTime, letter, mark } from "../text";
 import { BarList } from "./BarList";
 import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
 
@@ -50,7 +50,7 @@ function QuestionFields({ question, onChange }: {
               maxLength={100}
               value={option}
               onChange={(e) => set({ options: options.map((o, k) => (k === i ? e.target.value : o)) })}
-              className="min-w-0 flex-1 rounded-md border border-line bg-white px-2.5 py-1.5"
+              className="min-w-0 flex-1 rounded-md border border-field bg-white px-2.5 py-1.5"
             />
             <Button
               kind="secondary"
@@ -373,7 +373,7 @@ export function QuizResults({ runId = null, onClose }: { runId?: string | null; 
                   <td className="py-1 pr-3">{row.class}</td>
                   {row.answers.map((a, n) => (
                     <td key={n} className={`px-2 py-1 text-center ${answerColor(results.questions[n]?.correct ?? null, a)}`}>
-                      {a === null ? "–" : letter(a)}
+                      {a === null ? "–" : letter(a) + mark(results.questions[n]?.correct ?? null, a)}
                     </td>
                   ))}
                   {scored && <td className="py-1 pl-3 text-right tabular-nums">{row.score}</td>}

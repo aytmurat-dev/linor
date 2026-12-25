@@ -55,6 +55,8 @@ export interface Status {
   unknown_room: boolean;
   /** The database is damaged: some rows may not be written. */
   db_damaged: boolean;
+  /** Permit of the computer whose backup was restored, until somebody decides about it. */
+  former_permit: string | null;
 }
 
 export interface Room {
@@ -460,6 +462,7 @@ export const permitExtend = (serial: string, path: string) => invoke<void>("perm
 export const permitList = () => invoke<PermitInfo[]>("permit_list");
 /** Revokes every permit of this teacher. */
 export const permitRevoke = (serial: string) => invoke<void>("permit_revoke", { serial });
+export const formerKeep = () => invoke<void>("former_keep");
 export const permitRenewMine = () => invoke<void>("permit_renew_mine");
 export const revocationsReissue = () => invoke<void>("revocations_reissue");
 /** Names of the computers without the newest list of revoked permits. */

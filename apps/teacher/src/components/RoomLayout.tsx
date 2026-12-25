@@ -59,6 +59,8 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
   const move = (e: PointerEvent<HTMLElement>) => {
     const now = drag.current;
     if (!now) return;
+    // The button went up outside the card, before the pointer was captured.
+    if ((e.buttons & 1) === 0) return cancel();
     const far = Math.hypot(e.clientX - now.from[0], e.clientY - now.from[1]) >= DRAG_FROM;
     if (!now.active && far) {
       now.active = true;
@@ -77,9 +79,9 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
     drag.current = null;
   };
   const cancel = () => {
-    const pk = drag.current?.pk;
+    const now = drag.current;
     drag.current = null;
-    if (pk !== undefined) putBack(pk);
+    if (now?.active) putBack(now.pk);
   };
   const key = (e: KeyboardEvent, pk: string, [x, y]: Place) => {
     const by = ARROWS[e.key];

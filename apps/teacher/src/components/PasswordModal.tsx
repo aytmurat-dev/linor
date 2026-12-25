@@ -1,5 +1,5 @@
 import { errorText, t, TextField } from "@linor/ui-kit";
-import { useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ConfirmModal } from "./ConfirmModal";
@@ -14,6 +14,11 @@ export function PasswordModal({ onUnlocked, onClose }: { onUnlocked: () => void;
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState<string>();
   const [working, setWorking] = useState(false);
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
 
   const ready = !working && (first ? password.length >= MIN_PASSWORD && repeat === password : password !== "");
 
@@ -22,6 +27,8 @@ export function PasswordModal({ onUnlocked, onClose }: { onUnlocked: () => void;
     setWorking(true);
     try {
       await (first ? api.adminSetPassword(password) : api.adminUnlock(password));
+      // Cancelled while the password was checked.
+      if (closed.current) return await api.adminLock();
       useStore.setState((s) => ({
         adminUnlocked: true,
         unlocking: null,

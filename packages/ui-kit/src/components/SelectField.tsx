@@ -18,7 +18,7 @@ export function SelectField({ label, value, disabled, onChange, options }: {
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-line bg-white px-2 py-1.5 disabled:bg-ground"
+        className="w-full rounded-md border border-field bg-white px-2 py-1.5 disabled:bg-ground"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>

@@ -46,7 +46,7 @@ export function ScanRanges({ roomId }: { roomId: string }) {
         rows={2}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="w-full rounded-md border border-line bg-white px-2.5 py-1.5 font-mono"
+        className="w-full rounded-md border border-field bg-white px-2.5 py-1.5 font-mono"
       />
       <p className="mb-2 text-xs text-muted">{t("pcs.addresses_hint")}</p>
       <div className="flex gap-2">

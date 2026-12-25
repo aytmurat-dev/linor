@@ -113,7 +113,7 @@ test("the table at the end", async () => {
   };
   render(<QuizResults onClose={vi.fn()} />);
   const row = (await screen.findByRole("rowheader", { name: "Ali" })).closest("tr");
-  expect(row).toHaveTextContent("Ali5-AB–1");
+  expect(row).toHaveTextContent("Ali5-AB ✓–1");
   expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: null });
   await act(() => fireEvent.click(button("Yangi so'rovnoma")));
   expect(invoke).toHaveBeenCalledWith("quiz_close");
@@ -139,9 +139,9 @@ test("the answer is on the card", () => {
     <PcCard pc={pc()} quiz={info} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />
   );
   const { rerender } = render(card(quiz()));
-  expect(screen.getByText("Javob: B")).toHaveClass("text-ok");
+  expect(screen.getByText("Javob: B ✓")).toHaveClass("text-ok");
   rerender(card(quiz({ answers: { a1: 0 } })));
-  expect(screen.getByText("Javob: A")).toHaveClass("text-danger");
+  expect(screen.getByText("Javob: A ✗")).toHaveClass("text-danger");
   rerender(card(quiz({ answers: {} })));
   expect(screen.queryByText(/Javob/)).not.toBeInTheDocument();
 });

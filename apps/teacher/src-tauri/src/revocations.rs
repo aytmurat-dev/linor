@@ -2,7 +2,8 @@
 
 use crate::app::App;
 use crate::db::{
-    ACTIVE, M_MY_NAME, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, PENDING,
+    ACTIVE, M_FORMER_PERMIT, M_MY_NAME, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA,
+    M_REVOCATIONS_SERIAL, PENDING,
 };
 use crate::engine::LAN_ONLY;
 use crate::error::{AppError, Result};
@@ -153,6 +154,9 @@ pub fn revoke(app: &App, serial: Uuid) -> Result<()> {
         .map(|r| r.permit.serial)
         .collect();
     issue(app, &serials)?;
+    if org::former(app)?.is_some_and(|id| id == serial || serials.contains(&id)) {
+        app.db.set_meta(M_FORMER_PERMIT, "")?;
+    }
     policy::sign_again(app);
     app.db.audit(
         "permit_revoke",

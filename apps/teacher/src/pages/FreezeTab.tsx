@@ -3,6 +3,7 @@ import { Button, Card, errorText, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { FreezeModal, RestartModal, ThawModal } from "../components/FreezeModals";
+import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
 
 const REFRESH_MS = 30_000;
@@ -73,21 +74,17 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
   // A computer that is being frozen answers only after that.
   const paused = useRef(false);
 
-  const load = useCallback(() => {
-    const ask = async () => {
-      setAsking(true);
-      try {
-        setRows(await api.freezeStatus(roomId));
-      } catch (e) {
-        // The section closed itself; its event opens another page.
-        if (api.toAppError(e).code !== "admin_locked") throw e;
-      } finally {
-        current.current = undefined;
-        setAsking(false);
-      }
-    };
-    return (current.current ??= ask());
+  const ask = useCallback(async () => {
+    setAsking(true);
+    try {
+      setRows(await api.freezeStatus(roomId));
+    } finally {
+      current.current = undefined;
+      setAsking(false);
+    }
   }, [roomId]);
+  const { load: start, failed } = useLoad(ask);
+  const load = useCallback(() => (current.current ??= start()), [start]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => {
@@ -131,6 +128,7 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
 
   return (
     <Card>
+      <LoadError text={failed} onRetry={() => void load()} />
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={!idle || !freezeOk} onClick={() => setDialog("freeze")}>
           {t("freeze.freeze")}

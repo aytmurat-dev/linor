@@ -20,7 +20,7 @@ export function TextField({ label, onChange, hint, error, className = "", ...res
         id={id}
         aria-invalid={error !== undefined}
         aria-describedby={note === undefined ? undefined : `${id}-note`}
-        className="w-full rounded-md border border-line bg-white px-2.5 py-1.5 aria-invalid:border-danger disabled:bg-ground"
+        className="w-full rounded-md border border-field bg-white px-2.5 py-1.5 aria-invalid:border-danger disabled:bg-ground"
         onChange={(e) => onChange(e.target.value)}
         {...rest}
       />

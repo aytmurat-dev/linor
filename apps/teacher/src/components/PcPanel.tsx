@@ -72,7 +72,7 @@ export function PcPanel({ pc, onClose }: { pc: api.PcInfo; onClose: () => void }
               {now.hosts.length === 0 && <p className="text-muted">{t("now.no_hosts")}</p>}
               <ul>
                 {now.hosts.map((h) => (
-                  <li key={h.host} className="border-b border-line py-1 last:border-0">
+                  <li key={`${h.ts_ms} ${h.host}`} className="border-b border-line py-1 last:border-0">
                     <span className="block break-all select-text">{h.host}</span>
                     <span className="flex justify-between text-xs text-muted">
                       <span className="tabular-nums">{clock(h.ts_ms)}</span>

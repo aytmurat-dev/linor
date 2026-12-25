@@ -52,7 +52,7 @@ export function AdminPage() {
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex flex-wrap items-end gap-x-6 border-b border-line bg-white px-6 pt-3">
         <h1 className="pb-3 text-xl font-semibold">{t("admin.title")}</h1>
-        <div role="tablist" className="order-last flex w-full gap-1 xl:order-none xl:w-auto">
+        <div role="tablist" className="order-last flex w-full flex-wrap gap-1 xl:order-none xl:w-auto">
           {tabs.map((name) => (
             <button
               key={name}
@@ -60,7 +60,7 @@ export function AdminPage() {
               role="tab"
               aria-selected={tab === name}
               onClick={() => setTab(name)}
-              className="border-b-2 border-transparent px-3 pb-3 whitespace-nowrap text-muted hover:text-ink aria-selected:border-accent aria-selected:font-medium aria-selected:text-ink"
+              className="border-b-2 border-transparent px-3 pb-3 whitespace-nowrap max-lg:px-2 max-lg:pb-1 text-muted hover:text-ink aria-selected:border-accent aria-selected:font-medium aria-selected:text-ink"
             >
               {t(`admin.tab_${name}`)}
             </button>

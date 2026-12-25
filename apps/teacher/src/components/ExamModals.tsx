@@ -30,7 +30,7 @@ function ListField({ label, hint, value, onChange }: {
         aria-describedby={`${id}-hint`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-line bg-white px-2.5 py-1.5"
+        className="w-full rounded-md border border-field bg-white px-2.5 py-1.5"
       />
       <p id={`${id}-hint`} className="text-xs text-muted">{hint}</p>
     </div>

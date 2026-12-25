@@ -39,3 +39,7 @@ export const dateTime = (ms: number): string => `${dateText(ms)} ${clock(ms)}`;
 
 /** `A`, `B` and so on. */
 export const letter = (option: number): string => String.fromCharCode(65 + option);
+
+/** For those who do not see the color. */
+export const mark = (correct: number | null, answer: number): string =>
+  correct === null ? "" : answer === correct ? " ✓" : " ✗";

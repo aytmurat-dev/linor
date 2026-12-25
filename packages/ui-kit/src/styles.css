@@ -6,11 +6,13 @@
   --color-ink: #1c2733;
   --color-muted: #5b6b7a;
   --color-line: #d5dce2;
+  /* Border of a form field: 3:1 on white. */
+  --color-field: #7d8b99;
   --color-ground: #f3f5f7;
   --color-accent: #1f6f8b;
   --color-accent-strong: #17566c;
-  --color-ok: #2e9e5b;
-  --color-warn: #b35f00;
+  --color-ok: #1b6e3d;
+  --color-warn: #96500a;
   --color-danger: #b3261e;
 }
 

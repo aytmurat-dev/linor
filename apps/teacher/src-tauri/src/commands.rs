@@ -5,7 +5,9 @@
 
 use crate::app::App;
 use crate::attendance;
-use crate::db::{self, Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
+use crate::db::{
+    self, Seats, M_DEMO_MBPS, M_FORMER_PERMIT, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME,
+};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
@@ -72,6 +74,8 @@ pub struct Status {
     unknown_room: bool,
     /// SQLite has found damage: some rows may not be written.
     db_damaged: bool,
+    /// Permit of the computer whose backup was restored, until somebody decides about it.
+    former_permit: Option<Uuid>,
 }
 
 #[tauri::command(async)]
@@ -80,6 +84,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
     let unknown = access != org::Access::Owner && app.unknown_room.load(Ordering::Relaxed);
     Ok(Status {
         db_damaged: db::is_damaged(),
+        former_permit: org::former(&app)?.filter(|_| access == org::Access::Owner),
         key_lost: org::key_lost(&app)?,
         unknown_room: unknown && permits::for_all_rooms(&app)?,
         configured: app.org_pk()?.is_some(),
@@ -192,6 +197,13 @@ pub fn permit_list(app: AppState) -> Result<Vec<permits::PermitInfo>> {
 #[tauri::command(async)]
 pub fn permit_revoke(app: AppState, serial: Uuid) -> Result<()> {
     revocations::revoke(&app, serial)
+}
+
+/// The computer whose backup was restored is still in use.
+#[tauri::command(async)]
+pub fn former_keep(app: AppState) -> Result<()> {
+    app.admin.key()?;
+    app.db.set_meta(M_FORMER_PERMIT, "")
 }
 
 #[tauri::command]

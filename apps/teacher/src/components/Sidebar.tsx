@@ -26,7 +26,7 @@ export function Sidebar() {
   const [about, setAbout] = useState(false);
   const version = t("about.version", { version: status?.version ?? "" });
   return (
-    <nav className="flex w-60 shrink-0 flex-col border-r border-line bg-white p-3">
+    <nav className="flex w-60 shrink-0 max-lg:w-44 flex-col border-r border-line bg-white p-3">
       <p className="truncate px-3 pt-1 pb-4 text-base font-semibold" title={status?.org_name ?? ""}>
         {status?.org_name}
       </p>

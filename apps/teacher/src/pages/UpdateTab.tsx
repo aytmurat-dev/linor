@@ -2,6 +2,7 @@ import { Button, Card, errorText, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { LoadError, useLoad } from "../load";
 import { useStore } from "../store";
 import { dateTime } from "../text";
 
@@ -43,14 +44,7 @@ export function UpdateTab() {
   const [working, setWorking] = useState(false);
   const [asking, setAsking] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setStatus(await api.updateStatus());
-    } catch (e) {
-      // The section closed itself; its event opens another page.
-      if (api.toAppError(e).code !== "admin_locked") throw e;
-    }
-  }, []);
+  const { load, failed } = useLoad(useCallback(async () => setStatus(await api.updateStatus()), []));
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), REFRESH_MS);
@@ -71,11 +65,13 @@ export function UpdateTab() {
       notify(t("update.loaded"));
     });
 
-  if (status === undefined) return null;
+  const problem = <LoadError text={failed} onRetry={() => void load()} />;
+  if (status === undefined) return problem;
   const { package: pack, tested, pcs } = status;
   const target = pcs.find((pc) => pc.agent_pk === chosen && ready(pc));
   return (
     <div className="space-y-4">
+      {problem}
       {status.rolled_back && (
         <div role="alert" className="flex items-center gap-4 rounded-md bg-danger/10 p-3 text-danger">
           <p className="flex-1 font-medium">

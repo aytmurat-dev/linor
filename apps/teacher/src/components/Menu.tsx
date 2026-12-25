@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 export interface MenuItem {
   text: string;
@@ -15,6 +15,13 @@ export function Menu({ x, y, items, onClose }: {
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState({ left: x, top: y });
+  const [before] = useState(() => document.activeElement);
+  const back = useCallback(() => {
+    if (before instanceof HTMLElement) before.focus();
+  }, [before]);
+
+  // In the layout phase: a dialog that opens now takes the focus after this.
+  useLayoutEffect(() => back, [back]);
 
   useLayoutEffect(() => {
     const rect = box.current?.getBoundingClientRect();
@@ -45,7 +52,10 @@ export function Menu({ x, y, items, onClose }: {
         onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape" || e.key === "Tab") {
+          e.preventDefault();
+          onClose();
+        }
         if (e.key === "ArrowDown") move(1);
         if (e.key === "ArrowUp") move(-1);
       }}
@@ -62,7 +72,11 @@ export function Menu({ x, y, items, onClose }: {
             type="button"
             role="menuitem"
             disabled={item.disabled}
-            onClick={item.onClick}
+            onClick={() => {
+              // A dialog gives the focus back to what had it when it opened.
+              back();
+              item.onClick();
+            }}
             className="block w-full px-3 py-1.5 text-left hover:bg-ground focus-visible:bg-ground disabled:opacity-45"
           >
             {item.text}

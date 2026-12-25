@@ -22,7 +22,7 @@ function TextArea({ label, value, onChange, max }: {
         maxLength={max}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full resize-none rounded-md border border-line bg-white px-2.5 py-1.5"
+        className="w-full resize-none rounded-md border border-field bg-white px-2.5 py-1.5"
         autoFocus
       />
       <p className="text-right text-xs text-muted">
