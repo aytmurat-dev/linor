@@ -1,5 +1,5 @@
 import type { InputEvent } from "@linor/proto";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { listenInput } from "../control";
 import { FrameGate, parseTiles, TILE_SIZE, type TileBuffer } from "../tiles";
 
@@ -77,7 +77,8 @@ export function TileCanvas({ source, onNeedRefresh, onInput }: {
     };
   }, [source, onNeedRefresh]);
 
-  useEffect(() => {
+  // Together with the page that says so: the first key after that must not be lost.
+  useLayoutEffect(() => {
     if (!onInput || !boxRef.current) return;
     boxRef.current.focus();
     return listenInput(boxRef.current, onInput);

@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { FrameGate, parseTiles, TileCanvas, type TileBuffer, type TileSource } from "./index";
 
@@ -94,4 +95,22 @@ test("draws in order, places the cursor and asks for a refresh", async () => {
 
   unmount();
   expect(stop).toHaveBeenCalledOnce();
+});
+
+test("the first key after the control is shown as on is not lost", () => {
+  const sent = vi.fn();
+  // Runs when the page is on the screen, before the effects that React puts off.
+  const Student = () => {
+    const page = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+      fireEvent.keyDown(page.current!.querySelector("[tabindex]")!, { code: "KeyA", key: "a" });
+    }, []);
+    return (
+      <div ref={page}>
+        <TileCanvas source={() => () => undefined} onInput={sent} />
+      </div>
+    );
+  };
+  render(<Student />);
+  expect(sent).toHaveBeenCalledWith({ k: "key", vk: 65, down: true });
 });
