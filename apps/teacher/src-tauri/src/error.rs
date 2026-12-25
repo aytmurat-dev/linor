@@ -2,6 +2,7 @@
 
 use linor_core::proto::{ErrCode, LOCKED, NO_PROGRAM, NO_UI, NO_USER};
 use linor_net::rpc::RpcError;
+use rusqlite::ErrorCode;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -61,8 +62,18 @@ macro_rules! internal_from {
         }
     )*};
 }
+impl From<rusqlite::Error> for AppError {
+    fn from(e: rusqlite::Error) -> Self {
+        let code = e.sqlite_error_code();
+        let broken = [ErrorCode::DatabaseCorrupt, ErrorCode::NotADatabase];
+        if code.is_some_and(|code| broken.contains(&code)) {
+            crate::db::damaged(&e.to_string());
+            return Self::new("db_damaged");
+        }
+        Self::internal(e)
+    }
+}
 internal_from!(
-    rusqlite::Error,
     linor_core::error::Error,
     serde_json::Error,
     tauri::Error,

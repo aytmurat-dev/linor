@@ -3,20 +3,24 @@
 use crate::app::App;
 use crate::db::{text, M_LANG};
 use crate::engine::natural_cmp;
-use crate::error::Result;
-use crate::reports::{local_time, sheet, Cell};
+use crate::error::{AppError, Result};
+use crate::reports::{local_time, number, sheet, Cell};
 use linor_core::consts::DEFAULT_LANG;
 use linor_core::crypto::Pk;
 use linor_core::i18n;
 use linor_core::time::now_ms;
 use rusqlite::params;
 use rust_xlsxwriter::Workbook;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::BTreeMap;
 use std::path::Path;
 use uuid::Uuid;
 
 /// Lessons in the list of the window.
 const LESSONS: u32 = 100;
+/// Lessons in one file.
+const MAX_COLUMNS: u32 = 5_000;
 
 /// A lesson with a class.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,21 +44,71 @@ pub struct Presence {
     pub ts_ms: Option<i64>,
 }
 
-/// Newest first.
-pub fn lessons(app: &App, room_id: Uuid) -> Result<Vec<ClassLesson>> {
+/// Which lessons of a room.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Period {
+    pub class: Option<String>,
+    /// First moment of the period.
+    pub from_ms: Option<i64>,
+    /// First moment after the period.
+    pub to_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClassLessons {
+    /// Every class that had a lesson in the room.
+    pub classes: Vec<String>,
+    /// Newest first, at most `LESSONS`.
+    pub lessons: Vec<ClassLesson>,
+}
+
+/// Newest first, every lesson with its local time as text.
+fn find(
+    app: &App,
+    room_id: Uuid,
+    period: &Period,
+    tz_offset_min: i32,
+    limit: u32,
+) -> Result<Vec<(ClassLesson, String)>> {
     let conn = app.db.conn();
     let mut stmt = conn.prepare(
-        "SELECT lesson_id, class, started_ms FROM lessons
-         WHERE room_id = ?1 AND class IS NOT NULL ORDER BY started_ms DESC LIMIT ?2",
+        "SELECT lesson_id, class, started_ms,
+                strftime('%d.%m.%Y %H:%M', started_ms / 1000 + ?5 * 60, 'unixepoch')
+         FROM lessons WHERE room_id = ?1 AND class IS NOT NULL AND (?2 IS NULL OR class = ?2)
+         AND (?3 IS NULL OR started_ms >= ?3) AND (?4 IS NULL OR started_ms < ?4)
+         ORDER BY started_ms DESC LIMIT ?6",
     )?;
-    let rows = stmt.query_map(params![room_id.to_string(), LESSONS], |row| {
-        Ok(ClassLesson {
+    let values = params![
+        room_id.to_string(),
+        period.class,
+        period.from_ms,
+        period.to_ms,
+        tz_offset_min,
+        limit
+    ];
+    let rows = stmt.query_map(values, |row| {
+        let lesson = ClassLesson {
             lesson_id: text(row, 0, Uuid::parse_str)?,
             class: row.get(1)?,
             started_ms: row.get(2)?,
-        })
+        };
+        Ok((lesson, row.get(3)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub fn lessons(app: &App, room_id: Uuid, period: &Period) -> Result<ClassLessons> {
+    let found = find(app, room_id, period, 0, LESSONS)?;
+    let conn = app.db.conn();
+    let sql = "SELECT DISTINCT class FROM lessons WHERE room_id = ?1 AND class IS NOT NULL";
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map([room_id.to_string()], |row| row.get(0))?;
+    let mut classes: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
+    classes.sort_by(|a, b| natural_cmp(a, b));
+    Ok(ClassLessons {
+        classes,
+        lessons: found.into_iter().map(|(lesson, _)| lesson).collect(),
+    })
 }
 
 /// The status of a computer names its student. The first news of a lesson is written; what the
@@ -92,7 +146,7 @@ pub fn seen(app: &App, pk: &Pk) {
     );
     if let Err(e) = written {
         // Tried again with the next status.
-        return tracing::error!("attendance: {e}");
+        return tracing::error!("attendance: {}", AppError::from(e));
     }
     let mut state = app.engine.state();
     if let Some(lesson) = state.lesson.as_mut() {
@@ -102,8 +156,19 @@ pub fn seen(app: &App, pk: &Pk) {
     }
 }
 
-/// The class, as it was at the start, and everybody else who was there.
+/// The page asks again whenever somebody comes to the running lesson; every look at a past one
+/// is audited.
 pub fn list(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
+    let running = app.engine.state().lesson.as_ref().map(|l| l.lesson_id);
+    if running != Some(lesson_id) {
+        let target = lesson_id.to_string();
+        app.db.audit("attendance_view", Some(&target), None)?;
+    }
+    rows_of(app, lesson_id)
+}
+
+/// The class, as it was at the start, and everybody else who was there.
+fn rows_of(app: &App, lesson_id: Uuid) -> Result<Vec<Presence>> {
     let conn = app.db.conn();
     let mut stmt = conn.prepare(
         "SELECT s.student_id, s.name, t.present, a.pc_name,
@@ -145,21 +210,92 @@ pub fn set(app: &App, lesson_id: Uuid, student_id: Uuid, present: bool) -> Resul
             present
         ],
     )?;
+    let detail = json!({"lesson_id": lesson_id, "present": present}).to_string();
+    let target = student_id.to_string();
+    app.db.audit("attendance_set", Some(&target), Some(&detail))
+}
+
+/// Key of the text for a row.
+fn state_key(row: &Presence) -> &'static str {
+    match (row.present, row.guest) {
+        (true, _) => "present",
+        (false, true) => "guest",
+        (false, false) => "absent",
+    }
+}
+
+/// One sheet for every class: the students and all lessons of the period (V11C-04).
+pub fn export_period(
+    app: &App,
+    room_id: Uuid,
+    period: &Period,
+    tz_offset_min: i32,
+    path: &Path,
+) -> Result<()> {
+    let mut classes: BTreeMap<String, Vec<(ClassLesson, String)>> = BTreeMap::new();
+    for found in find(app, room_id, period, tz_offset_min, MAX_COLUMNS)? {
+        let class = classes.entry(found.0.class.clone()).or_default();
+        class.push(found);
+    }
+    if classes.is_empty() {
+        return Err(AppError::new("not_found"));
+    }
+    let detail = json!({"class": period.class, "from_ms": period.from_ms, "to_ms": period.to_ms});
+    let target = room_id.to_string();
+    app.db.audit(
+        "attendance_export",
+        Some(&target),
+        Some(&detail.to_string()),
+    )?;
+    let lang = app.db.meta(M_LANG)?;
+    let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
+    let t = |key: &str| i18n::t(lang, &format!("attendance.{key}"), &[]);
+    let mut book = Workbook::new();
+    for (class, mut lessons) in classes {
+        lessons.reverse();
+        // Name, how often the student was there, and the text for every lesson.
+        let mut people: BTreeMap<Uuid, (String, i64, Vec<Option<String>>)> = BTreeMap::new();
+        for (n, (lesson, _)) in lessons.iter().enumerate() {
+            for row in rows_of(app, lesson.lesson_id)? {
+                let state = t(state_key(&row));
+                let person = people.entry(row.student_id).or_default();
+                person.0 = row.name;
+                person.1 += i64::from(row.present);
+                person.2.resize(n, None);
+                person.2.push(Some(state));
+            }
+        }
+        let mut people: Vec<_> = people.into_values().collect();
+        people.sort_by(|a, b| natural_cmp(&a.0, &b.0));
+        let count = lessons.len();
+        let rows = people.into_iter().map(|(name, present, mut states)| {
+            states.resize(count, None);
+            let states = states.into_iter();
+            let states = states.map(|s| s.map_or(Cell::Empty, Cell::Text));
+            let head = [Cell::Text(name), number(present)];
+            head.into_iter().chain(states).collect::<Vec<_>>()
+        });
+        let head = [t("student"), t("came")].into_iter();
+        let head = head.chain(lessons.iter().map(|(_, time)| time.clone()));
+        let widths = [40.0, 12.0].into_iter().chain(lessons.iter().map(|_| 17.0));
+        // Signs that the name of a sheet cannot have.
+        let name = class.replace(['[', ']', ':', '*', '?', '/', '\\', '\''], "-");
+        sheet(&mut book, &name, head, widths, rows)?;
+    }
+    book.save(path)?;
     Ok(())
 }
 
 pub fn export(app: &App, lesson_id: Uuid, tz_offset_min: i32, path: &Path) -> Result<()> {
-    let rows = list(app, lesson_id)?;
+    let rows = rows_of(app, lesson_id)?;
+    app.db
+        .audit("attendance_export", Some(&lesson_id.to_string()), None)?;
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
     let t = |key: &str| i18n::t(lang, &format!("attendance.{key}"), &[]);
     let head = [t("student"), t("state"), t("pc"), t("time")];
     let rows = rows.into_iter().map(|r| {
-        let state = t(match (r.present, r.guest) {
-            (true, _) => "present",
-            (false, true) => "guest",
-            (false, false) => "absent",
-        });
+        let state = t(state_key(&r));
         [
             Cell::Text(r.name),
             Cell::Text(state),

@@ -32,8 +32,10 @@ shaxsiy telefon va uydagi kompyuterga aloqasi yo'q.
 
 ## Qancha saqlanadi va kim ko'radi
 
-- Yozuvlar [30] kun saqlanadi, keyin o'chiriladi.
-- Ularni faqat shu xonada dars o'tadigan o'qituvchilar va maktab administratori ko'radi. Har ko'rish qayd etiladi.
+- Saytlar, dasturlar va kompyuter hodisalari [30] kun saqlanadi, keyin o'chiriladi.
+- Davomat, darslar va so'rovnoma natijalari bir o'quv yili (400 kun) saqlanadi, keyin o'chiriladi.
+- Ularni faqat shu xonada dars o'tadigan o'qituvchilar va maktab administratori ko'radi. O'qituvchi
+  yozuvlarni ko'rsa, bu uning kompyuterida qayd etiladi; o'quvchi kompyuterining jurnalida uni kim o'qigani yoziladi.
 - Yozuvlar maktab kompyuterlarida turadi. Ular dastur ishlab chiqaruvchisiga yoki reklama kompaniyalariga yuborilmaydi.
 - O'qituvchi hisobotni faylga saqlashi mumkin. Bunday faylni begonaga berish taqiqlanadi.
 

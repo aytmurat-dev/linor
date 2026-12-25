@@ -5,6 +5,7 @@ import { ConfirmModal } from "./components/ConfirmModal";
 import { EndExamModal } from "./components/ExamModals";
 import { OnAir } from "./components/OnAir";
 import { PasswordModal } from "./components/PasswordModal";
+import { PinsModal } from "./components/PinsModal";
 import { Sidebar } from "./components/Sidebar";
 import { AdminPage } from "./pages/AdminPage";
 import { JournalPage } from "./pages/JournalPage";
@@ -44,6 +45,11 @@ function Main() {
   return (
     <div className="flex h-full flex-col">
       <OnAir />
+      {status?.db_damaged === true && (
+        <p role="alert" className="border-b border-line bg-danger/10 px-6 py-2 text-danger">
+          {t("error.db_damaged")}
+        </p>
+      )}
       {status?.backup_stale === true && (
         <button
           type="button"
@@ -104,7 +110,7 @@ function Main() {
 }
 
 export function App() {
-  const { status, unlocking, closeAsked, notice, run, refresh } = useStore();
+  const { status, unlocking, closeAsked, notice, pins, run, refresh } = useStore();
   const exam = useStore((s) => s.snapshot?.exam);
   // The wizard goes on after the organization is created.
   const [wizard, setWizard] = useState(false);
@@ -123,6 +129,7 @@ export function App() {
       api.onRevocationsStale((stale) =>
         useStore.setState((s) => ({ status: s.status && { ...s.status, revocations_stale: stale } })),
       ),
+      api.onDbDamaged(() => useStore.setState((s) => ({ status: s.status && { ...s.status, db_damaged: true } }))),
       api.onTakenOver((name) => useStore.getState().notify(t("lesson.taken_over", { name }), "error")),
       api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
     ];
@@ -194,6 +201,7 @@ export function App() {
           <p>{t("lesson.close_confirm")}</p>
         </ConfirmModal>
       )}
+      {pins && <PinsModal cards={pins} onClose={() => useStore.setState({ pins: null })} />}
       {notice && <Toast key={notice.id} text={notice.text} kind={notice.kind} onDone={hideNotice} />}
     </>
   );

@@ -53,6 +53,8 @@ export interface Status {
   key_lost: boolean;
   /** The permit is for all rooms, and there is one that the application does not know. */
   unknown_room: boolean;
+  /** The database is damaged: some rows may not be written. */
+  db_damaged: boolean;
 }
 
 export interface Room {
@@ -220,6 +222,7 @@ export interface LogFilter {
   group: EventGroup | null;
   host: string;
   offset: number;
+  max_id: number | null;
 }
 
 export interface JournalRow {
@@ -236,6 +239,8 @@ export interface JournalPage {
   rows: JournalRow[];
   more: boolean;
   pcs: { agent_pk: string; pc_name: string }[];
+  /** For the next pages: rows that came after the first one do not move them. */
+  max_id: number;
 }
 
 export interface ReportFilter {
@@ -527,7 +532,16 @@ export interface Presence {
 }
 
 /** Newest first. */
-export const attendanceLessons = (roomId: string) => invoke<ClassLesson[]>("attendance_lessons", { roomId });
+export interface Period {
+  class: string | null;
+  from_ms: number | null;
+  to_ms: number | null;
+}
+/** At most a hundred lessons, newest first. */
+export const attendanceLessons = (roomId: string, period: Period) =>
+  invoke<{ classes: string[]; lessons: ClassLesson[] }>("attendance_lessons", { roomId, period });
+export const attendanceExportPeriod = (roomId: string, period: Period, path: string) =>
+  invoke<void>("attendance_export_period", { roomId, period, tzOffsetMin: -new Date().getTimezoneOffset(), path });
 export const attendanceList = (lessonId: string) => invoke<Presence[]>("attendance_list", { lessonId });
 export const attendanceSet = (lessonId: string, studentId: string, present: boolean) =>
   invoke<void>("attendance_set", { lessonId, studentId, present });
@@ -679,11 +693,28 @@ export const studentEdit = (studentId: string, name: string, cls: string) =>
 export const studentSetActive = (studentId: string, active: boolean) =>
   invoke<void>("student_set_active", { studentId, active });
 
+export const studentDelete = (studentId: string) => invoke<void>("student_delete", { studentId });
+export const classMove = (from: string, to: string) => invoke<void>("class_move", { from, to });
+
 export interface ImportResult {
   added: number;
-  duplicates: number;
+  /** Class and name. */
+  duplicates: string[];
+  inactive: { student_id: string; name: string }[];
   errors: number;
 }
+
+/** What a person did in this application. */
+export interface AuditRow {
+  id: number;
+  ts_ms: number;
+  action: string;
+  target: string | null;
+  /** JSON or a name. */
+  detail: string | null;
+}
+/** 200 rows before the row `before`, newest first. */
+export const auditList = (before: number | null) => invoke<AuditRow[]>("audit_list", { before });
 
 export interface PinCard {
   name: string;
@@ -874,6 +905,7 @@ export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
 export const onPairFull = (f: () => void) => listen("pair_full", f);
 export const onRevocationsStale = (f: (stale: boolean) => void) =>
   listen<boolean>("revocations_stale", (e) => f(e.payload));
+export const onDbDamaged = (f: () => void) => listen("db_damaged", f);
 export const onTakenOver = (f: (owner: string) => void) =>
   listen<string>("taken_over", (e) => f(e.payload));
 export const onCloseAsked = (f: () => void) => listen("close_asked", f);

@@ -21,6 +21,8 @@ interface Store {
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
   notice: Notice | null;
+  /** New PINs. They stay when the administration section locks itself: nothing else has them. */
+  pins: api.PinCard[] | null;
 
   refresh: () => Promise<void>;
   selectRoom: (roomId: string) => Promise<void>;
@@ -46,6 +48,7 @@ export const useStore = create<Store>()((set, get) => ({
   unlocking: null,
   closeAsked: false,
   notice: null,
+  pins: null,
 
   refresh: async () => {
     const [status, rooms, settings] = await Promise.all([

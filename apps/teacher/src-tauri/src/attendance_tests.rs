@@ -1,6 +1,6 @@
 //! Attendance and raised hands with real agents (7.7).
 
-use crate::attendance::{self, Presence};
+use crate::attendance::{self, Period, Presence};
 use crate::lesson_tests::Room;
 use crate::{lesson, roster, students};
 use std::io::Read;
@@ -30,13 +30,18 @@ async fn everybody_is_written_once() {
     lesson::start(app, room.room_id, None).await.unwrap();
     come(&pc1, 0, ali).await;
     lesson::end(app).await.unwrap();
-    assert_eq!(attendance::lessons(app, room.room_id).unwrap(), []);
+    let all = Period::default();
+    let lessons = |period: &Period| {
+        let found = attendance::lessons(app, room.room_id, period);
+        found.unwrap().lessons
+    };
+    assert_eq!(lessons(&all), []);
 
     // The lesson has ended, so the computer is free; the student comes and changes it.
     lesson::start(app, room.room_id, Some("5-A".into()))
         .await
         .unwrap();
-    let lesson_id = attendance::lessons(app, room.room_id).unwrap()[0].lesson_id;
+    let lesson_id = lessons(&all)[0].lesson_id;
     let list = || attendance::list(app, lesson_id).unwrap();
     let count = || {
         let conn = app.db.conn();
@@ -93,6 +98,38 @@ async fn everybody_is_written_once() {
     let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
     strings.read_to_string(&mut texts).unwrap();
     assert!(texts.contains("Vali") && texts.contains("bor") && texts.contains("PC-01"));
+
+    // Several lessons in one file.
+    let day = 86_400_000;
+    app.db
+        .lesson_started(uuid::Uuid::new_v4(), room.room_id, Some("5-A"), 10 * day)
+        .unwrap();
+    let class = |class: &str| Period {
+        class: Some(class.into()),
+        ..Period::default()
+    };
+    let early = Period {
+        to_ms: Some(11 * day),
+        ..Period::default()
+    };
+    let counts = [&all, &class("5-A"), &class("5-B"), &early].map(|p| lessons(p).len());
+    assert_eq!(counts, [2, 2, 0, 1]);
+    let none = attendance::export_period(app, room.room_id, &class("5-B"), 300, &path);
+    assert_eq!(none.unwrap_err().code, "not_found");
+    attendance::export_period(app, room.room_id, &all, 300, &path).unwrap();
+    let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    texts.clear();
+    let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
+    strings.read_to_string(&mut texts).unwrap();
+    drop(strings);
+    assert!(texts.contains("Yangi") && texts.contains("11.01.1970 05:00"));
+    assert!(book.by_name("xl/worksheets/sheet2.xml").is_err());
+
+    // One of them is forgotten.
+    app.admin.key().unwrap();
+    students::delete(app, vali).unwrap();
+    assert_eq!(list().len(), 2);
+    assert_eq!(students::delete(app, vali).unwrap_err().code, "not_found");
 }
 
 #[tokio::test(flavor = "multi_thread")]

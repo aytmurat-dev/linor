@@ -4,6 +4,7 @@ use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
 use crate::journal::{EventGroup, JournalPc, JournalRow, LogFilter};
 use crate::policy::new_draft;
+use crate::quiz;
 use linor_core::consts::SERIAL_MAX;
 use linor_core::crypto::Pk;
 use linor_core::doc::{PermitDoc, RoomDoc, SignedDoc};
@@ -12,13 +13,14 @@ use linor_core::policy::base::PolicySettings;
 use linor_core::policy::Layer;
 use linor_core::proto::{EventRow, Kept, RosterGetData};
 use linor_core::time::now_ms;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use uuid::Uuid;
 
@@ -235,6 +237,30 @@ pub struct TemplateRow {
     pub layer: Layer,
     pub doc: SignedDoc,
     pub updated_ms: i64,
+}
+
+/// What a person did in this application.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuditRow {
+    pub id: i64,
+    pub ts_ms: i64,
+    pub action: String,
+    pub target: Option<String>,
+    /// JSON or a name.
+    pub detail: Option<String>,
+}
+
+/// SQLite has found damage in the file. There is one database in the application.
+static DAMAGED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_damaged() -> bool {
+    DAMAGED.load(Ordering::Relaxed)
+}
+
+pub fn damaged(what: &str) {
+    if !DAMAGED.swap(true, Ordering::Relaxed) {
+        tracing::error!("the database is damaged: {what}");
+    }
 }
 
 pub struct Db {
@@ -553,7 +579,9 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.execute_batch(
             // FULL: a permit that went out must not be forgotten when the power goes off.
+            // What is deleted must not stay in the file: it is about children.
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+             PRAGMA secure_delete=ON;
              CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
         let read = Connection::open(path)?;
@@ -576,6 +604,34 @@ impl Db {
     /// Only for long questions, such as the reports: the lesson does not wait for them.
     pub fn read(&self) -> MutexGuard<'_, Connection> {
         self.read.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads the whole file, seconds for a large one, with a connection of its own.
+    pub fn check(&self) -> Result<()> {
+        let Some(path) = self.read().path().map(PathBuf::from) else {
+            return Ok(());
+        };
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let found: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+        if found != "ok" {
+            damaged(&found);
+        }
+        Ok(())
+    }
+
+    /// The deleted rows leave the files. `rebuild`: the application has time to write a file
+    /// that is mostly empty again.
+    pub fn shrink(&self, rebuild: bool) -> Result<()> {
+        let conn = self.conn();
+        let pages = |name: &str| {
+            let sql = format!("PRAGMA {name}");
+            conn.query_row(&sql, [], |r| r.get::<_, i64>(0))
+        };
+        let free = pages("freelist_count")?;
+        if rebuild && free > SHRINK_PAGES && free * 2 > pages("page_count")? {
+            conn.execute_batch("VACUUM")?;
+        }
+        Ok(conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
     }
 
     fn migrate(&self, path: &Path) -> Result<()> {
@@ -649,6 +705,30 @@ impl Db {
             params![now_ms(), action, target, detail],
         )?;
         Ok(())
+    }
+
+    /// Newest first, before the row `before`. The names are looked up: the audit has none.
+    pub fn audit_page(&self, before: Option<i64>, limit: u32) -> Result<Vec<AuditRow>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT u.id, u.ts_ms, u.action, COALESCE(
+               (SELECT pc_name FROM agents WHERE agent_pk = u.target),
+               (SELECT name FROM rooms WHERE room_id = u.target),
+               (SELECT name FROM students WHERE student_id = u.target),
+               (SELECT class FROM lessons WHERE lesson_id = u.target),
+               (SELECT title FROM quiz_runs WHERE run_id = u.target), u.target), u.detail
+             FROM audit u WHERE ?1 IS NULL OR u.id < ?1 ORDER BY u.id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![before, limit], |row| {
+            Ok(AuditRow {
+                id: row.get(0)?,
+                ts_ms: row.get(1)?,
+                action: row.get(2)?,
+                target: row.get(3)?,
+                detail: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Computers that this application has frozen before.
@@ -1394,18 +1474,110 @@ impl Db {
 
     pub fn set_student_active(&self, id: Uuid, active: bool) -> Result<()> {
         self.change_student(
-            "UPDATE students SET active = ?2 WHERE student_id = ?1",
+            // One who has left needs no PIN.
+            "UPDATE students SET active = ?2, pin_salt = CASE WHEN ?2 THEN pin_salt END,
+             pin_hash = CASE WHEN ?2 THEN pin_hash END WHERE student_id = ?1",
             id,
             &[&active],
         )
     }
 
-    pub fn set_student_pin(&self, id: Uuid, salt: &str, hash: &str) -> Result<()> {
-        self.change_student(
-            "UPDATE students SET pin_salt = ?2, pin_hash = ?3 WHERE student_id = ?1",
-            id,
-            &[&salt, &hash],
-        )
+    /// All of them or none: the cards are shown once.
+    pub fn set_student_pins(&self, pins: &[(Uuid, String, String)]) -> Result<()> {
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            for (id, salt, hash) in pins {
+                tx.execute(
+                    "UPDATE students SET pin_salt = ?2, pin_hash = ?3 WHERE student_id = ?1",
+                    params![id.to_string(), salt, hash],
+                )?;
+            }
+            tx.commit()?;
+        }
+        self.mark_changed()
+    }
+
+    pub fn insert_students(&self, students: &[StudentRow]) -> Result<()> {
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            for student in students {
+                insert_student(&tx, student)?;
+            }
+            tx.commit()?;
+        }
+        self.mark_changed()
+    }
+
+    /// The active students of a class and their seats get another class. One that has students
+    /// already is refused: nobody could tell them apart again.
+    pub fn move_class(&self, from: &str, to: &str) -> Result<()> {
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let taken: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM students WHERE active AND class = ?1)",
+                [to],
+                |r| r.get(0),
+            )?;
+            if taken {
+                return Err(AppError::new("class_in_use").with("class", to));
+            }
+            let moved = tx.execute(
+                "UPDATE students SET class = ?2 WHERE active AND class = ?1",
+                [from, to],
+            )?;
+            if moved == 0 {
+                return Err(AppError::new("not_found"));
+            }
+            tx.execute("DELETE FROM seats WHERE class = ?1", [to])?;
+            tx.execute("UPDATE seats SET class = ?2 WHERE class = ?1", [from, to])?;
+            tx.commit()?;
+        }
+        self.mark_changed()
+    }
+
+    /// Nothing about the student is left here: only the number of the attendance rows changes.
+    pub fn delete_student(&self, id: Uuid) -> Result<()> {
+        let key = id.to_string();
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let who: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT name, class FROM students WHERE student_id = ?1",
+                    [&key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            let (name, class) = who.ok_or_else(|| AppError::new("not_found"))?;
+            for sql in [
+                "DELETE FROM seats WHERE student_id = ?1",
+                "DELETE FROM attendance WHERE student_id = ?1",
+                // Their details hold the name.
+                "DELETE FROM events WHERE kind IN ('login', 'logout', 'login_fail')
+                 AND (student_id = ?1 OR CASE WHEN json_valid(detail)
+                      THEN json_extract(detail, '$.student_id') END = ?1)",
+                "UPDATE events SET student_id = NULL WHERE student_id = ?1",
+                "DELETE FROM students WHERE student_id = ?1",
+            ] {
+                tx.execute(sql, [&key])?;
+            }
+            let runs: Vec<(String, String)> = tx
+                .prepare("SELECT run_id, doc FROM quiz_runs")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?;
+            for (run, doc) in runs {
+                if let Some(doc) = quiz::without(&doc, &name, &class)? {
+                    let sql = "UPDATE quiz_runs SET doc = ?2 WHERE run_id = ?1";
+                    tx.execute(sql, [&run, &doc])?;
+                }
+            }
+            tx.commit()?;
+        }
+        self.shrink(false)?;
+        self.mark_changed()
     }
 
     /// Seats of the active students. One who left the class has none in it any more.
@@ -1550,15 +1722,22 @@ impl Db {
         Ok(tx.commit()?)
     }
 
+    pub fn last_event(&self) -> Result<i64> {
+        let sql = "SELECT COALESCE(MAX(id), 0) FROM events";
+        Ok(self.read().query_row(sql, [], |r| r.get(0))?)
+    }
+
     /// Newest first.
     pub fn events(&self, filter: &LogFilter, limit: usize) -> Result<Vec<JournalRow>> {
+        // `+`: the rows come in the order of time and stop at the limit. With the index of the
+        // kinds all of them would be sorted for every page.
         let kinds = match filter.group {
             None => "",
-            Some(EventGroup::Sites) => "AND e.kind IN ('dns_ok', 'page')",
-            Some(EventGroup::Blocks) => "AND e.kind IN ('dns_block', 'app_block')",
-            Some(EventGroup::Apps) => "AND e.kind = 'app'",
+            Some(EventGroup::Sites) => "AND +e.kind IN ('dns_ok', 'page')",
+            Some(EventGroup::Blocks) => "AND +e.kind IN ('dns_block', 'app_block')",
+            Some(EventGroup::Apps) => "AND +e.kind IN ('app', 'app_end')",
             Some(EventGroup::System) => {
-                "AND e.kind NOT IN ('dns_ok', 'page', 'dns_block', 'app_block', 'app')"
+                "AND e.kind NOT IN ('dns_ok', 'page', 'dns_block', 'app_block', 'app', 'app_end')"
             }
         };
         let conn = self.read();
@@ -1569,7 +1748,7 @@ impl Db {
              LEFT JOIN students s ON s.student_id = e.student_id
              WHERE e.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
              AND (?3 IS NULL OR e.ts_ms >= ?3) AND (?4 IS NULL OR e.ts_ms < ?4)
-             AND (?5 = '' OR instr(e.host, ?5) > 0) {kinds}
+             AND (?5 = '' OR instr(e.host, ?5) > 0) AND (?8 IS NULL OR e.id <= ?8) {kinds}
              ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?6 OFFSET ?7"
         ))?;
         let rows = stmt.query_map(
@@ -1580,7 +1759,8 @@ impl Db {
                 filter.to_ms,
                 filter.host.trim().to_lowercase(),
                 i64::try_from(limit).map_err(AppError::internal)?,
-                filter.offset
+                filter.offset,
+                filter.max_id
             ],
             |row| {
                 Ok(JournalRow {
@@ -1632,6 +1812,35 @@ impl Db {
                 return Ok(all);
             }
         }
+    }
+
+    /// Lessons with their attendance and tests, and what people did here.
+    pub fn prune_history(&self, before_ms: i64) -> Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let old = "SELECT lesson_id FROM lessons WHERE started_ms < ?1";
+        let mut deleted = 0;
+        for sql in [
+            &format!("DELETE FROM attendance WHERE lesson_id IN ({old})"),
+            &format!("DELETE FROM quiz_runs WHERE lesson_id IN ({old}) OR started_ms < ?1"),
+            "DELETE FROM lessons WHERE started_ms < ?1",
+            // The first freezing of a computer is asked about once.
+            "DELETE FROM audit WHERE ts_ms < ?1 AND action <> 'freeze_set'",
+        ] {
+            deleted += tx.execute(sql, [before_ms])?;
+        }
+        // This application only repeats the list of the administrator: whoever is not in it any
+        // more goes with the last attendance.
+        let learned = "SELECT 1 FROM meta WHERE key = ?1";
+        deleted += tx.execute(
+            &format!(
+                "DELETE FROM students WHERE NOT active AND EXISTS ({learned})
+                 AND student_id NOT IN (SELECT student_id FROM attendance)"
+            ),
+            [M_ROSTER_MIRROR],
+        )?;
+        tx.commit()?;
+        Ok(deleted)
     }
 
     // ---- lessons ----
@@ -1727,6 +1936,8 @@ fn keep_copy(conn: &Connection, path: &Path) {
     }
 }
 
+/// Empty pages of 4 KiB that are worth the work of writing the file again.
+const SHRINK_PAGES: i64 = 16_384;
 /// Rows that one step of the cleaning deletes.
 const PRUNE_PART: i64 = 5_000;
 /// Log rows of one computer; the oldest go first.
@@ -1776,6 +1987,53 @@ mod tests {
         db.set_meta(M_SCHEMA, "8").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
+    }
+
+    /// The names of children leave the file, not only the table (V11S-07), and a damaged file is
+    /// noticed (H04-02).
+    #[test]
+    fn deleted_rows_are_gone_and_damage_is_noticed() {
+        let dir = TempDir::new();
+        let path = dir.path().join("t.sqlite");
+        let db = Db::open(&path).unwrap();
+        let room = Uuid::new_v4();
+        let sql = "INSERT INTO events (agent_pk, src_id, ts_ms, kind, detail, room_id)
+                   VALUES ('a', ?1, ?1, 'app', ?2, ?3)";
+        for n in 0..2_000 {
+            let detail = format!("sinf-xonasi-{n}");
+            let row = params![n, detail, room.to_string()];
+            db.conn().execute(sql, row).unwrap();
+        }
+        let in_files = || {
+            let files = ["t.sqlite", "t.sqlite-wal"].map(|f| std::fs::read(dir.path().join(f)));
+            let find = |text: &[u8]| text.windows(12).any(|w| w == b"sinf-xonasi-");
+            files.into_iter().flatten().any(|text| find(&text))
+        };
+        assert!(in_files());
+        db.check().unwrap();
+        assert!(!is_damaged());
+        assert_eq!(db.prune_events(room, 5_000).unwrap(), 2_000);
+        db.shrink(true).unwrap();
+        assert!(!in_files());
+
+        db.conn()
+            .execute(sql, params![1, "x", room.to_string()])
+            .unwrap();
+        db.shrink(false).unwrap();
+        let root = "SELECT rootpage FROM sqlite_master WHERE name = 'events'";
+        let root: u32 = db.conn().query_row(root, [], |r| r.get(0)).unwrap();
+        let root = root as usize;
+        drop(db);
+        let mut file = std::fs::read(&path).unwrap();
+        file[(root - 1) * 4096..root * 4096].fill(0);
+        std::fs::write(&path, file).unwrap();
+        let db = Db::open(&path).unwrap();
+        let _ = db.check();
+        assert!(is_damaged());
+        let broken = db
+            .last_event()
+            .or_else(|_| db.prune_events(room, 5_000).map(|_| 0));
+        assert_eq!(broken.unwrap_err().code, "db_damaged");
     }
 
     #[test]

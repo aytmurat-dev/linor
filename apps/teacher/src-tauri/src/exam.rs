@@ -352,6 +352,7 @@ pub fn export(app: &App, path: &Path, tz_offset_min: i32) -> Result<()> {
         let run = run.as_ref().ok_or_else(|| AppError::new("not_found"))?;
         run.violations.clone()
     };
+    app.db.audit("exam_export", None, None)?;
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
     let t = |key: &str| i18n::t(lang, &format!("exam.{key}"), &[]);

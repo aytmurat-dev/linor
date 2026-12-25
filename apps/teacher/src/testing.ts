@@ -16,6 +16,7 @@ export const status = (over: Partial<Status> = {}): Status => ({
   backup_stale: false,
   key_lost: false,
   unknown_room: false,
+  db_damaged: false,
   ...over,
 });
 

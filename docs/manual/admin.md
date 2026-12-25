@@ -184,9 +184,32 @@ Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
 
 1. "Boshqaruv" → "O'quvchilar" → "CSV fayldan yuklash". Har qatorda sinf va ism: `5-A;Aliyev Vali`.
 2. PIN bilan kirish kerak bo'lsa, o'quvchilarni belgilab "PIN yaratish"ni bosing va ro'yxatni **darhol** chop eting: u bir marta
-   ko'rsatiladi.
+   ko'rsatiladi. Ro'yxat siz "Ha, yozib oldim"ni bosmaguningizcha yopilmaydi.
 3. "Ro'yxatni nashr qilish"ni bosing.
 4. "Xona siyosati" → "O'quvchi kirishi"da usulni tanlab, qoidalarni nashr qiling.
+
+Haqiqiy o'quvchilar kiritilgan har o'qituvchi noutbukida BitLocker yoqilgan bo'lishi **shart**: ro'yxat, davomat va jurnal
+diskda shifrlanmagan holda turadi.
+
+### Yangi o'quv yili
+
+Sinflarni yuqorisidan boshlab ko'chiring, aks holda "faol o'quvchilar bor" xatosi chiqadi:
+
+1. Bitiruvchi sinfni tanlang, hammasini belgilab "Faolsiz qilish"ni bosing. Ularning PIN'lari darhol o'chadi.
+2. 10-A ni tanlab "Sinfni ko'chirish" → `11-A`, keyin 9-A → `10-A` va hokazo. PIN, o'rin va davomat tarixi saqlanadi.
+3. Yangi kelganlarni CSV fayldan yuklang. Oldin faolsiz qilingan bola qaytgan bo'lsa, oyna uni faollashtirishni taklif qiladi.
+4. Ro'yxatni nashr qiling.
+
+### O'quvchi ma'lumotini o'chirish
+
+Ota-ona so'rasa: o'quvchini faolsiz qiling, "O'chirish"ni bosing va ro'yxatni nashr qiling. Ismi, PIN'i, o'rni, davomati, test
+natijalari va jurnaldagi izi shu ilovadan o'chadi. Bundan tashqari:
+
+- eski zaxira va Excel fayllarini o'zingiz o'chiring;
+- boshqa o'qituvchilarning ilovasida ism ro'yxatdan chiqadi, lekin ular o'tgan darslar davomati 400 kungacha qoladi;
+- o'quvchi kompyuterlarining jurnalida yozuvlar "Jurnal" bo'limida tanlangan kun o'tgach o'chadi.
+
+Davomat, darslar, test natijalari va amallar tarixi 400 kundan keyin o'zi o'chadi.
 
 ## 9. Muzlatish
 

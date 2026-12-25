@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { JournalRow } from "../api";
 import { useStore } from "../store";
@@ -17,13 +17,13 @@ const row = (over: Partial<JournalRow> = {}): JournalRow => ({
   student: null,
   ...over,
 });
-const none = { room_id: "r1", agent_pk: null, from_ms: null, to_ms: null, group: null, host: "", offset: 0 };
+const none = { room_id: "r1", agent_pk: null, from_ms: null, to_ms: null, group: null, host: "", offset: 0, max_id: null };
 
 beforeEach(() => {
   useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1 }], selectedRoom: "r1" });
   vi.mocked(invoke)
     .mockReset()
-    .mockResolvedValue({ rows: [row()], more: true, pcs: [{ agent_pk: "a1", pc_name: "PC-01" }] });
+    .mockResolvedValue({ rows: [row()], more: true, pcs: [{ agent_pk: "a1", pc_name: "PC-01" }], max_id: 900 });
 });
 
 test("filters and pages", async () => {
@@ -32,7 +32,7 @@ test("filters and pages", async () => {
   expect(invoke).toHaveBeenLastCalledWith("logs_query", { filter: none });
   fireEvent.click(screen.getByRole("button", { name: "Eskiroq" }));
   await waitFor(() =>
-    expect(invoke).toHaveBeenLastCalledWith("logs_query", { filter: { ...none, offset: 200 } }),
+    expect(invoke).toHaveBeenLastCalledWith("logs_query", { filter: { ...none, offset: 200, max_id: 900 } }),
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Yangiroq" })).toBeEnabled());
 
@@ -53,6 +53,23 @@ test("filters and pages", async () => {
       filter: { ...none, agent_pk: "a1", from_ms: from, to_ms: to, group: "blocks", host: "a.uz" },
     }),
   );
+});
+
+test("a slow answer about another room is dropped", async () => {
+  const pages: Record<string, (page: unknown) => void> = {};
+  vi.mocked(invoke).mockImplementation(
+    (_, args) => new Promise((done) => (pages[(args as { filter: { room_id: string } }).filter.room_id] = done)),
+  );
+  useStore.setState({
+    rooms: ["r1", "r2"].map((id) => ({ room_id: id, name: id, active: 1 })),
+  });
+  render(<JournalPage />);
+  fireEvent.change(screen.getByLabelText("Xona"), { target: { value: "r2" } });
+  const page = (host: string) => ({ rows: [row({ host })], more: false, pcs: [], max_id: 1 });
+  await act(async () => pages.r2?.(page("second.uz")));
+  await act(async () => pages.r1?.(page("first.uz")));
+  expect(screen.getByText("second.uz")).toBeInTheDocument();
+  expect(screen.queryByText("first.uz")).toBeNull();
 });
 
 test("details", () => {

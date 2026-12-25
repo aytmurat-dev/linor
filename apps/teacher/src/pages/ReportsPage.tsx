@@ -155,6 +155,8 @@ export function ReportsPage() {
   const change = (part: Partial<typeof form>) => {
     const next = { ...form, ...part };
     setForm(next);
+    // The table and the file of the export have the same filter.
+    setShown(undefined);
     // Own dates are asked with the button: every question is audited.
     if (next.period !== "own_period") void load(next, name);
   };
@@ -181,7 +183,16 @@ export function ReportsPage() {
   useEffect(() => first.current(), []);
   const room = form.room;
   useEffect(() => {
-    if (room !== "") void run(async () => setPcs(await api.reportPcs(room)));
+    if (room === "") return;
+    let current = true;
+    void run(async () => {
+      const list = await api.reportPcs(room);
+      if (current) setPcs(list);
+    });
+    return () => {
+      current = false;
+      setPcs([]);
+    };
   }, [room, run]);
 
   const view = shown && parts(shown);

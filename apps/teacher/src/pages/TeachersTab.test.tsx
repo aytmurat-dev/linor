@@ -108,7 +108,7 @@ test("a permit is revoked", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("permit_renew_mine"));
 });
 
-test("a deputy administrator has four tabs", () => {
+test("a deputy administrator has five tabs", () => {
   useStore.setState({ rooms: [], status: status({ access: "deputy" }) });
   render(<AdminPage />);
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
@@ -116,5 +116,6 @@ test("a deputy administrator has four tabs", () => {
     "Xona siyosati",
     "Muzlatish",
     "Yangilash",
+    "Amallar tarixi",
   ]);
 });

@@ -1,6 +1,7 @@
 //! Copy of the logs of the computers and the journal page (2.8.9–2.8.11).
 
 use crate::app::App;
+use crate::db;
 use crate::error::{AppError, Result};
 use crate::known;
 use crate::link::CLOCK_LIMIT_MS;
@@ -12,6 +13,8 @@ use linor_core::time::{may_prune, now_ms, Prune};
 use linor_net::rpc::RpcClient;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::time::MissedTickBehavior;
 use uuid::Uuid;
 
 const PULL_ROWS: u32 = 1000;
@@ -19,6 +22,9 @@ const PULL_ROWS: u32 = 1000;
 const PULL_PAGES: usize = 100;
 pub const PAGE_ROWS: usize = 200;
 const DAY_MS: i64 = 86_400_000;
+/// A school year and the summer after it.
+const HISTORY_DAYS: i64 = 400;
+const PRUNE_EVERY: Duration = Duration::from_secs(6 * 3600);
 const M_PRUNED: &str = "pruned_ms";
 const M_PRUNE_WAIT: &str = "prune_wait_ms";
 
@@ -96,6 +102,9 @@ pub struct LogFilter {
     pub host: String,
     #[serde(default)]
     pub offset: u32,
+    /// [`JournalPage::max_id`] of the first page: rows that came later do not move the others.
+    #[serde(default)]
+    pub max_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,6 +134,8 @@ pub struct JournalPage {
     pub more: bool,
     /// Computers of the room for the filter, also the removed ones.
     pub pcs: Vec<JournalPc>,
+    /// The newest row at the time of the first page.
+    pub max_id: i64,
 }
 
 /// Open to the teacher too, so every look is written to the audit.
@@ -136,17 +147,51 @@ pub fn query(app: &App, filter: &LogFilter) -> Result<JournalPage> {
     };
     let detail = serde_json::to_string(filter)?;
     app.db.audit("logs_view", Some(&target), Some(&detail))?;
-    let mut rows = app.db.events(filter, PAGE_ROWS + 1)?;
+    let max_id = match filter.max_id {
+        Some(id) => id,
+        None => app.db.last_event()?,
+    };
+    let still = LogFilter {
+        max_id: Some(max_id),
+        ..filter.clone()
+    };
+    let mut rows = app.db.events(&still, PAGE_ROWS + 1)?;
     let more = rows.len() > PAGE_ROWS;
     rows.truncate(PAGE_ROWS);
     Ok(JournalPage {
         rows,
         more,
         pcs: app.db.journal_pcs(filter.room_id)?,
+        max_id,
     })
 }
 
-/// Deletes rows older than `logs.retention_days` of the room (F.9.5).
+/// Checks the database once and deletes the old rows now and then, also when the application is
+/// never closed.
+pub async fn keep_loop(app: Arc<App>) {
+    let checked = app.clone();
+    let checked = tokio::task::spawn_blocking(move || checked.db.check()).await;
+    if let Ok(Err(e)) = checked {
+        tracing::error!("check of the database: {e}");
+    }
+    let mut every = tokio::time::interval(PRUNE_EVERY);
+    every.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    loop {
+        every.tick().await;
+        if db::is_damaged() {
+            // Whatever can still be read stays.
+            continue;
+        }
+        let app = app.clone();
+        let done = tokio::task::spawn_blocking(move || prune(&app)).await;
+        if let Ok(Err(e)) = done {
+            tracing::error!("old events: {e}");
+        }
+    }
+}
+
+/// Deletes rows older than `logs.retention_days` of the room (F.9.5), and lessons with their
+/// attendance and tests after a school year.
 pub fn prune(app: &App) -> Result<()> {
     let default = LogsPolicy::default().retention_days;
     let now = now_ms();
@@ -166,7 +211,10 @@ pub fn prune(app: &App) -> Result<()> {
     for room_id in app.db.hidden_rooms()? {
         deleted += app.db.prune_events(room_id, before(default))?;
     }
-    tracing::info!(deleted, "old events");
+    deleted += app.db.prune_history(now - HISTORY_DAYS * DAY_MS)?;
+    tracing::info!(deleted, "old rows");
+    let lesson = app.engine.state().lesson.is_some();
+    app.db.shrink(!lesson)?;
     app.db.set_meta(M_PRUNE_WAIT, "")?;
     app.db.set_meta(M_PRUNED, &now.to_string())
 }

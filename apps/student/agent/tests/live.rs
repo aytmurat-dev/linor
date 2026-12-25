@@ -125,10 +125,23 @@ async fn windows_in_the_log_and_in_guard_now() {
     let last = rows(&a, "app").pop().unwrap();
     assert_eq!(last, json!([null, {"exe": "notepad.exe", "title": ""}]));
 
+    // A long work in one window is written again; a pause ends it, and then it begins anew.
+    a.clock.advance(240_000);
+    a.app.tick();
+    assert_eq!(rows(&a, "app").len(), 3);
+    a.app.idle_changed(true);
+    assert_eq!(rows(&a, "app_end").len(), 1);
+    a.clock.advance(240_000);
+    a.app.tick();
+    assert_eq!(rows(&a, "app").len(), 3);
+    a.app.idle_changed(false);
+    a.app.tick();
+    assert_eq!(rows(&a, "app").len(), 4);
+
     a.put_policy(3, json!({"logs": {"apps": false}})).await;
     a.clock.advance(5_000);
     a.app.window_changed("calc.exe".into(), String::new());
-    assert_eq!(rows(&a, "app").len(), 2);
+    assert_eq!(rows(&a, "app").len(), 4);
     a.app.helper_gone();
     let status = ok(&rpc, "status.get", json!({})).await;
     assert_eq!(status["active"], Value::Null);

@@ -158,6 +158,15 @@ Linor Teacher o'rniga xato oynasi chiqadi.
 3. Yordam bermasa, oynada ko'rsatilgan ma'lumotlar papkasining nomini o'zgartiring (o'chirmang), ilovani oching va "Zaxiradan
    tiklash"ni tanlang. Eski papkani yordam so'raganda saqlab turing: jurnal va davomat faqat o'sha yerda.
 
+## "Baza fayli buzilgan"
+
+Disk nosozligidan keyin ilovaning bazasi qisman o'qilmay qolgan: jurnal yoki davomat yozilmayotgan bo'lishi mumkin.
+
+1. Tashkilot egasi bo'lsangiz, "Boshqaruv" → "Zaxira"da yangi zaxira saqlashga urinib ko'ring. Saqlanmasa, oxirgisini oling.
+2. Ilovani yoping va `%LOCALAPPDATA%\Linor\Teacher` papkasining nomini o'zgartiring (o'chirmang).
+3. Ilovani oching va "Zaxiradan tiklash"ni tanlang. Oddiy o'qituvchi administratordan yangi ruxsatnoma so'raydi.
+4. Diskni tekshiring: `chkdsk` xato topsa, diskni almashtiring.
+
 ## Yordam so'rash
 
 Diagnostika faylini oling va muammo qachon, qaysi kompyuterda chiqqanini yozing:

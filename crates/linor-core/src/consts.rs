@@ -305,6 +305,9 @@ pub const DNS_LOG_HOSTS: usize = 5_000;
 /// Rows about sites within `PAGE_LOG_MS`; the rest is only counted.
 pub const DNS_LOG_MAX: usize = 200;
 pub const APP_LOG_MS: i64 = 5_000;
+/// The same window is written again while somebody works: a report counts at most five minutes
+/// for one row.
+pub const APP_REPEAT_MS: i64 = 240_000;
 pub const PAGE_LOG_MS: i64 = 30_000;
 /// Different pages of one browser that are logged within `PAGE_LOG_MS`. The messages come from
 /// the side of the student, so the log is protected from a flood.

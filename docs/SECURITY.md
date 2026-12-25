@@ -109,6 +109,12 @@ kompyuterning o'z javobidan oladi.
   internet orqali ham shu xonaning hamma o'qituvchisiga ko'rinadi.
 - **Ochiq qoladi:** bekor qilinguncha yoki ruxsatnoma muddati tugaguncha sessiya amallari ishlaydi. Shuning uchun
   o'qituvchi noutbukida Windows paroli va BitLocker yoqilgan bo'lishi kerak.
+- **Diskdagi bolalar ma'lumoti:** `teacher.sqlite` shifrlanmagan. BitLocker bo'lmasa, noutbuk yoki uning diskini olgan odam
+  o'quvchilar ro'yxati, davomat, PIN xeshlari va saytlar tarixini Windows parolisiz o'qiydi. Shuning uchun haqiqiy o'quvchilar
+  kiritilgan har noutbukda BitLocker **majburiy**. O'chirilgan qatorlar fayldan ham o'chadi (`secure_delete`, tozalashdan
+  keyin WAL bo'shatiladi).
+- **Amallar tarixi** ("Boshqaruv" → "Amallar tarixi") shu ilovada nima ko'rilgani va o'zgartirilganini ko'rsatadi. U o'sha
+  noutbukdagi oddiy faylda turadi: kompyuter egasi uni o'zgartira oladi, shuning uchun dalil emas.
 
 ## 6. Yordamchi admin yomon niyatli bo'lsa
 

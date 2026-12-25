@@ -371,6 +371,7 @@ fn filter(room: &Room) -> LogFilter {
         group: None,
         host: String::new(),
         offset: 0,
+        max_id: None,
     }
 }
 
@@ -504,7 +505,11 @@ async fn journal_filters_and_audit() {
     assert!(first.rows.len() == PAGE_ROWS && first.more);
     let names: Vec<_> = first.pcs.iter().map(|p| p.pc_name.as_str()).collect();
     assert_eq!(names, ["PC-2", "PC-10"]);
+    // Rows that come meanwhile do not move the next page.
+    let late: Vec<_> = (400..450).map(|id| row(id, "dns_ok", None)).collect();
+    app.db.add_events(&b, &late, 450).unwrap();
     f.offset = 200;
+    f.max_id = Some(first.max_id);
     let second = query(app, &f).unwrap();
     assert!(second.rows.len() == 56 && !second.more);
     assert!(second.rows[0].ts_ms < first.rows[199].ts_ms);
@@ -543,7 +548,21 @@ async fn old_events_are_deleted_by_the_policy_of_the_room() {
             .collect();
         app.db.add_events(&pk, &rows, 5).unwrap();
     }
+    let day = 86_400_000;
+    let ali = crate::students::add(app, "Ali", "5-A").unwrap();
+    for days in [10, 500] {
+        let id = uuid::Uuid::new_v4();
+        app.db
+            .lesson_started(id, room.room_id, Some("5-A"), now_ms() - days * day)
+            .unwrap();
+        crate::attendance::set(app, id, ali, true).unwrap();
+    }
     prune(app).unwrap();
+    let lessons = app.db.kept_lessons().unwrap();
+    assert!(lessons.len() == 1 && lessons[0].attendance.len() == 1);
+    let rows = "SELECT COUNT(*) FROM attendance";
+    let rows: i64 = app.db.conn().query_row(rows, [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 1);
     // Thirty days without a published policy.
     assert_eq!((left(room.room_id), left(short)), (4, 2));
 }

@@ -5,6 +5,7 @@ import { BackupButton } from "../components/BackupButton";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
 import { flushDraft } from "../draft";
 import { useStore } from "../store";
+import { AuditTab } from "./AuditTab";
 import { FreezeTab } from "./FreezeTab";
 import { InternetTab } from "./InternetTab";
 import { PcsTab } from "./PcsTab";
@@ -14,10 +15,10 @@ import { StudentsTab } from "./StudentsTab";
 import { TeachersTab } from "./TeachersTab";
 import { UpdateTab } from "./UpdateTab";
 
-const TABS = ["rooms", "pcs", "policy", "freeze", "internet", "students", "teachers", "update", "backup"] as const;
+const TABS = ["rooms", "pcs", "policy", "freeze", "internet", "students", "teachers", "update", "backup", "audit"] as const;
 type Tab = (typeof TABS)[number];
 /** Without the organization key (8.1.6). */
-const DEPUTY: readonly Tab[] = ["pcs", "policy", "freeze", "update"];
+const DEPUTY: readonly Tab[] = ["pcs", "policy", "freeze", "update", "audit"];
 
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
@@ -80,6 +81,7 @@ export function AdminPage() {
         {tab === "teachers" && <TeachersTab />}
         {tab === "update" && <UpdateTab />}
         {tab === "backup" && <BackupTab />}
+        {tab === "audit" && <AuditTab />}
       </div>
     </main>
   );

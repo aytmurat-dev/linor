@@ -329,6 +329,14 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.6 | qulf ustida so'rovnoma ochiladi | qulf paytida so'rov rad etiladi (`screen_locked`), o'quvchiga xabar va quvvat ogohlantirishi qulf matnida yoki ochilgach ko'rinadi | o'quvchi ko'rmagan savolga "javob bermadi" bo'lardi (H02-04) |
 | 1.10 | sayt/dastur ochish javobsiz | o'quvchi ilovasi natijani qaytaradi (`rid`, 5 s) | "Bajarildi" deyilib, hech narsa ochilmasdi (H02-05) |
 | 2.3 | xonada bir xil PC nomi mumkin | nom xonada yagona | natijalar va jurnalni ajratib bo'lmasdi (H02-10); eskidan bir xil nomlar o'zi o'zgartirilmaydi |
+| F.9.5 | eski loglar ilova ochilganda o'chiriladi | ochilganda va har 6 soatda; darslar, davomat, test natijalari va amallar tarixi 400 kundan keyin; o'chirilgan qatorlar fayldan ham chiqadi (`secure_delete`, WAL bo'shatiladi, yarmidan ko'pi bo'sh fayl dars bo'lmaganda qayta yoziladi) | yopilmaydigan ilovada muddat ishlamasdi, davomat abadiy qolardi (V11S-03, V11S-07) |
+| 5.8.3 | "page" bo'lsa faqat undan hisoblanadi | manba har kompyuter uchun alohida: `page` bo'lmasa DNS | bitta kengaytmali kompyuter qolgan hammasini hisobotdan chiqarardi (V11C-11) |
+| 5.8.4 | `app` qatori faqat oyna o'zgarganda | faol ishda har 4 daqiqada takrorlanadi, tanaffus yoki chiqishda `app_end` yoziladi | bitta oynadagi butun dars 5 daqiqa hisoblanardi (V11C-12); eski agentda avvalgidek |
+| 7.7 | davomatda oxirgi 100 dars | sinf va sana filtri, davr uchun har sinfga bitta varaq (o'quvchi × dars) | chorak boshidagi darslarga yetib bo'lmasdi (V11C-04) |
+| 7.1 | o'quvchi faqat faolsiz qilinadi | faolsizining PIN'i darhol o'chadi, "O'chirish" butun izini yo'q qiladi; sinf butunlay ko'chiriladi; importda takror va faolsizlar nomi bilan chiqadi | o'chirish huquqi bajarilmasdi (V11S-02, H11-05), yangi o'quv yilida nusxa ko'payardi (V11C-13) |
+| 8.7 | tiklangan ro'yxat raqami zaxiradagidek | 100 ga oshiriladi, sahifa qayta nashrni so'raydi | teng raqamli yangi ro'yxat kompyuterda rad etilib, "yetkazildi" deyilardi (V11C-14) |
+| 7.1.4 | PIN kartalari sahifa ichida | ilova darajasida, tasdiq bilan yopiladi; Boshqaruv o'zi qulflansa ham qoladi | butun maktab PIN'i Escape bilan yo'qolardi (V16SC-03); kartalar ekranda qoladi, shuning uchun chop etgach yopish kerak |
+| F.9 | baza butunligi tekshirilmaydi | ochilganda fonda `quick_check`; buzilgan bo'lsa qizil ogohlantirish chiqadi va tozalash to'xtaydi | jurnal yozilmayotgani kech bilinardi (H04-02); avtomatik ta'mirlash va haftalik nusxa yo'q |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -5,7 +5,7 @@
 
 use crate::app::App;
 use crate::attendance;
-use crate::db::{Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
+use crate::db::{self, Seats, M_DEMO_MBPS, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME};
 use crate::discovery::Discovery;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::error::{AppError, Result};
@@ -70,6 +70,8 @@ pub struct Status {
     key_lost: bool,
     /// The permit is for all rooms, and there is one that the application does not know.
     unknown_room: bool,
+    /// SQLite has found damage: some rows may not be written.
+    db_damaged: bool,
 }
 
 #[tauri::command(async)]
@@ -77,6 +79,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
     let access = org::access(&app)?;
     let unknown = access != org::Access::Owner && app.unknown_room.load(Ordering::Relaxed);
     Ok(Status {
+        db_damaged: db::is_damaged(),
         key_lost: org::key_lost(&app)?,
         unknown_room: unknown && permits::for_all_rooms(&app)?,
         configured: app.org_pk()?.is_some(),
@@ -416,8 +419,12 @@ pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
 // ---- attendance ----
 
 #[tauri::command(async)]
-pub fn attendance_lessons(app: AppState, room_id: Uuid) -> Result<Vec<attendance::ClassLesson>> {
-    attendance::lessons(&app, room_id)
+pub fn attendance_lessons(
+    app: AppState,
+    room_id: Uuid,
+    period: attendance::Period,
+) -> Result<attendance::ClassLessons> {
+    attendance::lessons(&app, room_id, &period)
 }
 
 #[tauri::command(async)]
@@ -443,6 +450,17 @@ pub fn attendance_export(
     path: PathBuf,
 ) -> Result<()> {
     attendance::export(&app, lesson_id, tz_offset_min, &path)
+}
+
+#[tauri::command(async)]
+pub fn attendance_export_period(
+    app: AppState,
+    room_id: Uuid,
+    period: attendance::Period,
+    tz_offset_min: i32,
+    path: PathBuf,
+) -> Result<()> {
+    attendance::export_period(&app, room_id, &period, tz_offset_min, &path)
 }
 
 // ---- questions ----
@@ -562,6 +580,24 @@ pub fn student_edit(app: AppState, student_id: Uuid, name: String, class: String
 #[tauri::command(async)]
 pub fn student_set_active(app: AppState, student_id: Uuid, active: bool) -> Result<()> {
     students::set_active(&app, student_id, active)
+}
+
+/// Deletes everything about the student for good.
+#[tauri::command(async)]
+pub fn student_delete(app: AppState, student_id: Uuid) -> Result<()> {
+    students::delete(&app, student_id)
+}
+
+#[tauri::command(async)]
+pub fn class_move(app: AppState, from: String, to: String) -> Result<()> {
+    students::move_class(&app, &from, &to)
+}
+
+/// Rows of what people did here, 200 before the row `before`.
+#[tauri::command(async)]
+pub fn audit_list(app: AppState, before: Option<i64>) -> Result<Vec<db::AuditRow>> {
+    app.admin.check()?;
+    app.db.audit_page(before, 200)
 }
 
 #[tauri::command(async)]

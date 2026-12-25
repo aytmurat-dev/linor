@@ -1,6 +1,7 @@
 //! Reports about ready events (5.8.9).
 
 use crate::app::App;
+use crate::journal::{EventGroup, LogFilter};
 use crate::reports::{
     base_domain, export, report_applocker, report_apps, report_blocked, report_lessons,
     report_top_sites, AppRow, BlockedRow, ReportFilter, SiteRow,
@@ -147,12 +148,17 @@ fn sites_by_domain() {
     // Pages say more than questions of the DNS.
     d.add(1, vec![event(5, "page", Some("www.c.uz"), Some(json!({})))]);
     let got = report_top_sites(&d.app, &d.filter()).unwrap();
+    // The other computer has no extension, and it does not disappear.
+    assert!(!got.pages);
+    assert_eq!(sites(&got.rows), [("a.uz", 2), ("b.uz", 1), ("c.uz", 1)]);
+    d.add(0, vec![event(6, "page", Some("d.uz"), Some(json!({})))]);
+    let got = report_top_sites(&d.app, &d.filter()).unwrap();
     assert!(got.pages);
-    assert_eq!(sites(&got.rows), [("c.uz", 1)]);
+    assert_eq!(sites(&got.rows), [("c.uz", 1), ("d.uz", 1)]);
 
     let sql = "SELECT COUNT(*) FROM audit WHERE action = 'logs_view'";
     let looks: i64 = d.app.db.conn().query_row(sql, [], |r| r.get(0)).unwrap();
-    assert_eq!(looks, 3);
+    assert_eq!(looks, 4);
 }
 
 #[test]
@@ -193,8 +199,20 @@ fn time_in_programs() {
             app(601 * MINUTE, "code.exe"),
         ],
     );
-    // The rows of another computer do not end the ones of the first.
-    d.add(1, vec![app(MINUTE, "chrome.exe")]);
+    // The rows of another computer do not end the ones of the first. A pause belongs to nobody.
+    let end = |ts| event(ts, "app_end", None, None);
+    d.add(
+        1,
+        vec![
+            app(MINUTE, "chrome.exe"),
+            end(MINUTE),
+            app(10 * MINUTE, "word.exe"),
+            app(14 * MINUTE, "word.exe"),
+            app(18 * MINUTE, "word.exe"),
+            end(20 * MINUTE),
+            app(90 * MINUTE, "word.exe"),
+        ],
+    );
     let row = |exe: &str, ms| AppRow {
         exe: exe.into(),
         ms,
@@ -202,7 +220,11 @@ fn time_in_programs() {
     let got = report_apps(&d.app, &d.filter()).unwrap();
     assert_eq!(
         got,
-        [row("code.exe", 5 * MINUTE), row("chrome.exe", 3 * MINUTE)]
+        [
+            row("word.exe", 10 * MINUTE),
+            row("code.exe", 5 * MINUTE),
+            row("chrome.exe", 3 * MINUTE)
+        ]
     );
 }
 
@@ -250,6 +272,15 @@ fn lessons_and_applocker() {
         ..d.filter()
     };
     assert!(report_lessons(&d.app, &other).unwrap().is_empty());
+
+    // The application fell down in the second one; the computer tells its end.
+    let detail = json!({"lesson_id": second, "reason": "expired"});
+    d.add(
+        0,
+        vec![block(310), event(400, "lesson_end", None, Some(detail))],
+    );
+    let got = report_lessons(&d.app, &d.filter()).unwrap();
+    assert_eq!((got[0].ended_ms, got[0].blocked), (Some(400), 1));
 
     let got = report_applocker(&d.app, &d.filter()).unwrap();
     assert_eq!(got.len(), 1);
@@ -317,6 +348,22 @@ fn half_a_million_rows() {
     time("blocked", &|| report_blocked(app, &filter).unwrap().len());
     time("apps", &|| report_apps(app, &filter).unwrap().len());
     time("lessons", &|| report_lessons(app, &filter).unwrap().len());
+    for group in [EventGroup::Sites, EventGroup::Blocks, EventGroup::Apps] {
+        let filter = LogFilter {
+            room_id: d.room,
+            agent_pk: None,
+            from_ms: None,
+            to_ms: None,
+            group: Some(group),
+            host: String::new(),
+            offset: 0,
+            max_id: None,
+        };
+        let begin = Instant::now();
+        assert_eq!(app.db.events(&filter, 201).unwrap().len(), 201);
+        let passed = begin.elapsed();
+        assert!(passed.as_millis() < 300, "{group:?}: {passed:?}");
+    }
 }
 
 #[test]

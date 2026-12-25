@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
+/// Rosters that may be newer than the backup. Less than `SERIAL_JUMP_MAX`.
+const RESTORE_GAP: u64 = 100;
+
 /// Every field is missing in the files of the earlier versions.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -227,7 +230,9 @@ impl More {
             }
             let text = serde_json::to_string(&doc)?;
             extra.meta.push((M_ROSTER_DOC.into(), text));
-            let serial = roster.serial.to_string();
+            // Rosters may have been published after this file: the next number has to be above
+            // theirs, and until then the page asks to publish again (V11C-14).
+            let serial = (roster.serial + RESTORE_GAP).min(SERIAL_MAX).to_string();
             extra.meta.push((M_ROSTER_SERIAL.into(), serial));
         }
         if let Some(doc) = self.revocations_doc {
@@ -282,7 +287,8 @@ mod tests {
         let ali = students::add(&first, "Ali", "5-A").unwrap();
         let old = students::add(&first, "Eski", "5-A").unwrap();
         db.set_student_active(old, false).unwrap();
-        db.set_student_pin(ali, "aa", "bb").unwrap();
+        db.set_student_pins(&[(ali, "aa".into(), "bb".into())])
+            .unwrap();
         let seats = Seats::from([("5-A".into(), BTreeMap::from([(pc.clone(), ali)]))]);
         db.set_seats(&HashSet::from([pc.clone()]), &seats).unwrap();
         roster::publish(&first).unwrap();
@@ -308,7 +314,6 @@ mod tests {
         for key in [
             M_LANG,
             M_ROSTER_DOC,
-            M_ROSTER_SERIAL,
             M_REVOCATIONS_DOC,
             M_REVOCATIONS_SERIAL,
             M_REVOCATIONS_EXTRA,
@@ -316,6 +321,9 @@ mod tests {
             assert!(new.meta(key).unwrap().is_some());
             assert_eq!(new.meta(key).unwrap(), db.meta(key).unwrap());
         }
+        let info = roster::info(&second).unwrap();
+        assert!(info.serial == 1 && info.stale);
+        assert_eq!(new.meta(M_ROSTER_SERIAL).unwrap().unwrap(), "101");
         assert_eq!(new.scan_ranges(room).unwrap(), ["10.1.0.0/24"]);
         let templates = new.templates().unwrap();
         assert_eq!(

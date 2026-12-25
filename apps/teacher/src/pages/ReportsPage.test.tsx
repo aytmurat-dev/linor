@@ -66,6 +66,7 @@ test("filters and export", async () => {
   fill("Sanadan", "2026-03-01");
   fill("Sanagacha", "2026-03-01");
   expect(reports()).toHaveLength(before);
+  expect(screen.queryByText("a.uz")).toBeNull();
   await waitFor(() => expect(screen.getByRole("button", { name: "Ko'rsatish" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Ko'rsatish" }));
   const filter = {

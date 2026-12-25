@@ -145,11 +145,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
     tauri::async_runtime::spawn(update::version_loop(app.clone()));
     tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
-    tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = journal::prune(&app) {
-            tracing::error!("old events: {e}");
-        }
-    });
+    tauri::async_runtime::spawn(journal::keep_loop(app));
     Ok(())
 }
 
@@ -205,6 +201,7 @@ fn main() -> anyhow::Result<()> {
             commands::revocations_reissue,
             commands::revocations_waiting,
             commands::admin_lock,
+            commands::audit_list,
             commands::room_list,
             commands::room_create,
             commands::room_rename,
@@ -289,6 +286,7 @@ fn main() -> anyhow::Result<()> {
             commands::attendance_list,
             commands::attendance_set,
             commands::attendance_export,
+            commands::attendance_export_period,
             commands::exam_start,
             commands::exam_end,
             commands::exam_close,
@@ -317,6 +315,8 @@ fn main() -> anyhow::Result<()> {
             commands::student_add,
             commands::student_edit,
             commands::student_set_active,
+            commands::student_delete,
+            commands::class_move,
             commands::students_import,
             commands::students_make_pins,
             commands::roster_publish,

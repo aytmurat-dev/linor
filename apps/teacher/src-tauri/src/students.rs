@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::org::{class_name, student_name};
 use linor_core::crypto::{hash_pin, random_bytes};
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::Path;
 use uuid::Uuid;
 
@@ -41,18 +41,42 @@ pub fn add(app: &App, name: &str, class: &str) -> Result<Uuid> {
         active: true,
     };
     app.db.insert_student(&row)?;
+    audited(app, "student_add", row.student_id, None)?;
     Ok(row.student_id)
 }
 
 pub fn edit(app: &App, id: Uuid, name: &str, class: &str) -> Result<()> {
     app.admin.key()?;
     app.db
-        .update_student(id, &student_name(name)?, &class_name(class)?)
+        .update_student(id, &student_name(name)?, &class_name(class)?)?;
+    audited(app, "student_edit", id, None)
+}
+
+fn audited(app: &App, action: &str, id: Uuid, detail: Option<&str>) -> Result<()> {
+    app.db.audit(action, Some(&id.to_string()), detail)
+}
+
+/// The next school year: a whole class with its PINs, seats and history gets a new name.
+pub fn move_class(app: &App, from: &str, to: &str) -> Result<()> {
+    app.admin.key()?;
+    let to = class_name(to)?;
+    app.db.move_class(from, &to)?;
+    app.db
+        .audit("class_move", None, Some(&format!("{from} - {to}")))
+}
+
+/// The person or the parents have asked for it. The computers forget with the next roster.
+pub fn delete(app: &App, id: Uuid) -> Result<()> {
+    app.admin.key()?;
+    app.db.delete_student(id)?;
+    audited(app, "student_delete", id, None)
 }
 
 pub fn set_active(app: &App, id: Uuid, active: bool) -> Result<()> {
     app.admin.key()?;
-    app.db.set_student_active(id, active)
+    app.db.set_student_active(id, active)?;
+    let action = if active { "student_on" } else { "student_off" };
+    audited(app, action, id, None)
 }
 
 // ---- PIN (7.1.4) ----
@@ -80,17 +104,20 @@ fn new_pin() -> Result<String> {
 pub fn make_pins(app: &App, ids: &[Uuid]) -> Result<Vec<PinCard>> {
     app.admin.key()?;
     let students = app.db.students()?;
-    let mut cards = Vec::new();
+    let (mut cards, mut pins) = (Vec::new(), Vec::new());
     for s in students.into_iter().filter(|s| ids.contains(&s.student_id)) {
         let pin = new_pin()?;
         let (salt, hash) = hash_pin(&pin)?;
-        app.db.set_student_pin(s.student_id, &salt, &hash)?;
+        pins.push((s.student_id, salt, hash));
         cards.push(PinCard {
             name: s.name,
             class: s.class,
             pin,
         });
     }
+    app.db.set_student_pins(&pins)?;
+    let count = cards.len().to_string();
+    app.db.audit("students_pins", None, Some(&count))?;
     Ok(cards)
 }
 
@@ -134,8 +161,18 @@ pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportResult {
     pub added: usize,
-    pub duplicates: usize,
+    /// Class and name of the rows that are here already, or twice in the file.
+    pub duplicates: Vec<String>,
+    /// Are here too, but not active: perhaps they came back, perhaps it is another child.
+    pub inactive: Vec<Inactive>,
     pub errors: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Inactive {
+    pub student_id: Uuid,
+    /// Class and name.
+    pub name: String,
 }
 
 /// Same class and name, letter case aside.
@@ -147,13 +184,15 @@ pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
     app.admin.key()?;
     let bytes = std::fs::read(path).map_err(AppError::file)?;
     let text = String::from_utf8(bytes).map_err(|_| AppError::new("csv_not_utf8"))?;
-    let mut known: HashSet<_> = app
-        .db
-        .students()?
-        .iter()
-        .map(|s| same_key(&s.class, &s.name))
-        .collect();
+    // Of two with one name the active one counts.
+    let mut known: HashMap<_, Option<Uuid>> = HashMap::new();
+    for s in app.db.students()? {
+        let left = (!s.active).then_some(s.student_id);
+        let old = known.entry(same_key(&s.class, &s.name)).or_insert(left);
+        *old = old.and(left);
+    }
     let mut result = ImportResult::default();
+    let mut new = Vec::new();
     for record in parse_csv(&text) {
         let row = match record.as_slice() {
             [class, name] => class_name(class).and_then(|c| Ok((c, student_name(name)?))),
@@ -163,19 +202,26 @@ pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
             result.errors += 1;
             continue;
         };
-        if !known.insert(same_key(&class, &name)) {
-            result.duplicates += 1;
+        if let Some(left) = known.insert(same_key(&class, &name), None) {
+            let name = format!("{class} {name}");
+            match left {
+                Some(student_id) => result.inactive.push(Inactive { student_id, name }),
+                None => result.duplicates.push(name),
+            }
             continue;
         }
-        app.db.insert_student(&StudentRow {
+        new.push(StudentRow {
             student_id: Uuid::new_v4(),
             name,
             class,
             pin: None,
             active: true,
-        })?;
-        result.added += 1;
+        });
     }
+    app.db.insert_students(&new)?;
+    result.added = new.len();
+    let count = result.added.to_string();
+    app.db.audit("students_import", None, Some(&count))?;
     Ok(result)
 }
 
@@ -184,6 +230,7 @@ mod tests {
     use super::*;
     use crate::org;
     use crate::testing::TempDir;
+    use std::collections::HashSet;
 
     #[test]
     fn life_of_a_student() {
@@ -250,6 +297,71 @@ mod tests {
     }
 
     #[test]
+    fn a_new_year_and_a_student_who_has_left() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
+        let ali = add(&app, "Ali", "5-A").unwrap();
+        let vali = add(&app, "Vali", "6-A").unwrap();
+        make_pins(&app, &[ali, vali]).unwrap();
+        let of = |id| {
+            let all = app.db.students().unwrap();
+            all.into_iter().find(|s| s.student_id == id)
+        };
+        assert_eq!(
+            move_class(&app, "5-A", "6-A").unwrap_err().code,
+            "class_in_use"
+        );
+        assert_eq!(
+            move_class(&app, "7-A", "8-A").unwrap_err().code,
+            "not_found"
+        );
+        move_class(&app, "6-A", "7-A").unwrap();
+        move_class(&app, "5-A", "6-A").unwrap();
+        let moved = of(ali).unwrap();
+        assert!(moved.class == "6-A" && moved.pin.is_some());
+
+        // Who has left has no PIN, and is deleted with every trace.
+        set_active(&app, ali, false).unwrap();
+        assert_eq!(of(ali).unwrap().pin, None);
+        let doc = |name: &str| {
+            format!(
+                r#"{{"title":"","questions":[],"rows":[{{"name":"{name}","class":"6-A","answers":[],"score":0}}]}}"#
+            )
+        };
+        app.db
+            .conn()
+            .execute_batch(&format!(
+                "INSERT INTO events (agent_pk, src_id, ts_ms, kind, detail, student_id) VALUES
+                   ('a', 1, 1, 'login', '{{\"name\":\"Ali\"}}', '{ali}'),
+                   ('a', 2, 2, 'login_fail', '{{\"name\":\"Ali\",\"student_id\":\"{ali}\"}}', NULL),
+                   ('a', 3, 3, 'dns_ok', NULL, '{ali}');
+                 INSERT INTO quiz_runs VALUES ('r', 'l', '', 1, '{}'), ('s', 'l', '', 1, '{}');",
+                doc("Ali"),
+                doc("Hasan")
+            ))
+            .unwrap();
+        delete(&app, ali).unwrap();
+        assert!(of(ali).is_none() && of(vali).is_some());
+        let count = |sql: &str| -> i64 { app.db.conn().query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM events"), 1);
+        assert_eq!(count("SELECT COUNT(student_id) FROM events"), 0);
+        let named = "SELECT COUNT(*) FROM quiz_runs WHERE instr(doc, 'Ali') > 0";
+        assert_eq!(count(named), 0);
+        let others = "SELECT COUNT(*) FROM quiz_runs WHERE instr(doc, 'Hasan') > 0";
+        assert_eq!(count(others), 1);
+        // The audit names who it was about while the student is here.
+        let audit = app.db.audit_page(None, 100).unwrap();
+        assert_eq!(audit[0].action, "student_delete");
+        assert_eq!(audit[0].target.as_deref(), Some(&*ali.to_string()));
+        let last = audit.last().unwrap();
+        assert!(app.db.audit_page(Some(last.id), 100).unwrap().is_empty());
+        assert!(audit
+            .iter()
+            .all(|a| !a.detail.clone().unwrap_or_default().contains("Ali")));
+    }
+
+    #[test]
     fn csv_parser() {
         let semicolon = parse_csv("5-A;Ali\r\n5-B;Vali, Aliyev\n");
         assert_eq!(semicolon, v(&[&["5-A", "Ali"], &["5-B", "Vali, Aliyev"]]));
@@ -267,17 +379,24 @@ mod tests {
         let app = App::open(dir.path()).unwrap();
         org::create(&app, "O", "T", "olma-anor-1").unwrap();
         add(&app, "Ali", "5-A").unwrap();
+        let left = add(&app, "Olim", "5-A").unwrap();
+        set_active(&app, left, false).unwrap();
         let file = dir.path().join("s.csv");
-        let text = "5-A;ali\n5-A;Vali\n5-a;VALI\n5-B;\n5-B;Hasan;x\n;Husan\n\n5-B;\"Husan\"\n";
+        let text =
+            "5-A;ali\n5-A;Olim\n5-A;Vali\n5-a;VALI\n5-B;\n5-B;Hasan;x\n;Husan\n\n5-B;\"Husan\"\n";
         std::fs::write(&file, text).unwrap();
         let result = import_csv(&app, &file).unwrap();
         let want = ImportResult {
             added: 2,
-            duplicates: 2,
+            duplicates: vec!["5-A ali".into(), "5-a VALI".into()],
+            inactive: vec![Inactive {
+                student_id: left,
+                name: "5-A Olim".into(),
+            }],
             errors: 3,
         };
         assert_eq!(result, want);
-        assert_eq!(list(&app).unwrap().len(), 3);
+        assert_eq!(list(&app).unwrap().len(), 4);
         std::fs::write(&file, [0xff, 0xfe, 0x41]).unwrap();
         assert_eq!(import_csv(&app, &file).unwrap_err().code, "csv_not_utf8");
     }

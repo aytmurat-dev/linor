@@ -1,6 +1,7 @@
 //! Events for the pages.
 
 use crate::app::App;
+use crate::db;
 use crate::engine::{snapshot, RoomSnapshot};
 use crate::screens::lock;
 use std::sync::atomic::Ordering;
@@ -15,6 +16,8 @@ const ROOM_STATE: &str = "room_state";
 const ADMIN_LOCKED: &str = "admin_locked";
 /// `bool`: the list of revoked permits has to be signed again.
 const REVOCATIONS_STALE: &str = "revocations_stale";
+/// The file of the database is damaged; told once.
+const DB_DAMAGED: &str = "db_damaged";
 /// Name of the administrator who took the room.
 const TAKEN_OVER: &str = "taken_over";
 /// The code for new computers has no answers left.
@@ -73,7 +76,7 @@ fn red_point() -> Image<'static> {
 
 pub async fn run(handle: AppHandle, app: Arc<App>) {
     let mut last: Option<RoomSnapshot> = None;
-    let mut stale = false;
+    let (mut stale, mut damaged) = (false, false);
     let (mut demo, mut on_air) = (false, false);
     let mut every = tokio::time::interval(EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -102,6 +105,10 @@ pub async fn run(handle: AppHandle, app: Arc<App>) {
         if app.revocations.is_stale() != stale {
             stale = !stale;
             emit(&handle, REVOCATIONS_STALE, stale);
+        }
+        if !damaged && db::is_damaged() {
+            damaged = true;
+            emit(&handle, DB_DAMAGED, ());
         }
         if app.pairing.full.swap(false, Ordering::Relaxed) {
             emit(&handle, PAIR_FULL, ());

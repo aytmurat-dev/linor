@@ -1,4 +1,5 @@
 import { Button, Modal, t } from "@linor/ui-kit";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { PinCard } from "../api";
 
@@ -27,22 +28,30 @@ function PinTable({ cards }: { cards: PinCard[] }) {
 
 /** New PINs; they are not stored, so this is the only time they are seen (7.1.4). */
 export function PinsModal({ cards, onClose }: { cards: PinCard[]; onClose: () => void }) {
+  // Escape and a hurried click must not cost the whole school its PINs.
+  const [closing, setClosing] = useState(false);
   return (
     <>
       <Modal
         title={t("students.pins_title")}
-        onClose={onClose}
+        onClose={() => setClosing(!closing)}
         footer={
           <>
             <Button kind="secondary" onClick={() => window.print()}>
               {t("students.print")}
             </Button>
-            <Button onClick={onClose}>{t("common.ok")}</Button>
+            {closing ? (
+              <Button kind="danger" onClick={onClose}>
+                {t("students.pins_kept")}
+              </Button>
+            ) : (
+              <Button onClick={() => setClosing(true)}>{t("common.close")}</Button>
+            )}
           </>
         }
       >
-        <p role="note" className="mb-3 rounded-md bg-warn/10 p-3 text-warn">
-          {t("students.pins_once")}
+        <p role={closing ? "alert" : "note"} className="mb-3 rounded-md bg-warn/10 p-3 text-warn">
+          {t(closing ? "students.pins_ask" : "students.pins_once")}
         </p>
         <PinTable cards={cards} />
       </Modal>

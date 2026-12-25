@@ -1,13 +1,18 @@
-import { Button, Modal, SelectField, t } from "@linor/ui-kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Modal, SelectField, t, TextField } from "@linor/ui-kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
+import { dayStart } from "../pages/JournalPage";
 import { useStore } from "../store";
 import { clock, dateTime } from "../text";
+
+/** The window gets this many lessons at once. */
+const LESSONS = 100;
 
 /** Who was at the lesson (7.7.2). `news` changes when a student comes. */
 export function AttendanceModal({ roomId, news, onClose }: { roomId: string; news: string; onClose: () => void }) {
   const { run, notify } = useStore();
-  const [lessons, setLessons] = useState<api.ClassLesson[]>();
+  const [found, setFound] = useState<Awaited<ReturnType<typeof api.attendanceLessons>>>();
+  const [filter, setFilter] = useState({ cls: "", from: "", to: "" });
   const [chosen, setChosen] = useState("");
   const [rows, setRows] = useState<api.Presence[]>([]);
   // An answer about another lesson must not replace the present one.
@@ -22,15 +27,24 @@ export function AttendanceModal({ roomId, news, onClose }: { roomId: string; new
       }),
     [run],
   );
-  useEffect(
-    () =>
-      void run(async () => {
-        const list = await api.attendanceLessons(roomId);
-        setLessons(list);
-        setChosen(list[0]?.lesson_id ?? "");
-      }),
-    [roomId, run],
+  const { cls, from, to } = filter;
+  const period = useMemo(
+    () => ({ class: cls || null, from_ms: dayStart(from), to_ms: dayStart(to, 1) }),
+    [cls, from, to],
   );
+  useEffect(() => {
+    let current = true;
+    void run(async () => {
+      const next = await api.attendanceLessons(roomId, period);
+      if (!current) return;
+      setFound(next);
+      setChosen(next.lessons[0]?.lesson_id ?? "");
+    });
+    return () => {
+      current = false;
+    };
+  }, [roomId, period, run]);
+  const lessons = found?.lessons;
   useEffect(() => {
     if (chosen !== "") void load(chosen);
   }, [chosen, news, load]);
@@ -51,6 +65,14 @@ export function AttendanceModal({ roomId, news, onClose }: { roomId: string; new
       notify(t("attendance.exported"));
     });
 
+  const savePeriod = () =>
+    run(async () => {
+      const path = await api.chooseReportTarget(`${t("attendance.title")} ${cls} ${from} ${to}`.trim());
+      if (path === null) return;
+      await api.attendanceExportPeriod(roomId, period, path);
+      notify(t("attendance.exported"));
+    });
+
   return (
     <Modal
       title={t("attendance.title")}
@@ -60,13 +82,31 @@ export function AttendanceModal({ roomId, news, onClose }: { roomId: string; new
           <Button kind="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button disabled={rows.length === 0} onClick={() => void save()}>
+          <Button kind="secondary" disabled={!lessons?.length} onClick={() => void savePeriod()}>
+            {t("attendance.export_period")}
+          </Button>
+          <Button disabled={chosen === "" || rows.length === 0} onClick={() => void save()}>
             {t("attendance.export")}
           </Button>
         </>
       }
     >
+      {found && found.classes.length > 0 && (
+        <div className="mb-3 grid grid-cols-3 gap-3">
+          <SelectField
+            label={t("attendance.class")}
+            value={cls}
+            onChange={(value) => setFilter({ ...filter, cls: value })}
+            options={[{ value: "", text: t("students.all") }, ...found.classes.map((c) => ({ value: c, text: c }))]}
+          />
+          <TextField type="date" label={t("journal.from")} value={from} onChange={(value) => setFilter({ ...filter, from: value })} />
+          <TextField type="date" label={t("journal.to")} value={to} onChange={(value) => setFilter({ ...filter, to: value })} />
+        </div>
+      )}
       {lessons?.length === 0 && <p className="text-muted">{t("attendance.empty")}</p>}
+      {lessons?.length === LESSONS && (
+        <p className="mb-3 text-xs text-muted">{t("attendance.first", { count: LESSONS })}</p>
+      )}
       {chosen !== "" && lessons && (
         <>
           <SelectField

@@ -1,9 +1,9 @@
-import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, Modal, t, TextField } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { PinsModal } from "../components/PinsModal";
+import { NameModal } from "../components/NameModal";
 import { useStore } from "../store";
 
 const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
@@ -92,6 +92,52 @@ function RosterCard() {
   );
 }
 
+const importText = (result: api.ImportResult) =>
+  t("students.imported", {
+    added: result.added,
+    duplicates: result.duplicates.length + result.inactive.length,
+    errors: result.errors,
+  });
+
+/** Names the rows of the file that were not added. */
+function ImportModal({ result, onActivate, onClose }: {
+  result: api.ImportResult;
+  onActivate: () => void;
+  onClose: () => void;
+}) {
+  const list = (note: string, names: string[]) =>
+    names.length > 0 && (
+      <>
+        <p className="mt-3">{note}</p>
+        <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5 text-muted select-text">
+          {names.map((name, i) => (
+            <li key={i}>{name}</li>
+          ))}
+        </ul>
+      </>
+    );
+  return (
+    <Modal
+      title={t("students.import")}
+      onClose={onClose}
+      footer={
+        <>
+          {result.inactive.length > 0 && (
+            <Button kind="secondary" onClick={onActivate}>
+              {t("students.activate", { count: result.inactive.length })}
+            </Button>
+          )}
+          <Button onClick={onClose}>{t("common.close")}</Button>
+        </>
+      }
+    >
+      <p>{importText(result)}</p>
+      {list(t("students.import_inactive"), result.inactive.map((s) => s.name))}
+      {list(t("students.import_same"), result.duplicates)}
+    </Modal>
+  );
+}
+
 /** Classes and students of the organization (7.1.2). */
 export function StudentsTab() {
   const { run, notify } = useStore();
@@ -99,7 +145,10 @@ export function StudentsTab() {
   const [cls, setCls] = useState<string>();
   const [edit, setEdit] = useState<Edit>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [cards, setCards] = useState<api.PinCard[]>();
+  const [dialog, setDialog] = useState<
+    { kind: "pins" } | { kind: "move" } | { kind: "delete"; student: api.StudentInfo } | { kind: "import"; result: api.ImportResult }
+  >();
+  const [working, setWorking] = useState(false);
 
   const load = useCallback(() => run(async () => setStudents(await api.studentsList())), [run]);
   useEffect(() => void load(), [load]);
@@ -108,8 +157,11 @@ export function StudentsTab() {
   const classes = [...new Set(students.map((s) => s.class))];
   const shown = students.filter((s) => cls === undefined || s.class === cls);
   const act = async (action: () => Promise<unknown>) => {
+    setDialog(undefined);
+    setWorking(true);
     await run(async () => void (await action()));
     await load();
+    setWorking(false);
   };
   const save = (name: string, value: string) => {
     const student = edit?.student;
@@ -131,7 +183,12 @@ export function StudentsTab() {
     });
   const makePins = () =>
     act(async () => {
-      setCards(await api.studentsMakePins(picked.map((s) => s.student_id)));
+      useStore.setState({ pins: await api.studentsMakePins(picked.map((s) => s.student_id)) });
+      setChosen(new Set());
+    });
+  const setActive = (ids: string[], active: boolean) =>
+    act(async () => {
+      for (const id of ids) await api.studentSetActive(id, active);
       setChosen(new Set());
     });
   const importCsv = () =>
@@ -139,7 +196,8 @@ export function StudentsTab() {
       const path = await api.chooseCsv();
       if (path === null) return;
       const result = await api.studentsImport(path);
-      notify(t("students.imported", { ...result }));
+      if (result.duplicates.length + result.inactive.length > 0) setDialog({ kind: "import", result });
+      else notify(importText(result));
     });
 
   return (
@@ -164,14 +222,30 @@ export function StudentsTab() {
           </ul>
         </Card>
         <Card className="min-w-0 flex-1">
-          <div className="mb-3 flex items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
             <Button onClick={() => setEdit({ cls: cls ?? "" })}>{t("students.add")}</Button>
-            <Button kind="secondary" onClick={() => void importCsv()}>
+            <Button kind="secondary" disabled={working} onClick={() => void importCsv()}>
               {t("students.import")}
             </Button>
-            <Button kind="secondary" disabled={picked.length === 0} onClick={() => void makePins()}>
-              {t("students.make_pins", { count: picked.length })}
+            <Button
+              kind="secondary"
+              disabled={working || picked.length === 0}
+              onClick={() => (picked.some((s) => s.has_pin) ? setDialog({ kind: "pins" }) : void makePins())}
+            >
+              {working ? t("common.wait") : t("students.make_pins", { count: picked.length })}
             </Button>
+            <Button
+              kind="secondary"
+              disabled={working || !picked.some((s) => s.active)}
+              onClick={() => void setActive(picked.filter((s) => s.active).map((s) => s.student_id), false)}
+            >
+              {t("students.deactivate", { count: picked.filter((s) => s.active).length })}
+            </Button>
+            {cls !== undefined && (
+              <Button kind="secondary" disabled={working} onClick={() => setDialog({ kind: "move" })}>
+                {t("students.move")}
+              </Button>
+            )}
             <span className="ml-auto text-muted tabular-nums">
               {t("students.count", { count: shown.length })}
             </span>
@@ -216,13 +290,18 @@ export function StudentsTab() {
                       <Check
                         label={t("students.active")}
                         on={s.active}
-                        onChange={(on) => void act(() => api.studentSetActive(s.student_id, on))}
+                        onChange={(on) => void setActive([s.student_id], on)}
                       />
                     </td>
                     <td className={`${CELL} text-right`}>
                       <Button kind="secondary" onClick={() => setEdit({ student: s, cls: s.class })}>
                         {t("students.edit")}
                       </Button>
+                      {!s.active && (
+                        <Button kind="danger" className="ml-2" onClick={() => setDialog({ kind: "delete", student: s })}>
+                          {t("students.delete")}
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -230,7 +309,50 @@ export function StudentsTab() {
             </table>
           )}
         </Card>
-        {cards && <PinsModal cards={cards} onClose={() => setCards(undefined)} />}
+        {dialog?.kind === "pins" && (
+          <ConfirmModal
+            title={t("students.make_pins", { count: picked.length })}
+            action={t("students.pins_replace")}
+            danger
+            onConfirm={() => void makePins()}
+            onClose={() => setDialog(undefined)}
+          >
+            <p>{t("students.pins_old", { count: picked.filter((s) => s.has_pin).length })}</p>
+          </ConfirmModal>
+        )}
+        {dialog?.kind === "move" && cls !== undefined && (
+          <NameModal
+            title={t("students.move")}
+            label={t("students.move_to", { class: cls })}
+            initial={cls}
+            max={20}
+            onSave={(to) =>
+              void act(async () => {
+                await api.classMove(cls, to);
+                setCls(to);
+              })
+            }
+            onClose={() => setDialog(undefined)}
+          />
+        )}
+        {dialog?.kind === "delete" && (
+          <ConfirmModal
+            title={t("students.delete")}
+            action={t("students.delete")}
+            danger
+            onConfirm={() => void act(() => api.studentDelete(dialog.student.student_id))}
+            onClose={() => setDialog(undefined)}
+          >
+            <p>{t("students.delete_confirm", { name: dialog.student.name })}</p>
+          </ConfirmModal>
+        )}
+        {dialog?.kind === "import" && (
+          <ImportModal
+            result={dialog.result}
+            onActivate={() => void setActive(dialog.result.inactive.map((s) => s.student_id), true)}
+            onClose={() => setDialog(undefined)}
+          />
+        )}
         {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
       </div>
     </>

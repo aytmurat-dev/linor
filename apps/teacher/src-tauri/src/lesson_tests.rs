@@ -434,6 +434,7 @@ async fn students_come_to_their_seats() {
         group: None,
         host: String::new(),
         offset: 0,
+        max_id: None,
     };
     let known = || {
         let rows = app.db.events(&filter, 100).unwrap();

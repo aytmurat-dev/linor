@@ -46,7 +46,7 @@ impl ReportFilter {
 /// The rows of a filter; the kind is added to it.
 const ROWS: &str = "FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
     WHERE e.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
-    AND e.ts_ms >= ?3 AND e.ts_ms < ?4 AND e.kind =";
+    AND e.ts_ms >= ?3 AND e.ts_ms < ?4 AND e.kind";
 
 /// The part of a host name that its owner registers (5.8.3).
 pub fn base_domain(host: &str) -> &str {
@@ -71,7 +71,8 @@ pub struct SiteRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Sites {
-    /// The browsers have told about pages; otherwise the rows come from DNS questions.
+    /// The browsers of all computers have told about pages; otherwise some rows come from DNS
+    /// questions.
     pub pages: bool,
     pub rows: Vec<SiteRow>,
 }
@@ -93,7 +94,7 @@ pub struct AppRow {
 pub struct LessonRow {
     pub lesson_id: Uuid,
     pub started_ms: i64,
-    /// `None` while the lesson runs or when the application was closed during it.
+    /// `None` while the lesson runs or when nobody knows its end.
     pub ended_ms: Option<i64>,
     pub pcs: usize,
     pub sites: Vec<SiteRow>,
@@ -133,23 +134,42 @@ fn select<T>(
     let (room, pc, from, to) = filter.values();
     let limit = i64::try_from(limit).map_err(AppError::internal)?;
     let conn = app.db.read();
-    let sql = format!("SELECT {columns} {ROWS} '{kind}' {tail} LIMIT ?5");
+    let sql = format!("SELECT {columns} {ROWS} = '{kind}' {tail} LIMIT ?5");
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![room, pc, from, to, limit], read)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Computer, host and count.
+type Hosts = Vec<(String, String, i64)>;
+
+fn hosts(app: &App, filter: &ReportFilter, kind: &str) -> Result<Hosts> {
+    let parts = (
+        "e.agent_pk, e.host, COUNT(*)",
+        kind,
+        "AND e.host <> '' GROUP BY e.agent_pk, e.host",
+    );
+    // Every host counts, only the sites are cut.
+    select(app, filter, parts, i32::MAX as usize, |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })
+}
+
+/// Pages say more than questions of the DNS, but only a browser with the extension tells them:
+/// the source is chosen for every computer. `true`: only pages.
+fn visits(app: &App, filter: &ReportFilter) -> Result<(bool, Hosts)> {
+    let mut found = hosts(app, filter, "page")?;
+    let told: HashSet<String> = found.iter().map(|(pk, ..)| pk.clone()).collect();
+    let mut asked = hosts(app, filter, "dns_ok")?;
+    asked.retain(|(pk, ..)| !told.contains(pk));
+    let pages = asked.is_empty();
+    found.append(&mut asked);
+    Ok((pages, found))
+}
+
 fn top_sites(app: &App, filter: &ReportFilter, limit: usize) -> Result<Sites> {
-    let hosts = |kind| {
-        let parts = ("e.host, COUNT(*)", kind, "AND e.host <> '' GROUP BY e.host");
-        // Every host counts, only the sites are cut.
-        select(app, filter, parts, i32::MAX as usize, |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-    };
-    let found = hosts("page")?;
-    let pages = !found.is_empty();
-    let found = if pages { found } else { hosts("dns_ok")? };
+    let (pages, found) = visits(app, filter)?;
+    let found = found.into_iter().map(|(_, host, count)| (host, count));
     Ok(Sites {
         pages,
         rows: grouped(found, limit),
@@ -179,7 +199,7 @@ fn apps(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<AppRow>> {
         "SELECT exe, SUM(MIN(next - ts, ?6)) AS ms FROM (
              SELECT lower(CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.exe') END) AS exe, e.ts_ms AS ts,
              LEAD(e.ts_ms) OVER (PARTITION BY e.agent_pk ORDER BY e.ts_ms, e.src_id) AS next
-             {ROWS} 'app')
+             {ROWS} IN ('app', 'app_end'))
          WHERE next IS NOT NULL AND exe <> ''
          GROUP BY exe HAVING ms > 0 ORDER BY ms DESC, exe LIMIT ?5"
     ))?;
@@ -246,9 +266,24 @@ fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonR
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    // The application may have ended without a word; the computers know when the lesson was over.
+    let parts = (
+        "CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.lesson_id') END AS id, MAX(e.ts_ms)",
+        "lesson_end",
+        "AND id IS NOT NULL GROUP BY id",
+    );
+    let ends = select(app, &wide, parts, everything, |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    let ends: HashMap<String, i64> = ends.into_iter().collect();
+    let running = app.engine.state().lesson.as_ref().map(|l| l.lesson_id);
+    let running = running.map(|id| id.to_string());
     let nobody = HashSet::new();
     let mut out = Vec::new();
     for (id, started_ms, ended_ms) in found {
+        let runs = running.as_ref() == Some(&id);
+        let known = ends.get(&id).filter(|end| **end > started_ms && !runs);
+        let ended_ms = ended_ms.or(known.copied());
         let pcs = taken.get(&id).unwrap_or(&nobody);
         // With a chosen computer only its lessons count.
         if filter.agent_pk.is_some() && pcs.is_empty() {
@@ -263,34 +298,22 @@ fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonR
             ..filter.clone()
         };
         // Computers of the room that were not in the lesson do not count.
-        let rows = |kind| -> Result<Vec<(String, i64)>> {
-            let parts = (
-                "e.agent_pk, e.host, COUNT(*)",
-                kind,
-                "AND e.host <> '' GROUP BY e.agent_pk, e.host",
-            );
-            let rows = select(app, &period, parts, everything, |r| {
-                Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?))
-            })?;
+        let own = |rows: Hosts| -> Vec<(String, i64)> {
             let own = rows.into_iter().filter(|(pk, ..)| pcs.contains(pk));
-            Ok(own.map(|(_, host, count)| (host, count)).collect())
+            own.map(|(_, host, count)| (host, count)).collect()
         };
         // Without an end nobody knows how long the lesson was.
-        let (mut hosts, mut blocks) = (Vec::new(), Vec::new());
-        let running = app.engine.state().lesson.as_ref().map(|l| l.lesson_id);
-        if ended_ms.is_some() || running.is_some_and(|l| l.to_string() == id) {
-            hosts = rows("page")?;
-            if hosts.is_empty() {
-                hosts = rows("dns_ok")?;
-            }
-            blocks = rows("dns_block")?;
+        let (mut sites, mut blocks) = (Vec::new(), Vec::new());
+        if ended_ms.is_some() || runs {
+            sites = own(visits(app, &period)?.1);
+            blocks = own(hosts(app, &period, "dns_block")?);
         }
         out.push(LessonRow {
             lesson_id: Uuid::parse_str(&id).map_err(AppError::internal)?,
             started_ms,
             ended_ms,
             pcs: pcs.len(),
-            sites: grouped(hosts, LESSON_SITES),
+            sites: grouped(sites, LESSON_SITES),
             blocked: blocks.iter().map(|(_, count)| count).sum(),
         });
     }

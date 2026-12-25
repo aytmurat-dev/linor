@@ -1,5 +1,5 @@
 import { Button, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { dateTime, reasonText } from "../text";
@@ -53,13 +53,19 @@ export function JournalPage() {
   });
   const [shown, setShown] = useState<{ filter: api.LogFilter; page: api.JournalPage }>();
   const [working, setWorking] = useState(false);
+  // An answer to an older question must not replace a newer one: it may be another room.
+  const asked = useRef(0);
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
 
   const load = useCallback(
     async (filter: api.LogFilter) => {
+      const mine = ++asked.current;
       setWorking(true);
-      await run(async () => setShown({ filter, page: await api.logsQuery(filter) }));
-      setWorking(false);
+      await run(async () => {
+        const page = await api.logsQuery(filter);
+        if (mine === asked.current) setShown({ filter, page });
+      });
+      if (mine === asked.current) setWorking(false);
     },
     [run],
   );
@@ -72,6 +78,7 @@ export function JournalPage() {
       group: GROUPS.find((g) => g === next.group) ?? null,
       host: next.host.trim(),
       offset: 0,
+      max_id: null,
     });
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
@@ -88,13 +95,14 @@ export function JournalPage() {
       group: null,
       host: "",
       offset: 0,
+      max_id: null,
     });
   }, [first, load]);
 
   const page = shown?.page;
   const offset = shown?.filter.offset ?? 0;
   const pcs = shown?.filter.room_id === form.room ? shown.page.pcs : [];
-  const turn = (to: number) => shown && void load({ ...shown.filter, offset: to });
+  const turn = (to: number) => shown && void load({ ...shown.filter, offset: to, max_id: shown.page.max_id });
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="border-b border-line bg-white px-6 py-3">
@@ -109,6 +117,7 @@ export function JournalPage() {
               // The computers of the other room come with its first page.
               const next = { ...form, room, pc: "" };
               setForm(next);
+              setShown(undefined);
               void query(next);
             }}
           />

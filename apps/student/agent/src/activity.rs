@@ -3,8 +3,8 @@
 use crate::app::{lock, App};
 use crate::events::Event;
 use linor_core::consts::{
-    APP_LOG_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_LOG_MAX, DNS_OK_LOG_MS,
-    IDLE_AFTER_MS, PAGE_LOG_MS, RECENT_HOSTS,
+    APP_LOG_MS, APP_REPEAT_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_LOG_MAX,
+    DNS_OK_LOG_MS, IDLE_AFTER_MS, PAGE_LOG_MS, RECENT_HOSTS,
 };
 use linor_core::policy::base::LogsPolicy;
 use linor_core::policy::{Action, Decision};
@@ -80,7 +80,8 @@ struct Window {
     title: String,
 }
 
-/// Writes a changed window at most once in five seconds; of several changes the last one.
+/// Writes a changed window at most once in five seconds; of several changes the last one. The
+/// same window comes again from time to time.
 #[derive(Default)]
 struct AppLog {
     last: Option<(i64, Window)>,
@@ -89,17 +90,25 @@ struct AppLog {
 
 impl AppLog {
     fn due(&mut self, now: i64) -> Option<Window> {
-        if let Some((at, _)) = &self.last {
-            if within(*at, now, APP_LOG_MS) {
-                return None;
-            }
-        }
-        let window = self.pending.take()?;
-        if self.last.as_ref().is_some_and(|(_, last)| *last == window) {
+        let old = |window: i64| {
+            let last = self.last.as_ref();
+            last.is_none_or(|(at, _)| !within(*at, now, window))
+        };
+        if !old(APP_LOG_MS) {
             return None;
         }
+        let repeat = old(APP_REPEAT_MS);
+        let last = self.last.as_ref().map(|(_, window)| window);
+        let new = self.pending.take().filter(|w| Some(w) != last);
+        let window = new.or_else(|| last.filter(|_| repeat).cloned())?;
         self.last = Some((now, window.clone()));
         Some(window)
+    }
+
+    /// Nobody works with the window any more. Returns true when it was written.
+    fn end(&mut self) -> bool {
+        self.pending = None;
+        self.last.take().is_some()
     }
 }
 
@@ -190,8 +199,8 @@ impl App {
         let logs = self.log_settings();
         let due = {
             let mut state = lock(&self.activity.0);
-            if !logs.apps {
-                state.apps.pending = None;
+            if !logs.apps || state.idle_since.is_some() {
+                state.apps.end();
             }
             state.apps.due(self.clock.now_ms())
         };
@@ -206,7 +215,22 @@ impl App {
     pub fn idle_changed(&self, idle: bool) {
         // The helper reports a pause when it has lasted this long.
         let since = self.clock.now_ms() - i64::from(IDLE_AFTER_MS);
-        lock(&self.activity.0).idle_since = idle.then_some(since);
+        let ended = {
+            let mut state = lock(&self.activity.0);
+            state.idle_since = idle.then_some(since);
+            let ended = idle && state.apps.end();
+            if !idle {
+                state.apps.pending = state.active.as_ref().map(|(_, w)| w.clone());
+            }
+            ended
+        };
+        self.log_app_end(ended);
+    }
+
+    fn log_app_end(&self, ended: bool) {
+        if ended {
+            self.db.log_event("app_end", None, None);
+        }
     }
 
     /// Nobody uses the computer for two minutes.
@@ -223,11 +247,12 @@ impl App {
     /// The helper ended, for example because the user logged off.
     pub fn helper_gone(&self) {
         self.screen_lost();
-        let had = {
+        let (had, ended) = {
             let mut state = lock(&self.activity.0);
             state.idle_since = None;
-            state.active.take().is_some()
+            (state.active.take().is_some(), state.apps.end())
         };
+        self.log_app_end(ended);
         if had {
             self.changed();
         }
@@ -329,6 +354,12 @@ mod tests {
         assert_eq!(push(&mut log, "e", 21_000), None);
         assert_eq!(push(&mut log, "d", 22_000), None);
         assert_eq!(log.due(25_000), None);
+        // A long work in one window has a row every four minutes, until it ends.
+        assert_eq!(log.due(259_999), None);
+        assert_eq!(log.due(260_000), Some(window("d")));
+        assert!(log.end() && !log.end());
+        assert_eq!(log.due(900_000), None);
+        assert_eq!(push(&mut log, "d", 900_001), Some(window("d")));
     }
 
     #[test]

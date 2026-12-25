@@ -116,7 +116,8 @@ Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 "Davomat" dars sinfi bo'yicha kim borligini ko'rsatadi. "Boshqa sinfdan" yozuvi bo'lsa, o'quvchi sizning darsingizdami yoki
 oldingi darsdan qolganmi, o'zingiz belgilang. "Shu kompyuterdan boshqa o'quvchi ham kirgan" yozuvi bo'lsa,
 ikkalasi haqiqatan darsda ekanini tekshiring. "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar
-bor. Ularni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
+bor. "Davomat"da sinf va sanani tanlab, bir necha darsni bitta Excel fayliga saqlash mumkin. Bu bo'limlarni har ko'rish
+qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
 
 ## Internet orqali dars
 

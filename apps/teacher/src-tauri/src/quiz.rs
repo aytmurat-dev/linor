@@ -530,8 +530,28 @@ pub fn past(app: &App) -> Result<Vec<PastRun>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Without a number: of the test on the room page.
+/// The results without the rows of a student who is deleted. `None`: the student was not there.
+pub fn without(doc: &str, name: &str, class: &str) -> Result<Option<String>> {
+    let mut results: Results = serde_json::from_str(doc)?;
+    let all = results.rows.len();
+    results
+        .rows
+        .retain(|r| (r.name.as_str(), r.class.as_str()) != (name, class));
+    let changed = results.rows.len() < all;
+    Ok(changed
+        .then(|| serde_json::to_string(&results))
+        .transpose()?)
+}
+
+/// Without a number: of the test on the room page. Every look at a past one is audited.
 pub fn results(app: &App, run_id: Option<Uuid>) -> Result<Results> {
+    if let Some(id) = run_id {
+        app.db.audit("quiz_view", Some(&id.to_string()), None)?;
+    }
+    stored(app, run_id)
+}
+
+fn stored(app: &App, run_id: Option<Uuid>) -> Result<Results> {
     let Some(run_id) = run_id else {
         let run = app.quizzes.lock();
         let run = run.as_ref().ok_or_else(|| AppError::new("not_found"))?;
@@ -548,7 +568,7 @@ pub fn results(app: &App, run_id: Option<Uuid>) -> Result<Results> {
 pub fn delete(app: &App, run_id: Uuid) -> Result<()> {
     let sql = "DELETE FROM quiz_runs WHERE run_id = ?1";
     app.db.conn().execute(sql, [run_id.to_string()])?;
-    Ok(())
+    app.db.audit("quiz_delete", None, None)
 }
 
 /// `A`, `B` and so on.
@@ -561,7 +581,8 @@ fn count(n: usize) -> Cell {
 }
 
 pub fn export(app: &App, run_id: Option<Uuid>, path: &Path) -> Result<()> {
-    let results = results(app, run_id)?;
+    let results = stored(app, run_id)?;
+    app.db.audit("quiz_export", None, Some(&results.title))?;
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
     let t = |key: &str| i18n::t(lang, &format!("quiz.{key}"), &[]);
