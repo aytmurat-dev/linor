@@ -1,6 +1,7 @@
 //! Freezing (UWF): the state read from Windows, the commands and the decisions (3.4–3.8).
 //! Everything here is pure, so it is tested without UWF.
 
+use crate::consts::DISK_LOW_MB;
 use crate::policy::base::{FreezePolicy, OverlayType};
 use crate::proto::FreezeState;
 use serde::{Deserialize, Serialize};
@@ -191,6 +192,14 @@ pub fn overlay_mb(policy: &FreezePolicy, free_mb: u64, memory_mb: u64) -> u64 {
     }
 }
 
+/// A larger overlay than there is room for fills the disk or the memory (V06C-11).
+pub fn overlay_fits(kind: OverlayType, size_mb: u64, free_mb: u64, memory_mb: u64) -> bool {
+    match kind {
+        OverlayType::Disk => size_mb + DISK_LOW_MB <= free_mb,
+        OverlayType::Ram => size_mb <= memory_mb / 2,
+    }
+}
+
 /// Counts a start of Windows in the thawed state (3.5.5). Returns the starts that are left
 /// and whether the computer freezes again with the next one.
 pub fn count_boot(left: u32) -> (u32, bool) {
@@ -320,6 +329,9 @@ mod tests {
         let ram = |memory| overlay_mb(&policy(OverlayType::Ram, 0), 0, memory);
         assert_eq!([2048, 8192, 65_536].map(ram), [1024, 2048, 4096]);
         assert_eq!(overlay_mb(&policy(OverlayType::Ram, 3000), 1, 1), 3000);
+        let fits = |kind, size| overlay_fits(kind, size, 25_600, 8192);
+        assert!(fits(OverlayType::Disk, 20_480) && !fits(OverlayType::Disk, 20_481));
+        assert!(fits(OverlayType::Ram, 4096) && !fits(OverlayType::Ram, 4097));
     }
 
     #[test]

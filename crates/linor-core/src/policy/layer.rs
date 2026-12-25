@@ -5,6 +5,7 @@ use super::{ensure, valid_category, valid_exe, InvalidField};
 use crate::consts::{LAYER_MAX_RULES, LAYER_MIN_MS, LESSON_LAYER_MAX_MS};
 use crate::crypto::Pk;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -81,10 +82,37 @@ pub struct StoredLayer {
     pub until_ms: i64,
 }
 
+impl StoredLayer {
+    /// The rest of its time. Never more than the whole of it: the clock may have been ahead
+    /// when the layer was applied.
+    pub fn left(&self, now_ms: i64) -> Duration {
+        let whole = self.until_ms.saturating_sub(self.applied_ms);
+        let left = self.until_ms.saturating_sub(now_ms).min(whole);
+        Duration::from_millis(u64::try_from(left).unwrap_or(0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn a_layer_never_lasts_longer_than_its_time() {
+        let stored = StoredLayer {
+            layer: Layer::default(),
+            owner_pk: crate::crypto::KeyPair::generate().unwrap().public(),
+            owner_name: String::new(),
+            lesson_id: Uuid::nil(),
+            template_id: None,
+            applied_ms: 1_000_000,
+            until_ms: 1_060_000,
+        };
+        // The third clock was ahead and has been put right.
+        for (now, left) in [(1_010_000, 50_000), (1_070_000, 0), (5_000, 60_000)] {
+            assert_eq!(stored.left(now).as_millis(), left);
+        }
+    }
 
     fn check(value: Value) -> Result<(), InvalidField> {
         serde_json::from_value::<Layer>(value).unwrap().validate()

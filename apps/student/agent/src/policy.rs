@@ -36,7 +36,7 @@ pub struct ActivePolicy {
     pub base: BasePolicy,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Current {
     policy: Option<Arc<ActivePolicy>>,
     layer: Option<Arc<StoredLayer>>,
@@ -59,6 +59,8 @@ pub struct Guard {
     versions: watch::Sender<u32>,
     /// Held from the serial check to the end of the change.
     write: Mutex<()>,
+    /// One change of `current` at a time.
+    changing: Mutex<()>,
 }
 
 impl Guard {
@@ -75,6 +77,7 @@ impl Guard {
             serials: watch::Sender::new(serial),
             versions: watch::Sender::new(0),
             write: Mutex::new(()),
+            changing: Mutex::new(()),
         };
         guard.change(|c| {
             c.policy = policy.map(Arc::new);
@@ -90,10 +93,10 @@ impl Guard {
 
     /// Changes the inputs and builds the engine again in one step.
     fn change(&self, set: impl FnOnce(&mut Current)) {
-        let mut guard = self.current.write().unwrap_or_else(PoisonError::into_inner);
-        let current = &mut *guard;
-        set(current);
-        self.load_lists(current);
+        let _one = lock(&self.changing);
+        let mut current = self.read().clone();
+        set(&mut current);
+        self.load_lists(&mut current);
         let layer = current.layer.as_ref().map(|l| &l.layer);
         let build = |p: &Arc<ActivePolicy>| {
             let relay = current.relay_host.as_deref();
@@ -102,7 +105,8 @@ impl Guard {
         };
         let engine = current.policy.as_ref().map(build);
         current.engine = engine;
-        drop(guard);
+        // Nobody waits for the files and the engine, only for this line.
+        *self.current.write().unwrap_or_else(PoisonError::into_inner) = current;
         self.versions.send_modify(|v| *v = v.wrapping_add(1));
     }
 

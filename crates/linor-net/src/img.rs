@@ -55,6 +55,26 @@ pub fn resize_bgra(frame: Frame, max_w: u32) -> Result<Frame, ImgError> {
     Ok(Frame { w, h, bgra })
 }
 
+/// Width and height that a JPEG says it has. A small file may claim a picture that fills the
+/// memory of the one who opens it.
+pub fn jpeg_size(jpeg: &[u8]) -> Option<(u16, u16)> {
+    let mut rest = jpeg.strip_prefix(&[0xFF, 0xD8])?;
+    loop {
+        let &[0xFF, marker, a, b, ref body @ ..] = rest else {
+            return None;
+        };
+        // SOF0 to SOF15 without DHT, JPG and DAC.
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let &[_, h1, h2, w1, w2, ..] = body else {
+                return None;
+            };
+            return Some((u16::from_be_bytes([w1, w2]), u16::from_be_bytes([h1, h2])));
+        }
+        let len = usize::from(u16::from_be_bytes([a, b])).checked_sub(2)?;
+        rest = body.get(len..)?;
+    }
+}
+
 pub fn encode_jpeg(rgb: &[u8], w: u32, h: u32, quality: u8) -> Result<Vec<u8>, ImgError> {
     if rgb.len() as u64 != u64::from(w) * u64::from(h) * 3 {
         return Err(ImgError::Size);
@@ -97,6 +117,14 @@ pub(crate) mod tests {
     #[test]
     fn colours_change_places() {
         assert_eq!(bgra_to_rgb(&[1, 2, 3, 9, 4, 5, 6, 9]), [3, 2, 1, 6, 5, 4]);
+    }
+
+    #[test]
+    fn a_jpeg_tells_its_size() {
+        let (_, _, jpeg) = thumbnail(gradient(300, 200), 320, 60).unwrap();
+        assert_eq!(jpeg_size(&jpeg), Some((300, 200)));
+        assert_eq!(jpeg_size(&jpeg[..20]), None);
+        assert_eq!(jpeg_size(b"abc"), None);
     }
 
     #[test]

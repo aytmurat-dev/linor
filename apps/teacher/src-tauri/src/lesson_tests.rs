@@ -74,6 +74,9 @@ impl Platform for FakePlatform {
     fn uptime_ms(&self) -> i64 {
         1000
     }
+    fn boot_id(&self) -> anyhow::Result<String> {
+        Ok("boot".into())
+    }
     fn memory(&self) -> anyhow::Result<u64> {
         Ok(8 << 30)
     }
@@ -859,17 +862,17 @@ async fn failed_connection_is_shown() {
     room.wait("off", |s| !s.pcs[1].online && s.pcs[1].error.is_none())
         .await;
 
-    // A computer of another organization refuses, later without telling why (D.6).
+    // A computer of another organization refuses, later for a while without looking (D.6).
     let foreign = Room::new().await;
     let other = foreign.add("PC-03").await;
     add(&other.pk, "PC-03");
     see(&other.pk, other.addr);
     room.wait("refused", |s| s.pcs[2].error.is_some()).await;
     for _ in 0..30 {
-        assert_eq!(error(&room.snapshot(), 2).as_deref(), Some("unauthorized"));
+        let code = error(&room.snapshot(), 2).unwrap();
+        assert!(["unauthorized", "permit_blocked"].contains(&code.as_str()));
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(app.engine.state().links[&other.pk].unreachable.is_some());
 }
 
 #[tokio::test]

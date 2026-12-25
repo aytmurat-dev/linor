@@ -19,12 +19,13 @@ use linor_core::consts::{
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::{RevocationsDoc, Role, SignedDoc};
-use linor_core::permit::{ended, outlived, verify_permit};
+use linor_core::permit::{ended, outlived, verify_permit, PermitError};
 use linor_core::proto::{ErrCode, HelloArgs, Request};
 use linor_net::endpoint::{open_window, peer_pk};
+use linor_net::frame::FrameError;
 use linor_net::iroh::endpoint::{Connection, RecvStream, SendStream};
 use linor_net::iroh::TransportAddr;
-use linor_net::rpc::{finish_and_flush, next_request, reply_err_extra, reply_ok};
+use linor_net::rpc::{finish_and_flush, next_request, read_request, reply_err_extra, reply_ok};
 use std::collections::{hash_map, HashMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::atomic::AtomicBool;
@@ -266,10 +267,6 @@ async fn send_error(send: &mut SendStream, id: Uuid, e: CmdError) {
 /// Runs one connection from `hello` to its end.
 pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, via: Via) {
     let peer = peer_pk(&conn);
-    if lock(&conns.failures).blocked(&peer, Instant::now()) {
-        close(&conn, "blocked");
-        return;
-    }
     let alpn = match conn.alpn() {
         a if a == ALPN_SESSION => ALPN_SESSION,
         a if a == ALPN_ADMIN => ALPN_ADMIN,
@@ -316,9 +313,17 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         app.relay.accept(&conn);
     }
     let ctx = Arc::new(ctx);
-    // Anything but a clean request ends the connection.
-    while let Ok((req, send, recv)) = next_request(&conn).await {
-        tokio::spawn(answer(app.clone(), ctx.clone(), req, send, recv));
+    // A request that comes slowly must not hold the ones after it.
+    while let Ok((send, mut recv)) = conn.accept_bi().await {
+        let (app, ctx, conn) = (app.clone(), ctx.clone(), conn.clone());
+        tokio::spawn(async move {
+            match read_request(&mut recv).await {
+                Ok(req) => answer(app, ctx, req, send, recv).await,
+                // The other side does not follow the protocol.
+                Err(FrameError::TooLarge | FrameError::Json(_)) => close(&conn, "request"),
+                Err(e) => tracing::debug!("request: {e}"),
+            }
+        });
     }
     close(&conn, "end");
     tracing::info!(peer = %ctx.peer_pk, "disconnected");
@@ -420,7 +425,7 @@ async fn receive_update(
 }
 
 async fn subscribe(app: &Arc<App>, ctx: &ConnCtx, id: Uuid, mut send: SendStream) {
-    let slot = check_caller(app, ctx, "events.sub").and_then(|()| events::slot(app));
+    let slot = check_caller(app, ctx, "events.sub").and_then(|()| events::slot(app, ctx));
     match slot {
         Ok(slot) => {
             if let Err(e) = events::stream(app, id, &mut send, slot).await {
@@ -444,6 +449,9 @@ fn hello(
     if req.op != "hello" {
         return Err(unauthorized("hello expected"));
     }
+    if lock(&conns.failures).blocked(&peer, Instant::now()) {
+        return Err(unauthorized("blocked"));
+    }
     let room = app.room().ok_or_else(|| unauthorized("no room"))?;
     let args: HelloArgs = serde_json::from_value(req.args)
         .map_err(|e| CmdError::new(ErrCode::BadRequest, e.to_string()))?;
@@ -456,7 +464,11 @@ fn hello(
         &app.revoked().revoked,
     )
     .map_err(|e| {
-        lock(&conns.failures).record(&peer, Instant::now());
+        // Signed by the school: a permit that is over is no attack, and a new one has to work
+        // at once.
+        if !matches!(e, PermitError::Expired) {
+            lock(&conns.failures).record(&peer, Instant::now());
+        }
         unauthorized(e.code())
     })?;
     let policy = app.guard.policy().map_or(0, |p| p.base.issued_ms);

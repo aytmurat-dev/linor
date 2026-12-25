@@ -43,7 +43,7 @@ async fn start(uwf: UwfStatus, updaters: Updaters, counters: Value) -> TestAgent
     *platform.uwf.lock().unwrap() = Some(uwf);
     *platform.updaters.lock().unwrap() = updaters;
     let a = TestAgent::start_on(true, LONG, platform, counters).await;
-    let last_boot = || a.app.db.meta_get("last_boot_ms").unwrap().is_some();
+    let last_boot = || a.app.db.meta_get("last_boot").unwrap().is_some();
     wait_for("the start is not counted", last_boot).await;
     a
 }
@@ -312,5 +312,34 @@ async fn unknown_state_changes_nothing() {
         ErrCode::Internal
     );
     assert_eq!(counters(&a)["thaw_boots_left"], 1);
-    assert!(a.app.db.meta_get("last_boot_ms").unwrap().is_none());
+    assert!(a.app.db.meta_get("last_boot").unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_overlay_needs_room() {
+    let platform = FakePlatform::default();
+    *platform.uwf.lock().unwrap() = Some(uwf(false));
+    platform.free.store(7 << 30, Ordering::SeqCst);
+    let a = TestAgent::start_on(true, LONG, platform, json!({})).await;
+    let t = a.teacher("Anna", &[Admin]).await;
+    let admin = a.admin(&t).await;
+    let got = code(&admin, "freeze.set", json!({"mode": "frozen"})).await;
+    assert_eq!(got, ErrCode::TooLarge);
+    assert!(cmds(&a).is_empty());
+}
+
+#[tokio::test]
+async fn an_overlay_that_is_always_full_thaws_the_computer() {
+    for (before, thaws) in [(0, false), (1, true)] {
+        let platform = FakePlatform::default();
+        let mut full = uwf(true);
+        full.used_mb = full.max_mb;
+        *platform.uwf.lock().unwrap() = Some(full);
+        let counted = json!({"overlay_early": before});
+        let a = TestAgent::start_on(true, LONG, platform, counted).await;
+        let restarts = || !a.platform.powers.lock().unwrap().is_empty();
+        wait_for("the computer does not restart", restarts).await;
+        assert_eq!(cmds(&a).contains(&UwfCmd::FilterDisable), thaws);
+        assert_eq!(counters(&a)["overlay_early"], 1 - before);
+    }
 }

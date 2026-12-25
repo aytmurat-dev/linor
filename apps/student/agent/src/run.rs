@@ -9,9 +9,11 @@ use crate::dns::system::dns_guard_loop;
 use crate::freeze::freeze_loop;
 use crate::net::net_loop;
 use crate::ops::Via;
-use crate::update::{clean_later, switch_loop};
-use anyhow::{Context, Result};
-use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS};
+use crate::update::{clean_later, on_trial, switch_loop};
+use anyhow::{bail, Context, Result};
+use linor_core::consts::{
+    ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ENSURE_STATE_INTERVAL_MS, NETWORK_TRIAL_MS,
+};
 use linor_core::proto::AgentState;
 use linor_net::discovery::DiscoveryResponder;
 use linor_net::endpoint::bind_endpoint;
@@ -217,12 +219,18 @@ impl Agent {
 
     /// Runs the agent until `shutdown`. A taken port only delays the network part.
     pub async fn run(app: Arc<App>) -> Result<()> {
+        // Without the network no teacher could send a better version.
+        let trial = on_trial(&app.cfg.data_dir);
         let local = Local::start(&app);
         let network = tokio::select! {
             network = Network::start_patiently(&app) => network,
             () = stop_requested(&app) => {
                 local.stop().await;
                 return Ok(());
+            }
+            () = tokio::time::sleep(Duration::from_millis(NETWORK_TRIAL_MS)), if trial => {
+                local.stop().await;
+                bail!("this new version cannot open the network");
             }
         };
         let agent = Self {

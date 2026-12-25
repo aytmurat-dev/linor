@@ -335,6 +335,8 @@ async fn the_window_shows_the_class_of_the_lesson() {
     // Nobody of this class is known: the window must not cover the screen for ever.
     let strange = json!({"lesson_id": Uuid::new_v4(), "class": "9-Z"});
     ok(&r.rpc, "lesson.claim", strange).await;
+    // The lesson before it ends first.
+    ui.shows().await;
     ui.is_empty().await;
     assert!(!r.keys_blocked());
 }
@@ -439,6 +441,10 @@ async fn a_restarted_agent_knows_the_student() {
     assert_eq!(restart(1), Some(r.vali));
     assert_eq!(restart(2), None);
     assert_eq!(restart(1), Some(r.vali));
+    // The same session number after a restart of Windows.
+    *r.a.platform.boot.lock().unwrap() = "second".into();
+    assert_eq!(restart(1), None);
+    *r.a.platform.boot.lock().unwrap() = "first".into();
     let student = |s: &(String, String)| s.1.clone();
     let logins: Vec<_> = r.logins().iter().map(student).collect();
     assert_eq!(logins, ["Vali pin"]);
@@ -446,5 +452,16 @@ async fn a_restarted_agent_knows_the_student() {
     let next = json!({"lesson_id": Uuid::new_v4(), "force": false});
     r.a.app.inner().lesson = None;
     ok(&r.rpc, "lesson.claim", next).await;
+    assert_eq!(r.a.app.inner().login.student(), None);
+}
+
+#[tokio::test]
+async fn the_next_lesson_of_the_same_teacher_does_not_keep_the_student() {
+    // The release of the first lesson has not arrived.
+    let r = Room::new("pin", 0).await;
+    r.a.app.login_try(r.vali, "").unwrap();
+    ok(&r.rpc, "lesson.claim", claim(r.lesson, false)).await;
+    assert!(r.a.app.inner().login.student().is_some());
+    ok(&r.rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
     assert_eq!(r.a.app.inner().login.student(), None);
 }

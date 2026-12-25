@@ -9,8 +9,9 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW,
     RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_SET_VALUE,
-    KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ,
-    REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPEN_CREATE_OPTIONS, REG_OPTION_NON_VOLATILE,
+    REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD,
+    RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
 };
 
 struct Key(HKEY);
@@ -28,7 +29,7 @@ fn missing(e: WIN32_ERROR) -> bool {
     e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND
 }
 
-fn create(path: &str) -> Result<Key> {
+fn create(path: &str, options: REG_OPEN_CREATE_OPTIONS) -> Result<Key> {
     let path = wide(path);
     let mut key = HKEY::default();
     // SAFETY: `path` is zero-terminated and `key` receives the new handle.
@@ -38,7 +39,7 @@ fn create(path: &str) -> Result<Key> {
             PCWSTR(path.as_ptr()),
             None,
             PCWSTR::null(),
-            REG_OPTION_NON_VOLATILE,
+            options,
             KEY_SET_VALUE | KEY_WOW64_64KEY,
             None,
             &mut key,
@@ -51,7 +52,10 @@ fn create(path: &str) -> Result<Key> {
 }
 
 fn set(path: &str, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
-    let key = create(path)?;
+    write(&create(path, REG_OPTION_NON_VOLATILE)?, name, kind, data)
+}
+
+fn write(key: &Key, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
     let name = wide(name);
     // SAFETY: the key is open and `name` is zero-terminated.
     unsafe { RegSetValueExW(key.0, PCWSTR(name.as_ptr()), None, kind, Some(data)) }
@@ -116,6 +120,17 @@ pub fn get_string(path: &str, name: &str) -> Result<Option<String>> {
 
 pub fn set_string(path: &str, name: &str, value: &str) -> Result<()> {
     set(path, name, REG_SZ, &to_bytes(&wide(value)))
+}
+
+/// The text of this start of Windows: `new` when there is none yet. The key is gone after a
+/// restart, so nothing else may be kept in it or below it.
+pub fn boot_string(path: &str, name: &str, new: &str) -> Result<String> {
+    if let Some(text) = get_string(path, name)? {
+        return Ok(text);
+    }
+    let key = create(path, REG_OPTION_VOLATILE)?;
+    write(&key, name, REG_SZ, &to_bytes(&wide(new)))?;
+    Ok(new.to_owned())
 }
 
 pub fn get_dword(path: &str, name: &str) -> Result<Option<u32>> {

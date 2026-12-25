@@ -106,6 +106,7 @@ async fn set_one(app: &App, pk: &Pk, args: &FreezeSetArgs) -> Result<()> {
     answer.map_err(|e| match e.code.as_str() {
         // The arguments were checked here, so the feature of Windows is off there.
         "bad_request" => AppError::new("freeze_unavailable"),
+        "too_large" => AppError::new("update_no_space"),
         _ => e,
     })?;
     let detail = serde_json::to_string(args)?;

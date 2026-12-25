@@ -5,9 +5,7 @@ use crate::app::{App, Inner};
 use crate::commands::{empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::lesson::EndReason;
-use linor_core::consts::{
-    BOOT_TOLERANCE_MS, PIN_LOCK_MAX_MS, PIN_LOCK_MS, PIN_TRIES, PIN_TRIES_ALL,
-};
+use linor_core::consts::{PIN_LOCK_MAX_MS, PIN_LOCK_MS, PIN_TRIES, PIN_TRIES_ALL};
 use linor_core::crypto::verify_pin;
 use linor_core::doc::RosterStudent;
 use linor_core::policy::base::LoginMode;
@@ -31,7 +29,7 @@ const META_LOGIN: &str = "login";
 #[derive(Serialize, Deserialize)]
 struct Remembered {
     session: u32,
-    boot_ms: i64,
+    boot: String,
     student: Uuid,
     seat: bool,
     /// The lesson that ran.
@@ -205,7 +203,7 @@ impl App {
         let text = match (&login.student, login.session) {
             (Some(s), Some(session)) => json!(Remembered {
                 session,
-                boot_ms: self.boot_ms(),
+                boot: self.boot_id(),
                 student: s.state.id,
                 seat: s.mode == "seat",
                 lesson: inner.lesson.as_ref().map(|l| l.lesson_id).or(login.left),
@@ -218,17 +216,20 @@ impl App {
         }
     }
 
-    fn boot_ms(&self) -> i64 {
-        self.clock.now_ms() - self.platform.uptime_ms()
+    /// Empty when Windows does not tell: then nobody is recalled.
+    fn boot_id(&self) -> String {
+        self.platform.boot_id().unwrap_or_else(|e| {
+            tracing::error!("start of Windows: {e:#}");
+            String::new()
+        })
     }
 
     /// The student who worked when the agent ended.
     fn recall(&self, inner: &mut Inner, session: u32) {
         let text = self.db.meta_get(META_LOGIN).ok().flatten();
         let old = text.and_then(|t| serde_json::from_str::<Remembered>(&t).ok());
-        let same = |r: &Remembered| {
-            r.session == session && (r.boot_ms - self.boot_ms()).abs() <= BOOT_TOLERANCE_MS
-        };
+        let same =
+            |r: &Remembered| r.session == session && !r.boot.is_empty() && r.boot == self.boot_id();
         let Some(old) = old.filter(same) else { return };
         let roster = self.roster.get();
         let known = roster.as_ref().map_or(&[][..], |r| &r.students);

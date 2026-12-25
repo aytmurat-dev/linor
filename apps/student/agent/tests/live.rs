@@ -177,6 +177,11 @@ async fn four_streams_at_most() {
         open.push(subscribe(&rpc).await);
     }
     assert_eq!(code(&rpc, "events.sub", json!({})).await, ErrCode::Busy);
+    // The owner of the lesson needs no place.
+    let owner = a.teacher("B", &[Teacher]).await;
+    let owner = a.session(&owner).await;
+    ok(&owner, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    subscribe(&owner).await;
     // A closed stream frees its place.
     open.pop();
     wait_for("the place stays taken", || {

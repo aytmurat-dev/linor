@@ -14,11 +14,14 @@
 #   committed  shows the value, then deletes it from the disk                restart
 #   deleted    the value must not exist any more
 #   servicing  servicing mode; watch the screen until the computer is back   restart
+#   keys       exclusions of Defender, of the domain password and of the time zone, thawed
+#   defender   frozen, after two restarts and an update of Defender: the service must run
+#   domain     frozen, only in a domain, a month later: the trust must still hold
 #   fix1       only if `boots` met a failure, thawed: bootstatuspolicy
 #   fix2       only if fix1 does not help, thawed: exclusion of bootstat.dat
 # Everything is written to C:\LinorSpike\uwf.log. Send that directory back.
 param([Parameter(Mandatory)][ValidateSet('feature', 'setup', 'read', 'files', 'check', 'overlay', 'boots',
-    'thaw', 'key', 'commit', 'committed', 'deleted', 'servicing', 'fix1', 'fix2')][string]$Step)
+    'thaw', 'key', 'commit', 'committed', 'deleted', 'servicing', 'keys', 'defender', 'domain', 'fix1', 'fix2')][string]$Step)
 $ErrorActionPreference = 'Stop'
 $dir = 'C:\LinorSpike'
 $log = "$dir\uwf.log"
@@ -128,6 +131,20 @@ switch ($Step) {
     }
     'deleted' { Run 'reg.exe' @('query', $au, '/v', 'NoAutoUpdate') }
     'servicing' { Run 'uwfmgr.exe' @('servicing', 'enable'); Restart }
+    'keys' {
+        # The same list as FROZEN_KEYS in crates/linor-core/src/consts.rs.
+        $keys = 'SOFTWARE\Microsoft\Windows Defender', 'SECURITY\Policy\Secrets\$MACHINE.ACC',
+            'SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
+        $keys += 'WdBoot', 'WdFilter', 'WdNisDrv', 'WdNisSvc', 'WinDefend' |
+            ForEach-Object { "SYSTEM\CurrentControlSet\Services\$_" }
+        foreach ($key in $keys) { Run 'uwfmgr.exe' @('registry', 'add-exclusion', "HKLM\$key") }
+        Run 'uwfmgr.exe' @('registry', 'get-exclusions')
+    }
+    'defender' {
+        Write-Log (Get-Service WinDefend, WdNisSvc | Select-Object Name, Status | Out-String)
+        Write-Log (Get-MpComputerStatus | Select-Object AMServiceEnabled, AMProductVersion, AntivirusSignatureLastUpdated | Out-String)
+    }
+    'domain' { Write-Log "secure channel: $(Test-ComputerSecureChannel)" }
     'fix1' { Run 'bcdedit.exe' @('/set', '{default}', 'bootstatuspolicy', 'ignoreallfailures') }
     'fix2' { Run 'uwfmgr.exe' @('file', 'add-exclusion', 'C:\Windows\bootstat.dat') }
 }

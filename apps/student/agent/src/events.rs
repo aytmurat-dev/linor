@@ -46,9 +46,17 @@ impl App {
     }
 }
 
-pub fn slot(app: &App) -> Result<OwnedSemaphorePermit, CmdError> {
+/// `None`: the owner of the lesson, who needs no place. Other applications may hold all of them.
+pub fn slot(app: &App, ctx: &ConnCtx) -> Result<Option<OwnedSemaphorePermit>, CmdError> {
+    let owner = app
+        .current_lesson(&mut app.inner())
+        .map(|l| l.owner_pk.clone());
+    if owner.as_ref() == Some(&ctx.peer_pk) {
+        return Ok(None);
+    }
     let slot = app.streams.clone().try_acquire_owned();
-    slot.map_err(|_| CmdError::new(ErrCode::Busy, "too many event streams"))
+    slot.map(Some)
+        .map_err(|_| CmdError::new(ErrCode::Busy, "too many event streams"))
 }
 
 async fn send_status(app: &Arc<App>, send: &mut SendStream) -> Result<(), FrameError> {
@@ -59,19 +67,8 @@ async fn send_status(app: &Arc<App>, send: &mut SendStream) -> Result<(), FrameE
     }
 }
 
-/// Runs until the other side leaves.
-pub async fn stream(
-    app: &Arc<App>,
-    id: Uuid,
-    send: &mut SendStream,
-    _slot: OwnedSemaphorePermit,
-) -> Result<(), FrameError> {
-    let mut events = app.events.subscribe();
-    reply_ok(send, id, &json!({})).await?;
-    let debounce = Duration::from_millis(STATUS_DEBOUNCE_MS);
-    let every = Duration::from_millis(STATUS_EVERY_MS);
-    send_status(app, send).await?;
-    // These events come only once, so a new listener gets the ones that still hold.
+/// These events come only once, so a listener that missed them gets the ones that still hold.
+async fn send_standing(app: &Arc<App>, send: &mut SendStream) -> Result<(), FrameError> {
     for overlay in app.overlay_now() {
         write_json(send, &AgentEvent::Overlay(overlay)).await?;
     }
@@ -80,6 +77,22 @@ pub async fn stream(
     if let Some(answer) = app.poll_answered() {
         write_json(send, &AgentEvent::PollAnswer(answer)).await?;
     }
+    Ok(())
+}
+
+/// Runs until the other side leaves.
+pub async fn stream(
+    app: &Arc<App>,
+    id: Uuid,
+    send: &mut SendStream,
+    _slot: Option<OwnedSemaphorePermit>,
+) -> Result<(), FrameError> {
+    let mut events = app.events.subscribe();
+    reply_ok(send, id, &json!({})).await?;
+    let debounce = Duration::from_millis(STATUS_DEBOUNCE_MS);
+    let every = Duration::from_millis(STATUS_EVERY_MS);
+    send_status(app, send).await?;
+    send_standing(app, send).await?;
     let mut due = Instant::now() + every;
     loop {
         let stopped = send.stopped();
@@ -103,9 +116,11 @@ pub async fn stream(
                     write_json(send, &AgentEvent::PollAnswer(answer)).await?;
                 }
                 Ok(Event::Hand(hand)) => write_json(send, &AgentEvent::Hand(hand)).await?,
+                Ok(Event::Changed) => due = due.min(Instant::now() + debounce),
                 // A slow reader lost some events; the state is what matters.
-                Ok(Event::Changed) | Err(RecvError::Lagged(_)) => {
+                Err(RecvError::Lagged(_)) => {
                     due = due.min(Instant::now() + debounce);
+                    send_standing(app, send).await?;
                 }
                 Err(RecvError::Closed) => return Ok(()),
             },

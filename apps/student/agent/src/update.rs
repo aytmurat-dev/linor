@@ -6,8 +6,8 @@ use crate::commands::{blocking, check_caller, parse, CmdError};
 use crate::conn::ConnCtx;
 use anyhow::{Context, Result};
 use linor_core::consts::{
-    BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, EARLY_FAILURE_MS, PREVIOUS_FILE,
-    STATE_DIR, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES,
+    BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, EARLY_FAILURE_MS, FRAME_WAIT_MS,
+    PREVIOUS_FILE, PROVED_FILE, STATE_DIR, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES,
 };
 use linor_core::proto::{ErrCode, UpdatePutArgs, UpdatePutData};
 use linor_core::state::{atomic_write, read_json_opt};
@@ -26,7 +26,7 @@ use tokio::sync::Notify;
 
 const META_LAST_VERSION: &str = "last_version";
 /// A sender that is silent for longer has gone away.
-pub(crate) const FRAME_WAIT: Duration = Duration::from_secs(30);
+pub(crate) const FRAME_WAIT: Duration = Duration::from_millis(FRAME_WAIT_MS);
 
 /// An unpacked version that waits for the end of the lesson.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,6 +268,13 @@ pub fn report_version(app: &App) -> Result<()> {
     }
     app.db.meta_set(META_LAST_VERSION, VERSION)?;
     Ok(())
+}
+
+/// This version has replaced another one and has not worked for long yet: the launcher can go back.
+pub(crate) fn on_trial(data: &Path) -> bool {
+    let read = |name| std::fs::read_to_string(data.join(name)).ok();
+    read(PREVIOUS_FILE).is_some_and(|v| v.trim() != VERSION)
+        && read(PROVED_FILE).is_none_or(|v| v.trim() != VERSION)
 }
 
 /// Deletes old versions and packages once this version has proved itself (3.2.8).

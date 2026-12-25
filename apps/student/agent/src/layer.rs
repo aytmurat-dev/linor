@@ -9,11 +9,12 @@ use crate::templates;
 use linor_core::consts::POLICY_LESSON_FILE;
 use linor_core::policy::{effective, StoredLayer};
 use linor_core::proto::{ErrCode, HelperMsg, LayerApplyArgs, LayerApplyData};
-use linor_core::state::{atomic_write, read_json_opt};
+use linor_core::state::{read_json_opt, NewFile};
 use serde_json::{json, Value};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 fn remove_file(path: &Path) {
     match std::fs::remove_file(path) {
@@ -62,9 +63,10 @@ fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyDat
         .validate()
         .map_err(|e| CmdError::new(ErrCode::BadRequest, e.0))?;
 
-    // The lock is held to the end: a lesson that ends meanwhile must not leave its layer.
-    let mut inner = app.inner();
-    let lesson_id = owned_lesson(app, &mut inner, ctx, "guard.lesson.apply")?.lesson_id;
+    let owned = |inner: &mut Inner| {
+        owned_lesson(app, inner, ctx, "guard.lesson.apply").map(|lesson| lesson.lesson_id)
+    };
+    let lesson_id = owned(&mut app.inner())?;
     let policy = app
         .guard
         .policy()
@@ -82,8 +84,17 @@ fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyDat
         until_ms,
     };
     let bytes = serde_json::to_vec(&stored).map_err(CmdError::internal)?;
-    atomic_write(&state_file(&app.cfg.data_dir, POLICY_LESSON_FILE), &bytes)
+    // A slow disk must not hold the lock.
+    let file = NewFile::write(&state_file(&app.cfg.data_dir, POLICY_LESSON_FILE), &bytes)
         .map_err(CmdError::internal)?;
+    // From here the lock is held to the end: a lesson that ends meanwhile must not leave its
+    // layer.
+    let mut inner = app.inner();
+    if owned(&mut inner)? != lesson_id {
+        return Err(CmdError::new(ErrCode::NotOwner, "another lesson"));
+    }
+    file.replace().map_err(CmdError::internal)?;
+    inner.layer_until = Some(Instant::now() + stored.left(applied_ms));
     let sticky = stored.layer.sticky;
     let before = app.guard.layer().is_some_and(|l| l.layer.sticky);
     app.guard.set_layer(Some(stored));
@@ -110,12 +121,13 @@ pub fn clear(app: &App, ctx: &ConnCtx) -> Reply {
 
 impl App {
     /// Removes the layer; without one it does nothing.
-    pub fn end_layer(&self, _inner: &mut Inner, by: &str) {
+    pub fn end_layer(&self, inner: &mut Inner, by: &str) {
         let Some(layer) = self.guard.layer() else {
             return;
         };
         remove_file(&state_file(&self.cfg.data_dir, POLICY_LESSON_FILE));
         self.guard.set_layer(None);
+        inner.layer_until = None;
         if layer.layer.sticky {
             self.helper.send(HelperMsg::ClipboardGuard { on: false });
             self.ensure.notify_one();
@@ -134,7 +146,8 @@ impl App {
     }
 
     pub(crate) fn expire_layer(&self, inner: &mut Inner) {
-        let expired = |l: &Arc<StoredLayer>| self.clock.now_ms() >= l.until_ms;
+        let over = inner.layer_until.is_some_and(|t| Instant::now() >= t);
+        let expired = |l: &Arc<StoredLayer>| over || self.clock.now_ms() >= l.until_ms;
         if let Some(layer) = self.guard.layer().filter(expired) {
             self.end_layer(inner, &layer.owner_name);
         }

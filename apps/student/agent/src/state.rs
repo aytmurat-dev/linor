@@ -6,10 +6,12 @@ use anyhow::{bail, Context, Result};
 use linor_core::consts::{IDENTITY_FILE, MACHINE_FILE, MEMBERSHIP_FILE, ROOM_FILE, STATE_DIR};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{DocKind, MembershipDoc, RoomDoc, RosterDoc, SignedDoc};
+use linor_core::error::Error;
 use linor_core::permit::SignerCheck;
 use linor_core::policy::StoredLayer;
 use linor_core::proto::AgentState;
 use linor_core::state::{atomic_write, mark_bad, read_json_opt};
+use serde::de::IgnoredAny;
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -40,6 +42,13 @@ pub fn state_file(data_dir: &Path, name: &str) -> PathBuf {
 pub fn load(data_dir: &Path, now_ms: i64) -> Result<Loaded> {
     let identity = load_identity(&state_file(data_dir, IDENTITY_FILE))?;
     tracing::info!(agent_pk = %identity.public(), "identity");
+    // Without these two the computer would belong to nobody. When the disk or another program
+    // does not give them, the launcher tries again.
+    for name in [ROOM_FILE, MEMBERSHIP_FILE] {
+        if let Err(e @ Error::Io(_)) = read_json_opt::<IgnoredAny>(&state_file(data_dir, name)) {
+            return Err(e).context(name);
+        }
+    }
     let room = load_or_mark_bad(&state_file(data_dir, ROOM_FILE), read_room);
     let membership = room.as_ref().and_then(|room| {
         load_or_mark_bad(&state_file(data_dir, MEMBERSHIP_FILE), |path| {
@@ -113,7 +122,8 @@ fn load_identity(path: &Path) -> Result<KeyPair> {
     Ok(key)
 }
 
-/// A damaged file is renamed to `<name>.bad` and treated as missing.
+/// A damaged file is renamed to `<name>.bad` and treated as missing. One that cannot be read
+/// now is missing only until the next start.
 pub(crate) fn load_or_mark_bad<T>(
     path: &Path,
     read: impl Fn(&Path) -> Result<Option<T>>,
@@ -122,8 +132,10 @@ pub(crate) fn load_or_mark_bad<T>(
         Ok(value) => value,
         Err(e) => {
             tracing::error!("{}: {e:#}", path.display());
-            if let Err(e) = mark_bad(path) {
-                tracing::error!("{}: {e}", path.display());
+            if !matches!(e.downcast_ref(), Some(Error::Io(_))) {
+                if let Err(e) = mark_bad(path) {
+                    tracing::error!("{}: {e}", path.display());
+                }
             }
             None
         }
@@ -264,6 +276,14 @@ mod tests {
             &sign_doc(DocKind::Room, &f.room, &other, None).unwrap(),
         );
         assert_eq!(f.state(), AgentState::Unpaired);
+    }
+
+    #[test]
+    fn a_room_that_cannot_be_read_now_stays() {
+        let f = Fx::new();
+        std::fs::create_dir(state_file(&f.dir, ROOM_FILE)).unwrap();
+        assert!(load(&f.dir, 0).is_err());
+        assert!(f.exists(ROOM_FILE) && !f.exists("room.json.bad"));
     }
 
     #[test]

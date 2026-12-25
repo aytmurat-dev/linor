@@ -3,15 +3,17 @@
 use crate::frame::{read_json, write_bin, write_json, FrameError};
 use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt};
 use iroh::{Endpoint, EndpointAddr};
-use linor_core::consts::RPC_TIMEOUT_MS;
+use linor_core::consts::{FRAME_WAIT_MS, RPC_TIMEOUT_MS};
 use linor_core::logging::short_text;
 use linor_core::proto::{ErrBody, ErrCode, Request, Response};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 #[derive(Debug, Error)]
@@ -181,7 +183,7 @@ impl Upload {
     /// already, usually with an error, and `finish` returns that answer.
     pub async fn send(&mut self, frame: &[u8]) -> Result<bool, RpcError> {
         let run = write_bin(&mut self.send, frame);
-        match tokio::time::timeout(self.client.timeout, run).await {
+        match tokio::time::timeout(Duration::from_millis(FRAME_WAIT_MS), run).await {
             Ok(Ok(())) => Ok(true),
             Ok(Err(FrameError::TooLarge)) => Err(RpcError::transport(FrameError::TooLarge)),
             Ok(Err(_)) => Ok(false),
@@ -228,6 +230,10 @@ fn short_values(mut extra: Map<String, Value>) -> Map<String, Value> {
     extra
 }
 
+/// Handshakes at the same time. A room has about forty computers.
+const MAX_HANDSHAKES: usize = 64;
+const HANDSHAKE_WAIT: Duration = Duration::from_secs(5);
+
 /// Accepts connections until the endpoint is closed. Every connection runs in its own task.
 pub async fn serve<F, Fut>(endpoint: Endpoint, alpns: &[&[u8]], on_conn: F)
 where
@@ -235,12 +241,26 @@ where
     Fut: Future<Output = ()> + Send + 'static,
 {
     endpoint.set_alpns(alpns.iter().map(|a| a.to_vec()).collect());
+    let places = Arc::new(Semaphore::new(MAX_HANDSHAKES));
     while let Some(incoming) = endpoint.accept().await {
+        // Every handshake costs a signature, and the address of a packet is easily forged.
+        let half = places.available_permits() < MAX_HANDSHAKES / 2;
+        if half && !incoming.remote_addr_validated() {
+            if let Err(e) = incoming.retry() {
+                tracing::debug!("retry: {e}");
+            }
+            continue;
+        }
+        let Ok(place) = places.clone().try_acquire_owned() else {
+            incoming.ignore();
+            continue;
+        };
         let on_conn = on_conn.clone();
         tokio::spawn(async move {
             // Dropping `incoming` or a failed handshake simply ends this attempt.
-            let limit = Duration::from_millis(RPC_TIMEOUT_MS);
-            match tokio::time::timeout(limit, incoming).await {
+            let opened = tokio::time::timeout(HANDSHAKE_WAIT, incoming).await;
+            drop(place);
+            match opened {
                 Ok(Ok(conn)) => {
                     let alpn = conn.alpn().to_vec();
                     on_conn(conn, alpn).await;
@@ -261,11 +281,15 @@ pub async fn next_request(
         .accept_bi()
         .await
         .map_err(|e| FrameError::Io(std::io::Error::other(e)))?;
-    let limit = Duration::from_millis(RPC_TIMEOUT_MS);
-    let req = tokio::time::timeout(limit, read_json(&mut recv))
-        .await
-        .map_err(|_| FrameError::Io(std::io::ErrorKind::TimedOut.into()))??;
+    let req = read_request(&mut recv).await?;
     Ok((req, send, recv))
+}
+
+pub async fn read_request(recv: &mut RecvStream) -> Result<Request, FrameError> {
+    let limit = Duration::from_millis(RPC_TIMEOUT_MS);
+    tokio::time::timeout(limit, read_json(recv))
+        .await
+        .map_err(|_| FrameError::Io(std::io::ErrorKind::TimedOut.into()))?
 }
 
 pub async fn reply_ok(

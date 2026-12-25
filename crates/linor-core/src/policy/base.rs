@@ -2,7 +2,9 @@
 
 use super::rule::Rule;
 use super::{ensure, valid_category, valid_exe, InvalidField};
-use crate::consts::{DEFAULT_LANG, MAX_LAUNCHERS, MAX_UPSTREAMS, POLICY_MAX_RULES};
+use crate::consts::{
+    DEFAULT_LANG, MAX_LAUNCHERS, MAX_UPSTREAMS, OVERLAY_MAX_MB, OVERLAY_MIN_MB, POLICY_MAX_RULES,
+};
 use crate::doc::SignedDoc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -373,6 +375,11 @@ impl PolicySettings {
             "freeze.warn_pct",
         )?;
         ensure(freeze.crit_pct <= 99, "freeze.crit_pct")?;
+        ensure(
+            freeze.overlay_mb == 0
+                || (OVERLAY_MIN_MB..=OVERLAY_MAX_MB).contains(&freeze.overlay_mb),
+            "freeze.overlay_mb",
+        )?;
         ensure(
             self.apps.launchers.len() <= MAX_LAUNCHERS
                 && self.apps.launchers.iter().all(|l| {

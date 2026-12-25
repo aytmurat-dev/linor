@@ -253,17 +253,14 @@ fn lesson_claim(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let current = app.current_lesson(&mut inner).cloned();
     match decide_claim(current.as_ref(), &ctx.peer_pk, args.force, admin) {
         Claim::New => app.start_lesson(&mut inner, &args, ctx),
+        // The end of the last lesson has not come here: its student and demonstration go too.
+        Claim::Replace if current.is_some_and(|l| l.lesson_id != args.lesson_id) => {
+            app.end_lesson(&mut inner, EndReason::Release);
+            app.start_lesson(&mut inner, &args, ctx);
+        }
         Claim::Replace => {
-            if current.is_some_and(|l| l.lesson_id != args.lesson_id) {
-                // Left by an interrupted lesson; nobody would turn the sound on again.
-                app.set_mute(&mut inner, false);
-                app.stop_input(&mut inner);
-                app.poll_after_lesson(&mut inner);
-                app.hand_after_lesson(&mut inner);
-            }
             let until = app.new_deadline();
             if let Some(lesson) = inner.lesson.as_mut() {
-                lesson.lesson_id = args.lesson_id;
                 lesson.until = until;
                 lesson.class = args.class;
             }

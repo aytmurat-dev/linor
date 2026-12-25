@@ -13,7 +13,8 @@ use linor_core::consts::{
 };
 use linor_core::crypto::Pk;
 use linor_core::proto::{ThumbArgs, ThumbEvent};
-use linor_net::frame::{read_bin, read_json};
+use linor_net::frame::{read_bin_up_to, read_json};
+use linor_net::img::jpeg_size;
 use linor_net::rpc::RpcClient;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -23,6 +24,9 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::time::MissedTickBehavior;
 
 const MAX_W: u32 = 320;
+/// A thumbnail is far smaller; the rest comes from no agent of ours.
+const THUMB_MAX_BYTES: usize = 512 * 1024;
+const THUMB_MAX_SIDE: u16 = 1280;
 const QUALITY: u8 = 60;
 /// Smaller pictures over the internet (6.5.1).
 const NET_MAX_W: u32 = 240;
@@ -200,7 +204,9 @@ async fn pictures(app: &App, pk: &Pk, rpc: &RpcClient, args: ThumbArgs) -> anyho
     loop {
         match read_json(&mut recv).await? {
             ThumbEvent::Frame(_) => {
-                let jpeg = read_bin(&mut recv).await?;
+                let jpeg = read_bin_up_to(&mut recv, THUMB_MAX_BYTES).await?;
+                let fits = |(w, h): (u16, u16)| w.max(h) <= THUMB_MAX_SIDE;
+                anyhow::ensure!(jpeg_size(&jpeg).is_some_and(fits), "a strange picture");
                 app.traffic.add(Stream::Thumb, pk, jpeg.len());
                 app.screens.put(pk, jpeg);
             }

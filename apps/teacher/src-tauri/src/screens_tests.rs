@@ -106,6 +106,10 @@ async fn picture(helper: &mut DuplexStream, page: &mut UnboundedReceiver<Vec<u8>
     }
 }
 
+fn jpeg(colour: u8) -> Vec<u8> {
+    linor_net::img::encode_jpeg(&[colour; 32 * 18 * 3], 32, 18, 60).unwrap()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn small_pictures() {
     let room = Room::new().await;
@@ -121,8 +125,8 @@ async fn small_pictures() {
 
     lesson::start(app, room.room_id, None).await.unwrap();
     assert!(room.snapshot().thumbs);
-    picture(&mut helper, &mut from, b"one").await;
-    picture(&mut helper, &mut from, b"two").await;
+    picture(&mut helper, &mut from, &jpeg(1)).await;
+    picture(&mut helper, &mut from, &jpeg(99)).await;
 
     // A message without a picture removes it, and no other one follows.
     screens::thumbs_set(app, false).unwrap();
@@ -136,7 +140,7 @@ async fn small_pictures() {
     }
 
     screens::thumbs_set(app, true).unwrap();
-    picture(&mut helper, &mut later, b"three").await;
+    picture(&mut helper, &mut later, &jpeg(200)).await;
     lesson::end(app).await.unwrap();
     while got(&mut later).await.len() != 32 {}
     assert!(!room.snapshot().thumbs);

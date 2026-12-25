@@ -24,20 +24,40 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// keeps two writers of one file apart; it begins again with every start, so that a power cut
 /// leaves few files behind.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let tmp = with_suffix(path, &format!(".{n}.tmp"));
-    let write = || -> std::io::Result<()> {
-        let mut file = File::create(&tmp)?;
+    NewFile::write(path, bytes)?.replace()
+}
+
+/// The slow half of `atomic_write`: the content is on the disk, the old file still holds.
+/// Without `replace` nothing changes.
+pub struct NewFile {
+    tmp: PathBuf,
+    path: PathBuf,
+}
+
+impl NewFile {
+    pub fn write(path: &Path, bytes: &[u8]) -> Result<Self> {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let new = Self {
+            tmp: with_suffix(path, &format!(".{n}.tmp")),
+            path: path.to_owned(),
+        };
+        let mut file = File::create(&new.tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, path)
-    };
-    write().inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })?;
-    Ok(())
+        Ok(new)
+    }
+
+    pub fn replace(self) -> Result<()> {
+        Ok(fs::rename(&self.tmp, &self.path)?)
+    }
+}
+
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        // Gone already after `replace`.
+        let _ = fs::remove_file(&self.tmp);
+    }
 }
 
 /// Another program, for example an antivirus, may hold the file for a moment.

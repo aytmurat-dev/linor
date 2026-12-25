@@ -11,8 +11,9 @@ use anyhow::{Context, Result};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     APPLOCKER_BEFORE_FILE, APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR,
-    LINOR_DATA_SDDL, REG_KEY, REG_LAUNCHER_VERSION, TMP_DIR,
+    LINOR_DATA_SDDL, REG_BOOT_KEY, REG_KEY, REG_LAUNCHER_VERSION, TMP_DIR,
 };
+use linor_core::crypto::random_bytes;
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
@@ -40,9 +41,24 @@ impl Platform for WindowsPlatform {
                 return logoff(active.id, delay_s);
             }
         };
-        let args = [flag, "/t", &delay_s.to_string()];
-        run_hidden(&system_exe("shutdown.exe"), &args, Duration::from_secs(30))?
-            .check("shutdown.exe")?;
+        let run = move |args: &[&str]| -> Result<()> {
+            run_hidden(&system_exe("shutdown.exe"), args, Duration::from_secs(30))?
+                .check("shutdown.exe")?;
+            Ok(())
+        };
+        if delay_s == 0 {
+            return run(&[flag, "/t", "0"]);
+        }
+        // Not `shutdown /t`: every user can cancel that with `shutdown /a`. The user has been
+        // warned, so an open program does not stop it, as with `/t`.
+        std::thread::Builder::new()
+            .name("power".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_secs(delay_s.into()));
+                if let Err(e) = run(&[flag, "/t", "0", "/f"]) {
+                    tracing::error!("{flag}: {e:#}");
+                }
+            })?;
         Ok(())
     }
 
@@ -91,6 +107,11 @@ impl Platform for WindowsPlatform {
 
     fn uptime_ms(&self) -> i64 {
         i64::try_from(sysinfo::uptime_ms()).unwrap_or(i64::MAX)
+    }
+
+    fn boot_id(&self) -> Result<String> {
+        let new = hex::encode(random_bytes::<8>()?);
+        Ok(registry::boot_string(REG_BOOT_KEY, "Id", &new)?)
     }
 
     fn memory(&self) -> Result<u64> {

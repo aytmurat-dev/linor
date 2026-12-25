@@ -1,7 +1,7 @@
 //! Scheduled tasks.
 
 use crate::error::{Result, WinError};
-use crate::proc::{run_hidden, system_exe, CmdOutput};
+use crate::proc::{ps_quote, run_hidden, run_powershell, system_exe, CmdOutput};
 use linor_core::consts::{TASK_MAINTENANCE, TASK_WATCHDOG, WATCHDOG_INTERVAL_MIN};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +13,17 @@ fn schtasks(args: &[&str]) -> Result<CmdOutput> {
 
 pub fn exists(name: &str) -> Result<bool> {
     Ok(schtasks(&["/Query", "/TN", name])?.code == 0)
+}
+
+/// Tasks made by `schtasks.exe` do not run on a laptop without its charger (V06C-10).
+fn on_battery(name: &str) -> Result<()> {
+    let script = format!(
+        "Set-ScheduledTask -TaskName {} -Settings (New-ScheduledTaskSettingsSet \
+         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null",
+        ps_quote(name)
+    );
+    run_powershell(&script, Duration::from_secs(60))?.check("Set-ScheduledTask")?;
+    Ok(())
 }
 
 /// The task was made by this process.
@@ -41,7 +52,7 @@ pub fn ensure_watchdog(launcher: &Path) -> Result<()> {
     ])?
     .check("schtasks.exe")?;
     OURS.store(true, Ordering::SeqCst);
-    Ok(())
+    on_battery(TASK_WATCHDOG)
 }
 
 /// Creates or changes the weekly task that starts `<launcher> maintenance` as SYSTEM.
@@ -70,7 +81,7 @@ pub fn set_maintenance(launcher: &Path, weekday: u8, hour: u8) -> Result<()> {
         "/F",
     ])?
     .check("schtasks.exe")?;
-    Ok(())
+    on_battery(TASK_MAINTENANCE)
 }
 
 /// A missing task is not an error.

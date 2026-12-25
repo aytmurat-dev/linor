@@ -33,6 +33,8 @@ pub trait Platform: Send + Sync + 'static {
     fn launcher_version(&self) -> String;
     /// Milliseconds since the start of Windows.
     fn uptime_ms(&self) -> i64;
+    /// Different after every start of Windows, whatever the clock shows.
+    fn boot_id(&self) -> Result<String>;
     /// Installed memory in bytes.
     fn memory(&self) -> Result<u64>;
     fn uwf_status(&self) -> Result<UwfStatus>;

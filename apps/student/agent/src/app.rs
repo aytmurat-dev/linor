@@ -28,7 +28,7 @@ use linor_core::consts::{
     PORT_DISCOVERY, PORT_LAN, RELEASE_PKS, REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{RoomDoc, SignedDoc};
+use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
 use linor_core::i18n::t;
 use linor_core::net::url_host;
 use linor_core::proto::{
@@ -105,6 +105,8 @@ pub struct Inner {
     pub locked: bool,
     pub lock_text: String,
     pub muted: bool,
+    /// End of the lesson layer by a clock that nobody sets.
+    pub(crate) layer_until: Option<Instant>,
     pub hand: bool,
     /// Last change of `hand` by the student.
     pub(crate) hand_ms: i64,
@@ -231,9 +233,17 @@ impl App {
             tracing::error!("pc_name: {e}");
             None
         });
+        // A new database does not know the name; the approval does.
+        let approved = || {
+            let doc = loaded.membership.as_ref()?;
+            Some(doc.payload::<MembershipDoc>().ok()?.pc_name)
+        };
         let pc_name = stored
+            .or_else(approved)
             .or_else(|| std::env::var("COMPUTERNAME").ok())
             .unwrap_or_else(|| "PC".into());
+        let layer = loaded.layer.as_ref();
+        let layer_until = layer.map(|l| Instant::now() + l.left(clock.now_ms()));
         let relay_host = loaded.room.as_ref().and_then(relay_host);
         let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
@@ -274,6 +284,7 @@ impl App {
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             pages: Mutex::new(Seen::new(PAGE_LOG_MS, PAGE_LOG_MAX)),
             inner: Mutex::new(Inner {
+                layer_until,
                 membership: loaded.membership,
                 pc_name,
                 ..Inner::default()

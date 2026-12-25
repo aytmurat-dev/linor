@@ -1,8 +1,8 @@
 //! The tile stream: only the changed parts of a screen are sent (E.6).
 
 use crate::frame::{read_bin_up_to, read_json, write_bin, write_json, FrameError};
-use crate::img::{bgra_to_rgb, encode_jpeg, ImgError};
-use linor_core::consts::{FULL_FRAME_EVERY_MS, TILE_SIZE};
+use crate::img::{bgra_to_rgb, encode_jpeg, jpeg_size, ImgError};
+use linor_core::consts::{FRAME_WAIT_MS, FULL_FRAME_EVERY_MS, TILE_SIZE};
 use linor_core::crypto::{verify_raw, KeyPair, Pk};
 use linor_core::proto::{TilesEv, TilesHeader};
 use linor_core::screen::Frame;
@@ -371,8 +371,11 @@ pub async fn read_tile_frame<R>(r: &mut R) -> Result<TileFrame, TileError>
 where
     R: AsyncRead + Unpin + ?Sized,
 {
+    // The next picture may come at any time, but one that has begun must also end.
     let header = read_json(r).await?;
-    read_tiles(r, header).await
+    let limit = Duration::from_millis(FRAME_WAIT_MS);
+    let tiles = tokio::time::timeout(limit, read_tiles(r, header)).await;
+    tiles.map_err(|_| FrameError::Io(std::io::ErrorKind::TimedOut.into()))?
 }
 
 /// Reads the tiles of a header that was already taken from the stream.
@@ -406,6 +409,10 @@ where
             false => None,
         };
         body.drain(..4 + seal.as_ref().map_or(0, |_| Seal::LEN));
+        let small = |(w, h): (u16, u16)| u32::from(w.max(h)) <= TILE_SIZE;
+        if !jpeg_size(&body).is_some_and(small) {
+            return Err(TileError::Damaged);
+        }
         tiles.push(Tile {
             tx,
             ty,

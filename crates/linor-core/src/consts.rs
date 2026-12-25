@@ -439,7 +439,10 @@ pub const UPDATE_MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Exit code of an agent that asks for an immediate restart.
 pub const EXIT_RESTART: i32 = 75;
 /// An agent that ends within this time after its start has failed early.
-pub const EARLY_FAILURE_MS: u64 = 120_000;
+pub const EARLY_FAILURE_MS: u64 = 600_000;
+/// A new version ends itself when it cannot open the network for this time. Shorter than
+/// `EARLY_FAILURE_MS`, so that the launcher goes back to the previous version (V06C-05).
+pub const NETWORK_TRIAL_MS: u64 = 300_000;
 /// Key in `counters.json`: versions that the launcher has replaced by the previous one.
 pub const COUNTER_BAD_VERSIONS: &str = "bad_versions";
 pub const BAD_VERSIONS_MAX: usize = 10;
@@ -534,7 +537,20 @@ pub const DEFENDER_DIRS: &[&str] = &[
     r"C:\Program Files\Windows Defender",
     r"C:\ProgramData\Microsoft\Windows Defender",
 ];
-pub const DEFENDER_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows Defender";
+/// Registry that must survive a restart of a frozen computer. The paths of the services follow the
+/// updates of Defender; the password of the computer in a domain changes every 30 days (V02C-10).
+pub const FROZEN_KEYS: &[&str] = &[
+    r"HKLM\SOFTWARE\Microsoft\Windows Defender",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\WdBoot",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\WdFilter",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\WdNisDrv",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\WdNisSvc",
+    r"HKLM\SYSTEM\CurrentControlSet\Services\WinDefend",
+    r"HKLM\SECURITY\Policy\Secrets\$MACHINE.ACC",
+    r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+];
+/// Exists only until the next start of Windows.
+pub const REG_BOOT_KEY: &str = r"SOFTWARE\LinorBoot";
 pub const DEFENDER_UPDATE_EXE: &str = r"C:\Program Files\Windows Defender\MpCmdRun.exe";
 pub const DEFENDER_FIRST_MS: i64 = 600_000;
 pub const DEFENDER_EVERY_MS: u64 = 86_400_000;
@@ -558,9 +574,17 @@ pub const MAINT_REQUEST_FILE: &str = "maintenance.request";
 pub const MAINT_LATE_MS: i64 = 6 * 3_600_000;
 pub const THAW_BOOTS_MAX: u32 = 10;
 /// A start time that differs by more is another start of Windows.
-pub const BOOT_TOLERANCE_MS: i64 = 60_000;
 pub const FREEZE_REBOOT_S: u32 = 30;
 pub const OVERLAY_REBOOT_S: u32 = 120;
+/// Limits of the size that an administrator sets, MB. A small overlay is full in seconds.
+pub const OVERLAY_MIN_MB: u32 = 1024;
+pub const OVERLAY_MAX_MB: u32 = 65_536;
+/// An overlay that is full so soon after the start will be full after the next one too.
+pub const OVERLAY_EARLY_MS: i64 = 600_000;
+/// Key in `counters.json`: starts in a row that ended so.
+pub const COUNTER_OVERLAY_EARLY: &str = "overlay_early";
+/// Upload frame: the other side writes it to its disk before it takes the next one.
+pub const FRAME_WAIT_MS: u64 = 30_000;
 pub const MAINT_REBOOT_S: u32 = 60;
 pub const FREEZE_TICK_MS: u64 = 30_000;
 pub const OVERLAY_CHECK_MS: u64 = 120_000;

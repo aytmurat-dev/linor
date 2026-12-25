@@ -7,18 +7,19 @@ use crate::commands::{blocking, data, empty, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::events::Event;
 use crate::state::state_file;
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use linor_core::consts::{
-    BOOTSTAT_FILE, BOOT_TOLERANCE_MS, COUNTERS_FILE, COUNTER_MAINT_STARTED, COUNTER_MAINT_STATE,
-    COUNTER_THAW_BOOTS, DEFENDER_DIRS, DEFENDER_EVERY_MS, DEFENDER_FIRST_MS, DEFENDER_KEY,
-    DISK_CHECK_MS, DISK_LOW_END_MB, DISK_LOW_MB, FREEZE_REBOOT_S, FREEZE_TICK_MS,
+    BOOTSTAT_FILE, COUNTERS_FILE, COUNTER_MAINT_STARTED, COUNTER_MAINT_STATE,
+    COUNTER_OVERLAY_EARLY, COUNTER_THAW_BOOTS, DEFENDER_DIRS, DEFENDER_EVERY_MS, DEFENDER_FIRST_MS,
+    DISK_CHECK_MS, DISK_LOW_END_MB, DISK_LOW_MB, FREEZE_REBOOT_S, FREEZE_TICK_MS, FROZEN_KEYS,
     FROZEN_PROFILE_FILE, LINOR_DATA_DIR, MAINT_IDLE, MAINT_LATE_MS, MAINT_REBOOT_S,
-    MAINT_REQUEST_FILE, MAINT_SERVICING, OVERLAY_CHECK_MS, OVERLAY_REBOOT_S, REG_NO_AUTO_UPDATE,
-    REG_STORE, REG_STORE_DOWNLOAD, REG_WINDOWS_UPDATE, TMP_DIR, UWF_BOOT_FIX, UWF_REGISTRY_COMMIT,
+    MAINT_REQUEST_FILE, MAINT_SERVICING, OVERLAY_CHECK_MS, OVERLAY_EARLY_MS, OVERLAY_REBOOT_S,
+    REG_NO_AUTO_UPDATE, REG_STORE, REG_STORE_DOWNLOAD, REG_WINDOWS_UPDATE, TMP_DIR, UWF_BOOT_FIX,
+    UWF_REGISTRY_COMMIT,
 };
 use linor_core::freeze::{
-    count_boot, maintenance_refusal, overlay_mb, profile_action, Level, ProfileAction, UwfCmd,
-    UwfStatus,
+    count_boot, maintenance_refusal, overlay_fits, overlay_mb, profile_action, Level,
+    ProfileAction, UwfCmd, UwfStatus,
 };
 use linor_core::i18n::t;
 use linor_core::policy::base::FreezePolicy;
@@ -35,9 +36,15 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::time::MissedTickBehavior;
 
-const META_LAST_BOOT: &str = "last_boot_ms";
+/// Windows may need this long to close the programs.
+const RESTART_GRACE: Duration = Duration::from_secs(120);
+const PROFILE_RETRY: Duration = Duration::from_secs(30 * 60);
+const META_LAST_BOOT: &str = "last_boot";
 const MB: u64 = 1 << 20;
 const BY_AGENT: &str = "agent";
+
+/// Maintenance session, state now, state after the next start.
+type ProfileState = (bool, FreezeState, FreezeState);
 
 #[derive(Default)]
 struct Cache {
@@ -50,13 +57,23 @@ struct Cache {
     /// The start of Windows was counted.
     booted: bool,
     /// State for which the profile was set.
-    profile: Option<(bool, FreezeState, FreezeState)>,
+    profile: Option<ProfileState>,
     /// Session of the connected UI, and the one that was told about the freezing.
     ui_session: Option<u32>,
     told: Option<u32>,
     /// The computer restarts for maintenance or is in the middle of it.
     maintenance: bool,
     late_reported: bool,
+    /// Windows should have restarted before this moment.
+    restart_by: Option<Instant>,
+    /// The profile could not be set; tried again after this moment.
+    profile_after: Option<(ProfileState, Instant)>,
+}
+
+impl Cache {
+    fn restart_failed(&self) -> bool {
+        self.restart_by.is_some_and(|by| Instant::now() > by)
+    }
 }
 
 #[derive(Default)]
@@ -248,26 +265,37 @@ pub async fn set(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     }
     let _gate = app.freeze.gate.clone().lock_owned().await;
     let (here, by) = (app.clone(), ctx.holder_name.clone());
-    let done = blocking(move || -> Result<bool> {
+    let done = blocking(move || -> Result<Result<(), CmdError>> {
         let uwf = refresh(&here)?;
         if !uwf.feature_enabled {
-            return Ok(false);
+            return Ok(Err(CmdError::new(ErrCode::BadRequest, "UWF is off")));
         }
-        change(&here, &uwf, &args, &by)?;
-        Ok(true)
+        let mut size_mb = None;
+        if args.mode == FreezeMode::Frozen && !uwf.current_enabled {
+            size_mb = overlay_size(&here)?;
+            if size_mb.is_none() {
+                return Ok(Err(CmdError::new(ErrCode::TooLarge, "disk space")));
+            }
+        }
+        change(&here, &uwf, &args, &by, size_mb).map(Ok)
     });
-    if !done.await? {
-        return Err(CmdError::new(ErrCode::BadRequest, "UWF is off"));
-    }
+    done.await??;
     app.freeze.wake.notify_one();
     empty()
 }
 
-fn change(app: &App, uwf: &UwfStatus, args: &FreezeSetArgs, by: &str) -> Result<()> {
+/// `size_mb`: of the overlay, while it can be changed.
+fn change(
+    app: &App,
+    uwf: &UwfStatus,
+    args: &FreezeSetArgs,
+    by: &str,
+    size_mb: Option<u64>,
+) -> Result<()> {
     match args.mode {
         FreezeMode::Frozen => {
-            if !uwf.current_enabled {
-                configure(app, uwf)?;
+            if let Some(size_mb) = size_mb {
+                configure(app, uwf, size_mb)?;
             } else if !uwf.volume_next {
                 app.platform.uwf(&UwfCmd::ProtectVolume)?;
             }
@@ -291,13 +319,21 @@ fn change(app: &App, uwf: &UwfStatus, args: &FreezeSetArgs, by: &str) -> Result<
     Ok(())
 }
 
+/// Size of the overlay; `None`: there is no room for it.
+fn overlay_size(app: &App) -> Result<Option<u64>> {
+    let settings = policy(app);
+    let (free_mb, memory_mb) = (read_disk(app)?, app.platform.memory()? / MB);
+    let size_mb = overlay_mb(&settings, free_mb, memory_mb);
+    let fits = overlay_fits(settings.overlay_type, size_mb, free_mb, memory_mb);
+    Ok(fits.then_some(size_mb))
+}
+
 /// Prepares the computer (3.5.1). Only while the filter is off; may be repeated.
-fn configure(app: &App, uwf: &UwfStatus) -> Result<()> {
+fn configure(app: &App, uwf: &UwfStatus, size_mb: u64) -> Result<()> {
     if let Err(e) = app.platform.prepare_shared_dir() {
         tracing::error!("{LINOR_DATA_DIR}: {e:#}");
     }
     let settings = policy(app);
-    let size_mb = overlay_mb(&settings, read_disk(app)?, app.platform.memory()? / MB);
     let part = |pct: u8| size_mb * u64::from(pct) / 100;
     let run = |cmd: UwfCmd| {
         let done = app.platform.uwf(&cmd);
@@ -324,14 +360,20 @@ fn configure(app: &App, uwf: &UwfStatus) -> Result<()> {
     // Another antivirus may have replaced Defender, so this is not required.
     let dirs = DEFENDER_DIRS.iter();
     let defender = dirs.map(|d| UwfCmd::FileExclusion((*d).to_owned()));
-    for cmd in defender.chain([UwfCmd::RegistryExclusion(DEFENDER_KEY.into())]) {
+    let keys = FROZEN_KEYS.iter();
+    let keys = keys.map(|k| UwfCmd::RegistryExclusion((*k).to_owned()));
+    for cmd in defender.chain(keys) {
         if let Err(e) = run(cmd) {
             tracing::warn!("{e:#}");
         }
     }
     let name = t(app.lang(), "freeze.folder_name", &[]);
     app.platform.prepare_freeze(&name)?;
-    apply_profile(app, false)
+    if let Err(e) = apply_profile(app, false) {
+        // `sync_profile` repeats it.
+        tracing::error!("profile: {e:#}");
+    }
+    Ok(())
 }
 
 // ---- profile (3.5.6) ----
@@ -346,7 +388,7 @@ fn apply_profile(app: &App, frozen: bool) -> Result<()> {
         atomic_write(&file, &serde_json::to_vec(&record)?)?;
     }
     let changes = now.turn_off();
-    let (mut steps, mut stored) = ([false; 4], Vec::new());
+    let (mut steps, mut stored, mut failed) = ([false; 4], Vec::new(), 0);
     for change in &changes {
         let step = match change {
             Change::Policy(UpdatePolicy::Windows, _) => 0,
@@ -356,6 +398,7 @@ fn apply_profile(app: &App, frozen: bool) -> Result<()> {
         };
         if let Err(e) = app.platform.change_updater(change) {
             tracing::error!("{change:?}: {e:#}");
+            failed += 1;
             continue;
         }
         steps[step] = true;
@@ -377,15 +420,20 @@ fn apply_profile(app: &App, frozen: bool) -> Result<()> {
     let changed = steps.contains(&true);
     let committed = !stored.is_empty() && !stored.contains(&false);
     tracing::info!(changed, committed, ?steps, "frozen_profile");
+    ensure!(failed == 0, "{failed} changes have failed");
     Ok(())
 }
 
-fn change_all(app: &App, changes: &[Change]) {
+fn change_all(app: &App, changes: &[Change]) -> Result<()> {
+    let mut failed = 0;
     for change in changes {
         if let Err(e) = app.platform.change_updater(change) {
             tracing::error!("{change:?}: {e:#}");
+            failed += 1;
         }
     }
+    ensure!(failed == 0, "{failed} changes have failed");
+    Ok(())
 }
 
 fn revert_profile(app: &App) -> Result<()> {
@@ -393,7 +441,7 @@ fn revert_profile(app: &App) -> Result<()> {
     let Some(before) = read_json_opt::<Updaters>(&file)? else {
         return Ok(());
     };
-    change_all(app, &app.platform.updaters()?.restore(&before));
+    change_all(app, &app.platform.updaters()?.restore(&before))?;
     std::fs::remove_file(&file)?;
     tracing::info!("frozen_profile is reverted");
     Ok(())
@@ -402,21 +450,28 @@ fn revert_profile(app: &App) -> Result<()> {
 /// Sets the profile that fits the state, once for every state.
 fn sync_profile(app: &App) -> Result<()> {
     let state = {
-        let cache = lock(&app.freeze.cache);
+        let mut cache = lock(&app.freeze.cache);
         let Some(uwf) = &cache.uwf else { return Ok(()) };
         let state = (uwf.servicing, uwf.current(), uwf.next());
-        if cache.profile == Some(state) {
+        let waits = |(failed, at)| failed == state && Instant::now() < at;
+        if cache.profile == Some(state) || cache.profile_after.is_some_and(waits) {
             return Ok(());
         }
+        // Every attempt starts PowerShell, so a failed one is not repeated at once.
+        cache.profile_after = Some((state, Instant::now() + PROFILE_RETRY));
         state
     };
     match profile_action(state.0, state.1, state.2) {
-        ProfileAction::AllowUpdates => change_all(app, &app.platform.updaters()?.allow_windows()),
+        ProfileAction::AllowUpdates => {
+            change_all(app, &app.platform.updaters()?.allow_windows())?;
+        }
         ProfileAction::Apply => apply_profile(app, state.1 == FreezeState::Frozen)?,
         ProfileAction::Revert => revert_profile(app)?,
         ProfileAction::Nothing => {}
     }
-    lock(&app.freeze.cache).profile = Some(state);
+    let mut cache = lock(&app.freeze.cache);
+    cache.profile = Some(state);
+    cache.profile_after = None;
     Ok(())
 }
 
@@ -433,14 +488,11 @@ fn profile_is_on(app: &App) -> bool {
 fn boot(app: &App) -> Result<()> {
     let uwf = refresh(app)?;
     lock(&app.freeze.cache).maintenance = uwf.servicing;
-    let boot_ms = app.clock.now_ms() - app.platform.uptime_ms();
-    let last = app.db.meta_get(META_LAST_BOOT)?;
-    let last = last.and_then(|text| text.parse::<i64>().ok());
-    let new = last.is_none_or(|last| (boot_ms - last).abs() > BOOT_TOLERANCE_MS);
-    if new {
+    let id = app.platform.boot_id()?;
+    if app.db.meta_get(META_LAST_BOOT)?.as_deref() != Some(&id) {
         count(app, &uwf)?;
         finish_maintenance(app, &uwf)?;
-        app.db.meta_set(META_LAST_BOOT, &boot_ms.to_string())?;
+        app.db.meta_set(META_LAST_BOOT, &id)?;
     }
     lock(&app.freeze.cache).booted = true;
     Ok(())
@@ -483,11 +535,20 @@ fn check_overlay(app: &App) -> Result<()> {
     let policy = policy(app);
     let (old, new) = {
         let mut cache = lock(&app.freeze.cache);
+        if cache.level == Level::Critical && cache.restart_failed() {
+            tracing::error!("the computer has not restarted");
+            cache.level = Level::Warning;
+        }
         let old = cache.level;
         let pct = uwf.used_mb * 100 / uwf.max_mb;
         cache.level = old.next(pct, policy.warn_pct, policy.crit_pct);
         (old, cache.level)
     };
+    let early = app.platform.uptime_ms() < OVERLAY_EARLY_MS;
+    let early_starts = counters(app)[COUNTER_OVERLAY_EARLY].as_u64().unwrap_or(0);
+    if !early && early_starts > 0 && new < Level::Critical {
+        set_counter(app, COUNTER_OVERLAY_EARLY, json!(0))?;
+    }
     let (true, Some(level)) = (new > old, level_name(new)) else {
         return Ok(());
     };
@@ -496,19 +557,27 @@ fn check_overlay(app: &App) -> Result<()> {
         app.notice("overlay_warning", &[]);
         return Ok(());
     }
+    if early {
+        // A computer that restarts for ever cannot be reached: rather not frozen (V02C-09).
+        let again = early_starts > 0;
+        if again {
+            tracing::error!("the overlay is full after every start: the computer is thawed");
+            app.platform.uwf(&UwfCmd::FilterDisable)?;
+            set_thaw_boots(app, 0)?;
+            log(app, "thawed", 0, BY_AGENT);
+        }
+        set_counter(app, COUNTER_OVERLAY_EARLY, json!(u8::from(!again)))?;
+    }
     let seconds = OVERLAY_REBOOT_S.to_string();
     app.notice("overlay_critical", &[("seconds", seconds)]);
-    let platform = app.platform.clone();
-    // Not `shutdown /t`: a user could cancel that.
-    std::thread::Builder::new()
-        .name("overlay-restart".into())
-        .spawn(move || {
-            std::thread::sleep(Duration::from_secs(OVERLAY_REBOOT_S.into()));
-            if let Err(e) = platform.power(PowerAction::Restart, 0) {
-                tracing::error!("restart: {e:#}");
-            }
-        })?;
-    Ok(())
+    restart(app, OVERLAY_REBOOT_S)
+}
+
+/// Restarts Windows after a warning. `restart_failed` tells later that it did not happen.
+fn restart(app: &App, delay_s: u32) -> Result<()> {
+    let by = Duration::from_secs(delay_s.into()) + RESTART_GRACE;
+    lock(&app.freeze.cache).restart_by = Some(Instant::now() + by);
+    app.platform.power(PowerAction::Restart, delay_s)
 }
 
 fn overlay_event(app: &App, level: &str, used_mb: u64, max_mb: u64) {
@@ -594,10 +663,20 @@ fn begin_maintenance(app: &App) -> Result<()> {
     app.platform.uwf(&UwfCmd::ServicingEnable)?;
     let seconds = MAINT_REBOOT_S.to_string();
     app.notice("maintenance_soon", &[("seconds", seconds)]);
-    app.platform.power(PowerAction::Restart, MAINT_REBOOT_S)
+    restart(app, MAINT_REBOOT_S)
 }
 
 fn late_maintenance(app: &App) -> Result<()> {
+    {
+        let mut cache = lock(&app.freeze.cache);
+        let servicing = cache.uwf.as_ref().is_some_and(|uwf| uwf.servicing);
+        if cache.maintenance && !servicing && cache.restart_failed() {
+            // Lessons must not wait for a restart that does not come. The next start of Windows
+            // still installs the updates.
+            tracing::error!("no maintenance: the computer has not restarted");
+            cache.maintenance = false;
+        }
+    }
     if lock(&app.freeze.cache).late_reported || !servicing_expected(app) {
         return Ok(());
     }

@@ -44,7 +44,8 @@ export function parseNumber(text: string, min: number, max: number): number | un
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
-const MAX_OVERLAY_MB = 1_048_576;
+const MIN_OVERLAY_MB = 1024;
+const MAX_OVERLAY_MB = 65_536;
 
 function PercentField({ label, value, min, max, onChange }: {
   label: string;
@@ -91,7 +92,7 @@ function FreezeCard({ freeze, onChange }: {
           error={t("policy.bad_overlay_mb")}
           value={freeze.overlay_mb}
           format={String}
-          parse={(text) => parseNumber(text, 0, MAX_OVERLAY_MB)}
+          parse={(text) => (text.trim() === "0" ? 0 : parseNumber(text, MIN_OVERLAY_MB, MAX_OVERLAY_MB))}
           onChange={(overlay_mb) => onChange({ overlay_mb })}
         />
         <PercentField

@@ -77,7 +77,7 @@ impl From<RpcError> for AppError {
                 code: ErrCode::Unauthorized,
                 msg,
                 ..
-            } if ["expired", "revoked"].contains(&msg.as_str()) => {
+            } if ["expired", "revoked", "blocked"].contains(&msg.as_str()) => {
                 Self::new(&format!("permit_{msg}"))
             }
             // Documents signed by a deputy administrator.

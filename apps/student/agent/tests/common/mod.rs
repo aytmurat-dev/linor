@@ -46,6 +46,7 @@ pub struct FakePlatform {
     /// How many of the next key changes fail.
     pub key_failures: AtomicU32,
     pub uptime: AtomicI64,
+    pub boot: Mutex<String>,
     /// `None`: the state cannot be read.
     pub uwf: Mutex<Option<UwfStatus>>,
     pub uwf_cmds: Mutex<Vec<UwfCmd>>,
@@ -70,6 +71,7 @@ impl Default for FakePlatform {
             adapters: Mutex::default(),
             key_failures: AtomicU32::default(),
             uptime: AtomicI64::new(1000),
+            boot: Mutex::new("first".into()),
             uwf: Mutex::new(Some(UwfStatus::off())),
             uwf_cmds: Mutex::default(),
             prepared: AtomicU32::default(),
@@ -118,6 +120,9 @@ impl Platform for FakePlatform {
     }
     fn uptime_ms(&self) -> i64 {
         self.uptime.load(Ordering::SeqCst)
+    }
+    fn boot_id(&self) -> anyhow::Result<String> {
+        Ok(self.boot.lock().unwrap().clone())
     }
     fn memory(&self) -> anyhow::Result<u64> {
         Ok(8 << 30)

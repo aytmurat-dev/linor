@@ -206,10 +206,10 @@ async fn claim_busy_force_renew_release() {
         .filter(|(k, _)| k == "lesson_end")
         .map(|(_, d)| &d["reason"])
         .collect();
-    assert_eq!(ends, ["takeover", "release"]);
+    assert_eq!(ends, ["release", "takeover", "release"]);
     assert_eq!(
         events.iter().filter(|(k, _)| k == "lesson_start").count(),
-        2
+        3
     );
 }
 
@@ -545,8 +545,16 @@ async fn ten_bad_hellos_block_the_peer() {
     // Even a valid permit does not help while the peer is blocked.
     bad.permit = valid;
     let e = a.hello(&bad, ALPN_SESSION).await.unwrap_err();
-    assert_eq!(e.remote_code(), None, "{e}");
+    unauthorized(&e, "blocked");
     a.session(&good).await;
+
+    // The end of a permit is no attack: the new one works at once.
+    let late = a.teacher_with("C", &[Teacher], &a.org, now_ms() - 3 * 86_400_000);
+    let late = late.await;
+    for _ in 0..HELLO_FAIL_LIMIT {
+        let e = a.hello(&late, ALPN_SESSION).await.unwrap_err();
+        unauthorized(&e, "expired");
+    }
 }
 
 #[tokio::test]

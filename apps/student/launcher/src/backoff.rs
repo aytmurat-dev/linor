@@ -131,7 +131,7 @@ mod tests {
         let crash = (2, Some(1));
         assert_eq!(run(&[crash; 4]), [false, false, true, false]);
         // A long run, a normal end and a wanted restart start the count again.
-        for other in [(120, Some(1)), (1, Some(0)), (1, Some(EXIT_RESTART))] {
+        for other in [(600, Some(1)), (1, Some(0)), (1, Some(EXIT_RESTART))] {
             assert_eq!(
                 run(&[crash, crash, other, crash, crash]),
                 [false; 5],

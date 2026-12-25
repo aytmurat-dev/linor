@@ -37,6 +37,8 @@ const MANAGE_EVERY: Duration = Duration::from_millis(500);
 const CHECK_EVERY: Duration = Duration::from_secs(5);
 /// An open stream brings a status at least every five seconds.
 const EVENTS_SILENT: Duration = Duration::from_secs(20);
+/// The computer has refused the permit.
+const PERMIT_RETRY: Duration = Duration::from_secs(60);
 /// For one attempt over the internet (6.3.2).
 const NET_LIMIT: Duration = Duration::from_secs(10);
 pub const CLOCK_LIMIT_MS: u64 = 10 * 60 * 1000;
@@ -349,6 +351,11 @@ impl LinkTask {
     fn failed(&self, link: &mut Link, started: Instant, error: AppError) {
         step(&self.app, link, Event::Failed(self.path));
         link.attempt = None;
+        if error.code.starts_with("permit_") {
+            // Only a new permit helps, and it opens the connections again by itself.
+            let at = Some(Instant::now() + PERMIT_RETRY);
+            (link.lan_at, link.net_at) = (at, at);
+        }
         if self.path == Path::Lan {
             link.lan_failed = Some(Instant::now());
         }

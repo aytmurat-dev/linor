@@ -310,6 +310,14 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 5.4 | — | "Faqat shu saytlar" uchun to'rtta tayyor to'plam (Classroom, YouTube, Wikipedia, Scratch) | sayt bog'liq manzillarsiz ochilmaydi (V02C-05) |
 | 5.2 | `request_access` javobsiz | javob (`re`) bor: so'rov dars va o'qituvchi bor paytda, haqiqatan yopiq sayt uchungina ketadi | "yuborildi" yozuvi yolg'on edi (V03C-01, V03S-05) |
 | 5.2 | sahifa jurnalida to'liq manzil | manzilning uzun yoki kalitga o'xshagan qismlari `…` bilan almashadi | havoladagi maxfiy qism jurnalda ochiq turardi (V03S-08) |
+| 2.4.8 | noto'g'ri `hello`lardan keyin ulanish sababsiz yopiladi | javob `unauthorized` / `blocked`; muddati o'tgan ruxsatnoma hisobga olinmaydi; o'qituvchi ilovasi rad etilgan ruxsatnoma bilan daqiqada bir marta urinadi | admin ruxsatnomani uzaytirgach, xona 5 daqiqa kutib qolardi (V05C-03) |
+| 2.6.6 | 4 ta `events.sub` | dars egasi joy egallamaydi | begona ilovalar dars egasini hodisalarsiz qoldirardi (V05C-04) |
+| 1.4 | shu o'qituvchining yangi darsi eskisining o'rnini oladi | eski dars to'liq tugaydi (`release`), keyin yangisi boshlanadi | oldingi sinf o'quvchisi va namoyishi qolib ketardi (V05C-11) |
+| 3.2.6 | 2 daqiqa ichida 3 marta tugagan versiya qaytariladi | chegara 10 daqiqa; yangi versiya 5 daqiqada tarmoqni ocholmasa o'zi tugaydi | aloqasiz versiyaga tuzatilgan paketni ham yuborib bo'lmasdi (V06C-05) |
+| 3.5.5 | Windows'ning yangi yuklanishi soatdan aniqlanadi | reestrdagi vaqtinchalik (volatile) kalitdan | CMOS batareyasi o'lgan kompyuterda hisob buzilardi (V06C-08) |
+| 3.5.1 | overlay hajmi erkin | 0 yoki 1–64 GB; diskda 5 GB qolmasa yoki xotiraning yarmidan oshsa muzlatilmaydi; yuklangach 10 daqiqada ikki marta ketma-ket to'lsa kompyuter eritiladi | "8" yozilsa xona qayta-qayta yuklanardi (V02C-09, V06C-11) |
+| 3.5.1 | Defender uchun bitta reestr istisnosi | xizmat kalitlari, domen paroli va vaqt zonasi ham | yangilangan Defender ishlamay qolishi mumkin (V02C-10); UWF hali sinalmagan |
+| 1.9 | `shutdown /t N` | agent o'zi kutadi, keyin `shutdown /t 0 /f` | o'quvchi `shutdown /a` bilan bekor qilardi (V06S-03) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
