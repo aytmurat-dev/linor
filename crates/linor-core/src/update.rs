@@ -163,7 +163,11 @@ fn verify(
 ) -> Result<UpdateManifest> {
     let mut zip = ZipArchive::new(reader).map_err(|e| broken(2)(&e))?;
     let mut names = BTreeSet::new();
-    for name in zip.file_names().filter(|name| *name != MANIFEST) {
+    for name in zip.file_names() {
+        let name = name.map_err(|e| broken(2)(&e))?;
+        if name == MANIFEST {
+            continue;
+        }
         let file = name.strip_prefix(FILES).filter(|file| valid_name(file));
         names.insert(file.ok_or_else(|| broken(2)(&name))?.to_owned());
     }

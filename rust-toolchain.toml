@@ -1,3 +1,5 @@
 [toolchain]
-channel = "stable"
+# An exact version: the same commit gives the same programs. Raised by hand (docs/RELEASE.md).
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
 targets = ["x86_64-pc-windows-msvc"]

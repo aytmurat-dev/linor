@@ -36,5 +36,5 @@ linor-win = { path = "../../../crates/linor-win" }
 [dev-dependencies]
 linor-agent = { path = "../../student/agent" }
 linor-store = { path = "../../../crates/linor-store" }
-zip = { version = "8", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tokio = { version = "1.55.0", features = ["io-util", "rt-multi-thread"] }

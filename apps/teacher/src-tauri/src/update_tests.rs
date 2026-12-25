@@ -1,5 +1,6 @@
 //! The update sheet against real agent cores (3.3.9).
 
+use crate::engine::Seen;
 use crate::lesson_tests::{release_key, Pc, Room, ALL};
 use crate::update::{
     auto_jobs, deliver, go_on, load, push, restore, set_auto, status, stop, PcState, PcUpdate,
@@ -13,7 +14,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const NEXT: &str = "99.0.0";
 const OLD: &str = "0.0.1";
@@ -95,6 +96,34 @@ async fn setup(count: usize, tested: bool) -> (Room, Vec<Pc>) {
         prove(&room, &pcs[0]);
     }
     (room, pcs)
+}
+
+/// A computer that disappears during its trial begins from zero.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_trial_starts_again() {
+    let (room, mut pcs) = setup(1, false).await;
+    let app = &room.app;
+    // The program itself is not needed, and it would tell its real version.
+    let pc = pcs.remove(0);
+    let (pk, addr) = (pc.pk.clone(), pc.addr);
+    pc.stop().await;
+    room.wait("gone", |s| !s.pcs[0].connected).await;
+    app.db.set_agent_ver(&pk, NEXT).unwrap();
+    let see = |online: bool| {
+        let mut state = app.engine.state();
+        state.seen.remove(&pk);
+        if online {
+            let at = Instant::now();
+            state.seen.insert(pk.clone(), Seen { addr, at });
+        }
+        drop(state);
+        status(app).unwrap().tested
+    };
+    assert!(!see(true) && !see(false));
+    std::thread::sleep(app.update.prove);
+    assert!(!see(true));
+    std::thread::sleep(app.update.prove);
+    assert!(see(true));
 }
 
 /// The computer runs the new version long enough.
@@ -269,8 +298,7 @@ async fn four_uploads_at_a_time() {
     let jobs = push(app, &ALL).unwrap();
     assert_eq!(jobs.len(), 6);
     let work = deliver(app, jobs);
-    let percents = async {
-        let mut seen = Vec::new();
+    let seen = async {
         loop {
             // Discovery repeats this in the application; a slow computer needs longer than
             // the time after which a silent one counts as offline.
@@ -278,15 +306,15 @@ async fn four_uploads_at_a_time() {
                 room.see(pc);
             }
             let pcs = status(app).unwrap().pcs;
-            seen.extend(pcs.iter().map(|p| p.percent));
             if !pcs.iter().any(|p| p.state == PcState::Sending) {
-                return seen;
+                return;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    let ((), percents) = tokio::join!(work, percents);
-    assert!(percents.iter().any(|p| (1..100).contains(p)));
+    tokio::join!(work, seen);
+    let shown = app.update.shown.lock().unwrap().clone();
+    assert!(shown.iter().any(|p| (1..100).contains(p)));
     assert_eq!(app.update.most.load(Ordering::SeqCst), 4);
     for pc in &pcs[1..] {
         assert_eq!(state(app, pc), PcState::Waiting);

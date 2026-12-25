@@ -2,6 +2,7 @@
 
 use crate::attendance::{self, Period, Presence};
 use crate::lesson_tests::Room;
+use crate::testing::sheet;
 use crate::{lesson, roster, students};
 use std::io::Read;
 use std::time::Duration;
@@ -93,11 +94,16 @@ async fn everybody_is_written_once() {
 
     let path = room.dir.path().join("a.xlsx");
     attendance::export(app, lesson_id, 300, &path).unwrap();
-    let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
-    let mut texts = String::new();
-    let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
-    strings.read_to_string(&mut texts).unwrap();
-    assert!(texts.contains("Vali") && texts.contains("bor") && texts.contains("PC-01"));
+    // Every name stands next to its own mark.
+    let rows = sheet(&path, 1);
+    for (name, mark) in [("Ali", "bor"), ("Guli", "yo'q"), ("Vali", "bor")] {
+        let row = rows.iter().find(|r| r.iter().any(|c| c == name)).unwrap();
+        let marks: Vec<_> = row
+            .iter()
+            .filter(|c| ["bor", "yo'q"].contains(&c.as_str()))
+            .collect();
+        assert_eq!(marks, [mark], "{rows:?}");
+    }
 
     // Several lessons in one file.
     let day = 86_400_000;
@@ -118,7 +124,7 @@ async fn everybody_is_written_once() {
     assert_eq!(none.unwrap_err().code, "not_found");
     attendance::export_period(app, room.room_id, &all, 300, &path).unwrap();
     let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
-    texts.clear();
+    let mut texts = String::new();
     let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();
     strings.read_to_string(&mut texts).unwrap();
     drop(strings);

@@ -72,8 +72,13 @@ fn set_mute(device: &IMMDevice, on: bool) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// Changes the sound, so it runs only on a disposable computer.
     #[test]
     fn mute_and_back() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            eprintln!("skipped: changes the sound of this computer");
+            return;
+        }
         let muted = || {
             let _com = ComThread::new();
             // SAFETY: as in `set_mute`.

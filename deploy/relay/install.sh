@@ -38,16 +38,28 @@ tar -xzf "$tmp/relay.tgz" -C "$tmp" ./iroh-relay
 
 id linor-relay >/dev/null 2>&1 \
   || useradd --system --no-create-home --shell /usr/sbin/nologin linor-relay
-install -m 0755 "$tmp/iroh-relay" /usr/local/bin/iroh-relay
+# The program that worked stays next to the new one (H09-09).
+bin=/usr/local/bin/iroh-relay
+if [[ -f $bin ]] && ! cmp -s "$bin" "$tmp/iroh-relay"; then cp -p "$bin" "$bin.prev"; fi
+install -m 0755 "$tmp/iroh-relay" "$bin"
 install -d -m 0755 /etc/linor-relay
 sed -e "s/@RELAY_HOSTNAME@/$RELAY_HOSTNAME/" -e "s/@CONTACT_EMAIL@/$CONTACT_EMAIL/" \
   -e "s/@ACCESS@/$ACCESS/" \
   "$here/relay.toml" > "$tmp/relay.toml"
-install -m 0640 -g linor-relay "$tmp/relay.toml" /etc/linor-relay/relay.toml
+# What the owner of the server changed by hand is kept (V13SC-07).
+config=/etc/linor-relay/relay.toml
+if [[ -f $config ]] && ! cmp -s "$config" "$tmp/relay.toml"; then
+  cp -p "$config" "$config.bak"
+  echo "WARNING: $config is replaced. The old one is $config.bak; compare: diff $config.bak $config" >&2
+fi
+install -m 0640 -g linor-relay "$tmp/relay.toml" "$config"
 install -m 0644 "$here/linor-relay.service" /etc/systemd/system/linor-relay.service
 
 systemctl daemon-reload
 systemctl enable linor-relay.service
 systemctl restart linor-relay.service
 sleep 3
-systemctl --no-pager --lines=20 status linor-relay.service
+if ! systemctl --no-pager --lines=20 status linor-relay.service; then
+  echo "The relay does not run. Back to the version before: README.md, \"Yangilash\"" >&2
+  exit 1
+fi

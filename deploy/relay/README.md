@@ -53,13 +53,34 @@ U buyruqlarni o'qiy olmaydi. Dastur: `iroh-relay` 1.7.0, Linor ishlatadigan iroh
    Natija `docs/spikes/relay.md`ga yoziladi.
 5. Tashqi mavjudlik tekshiruvi (istalgan xizmat) har 5 daqiqada `https://relay.example.uz/ping`ni so'raydi.
 
-Server manzili `https://relay.example.uz` ko'rinishida `crates/linor-core/src/consts.rs`dagi
-`DEFAULT_RELAY_URL`ga yoziladi.
+Server manzili `https://relay.example.uz` ko'rinishida dasturning "Internet" sahifasida saqlanadi. Hamma maktabga bitta
+rele berilsa, u yig'ishdan oldin `crates/linor-core/src/consts.rs`dagi `DEFAULT_RELAY_URL`ga ham yoziladi.
+
+## Kuzatish
+
+`unattended-upgrades` relening o'zini yangilamaydi, shuning uchun server egasi:
+
+- <https://github.com/n0-computer/iroh/releases> sahifasidagi yangi versiyalarga obuna bo'ladi (GitHub'da "Watch" >
+  "Releases") va <https://rustsec.org/packages/iroh-relay.html>ni oyda bir marta ko'radi. Relega tegishli xavfsizlik
+  tuzatishi chiqsa, dastur egasiga xabar beradi: versiya Linor bilan birga yangilanadi.
+- Provayder panelida trafik va CPU uchun ogohlantirish qo'yadi: odatdagi oylik trafikning yarmi bir kunda ketsa, rele
+  begonalar tomonidan ishlatilayotgan bo'lishi mumkin (pastdagi "Cheklov").
+- Oyda bir marta `df -h /` va `journalctl --disk-usage`ni ko'radi; disk to'lsa sertifikat yangilanmaydi.
 
 ## Yangilash va o'chirish
 
 - Linor boshqa iroh versiyasiga o'tsa, `install.sh`dagi versiya va yig'indilar ham yangilanadi; keyin skript
-  qayta bajariladi.
+  qayta bajariladi. Domen, email va token o'rnatishdagidek beriladi: `RELAY_TOKEN` unutilsa, rele hammaga ochiladi.
+- `relay.toml` server egasi o'zgartirgan bo'lsa, skript ogohlantiradi va eskisini `/etc/linor-relay/relay.toml.bak`
+  qilib saqlaydi. Kerakli qatorlarni ko'chirib, `sudo systemctl restart linor-relay` bajaring.
+- Yangi versiya ishga tushmasa, oldingisiga qaytish:
+
+  ```bash
+  sudo cp -p /usr/local/bin/iroh-relay.prev /usr/local/bin/iroh-relay
+  sudo cp -p /etc/linor-relay/relay.toml.bak /etc/linor-relay/relay.toml   # bu fayl bo'lsa
+  sudo systemctl restart linor-relay
+  ```
+
 - O'chirish: `sudo systemctl disable --now linor-relay`.
 
 ## Cheklov

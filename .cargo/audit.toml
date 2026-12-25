@@ -1,0 +1,9 @@
+# `cargo audit` fails on a known vulnerability. These packages are only not maintained any more, and
+# they come with other libraries, so they leave with an update of those.
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0543", # chrono: netwatch and wmi of iroh
+  "RUSTSEC-2026-0370", # zbus_names, zvariant, zvariant_derive: tauri-plugin-single-instance,
+  "RUSTSEC-2026-0371", # compiled only on Linux
+  "RUSTSEC-2026-0372",
+]

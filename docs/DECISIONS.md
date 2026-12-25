@@ -353,6 +353,11 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.7.2 | Tiklashdan keyin eski kompyuter haqida bir marta so'raladi | javob berilmaguncha savol bazada saqlanadi va asosiy oynada turadi | oyna yopilsa, yo'qolgan kompyuterning ruxsatnomasi amal qilib qolaverardi (V17SC-04) |
 | 1.10 | Smoke skript o'rnatuvchini Keyboard Filter qadamigacha kuzatadi | o'rnatuvchi oxirigacha yuradi va kodi tekshiriladi; eski raqamli versiya ustiga o'rnatish va o'qituvchi paketi (o'rnatish, ishga tushish, o'chirish) ham sinaladi | o'rnatuvchi xatosi birinchi marta sinfda ko'rinardi (H07-01, H07-02, H07-03) |
 | 1.10 | Tauri buyruqlari va turlari ikki tomonda qo'lda yoziladi | `contract.test.ts` buyruq parametrlari va bir xil nomli turlar maydonini solishtiradi; `xtask` testi `gen-ts` natijasi yangiligini tekshiradi | nom o'zgarsa, xato faqat ishlayotgan ilovada chiqardi (H07-06) |
+| V13SC-08 | qotirish | Rust versiyasi aniq (`rust-toolchain.toml`), action'lar commit SHA bilan; `libraries` ishi `cargo audit` va `pnpm audit --prod`ni yurgizadi, lekin yig'ishni to'xtatmaydi | yangi zaiflikning tuzatishi hali chiqmagan bo'lishi mumkin, qarorni odam beradi |
+| V13SC-09 | lock fayllar | paketdan oldin `pnpm install --frozen-lockfile` va `cargo tree --locked`; `cargo build`da ham `--locked` | `tauri build`ga `--locked` uzatilmaydi, oldingi tekshiruv uning ham lock faylini qamraydi |
+| H06-01 | ekran va ovoz testlari | faqat `GITHUB_ACTIONS` bor joyda yuradi | ular ishlab chiquvchining ekranini qulflaydi va ovozini o'zgartiradi |
+| V14SC-04 | vaqt chegarasi | `CI` o'zgaruvchisi bor joyda tekshirilmaydi, u yerda faqat javoblar tekshiriladi | band server tezlik haqida hech narsa aytmaydi |
+| H09-09 | rele yangilanishi | oldingi dastur `iroh-relay.prev`, almashtirilgan sozlama `relay.toml.bak` bo'lib qoladi | qaytarish internetdan qayta yuklashsiz bajariladi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

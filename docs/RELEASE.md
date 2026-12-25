@@ -18,6 +18,8 @@ Bu ro'yxat yangi versiyani chiqaradigan odam uchun. Buyruqlar repozitoriy ildizi
    `linor-win` kodi o'zgarganmi: `git diff --stat v<oldingi> -- apps/student/launcher crates/linor-win`? Launcher `.lnrpkg`
    bilan yangilanmaydi. Yangi agentga yangi launcher kerak bo'lsa, `consts.rs`dagi `MIN_LAUNCHER` oshiriladi va reliz
    izohida "har kompyuterda o'rnatuvchi ishga tushiriladi" deb yoziladi.
+   Yangi Rust kerak bo'lsa, `rust-toolchain.toml`dagi raqam oshiriladi. `libraries` ishidagi (GitHub Actions) ogohlantirishlar
+   ko'riladi: tuzatishi bor kutubxona yangilanadi.
 2. Hosil qilinadigan fayllar: `cargo xtask gen-ts`, `cargo xtask translit`, `cargo xtask licenses`. `git diff` faqat kutilgan
    o'zgarishlarni ko'rsatadi.
 3. Tekshiruv: `powershell -File scripts/check.ps1` oxirida `OK` chiqadi.

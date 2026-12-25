@@ -18,20 +18,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Known holes in the libraries of the programs. It does not stop the build: a new one may have no
+  # update yet, and that is for a person to decide.
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
+      - if: ${{ !cancelled() }}
+        run: npx --yes pnpm@10.28.0 audit --prod
+
   build:
     runs-on: windows-latest
     # Nothing is cached after a change of Cargo.lock; then it takes more than 90 minutes.
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Install dependencies
         run: |
           npm install --global pnpm@10.28.0
           pnpm install --frozen-lockfile
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: &cached |
             ~/.cargo/registry
@@ -41,12 +53,12 @@ jobs:
         shell: powershell
         run: ./scripts/check.ps1
       # Also after a failure: the next attempt is then much shorter.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: ${{ !cancelled() }}
         with:
           path: *cached
           key: *key
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         id: packages
         with:
           path: |
@@ -55,7 +67,7 @@ jobs:
             dist/SHA256SUMS
           key: packages-${{ hashFiles('Cargo.*', '.cargo/**', 'pnpm-lock.yaml', 'crates/**', 'apps/**', 'packages/**', 'locales/**', 'lists/**', 'xtask/**', 'THIRD_PARTY.md', 'package.json', 'tsconfig.base.json', 'rust-toolchain.toml', '.github/workflows/windows.yml', '!**/node_modules/**', '!**/dist/**', '!**/gen/**') }}
       # Compiled libraries of the release build, which takes half an hour without them.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
         with:
           path: target/release
@@ -70,12 +82,12 @@ jobs:
           cargo xtask package-teacher --unsigned
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # Saved now, because a failed step below would skip it.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         if: ${{ steps.packages.outputs.cache-hit != 'true' }}
         with:
           path: target/release
           key: *release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: packages-unsigned
           path: |
@@ -96,7 +108,7 @@ jobs:
         timeout-minutes: 15
         shell: powershell
         run: ./scripts/windows-measure.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
           name: smoke

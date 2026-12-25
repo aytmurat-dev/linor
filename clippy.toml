@@ -1,0 +1,6 @@
+# Files of an archive are read one by one with their names checked; unpacking a whole archive
+# would trust the names and links inside it (H05-01).
+disallowed-methods = [
+  { path = "zip::ZipArchive::extract", allow-invalid = true },
+  { path = "zip::ZipArchive::extract_unwrapped_root_dir", allow-invalid = true },
+]

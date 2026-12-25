@@ -7,7 +7,7 @@ use crate::lesson_tests::{wait_pc, Pc, Room, ALL};
 use crate::link::guard_now;
 use crate::policy::{publish, set_draft};
 use crate::templates::{delete, save, sync};
-use crate::{lesson, org};
+use crate::{agents, lesson, org};
 use linor_agent::app::App as AgentApp;
 use linor_agent::dns::handler::Rules;
 use linor_core::consts::{MAX_EVENT_STREAMS, STATE_DIR, TEMPLATES_DIR};
@@ -72,6 +72,35 @@ async fn lesson_room() -> (Room, Pc) {
     .await;
     lesson::start(&room.app, room.room_id, None).await.unwrap();
     (room, pc)
+}
+
+/// Without the password nobody changes the list of computers, also not in the database alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn computers_are_changed_only_by_the_administrator() {
+    let (room, pc) = lesson_room().await;
+    let (app, pk) = (&room.app, &pc.pk);
+    let stored = || -> (String, String) {
+        let sql = "SELECT state, pc_name FROM agents";
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get(0)?, r.get(1)?));
+        app.db.conn().query_row(sql, [], row).unwrap()
+    };
+    let before = stored();
+    app.admin.lock();
+    let results = [
+        agents::list(app).map(drop),
+        agents::approve(app, pk, "X", None).await,
+        agents::approve_all(app, room.room_id, std::slice::from_ref(pk), "X")
+            .await
+            .map(drop),
+        agents::reject(app, pk),
+        agents::restore(app, pk),
+        agents::rename(app, pk, "X").await,
+        agents::remove(app, pk).await.map(drop),
+    ];
+    for (n, result) in results.into_iter().enumerate() {
+        assert_eq!(result.unwrap_err().code, "admin_locked", "{n}");
+    }
+    assert_eq!(stored(), before);
 }
 
 #[tokio::test(flavor = "multi_thread")]

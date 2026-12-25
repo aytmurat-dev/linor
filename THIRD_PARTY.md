@@ -379,7 +379,6 @@ Linor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl `cargo xtask licenses
 | try-lock | 0.2.5 | MIT | https://github.com/seanmonstar/try-lock |
 | ts-rs | 12.0.1 | MIT | https://github.com/Aleph-Alpha/ts-rs |
 | ts-rs-macros | 12.0.1 | MIT | https://github.com/Aleph-Alpha/ts-rs |
-| typed-path | 0.12.4 | MIT OR Apache-2.0 | https://github.com/chipsenkbeil/typed-path |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 | https://github.com/chipsenkbeil/typed-path |
 | typeid | 1.0.3 | MIT OR Apache-2.0 | https://github.com/dtolnay/typeid |
 | typenum | 1.20.1 | MIT OR Apache-2.0 | https://github.com/paholg/typenum |
@@ -443,7 +442,6 @@ Linor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl `cargo xtask licenses
 | zerotrie | 0.2.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerovec | 0.11.9 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zip | 8.6.0 | MIT | https://github.com/zip-rs/zip2 |
 | zip | 9.10.1 | MIT | https://github.com/zip-rs/zip2 |
 | zlib-rs | 0.6.10 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |

@@ -103,9 +103,17 @@ pub fn warn_gnu(program: &str) {
     }
 }
 
+/// The libraries are exactly the ones of the lock files; a difference stops the build.
+fn locked(root: &Path) -> Result<()> {
+    run(root, "pnpm", &["install", "--frozen-lockfile"], &[])?;
+    let tree = ["tree", "--locked", "-p", "xtask", "--depth", "0"];
+    run(root, "cargo", &tree, &[])
+}
+
 /// Builds and signs the release programs of the student computer.
 pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     require_windows_target()?;
+    locked(root)?;
     run(
         root,
         "pnpm",
@@ -122,7 +130,7 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
         "-p",
         "linor-nmh",
     ];
-    let mut args = vec!["build", "--release"];
+    let mut args = vec!["build", "--release", "--locked"];
     args.extend(packages);
     if crash_on_start {
         args.extend(["--features", "linor-agent/crash_on_start"]);
@@ -133,6 +141,7 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     let ui = [
         "build",
         "--release",
+        "--locked",
         "-p",
         "linor-student-ui",
         "--features",
@@ -151,7 +160,13 @@ pub fn student(root: &Path, unsigned: bool) -> Result<()> {
     std::fs::create_dir_all(&dist)?;
     let payload = dist.join("payload.zip");
     write_payload(&payload, &release, &version::current(root)?)?;
-    let setup = ["build", "--release", "-p", "linor-student-setup"];
+    let setup = [
+        "build",
+        "--release",
+        "--locked",
+        "-p",
+        "linor-student-setup",
+    ];
     let flags = release_flags()?;
     let flags = ("CARGO_ENCODED_RUSTFLAGS", Path::new(&flags));
     run(root, "cargo", &setup, &[("LINOR_PAYLOAD", &payload), flags])?;
@@ -168,7 +183,7 @@ pub fn student(root: &Path, unsigned: bool) -> Result<()> {
 pub fn teacher(root: &Path, unsigned: bool) -> Result<()> {
     require_release(root, unsigned)?;
     require_windows_target()?;
-    run(root, "pnpm", &["install", "--frozen-lockfile"], &[])?;
+    locked(root)?;
     run(root, "pnpm", &["--filter", "linor-teacher", "build"], &[])?;
     let bundles = release_dir(root).join("bundle").join("nsis");
     // Installers of earlier versions must not be taken for the new one.
@@ -196,6 +211,9 @@ pub fn teacher(root: &Path, unsigned: bool) -> Result<()> {
     check_names(TEACHER_EXE, &std::fs::read(program)?)?;
 
     let dist = root.join("dist").join("teacher");
+    if dist.exists() {
+        std::fs::remove_dir_all(&dist)?;
+    }
     std::fs::create_dir_all(&dist)?;
     let mut copied = 0;
     for entry in std::fs::read_dir(&bundles).with_context(|| bundles.display().to_string())? {

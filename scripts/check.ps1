@@ -61,7 +61,8 @@ function Get-ChangedFiles {
 }
 
 function Invoke-Full {
-    Invoke-Step 'cargo' @('fmt', '--all')
+    # Nobody sees what a server formats, so there a difference is an error.
+    if ($env:CI) { Invoke-Step 'cargo' @('fmt', '--all', '--check') } else { Invoke-Step 'cargo' @('fmt', '--all') }
     Build-MissingDist
     Invoke-Step 'cargo' @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings')
     Invoke-Step 'cargo' @('test', '--workspace')

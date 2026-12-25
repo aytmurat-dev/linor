@@ -649,9 +649,14 @@ mod tests {
         }
     }
 
-    /// Needs an interactive window station, so it is skipped where there is none.
+    /// Locks the screen, so it runs only on a disposable computer. Needs an interactive window
+    /// station, so it is skipped where there is none.
     #[test]
     fn locks_and_returns() {
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            eprintln!("skipped: locks the screen of this computer");
+            return;
+        }
         let _screen = crate::screen_test();
         let Ok(before) = input_desktop_name() else {
             eprintln!("skipped: no input desktop");

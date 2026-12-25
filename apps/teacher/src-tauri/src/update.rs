@@ -95,6 +95,9 @@ pub struct Update {
     pub prove: Duration,
     #[cfg(test)]
     pub most: std::sync::atomic::AtomicUsize,
+    /// Percents that the page could show during the deliveries.
+    #[cfg(test)]
+    pub shown: Mutex<Vec<u8>>,
 }
 
 impl Default for Update {
@@ -107,6 +110,8 @@ impl Default for Update {
             prove: PROVE,
             #[cfg(test)]
             most: Default::default(),
+            #[cfg(test)]
+            shown: Mutex::default(),
         }
     }
 }
@@ -686,6 +691,11 @@ async fn upload(app: &App, job: &Job, rpc: &RpcClient) -> Result<()> {
         let mut state = lock(&app.update.state);
         let percent = u8::try_from(percent).unwrap_or(100);
         state.pcs.insert(job.pk.clone(), Progress::Sending(percent));
+        drop(state);
+        #[cfg(test)]
+        if let Ok(status) = status(app) {
+            lock(&app.update.shown).extend(status.pcs.iter().map(|p| p.percent));
+        }
     }
     let answer = upload.finish::<UpdatePutData>(ANSWER_WAIT).await;
     answer.map(|_| ()).map_err(answer_error)

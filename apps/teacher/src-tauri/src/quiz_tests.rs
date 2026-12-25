@@ -2,7 +2,7 @@
 
 use crate::lesson_tests::{Pc, Room, ALL};
 use crate::quiz::{self, Question, Quiz, QuizInfo, Row};
-use crate::testing::TempDir;
+use crate::testing::{sheet, TempDir};
 use crate::{lesson, roster, students};
 use linor_agent::pipes::serve_ui;
 use linor_core::proto::{PollAnswer, UiMsg};
@@ -103,6 +103,11 @@ async fn a_test_from_the_first_question_to_the_file() {
     );
     let path = room.dir.path().join("test.xlsx");
     quiz::export(app, None, &path).unwrap();
+    let rows = sheet(&path, 1);
+    // Empty cells are not in the file.
+    let row = |name: &str| rows.iter().find(|r| r[0] == name).unwrap().join("|");
+    assert_eq!(row("Ali"), "Ali|5-A|B|C|2");
+    assert_eq!(row("PC-02"), "PC-02|A|0");
     let mut book = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
     let mut texts = String::new();
     let mut strings = book.by_name("xl/sharedStrings.xml").unwrap();

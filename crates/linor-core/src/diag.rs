@@ -58,7 +58,7 @@ mod tests {
         let out = dir.join("out.zip");
         write(&out, "summary", &log_files(&dir)).unwrap();
         let mut zip = zip::ZipArchive::new(File::open(&out).unwrap()).unwrap();
-        let names: Vec<_> = zip.file_names().map(str::to_owned).collect();
+        let names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
         assert_eq!(
             names,
             [
