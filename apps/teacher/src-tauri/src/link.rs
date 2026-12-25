@@ -155,6 +155,7 @@ pub async fn reopen(app: &App) {
     // Signed with, or shown to them by, the new permit the documents may be accepted.
     app.policy_refused.clear();
     app.roster_refused.clear();
+    app.list_refused.clear();
     let _gate = app.engine.lesson_gate.lock().await;
     let mut state = app.engine.state();
     if state.lesson.is_some() {

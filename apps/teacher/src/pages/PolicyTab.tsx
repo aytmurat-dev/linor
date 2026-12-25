@@ -175,6 +175,12 @@ function PcTable({ pcs }: { pcs: api.PcPolicyInfo[] }) {
                 <td className={`${CELL} ${pc.state === "refused" ? "text-danger" : ""}`}>
                   {t(`policy.pc_${pc.state}`)}
                   {pc.error !== null && `: ${errorText(pc.error)} (${pc.error})`}
+                  {pc.lists.length > 0 && (
+                    <p className="text-xs text-warn">
+                      {t("policy.lists_waiting", { names: pc.lists.join(", ") })}
+                      {pc.lists_error !== null && `: ${errorText(pc.lists_error)}`}
+                    </p>
+                  )}
                 </td>
                 <td className={CELL}>{pc.serial === 0 ? "-" : pc.serial}</td>
               </tr>
@@ -234,10 +240,11 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   }, [roomId]);
   const loadOptions = useCallback(async () => setOptions(await api.policyOptions()), []);
   const loadDraft = useCallback(async () => {
-    await flushDraft();
+    // A failure is shown; the change of another room must not leave this page empty.
+    await run(flushDraft);
     setDraft(await api.policyDraftGet(roomId));
     setDirty(false);
-  }, [roomId]);
+  }, [run, roomId]);
   useEffect(() => {
     void run(loadDraft);
     void run(loadOptions);

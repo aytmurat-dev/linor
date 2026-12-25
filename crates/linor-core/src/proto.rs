@@ -982,6 +982,8 @@ pub struct Probe {
 pub struct Kept {
     #[ts(type = "number")]
     pub policy: u64,
+    /// `SignedDoc::short_id` of the policy: two administrators may use the same serial.
+    pub policy_id: String,
     #[ts(type = "number")]
     pub roster: u64,
     #[ts(type = "number")]

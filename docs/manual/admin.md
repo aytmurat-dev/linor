@@ -239,7 +239,7 @@ keyin qayta muzlating.
 
 1. "Boshqaruv" → "Yangilash" → "Paketni tanlash": yangi `.lnrpkg` faylini tanlang.
 2. "Avval bitta kompyuterda sinash" bilan bitta kompyuterga yuboring.
-3. U yangi versiyada 2 daqiqa onlayn tursa, "Hammasiga" tugmasi yoqiladi.
+3. U yangi versiyada 11 daqiqa onlayn tursa, "Hammasiga" tugmasi yoqiladi.
 
 Paket nosoz bo'lsa, kompyuter o'zi eski versiyaga qaytadi va ilova buni ko'rsatadi. Paket rad etilsa, o'sha versiyaning
 `linor-student-setup.exe` faylini har kompyuterda ishga tushiring: sozlamalar va xona saqlanib qoladi. Muzlatilgan kompyuterni

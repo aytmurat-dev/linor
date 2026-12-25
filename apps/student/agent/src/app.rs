@@ -352,6 +352,7 @@ impl App {
             ver: VERSION.into(),
             kept: Kept {
                 policy: self.guard.serial().unwrap_or(0),
+                policy_id: self.guard.policy_id(),
                 roster: self.roster.get().map_or(0, |r| r.serial),
                 revocations: self.revoked().serial,
                 lists_missing: self.guard.lists_missing(),

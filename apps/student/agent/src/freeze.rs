@@ -263,6 +263,10 @@ pub async fn set(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     if args.mode == FreezeMode::Frozen && !app.cfg.freeze {
         return Err(CmdError::new(ErrCode::Unsupported, "freezing is off"));
     }
+    // The work of the students would be lost: the lesson ends first.
+    if args.reboot && app.lesson_state(&mut app.inner()).is_some() {
+        return Err(CmdError::new(ErrCode::Busy, "a lesson is active"));
+    }
     let _gate = app.freeze.gate.clone().lock_owned().await;
     let (here, by) = (app.clone(), ctx.holder_name.clone());
     let done = blocking(move || -> Result<Result<(), CmdError>> {

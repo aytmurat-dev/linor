@@ -86,6 +86,11 @@ pub fn sign_doc<T: Serialize>(
 }
 
 impl SignedDoc {
+    /// Tells two documents with the same serial apart; proves nothing.
+    pub fn short_id(&self) -> String {
+        self.sig.chars().take(16).collect()
+    }
+
     fn payload_bytes(&self) -> Result<Vec<u8>> {
         STANDARD
             .decode(&self.payload_b64)

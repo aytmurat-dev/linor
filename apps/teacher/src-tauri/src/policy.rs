@@ -7,6 +7,7 @@ use crate::engine::{active_rows, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
+use crate::lists;
 use crate::lists::ListInfo;
 use crate::org::admin_sign;
 use crate::revocations;
@@ -189,14 +190,16 @@ pub fn published(app: &App, room_id: Uuid) -> Result<Option<BasePolicy>> {
     Ok(published.map(|p| p.doc.payload()).transpose()?)
 }
 
-/// Signs the draft with the next serial and stores it.
-fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
+/// Signs the draft with the next serial and stores it. `theirs` becomes the draft first.
+fn sign_draft(app: &App, room_id: Uuid, theirs: Option<PolicySettings>) -> Result<()> {
     app.admin.touch()?;
     let gate = &app.engine.publish_gate;
     let _gate = gate.lock().unwrap_or_else(PoisonError::into_inner);
-    let row = app.db.policy(room_id)?;
+    let mut row = app.db.policy(room_id)?;
+    let adopted = theirs.is_some();
+    row.draft = theirs.unwrap_or(row.draft);
     let lists = app.lists.used(&row.draft);
-    sign(app, room_id, row, lists)
+    sign(app, room_id, row, lists, adopted)
 }
 
 /// Signs the published policies whose signer has no permit any more, or a newer one: a new
@@ -216,12 +219,11 @@ pub fn sign_again(app: &App) {
             return Ok(());
         }
         // Not the draft: nobody has asked to publish that.
-        let draft = row.draft.clone();
         let policy: BasePolicy = doc.payload()?;
         row.draft = policy.settings;
-        sign(app, room_id, row, policy.lists)?;
+        sign(app, room_id, row, policy.lists, false)?;
         tracing::info!(room = %room_id, "the policy is signed again");
-        app.db.set_draft(room_id, &draft)
+        Ok(())
     };
     let rooms = app.db.rooms().unwrap_or_default();
     for room in rooms {
@@ -242,7 +244,13 @@ fn signer_gone(app: &App, doc: &SignedDoc) -> Result<bool> {
     Ok(renewed || now_ms() > permit.not_after_ms || revocations::is_revoked(app, permit.serial)?)
 }
 
-fn sign(app: &App, room_id: Uuid, row: PolicyRow, lists: BTreeMap<String, String>) -> Result<()> {
+fn sign(
+    app: &App,
+    room_id: Uuid,
+    row: PolicyRow,
+    lists: BTreeMap<String, String>,
+    adopted: bool,
+) -> Result<()> {
     let own = row.published.map_or(0, |p| p.serial);
     let foreign = app.db.foreign_policy(room_id)?;
     // Written down before the limit existed: a serial that no computer would have accepted.
@@ -265,7 +273,8 @@ fn sign(app: &App, room_id: Uuid, row: PolicyRow, lists: BTreeMap<String, String
     if serde_json::to_vec(&doc)?.len() + REQUEST_EXTRA > MAX_JSON_FRAME {
         return Err(AppError::new("too_large"));
     }
-    app.db.set_published(room_id, policy.serial, &doc)?;
+    let draft = adopted.then_some(&policy.settings);
+    app.db.set_published(room_id, policy.serial, &doc, draft)?;
     app.db.mark_changed()?;
     app.db.audit(
         "policy_publish",
@@ -276,7 +285,8 @@ fn sign(app: &App, room_id: Uuid, row: PolicyRow, lists: BTreeMap<String, String
 
 // ---- two administrators (8.1.7) ----
 
-/// Computers that are asked for their policy before a publication. One answer is enough.
+/// Computers that are asked for their policy before a publication. One of them may have been
+/// switched off when the other administrator published.
 const ASKED: usize = 3;
 
 /// Looks for a policy that another administrator published. `Err`: the person has to choose.
@@ -284,29 +294,38 @@ async fn check_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
     app.admin.touch()?;
     let online = active_rows(app, room_id)?.into_iter();
     let online = online.filter(|r| app.engine.address(&r.agent_pk).is_ok());
-    let mut found = None;
-    for row in online.take(ASKED) {
+    let answers = online.take(ASKED).map(|row| async move {
         let wait = Duration::from_millis(RPC_TIMEOUT_MS);
         let answer = admin_ask(app, &row.agent_pk, "policy.get", &json!({}), wait).await;
-        match answer {
-            Ok(PolicyGetData { doc, .. }) => {
-                found = doc;
-                break;
-            }
-            Err(e) => tracing::info!(agent = %row.agent_pk, "policy.get: {e}"),
-        }
-    }
+        answer
+            .inspect_err(|e| tracing::info!(agent = %row.agent_pk, "policy.get: {e}"))
+            .map(|data: PolicyGetData| data.doc)
+            .ok()
+            .flatten()
+    });
+    let answers = futures_util::future::join_all(answers).await;
     let ours = app.db.policy(room_id)?.published;
     let serial = ours.as_ref().map_or(0, |p| p.serial);
-    let found = found.filter(|doc| ours.is_none_or(|p| p.doc != *doc));
+    let mut newest: Option<(ForeignPolicy, SignedDoc)> = None;
+    for doc in answers.into_iter().flatten() {
+        if ours.as_ref().is_some_and(|p| p.doc == doc) {
+            continue;
+        }
+        if let Some(theirs) = foreign(app, room_id, &doc)? {
+            if newest
+                .as_ref()
+                .is_none_or(|(n, _)| n.serial < theirs.serial)
+            {
+                newest = Some((theirs, doc));
+            }
+        }
+    }
     let mut elsewhere = lock(&app.engine.elsewhere);
     elsewhere.remove(&room_id);
-    if let Some(doc) = found {
-        if let Some(theirs) = foreign(app, room_id, &doc)? {
-            app.db.raise_foreign_policy(room_id, &theirs)?;
-            if theirs.serial >= serial && !signer_left(app, &doc)? {
-                elsewhere.insert(room_id, doc);
-            }
+    if let Some((theirs, doc)) = newest {
+        app.db.raise_foreign_policy(room_id, &theirs)?;
+        if theirs.serial >= serial && !signer_left(app, &doc)? {
+            elsewhere.insert(room_id, doc);
         }
     }
     match app.db.foreign_policy(room_id)? {
@@ -353,8 +372,7 @@ pub fn accept_elsewhere(app: &App, room_id: Uuid) -> Result<()> {
     let doc = doc.ok_or_else(|| AppError::new("not_found"))?;
     // Signed by us, so that it does not depend on the permit of the other administrator.
     let theirs: BasePolicy = doc.payload()?;
-    app.db.set_draft(room_id, &theirs.settings)?;
-    sign_draft(app, room_id)
+    sign_draft(app, room_id, Some(theirs.settings))
 }
 
 /// Publishes the draft and sends it to the computers that are online. Without `force` it stops
@@ -363,7 +381,7 @@ pub async fn publish(app: &App, room_id: Uuid, force: bool) -> Result<Vec<Action
     if !force {
         check_elsewhere(app, room_id).await?;
     }
-    sign_draft(app, room_id)?;
+    sign_draft(app, room_id, None)?;
     let rows = active_rows(app, room_id)?;
     let calls = rows
         .into_iter()
@@ -438,15 +456,17 @@ async fn put(rpc: &RpcClient, doc: &SignedDoc) -> Result<Option<SignedDoc>> {
 /// Looks at the document found on a computer after a conflict. Returns true when it is ours.
 fn settle(app: &App, pk: &Pk, room_id: Uuid, found: &SignedDoc) -> Result<bool> {
     // Read again: a newer publication may have been faster.
-    if let Some(ours) = app.db.policy(room_id)?.published {
-        if ours.doc == *found {
-            app.db.set_base_serial(pk, room_id, ours.serial)?;
-            return Ok(true);
-        }
+    let ours = app.db.policy(room_id)?.published;
+    if let Some(ours) = ours.as_ref().filter(|p| p.doc == *found) {
+        app.db.set_base_serial(pk, room_id, ours.serial)?;
+        return Ok(true);
     }
     if let Some(theirs) = foreign(app, room_id, found)? {
         app.db.raise_foreign_policy(room_id, &theirs)?;
-        app.db.set_base_serial(pk, room_id, theirs.serial)?;
+        // With our serial it would look like ours after the next start.
+        let twin = ours.is_some_and(|p| p.serial == theirs.serial);
+        app.db
+            .set_base_serial(pk, room_id, theirs.serial - u64::from(twin))?;
     }
     Ok(false)
 }
@@ -561,6 +581,10 @@ pub struct PcPolicyInfo {
     pub state: PcPolicy,
     pub serial: u64,
     pub error: Option<String>,
+    /// Category lists that the computer does not have yet: their sites are open there.
+    pub lists: Vec<String>,
+    /// Why they are not there.
+    pub lists_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -583,9 +607,13 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
     let row = app.db.policy(room_id)?;
     let current = published(app, room_id)?;
     let serial = row.published.as_ref().map_or(0, |p| p.serial);
+    let sent = app.db.list_sync(|_| true)?;
     let pcs: Vec<PcPolicyInfo> = active_rows(app, room_id)?
         .into_iter()
         .map(|a| {
+            let waiting = current.as_ref();
+            let waiting = waiting.map(|p| lists::missing(app, p, &sent, &a.agent_pk));
+            let waiting = waiting.unwrap_or_default();
             let refused = row
                 .published
                 .as_ref()
@@ -604,6 +632,11 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
                 PcPolicy::Offline
             };
             PcPolicyInfo {
+                lists_error: app
+                    .list_refused
+                    .code(&a.agent_pk, lists::key(&waiting))
+                    .filter(|_| !waiting.is_empty()),
+                lists: waiting.into_keys().collect(),
                 state,
                 serial: a.base_serial,
                 error: refused.or_else(|| {

@@ -190,6 +190,12 @@ impl Guard {
     pub fn serial(&self) -> Option<u64> {
         self.read().policy.as_ref().map(|p| p.base.serial)
     }
+
+    pub fn policy_id(&self) -> String {
+        let current = self.read();
+        let policy = current.policy.as_ref();
+        policy.map(|p| p.doc.short_id()).unwrap_or_default()
+    }
 }
 
 fn bad(msg: impl Into<String>) -> CmdError {

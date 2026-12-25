@@ -26,6 +26,9 @@ use linor_core::diag;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+use std::time::Duration;
+
+const LISTS_RETRY: Duration = Duration::from_secs(600);
 
 pub struct App {
     pub dir: PathBuf,
@@ -54,6 +57,8 @@ pub struct App {
     /// Computers that refused a policy (2.7.7) or a roster (7.1.6).
     pub policy_refused: Refusals,
     pub roster_refused: Refusals,
+    /// Lists that did not get there; up to 64 MiB each, so not soon again.
+    pub list_refused: Refusals,
     pub revocations: Revocations,
     pub pairing: Pairing,
     pub quizzes: Quizzes,
@@ -112,6 +117,7 @@ impl App {
             internet: Internet::default(),
             policy_refused: Refusals::default(),
             roster_refused: Refusals::default(),
+            list_refused: Refusals::every(LISTS_RETRY),
             revocations: Revocations::default(),
             pairing: Pairing::default(),
             quizzes: Quizzes::default(),

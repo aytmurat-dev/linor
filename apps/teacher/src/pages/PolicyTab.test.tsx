@@ -138,13 +138,23 @@ test("wrong, repeated and imported rules", async () => {
 });
 
 test("warnings and the table", async () => {
-  const row = { agent_pk: "a1", pc_name: "PC-01", serial: 0 };
+  const row = { agent_pk: "a1", pc_name: "PC-01", serial: 0, lists: [], lists_error: null };
   status = policyStatus({
     foreign: "Karim",
     serial_jump: true,
     pcs: [
       { ...row, state: "refused", error: "forbidden" },
       { ...row, agent_pk: "a2", pc_name: "PC-02", serial: 3, state: "current", error: null },
+      {
+        ...row,
+        agent_pk: "a3",
+        pc_name: "PC-03",
+        serial: 3,
+        state: "current",
+        error: null,
+        lists: ["adult"],
+        lists_error: "update_no_space",
+      },
     ],
   });
   await open();
@@ -156,6 +166,8 @@ test("warnings and the table", async () => {
   expect(screen.getByText(/ruxsatnomasi bekor qilingan admin/)).toBeVisible();
   expect(screen.getByRole("row", { name: /PC-01 Rad etilgan: .*\(forbidden\)/ })).toBeVisible();
   expect(screen.getByRole("row", { name: "PC-02 Yangi qoidalarni olgan 3" })).toBeVisible();
+  const waiting = screen.getByRole("row", { name: /PC-03/ });
+  expect(waiting).toHaveTextContent(/yetib bormagan: adult: .*joy yetarli emas/);
   fireEvent.click(within(alerts[1]!).getByRole("button", { name: "Qayta nashr qilish" }));
   await wait(0);
   expect(calls("policy_publish")).toHaveLength(1);

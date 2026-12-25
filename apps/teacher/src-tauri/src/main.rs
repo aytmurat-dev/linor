@@ -329,6 +329,7 @@ fn main() -> anyhow::Result<()> {
             commands::update_push,
             commands::update_auto_set,
             commands::update_go_on,
+            commands::update_stop,
         ])
         .setup(|app| {
             setup(app).unwrap_or_else(|e| not_started(app, &e));

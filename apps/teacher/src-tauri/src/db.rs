@@ -1080,23 +1080,27 @@ impl Db {
     /// Room, state and name together. The computer may have lost its policy and its lists on
     /// the way.
     pub fn move_agent(&self, pk: &Pk, room_id: Uuid, state: &str, name: &str) -> Result<()> {
-        self.forget_sync(pk)?;
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        forget_sync(&tx, pk)?;
+        tx.execute(
             "UPDATE agents SET room_id = ?2, state = ?3, pc_name = ?4, base_serial = 0
              WHERE agent_pk = ?1",
             params![pk.as_str(), room_id.to_string(), state, name],
         )?;
-        Ok(())
+        Ok(tx.commit()?)
     }
 
     pub fn approve_agent(&self, pk: &Pk, name: &str, doc: &SignedDoc) -> Result<()> {
-        self.forget_sync(pk)?;
-        self.conn().execute(
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        forget_sync(&tx, pk)?;
+        tx.execute(
             "UPDATE agents SET state = 'active', pc_name = ?2, membership_doc = ?3
              WHERE agent_pk = ?1",
             params![pk.as_str(), name, serde_json::to_string(doc)?],
         )?;
-        Ok(())
+        Ok(tx.commit()?)
     }
 
     // ---- category lists on the computers (5.4.8) ----
@@ -1106,16 +1110,7 @@ impl Db {
     where
         T: Serialize + DeserializeOwned + Default + Clone + PartialEq,
     {
-        let conn = self.conn();
-        let text = meta(&conn, key)?.unwrap_or_default();
-        // Damaged text only means that everything is sent again.
-        let old: T = serde_json::from_str(&text).unwrap_or_default();
-        let mut map = old.clone();
-        change(&mut map);
-        if map != old {
-            set_meta(&conn, key, &serde_json::to_string(&map)?)?;
-        }
-        Ok(map)
+        change_map(&self.conn(), key, change)
     }
 
     /// Hashes of the lists that every computer has. Computers that `keep` refuses are
@@ -1166,10 +1161,29 @@ impl Db {
         Ok(())
     }
 
+    /// Another administrator has published a document with the serial of ours.
+    fn is_twin(&self, room_id: Uuid, kept: &Kept) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM policies WHERE room_id = ?1 AND published_serial = ?2
+             AND substr(json_extract(published_doc, '$.sig'), 1, length(?3)) <> ?3)",
+            params![
+                room_id.to_string(),
+                sql_serial(kept.policy)?,
+                kept.policy_id
+            ],
+            |row| row.get(0),
+        )?)
+    }
+
     /// What the computer says about its documents. One that lost them gets them again.
     pub fn set_kept(&self, pk: &Pk, room_id: Uuid, known: u64, kept: &Kept) -> Result<()> {
-        if known != kept.policy && kept.policy <= SERIAL_MAX {
-            self.set_base_serial(pk, room_id, kept.policy)?;
+        if kept.policy <= SERIAL_MAX {
+            // Our serial with another document: the computer still needs ours.
+            let twin = !kept.policy_id.is_empty() && self.is_twin(room_id, kept)?;
+            let policy = kept.policy - u64::from(twin);
+            if known != policy {
+                self.set_base_serial(pk, room_id, policy)?;
+            }
         }
         self.roster_sent(pk, kept.roster)?;
         // A newer roster of another application: ours has to be published again.
@@ -1182,26 +1196,6 @@ impl Db {
                 }
             })?;
         }
-        Ok(())
-    }
-
-    /// The computer may be without its files: the lists, the room document and the roster
-    /// go there again.
-    pub fn forget_sync(&self, pk: &Pk) -> Result<()> {
-        self.change_map(M_ROSTER_SYNC, |sync: &mut RosterSync| {
-            sync.remove(pk.as_str());
-        })?;
-        self.change_map(M_REVOCATIONS_SYNC, |sync: &mut RevocationsSync| {
-            sync.remove(pk.as_str());
-        })?;
-        self.change_map(M_LIST_SYNC, |sync: &mut ListSync| {
-            sync.remove(pk.as_str());
-        })?;
-        self.change_map(M_ROOM_SYNC, |sync: &mut RoomSync| {
-            sync.remove(pk.as_str());
-        })?;
-        let sql = "DELETE FROM template_sync WHERE agent_pk = ?1";
-        self.conn().execute(sql, [pk.as_str()])?;
         Ok(())
     }
 
@@ -1302,13 +1296,22 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_published(&self, room_id: Uuid, serial: u64, doc: &SignedDoc) -> Result<()> {
+    /// `draft`: replaces the draft in the same step.
+    pub fn set_published(
+        &self,
+        room_id: Uuid,
+        serial: u64,
+        doc: &SignedDoc,
+        draft: Option<&PolicySettings>,
+    ) -> Result<()> {
         self.conn().execute(
-            "UPDATE policies SET published_serial = ?2, published_doc = ?3 WHERE room_id = ?1",
+            "UPDATE policies SET published_serial = ?2, published_doc = ?3,
+             draft = COALESCE(?4, draft) WHERE room_id = ?1",
             params![
                 room_id.to_string(),
                 sql_serial(serial)?,
-                serde_json::to_string(doc)?
+                serde_json::to_string(doc)?,
+                draft.map(serde_json::to_string).transpose()?
             ],
         )?;
         Ok(())
@@ -1337,15 +1340,19 @@ impl Db {
     }
 
     pub fn raise_foreign_policy(&self, room_id: Uuid, new: &ForeignPolicy) -> Result<()> {
-        let known = self.foreign_policy(room_id)?;
-        if known.is_some_and(|known| known.serial >= new.serial) {
+        let [serial, name, permit] = foreign_keys(room_id);
+        // Several computers answer at the same time: the serial and the name stay together.
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let known = meta(&tx, &serial)?.and_then(|v| v.parse::<u64>().ok());
+        if known.is_some_and(|known| known >= new.serial) {
             return Ok(());
         }
-        let [serial, name, permit] = foreign_keys(room_id);
-        self.set_meta(&name, &new.name)?;
+        set_meta(&tx, &name, &new.name)?;
         let id = new.permit.map(|id| id.to_string()).unwrap_or_default();
-        self.set_meta(&permit, &id)?;
-        self.set_meta(&serial, &new.serial.to_string())
+        set_meta(&tx, &permit, &id)?;
+        set_meta(&tx, &serial, &new.serial.to_string())?;
+        Ok(tx.commit()?)
     }
 
     // ---- templates ----
@@ -1980,6 +1987,41 @@ fn known_keys(room_id: Uuid) -> [String; 2] {
         format!("policy_known_{room_id}"),
         format!("policy_known_doc_{room_id}"),
     ]
+}
+
+fn change_map<T>(c: &Connection, key: &str, change: impl FnOnce(&mut T)) -> Result<T>
+where
+    T: Serialize + DeserializeOwned + Default + Clone + PartialEq,
+{
+    let text = meta(c, key)?.unwrap_or_default();
+    // Damaged text only means that everything is sent again.
+    let old: T = serde_json::from_str(&text).unwrap_or_default();
+    let mut map = old.clone();
+    change(&mut map);
+    if map != old {
+        set_meta(c, key, &serde_json::to_string(&map)?)?;
+    }
+    Ok(map)
+}
+
+/// The computer may be without its files: the lists, the room document, the templates and the
+/// roster go there again.
+fn forget_sync(c: &Connection, pk: &Pk) -> Result<()> {
+    let pk = pk.as_str();
+    change_map(c, M_ROSTER_SYNC, |sync: &mut RosterSync| {
+        sync.remove(pk);
+    })?;
+    change_map(c, M_REVOCATIONS_SYNC, |sync: &mut RevocationsSync| {
+        sync.remove(pk);
+    })?;
+    change_map(c, M_LIST_SYNC, |sync: &mut ListSync| {
+        sync.remove(pk);
+    })?;
+    change_map(c, M_ROOM_SYNC, |sync: &mut RoomSync| {
+        sync.remove(pk);
+    })?;
+    c.execute("DELETE FROM template_sync WHERE agent_pk = ?1", [pk])?;
+    Ok(())
 }
 
 /// Serial, name and permit of [`ForeignPolicy`].

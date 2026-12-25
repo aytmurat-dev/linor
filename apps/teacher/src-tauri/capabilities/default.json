@@ -152,6 +152,7 @@
     "allow-update-status",
     "allow-update-push",
     "allow-update-go-on",
+    "allow-update-stop",
     "allow-update-auto-set"
   ]
 }

@@ -326,6 +326,9 @@ export interface PcPolicyInfo {
   state: "none" | "current" | "queued" | "offline" | "refused";
   serial: number;
   error: string | null;
+  /** Category lists that the computer does not have yet. */
+  lists: string[];
+  lists_error: string | null;
 }
 
 export interface PolicyStatus {
@@ -929,6 +932,7 @@ export const updateStatus = () => invoke<UpdateStatus>("update_status");
 export const updatePush = (targets: Targets) => invoke<void>("update_push", { targets });
 /** Leaves the computers that took the package back out and goes on with the others. */
 export const updateGoOn = () => invoke<void>("update_go_on");
+export const updateStop = () => invoke<void>("update_stop");
 export const updateAutoSet = (on: boolean) => invoke<void>("update_auto_set", { on });
 
 export const freezeStatus = (roomId: string) => invoke<PcFreeze[]>("freeze_status", { roomId });

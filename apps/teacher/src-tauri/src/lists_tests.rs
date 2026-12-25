@@ -246,6 +246,27 @@ async fn lists_reach_the_computers() {
     sync(app).await.unwrap();
     assert!(on_pc(&pc, "games").exists());
 
+    // A list that cannot be stored there is shown, and not sent again at once (V12C-05).
+    std::fs::create_dir(on_pc(&pc, "ai")).unwrap();
+    publish_with(&room, |s| level(s, "ai", CategoryLevel::Hard)).await;
+    let state = || {
+        let mut now = crate::policy::status(app, room.room_id).unwrap();
+        let pc = now.pcs.remove(0);
+        (pc.lists, pc.lists_error)
+    };
+    assert_eq!(state(), (vec!["ai".to_owned()], None));
+    room.see(&pc);
+    sync(app).await.unwrap();
+    assert_eq!(state(), (vec!["ai".to_owned()], Some("internal".into())));
+    std::fs::remove_dir(on_pc(&pc, "ai")).unwrap();
+    room.see(&pc);
+    sync(app).await.unwrap();
+    assert!(!on_pc(&pc, "ai").exists());
+    app.list_refused.clear();
+    room.see(&pc);
+    sync(app).await.unwrap();
+    assert_eq!(state(), (Vec::new(), None));
+
     // Nothing is kept about a removed computer.
     app.db.set_agent_state(&pc.pk, "removed").unwrap();
     sync(app).await.unwrap();

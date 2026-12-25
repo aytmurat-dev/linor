@@ -3,7 +3,11 @@
 /**
  * Serials of the documents that the computer keeps; 0: none.
  */
-export type Kept = { policy: number, roster: number, revocations: number, 
+export type Kept = { policy: number, 
+/**
+ * `SignedDoc::short_id` of the policy: two administrators may use the same serial.
+ */
+policy_id: string, roster: number, revocations: number, 
 /**
  * The first few category lists that the policy uses and the computer does not have.
  */

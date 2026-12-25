@@ -102,13 +102,38 @@ pub async fn set(
 }
 
 async fn set_one(app: &App, pk: &Pk, args: &FreezeSetArgs) -> Result<()> {
-    let answer = admin_ask::<Value>(app, pk, "freeze.set", args, SET_WAIT).await;
-    answer.map_err(|e| match e.code.as_str() {
-        // The arguments were checked here, so the feature of Windows is off there.
-        "bad_request" => AppError::new("freeze_unavailable"),
-        "too_large" => AppError::new("update_no_space"),
-        _ => e,
-    })?;
     let detail = serde_json::to_string(args)?;
-    app.db.audit("freeze_set", Some(pk.as_str()), Some(&detail))
+    let audit = |action: &str, detail: &str| app.db.audit(action, Some(pk.as_str()), Some(detail));
+    app.engine.address(pk)?;
+    // The computer may do it although its answer never comes (V12C-12).
+    audit("freeze_ask", &detail)?;
+    let answer = admin_ask::<Value>(app, pk, "freeze.set", args, SET_WAIT).await;
+    let answer = match answer {
+        Err(e) if e.is_network() && is_done(app, pk, args.mode).await => Ok(()),
+        Err(e) => Err(match e.code.as_str() {
+            // The arguments were checked here, so the feature of Windows is off there.
+            "bad_request" => AppError::new("freeze_unavailable"),
+            "too_large" => AppError::new("update_no_space"),
+            "busy" => AppError::new("lesson_active"),
+            _ => e,
+        }),
+        Ok(_) => Ok(()),
+    };
+    match answer {
+        Ok(()) => audit("freeze_set", &detail),
+        Err(e) => {
+            audit("freeze_failed", &e.code)?;
+            Err(e)
+        }
+    }
+}
+
+/// The computer has the wanted state after its next start.
+async fn is_done(app: &App, pk: &Pk, mode: FreezeMode) -> bool {
+    let answer = admin_ask::<FreezeGetData>(app, pk, "freeze.get", &json!({}), GET_WAIT).await;
+    let wanted = match mode {
+        FreezeMode::Frozen => FreezeState::Frozen,
+        FreezeMode::Thawed => FreezeState::Thawed,
+    };
+    answer.is_ok_and(|data| data.next == wanted)
 }

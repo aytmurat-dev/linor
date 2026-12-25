@@ -1,7 +1,7 @@
 //! Category lists: the built-in ones, the import and the delivery (5.4.3, 5.4.6-5.4.8).
 
 use crate::app::App;
-use crate::db::ACTIVE;
+use crate::db::{ListSync, ACTIVE};
 use crate::error::{AppError, Result};
 use crate::link::open;
 use crate::policy::published;
@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, LISTS_DIR, LIST_EXTENSION, LIST_MAX_BYTES};
 use linor_core::crypto::Pk;
 use linor_core::lists::{build_fst, parse_domain_list, CategoryList, BUILTIN};
-use linor_core::policy::base::{CategoryLevel, PolicySettings};
+use linor_core::policy::base::{BasePolicy, CategoryLevel, PolicySettings};
 use linor_core::policy::valid_category;
 use linor_core::proto::ListPutArgs;
 use linor_core::state::atomic_write;
@@ -209,8 +209,33 @@ pub fn import(app: &App, path: &Path, name: &str) -> Result<ImportedList> {
 
 // ---- delivery ----
 
+/// The lists of a policy that the computer does not have, with the hashes that it should have.
+pub fn missing(
+    app: &App,
+    policy: &BasePolicy,
+    sent: &ListSync,
+    pk: &Pk,
+) -> BTreeMap<String, String> {
+    let mut used = app.lists.used(&policy.settings);
+    for (name, sha) in &mut used {
+        // Imported again since the publication: the signed one still counts.
+        if let Some(named) = policy.lists.get(name) {
+            sha.clone_from(named);
+        }
+    }
+    let has = sent.get(pk.as_str());
+    used.retain(|name, sha| has.and_then(|l| l.get(name)) != Some(sha));
+    used
+}
+
+/// Names what was refused: other lists are tried at once.
+pub fn key(lists: &BTreeMap<String, String>) -> String {
+    let parts = lists.iter().map(|(name, sha)| format!("{name} {sha}"));
+    parts.collect::<Vec<_>>().join(",")
+}
+
 /// One cycle: online computers whose room uses a list that they do not have. A computer that
-/// was installed again is forgotten when it is approved (`Db::forget_sync`).
+/// was installed again is forgotten when it is approved (`db::forget_sync`).
 pub async fn sync(app: &App) -> Result<()> {
     let mut agents = app.db.agents()?;
     agents.retain(|a| a.state == ACTIVE);
@@ -223,31 +248,36 @@ pub async fn sync(app: &App) -> Result<()> {
         let Some(policy) = published(app, room.room_id)? else {
             continue;
         };
-        let mut used = app.lists.used(&policy.settings);
         // The computers take only what the signed policy names. A policy of the first versions
         // names nothing: then it has to be an administrator.
         let admin = app.admin.is_unlocked();
-        used.retain(|name, sha| policy.lists.get(name).map_or(admin, |named| named == sha));
+        let own = app.lists.used(&policy.settings);
         for a in agents.iter().filter(|a| a.room_id == room.room_id) {
-            let has = |name: &str| sent.get(a.agent_pk.as_str()).and_then(|l| l.get(name));
-            let missing = used.iter().filter(|(name, sha)| has(name) != Some(sha));
-            let missing: Vec<String> = missing.map(|(name, _)| name.clone()).collect();
-            if !missing.is_empty() && app.engine.address(&a.agent_pk).is_ok() {
-                waiting.push((a.agent_pk.clone(), missing));
+            let mut lists = missing(app, &policy, &sent, &a.agent_pk);
+            let refused = app.list_refused.holds(&a.agent_pk, key(&lists));
+            let what = key(&lists);
+            lists.retain(|name, sha| {
+                own.get(name) == Some(sha) && (admin || policy.lists.contains_key(name))
+            });
+            if !lists.is_empty() && !refused && app.engine.address(&a.agent_pk).is_ok() {
+                waiting.push((a.agent_pk.clone(), lists, what));
             }
         }
     }
     futures_util::stream::iter(waiting)
-        .for_each_concurrent(PARALLEL, |(pk, names)| async move {
-            if let Err(e) = deliver(app, &pk, &names).await {
+        .for_each_concurrent(PARALLEL, |(pk, lists, what)| async move {
+            if let Err(e) = deliver(app, &pk, lists.keys()).await {
                 tracing::info!(agent = %pk, "lists not delivered: {e}");
+                if !e.is_network() {
+                    app.list_refused.add(&pk, what, &e);
+                }
             }
         })
         .await;
     Ok(())
 }
 
-async fn deliver(app: &App, pk: &Pk, names: &[String]) -> Result<()> {
+async fn deliver(app: &App, pk: &Pk, names: impl Iterator<Item = &String>) -> Result<()> {
     let addr = app.engine.address(pk)?;
     // An administrator may also send a list that an old policy does not name.
     let pass = app.admin.pass().ok();

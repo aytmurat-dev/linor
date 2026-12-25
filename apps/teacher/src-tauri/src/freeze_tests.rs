@@ -95,6 +95,15 @@ async fn freezing_and_thawing() {
     assert_eq!(after.data.unwrap().next, FreezeState::Frozen);
     assert!(!after.first && row(&room, &pc2).await.first);
 
+    // A restart would stop the lesson; without it the change is allowed (V12C-12).
+    lesson::start(&room.app, room.room_id, None).await.unwrap();
+    let error = set_error(&room, &pc1, &now).await;
+    assert_eq!(error.as_deref(), Some("lesson_active"));
+    let failed = room.app.db.audit_rows("freeze_failed");
+    assert_eq!(failed.last().unwrap().1, "lesson_active");
+    assert_eq!(room.app.db.audit_rows("freeze_ask").len(), 3);
+    lesson::end(&room.app).await.unwrap();
+
     let thaw = FreezeSetArgs {
         mode: FreezeMode::Thawed,
         thaw_boots: 3,

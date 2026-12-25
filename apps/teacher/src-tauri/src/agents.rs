@@ -185,6 +185,7 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     app.db.approve_agent(pk, &name, &args.doc)?;
     // A computer that refused the policy as `not_paired` gets it now.
     app.policy_refused.forget(pk);
+    app.list_refused.forget(pk);
     app.db
         .audit("agent_approve", Some(pk.as_str()), Some(&name))?;
     app.db.mark_changed()
@@ -195,6 +196,7 @@ pub async fn approve_again(app: &App, pk: &Pk, doc: SignedDoc) -> Result<()> {
     revocations::bring(app, pk).await;
     admin_call(app, pk, "membership.put", &MembershipPutArgs { doc }).await?;
     app.policy_refused.forget(pk);
+    app.list_refused.forget(pk);
     tracing::info!(agent = %pk, "the approval was brought again");
     Ok(())
 }

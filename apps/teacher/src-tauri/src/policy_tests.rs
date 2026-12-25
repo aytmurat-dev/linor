@@ -243,12 +243,24 @@ async fn conflicts() {
     // The same serial with another content is foreign too.
     app.db.set_base_serial(&pc.pk, id, 0).unwrap();
     let twin = signed_by_deputy(&room, Role::Admin, 8);
-    app.db.set_published(id, 8, &twin).unwrap();
+    app.db.set_published(id, 8, &twin, None).unwrap();
     send_waiting(app).await.unwrap();
     let now = status(app, id).unwrap();
     // Signed with the organization key: the name of the organization.
     assert_eq!(now.foreign.as_deref(), Some("O"));
     assert_eq!(shown(&room), conflict);
+    // Also after a restart, whatever the computer says about its serial (V12C-03).
+    app.policy_refused.clear();
+    let mut kept = linor_core::proto::Kept {
+        policy: 8,
+        policy_id: pc.app.guard.policy_id(),
+        ..Default::default()
+    };
+    app.db.set_kept(&pc.pk, id, 0, &kept).unwrap();
+    assert_eq!(shown(&room).0, PcPolicy::Queued);
+    kept.policy_id = twin.short_id();
+    app.db.set_kept(&pc.pk, id, 0, &kept).unwrap();
+    assert_eq!(shown(&room).0, PcPolicy::Current);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -270,7 +282,9 @@ async fn refused_documents_are_not_sent_again() {
         (&jump, "serial_jump"),
     ] {
         app.policy_refused.clear();
-        app.db.set_published(id, SERIAL_FIRST_MAX + 1, doc).unwrap();
+        app.db
+            .set_published(id, SERIAL_FIRST_MAX + 1, doc, None)
+            .unwrap();
         send_waiting(app).await.unwrap();
         assert_eq!(shown(&room), (PcPolicy::Refused, Some(code.into())));
         assert_eq!(status(app, id).unwrap().serial_jump, code == "serial_jump");

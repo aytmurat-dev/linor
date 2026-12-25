@@ -200,6 +200,7 @@ pub async fn check_membership(app: &App, pk: &Pk) -> Result<()> {
     let name = clean(&hello.pc_name);
     app.db.approve_agent(pk, &name, &doc)?;
     app.policy_refused.forget(pk);
+    app.list_refused.forget(pk);
     tracing::info!(agent = %pk, "approved by another application");
     app.db.mark_changed()
 }

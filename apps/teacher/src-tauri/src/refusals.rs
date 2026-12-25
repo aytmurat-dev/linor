@@ -27,46 +27,61 @@ struct Refusal {
     at: Instant,
 }
 
-#[derive(Default)]
-pub struct Refusals(Mutex<HashMap<Pk, Refusal>>);
+pub struct Refusals {
+    all: Mutex<HashMap<Pk, Refusal>>,
+    retry: Duration,
+}
+
+impl Default for Refusals {
+    fn default() -> Self {
+        Self::every(RETRY)
+    }
+}
 
 impl Refusals {
+    pub fn every(retry: Duration) -> Self {
+        Self {
+            all: Mutex::default(),
+            retry,
+        }
+    }
+
     pub fn add(&self, pk: &Pk, what: impl ToString, error: &AppError) {
         let refusal = Refusal {
             what: what.to_string(),
             code: error.code.clone(),
             at: Instant::now(),
         };
-        lock(&self.0).insert(pk.clone(), refusal);
+        lock(&self.all).insert(pk.clone(), refusal);
     }
 
     /// Why the computer is without this document; also while it waits for the next attempt.
     pub fn code(&self, pk: &Pk, what: impl ToString) -> Option<String> {
-        let all = lock(&self.0);
+        let all = lock(&self.all);
         let refusal = all.get(pk).filter(|r| r.what == what.to_string())?;
         Some(refusal.code.clone())
     }
 
     /// The document is not sent there now.
     pub fn holds(&self, pk: &Pk, what: impl ToString) -> bool {
-        let all = lock(&self.0);
+        let all = lock(&self.all);
         all.get(pk).is_some_and(|r| {
-            let waits = LASTING.contains(&r.code.as_str()) || r.at.elapsed() < RETRY;
+            let waits = LASTING.contains(&r.code.as_str()) || r.at.elapsed() < self.retry;
             r.what == what.to_string() && waits
         })
     }
 
     pub fn forget(&self, pk: &Pk) {
-        lock(&self.0).remove(pk);
+        lock(&self.all).remove(pk);
     }
 
     pub fn clear(&self) {
-        lock(&self.0).clear();
+        lock(&self.all).clear();
     }
 
     #[cfg(test)]
     fn age(&self, pk: &Pk, by: Duration) {
-        if let Some(r) = lock(&self.0).get_mut(pk) {
+        if let Some(r) = lock(&self.all).get_mut(pk) {
             r.at = r.at.checked_sub(by).unwrap();
         }
     }

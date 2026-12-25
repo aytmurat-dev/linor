@@ -997,6 +997,11 @@ pub fn update_auto_set(app: AppState, on: bool) -> Result<()> {
 }
 
 #[tauri::command(async)]
+pub fn update_stop(app: AppState) -> Result<()> {
+    update::stop(&app)
+}
+
+#[tauri::command(async)]
 pub fn update_go_on(app: AppState) -> Result<()> {
     update::go_on(&app)
 }

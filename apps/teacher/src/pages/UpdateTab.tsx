@@ -142,6 +142,11 @@ export function UpdateTab() {
           >
             {t("update.to_all")}
           </Button>
+          {pcs.some((pc) => pc.state === "sending") && (
+            <Button kind="secondary" onClick={() => void run(api.updateStop).then(load)}>
+              {t("update.stop")}
+            </Button>
+          )}
           <label className="ml-auto flex items-center gap-2" title={t("update.auto_help")}>
             <input
               type="checkbox"

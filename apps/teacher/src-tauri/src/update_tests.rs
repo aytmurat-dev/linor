@@ -2,7 +2,7 @@
 
 use crate::lesson_tests::{release_key, Pc, Room, ALL};
 use crate::update::{
-    auto_jobs, deliver, go_on, load, push, restore, set_auto, status, PcState, PcUpdate,
+    auto_jobs, deliver, go_on, load, push, restore, set_auto, status, stop, PcState, PcUpdate,
 };
 use crate::{app::App, lesson, lesson::Targets};
 use linor_core::consts::{COUNTERS_FILE, CURRENT_FILE, UPDATES_DIR, UPDATE_MAX_BYTES};
@@ -291,6 +291,31 @@ async fn four_uploads_at_a_time() {
     for pc in &pcs[1..] {
         assert_eq!(state(app, pc), PcState::Waiting);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_delivery_can_be_stopped() {
+    let (room, pcs) = setup(4, true).await;
+    let app = &room.app;
+    set_auto(app, true).unwrap();
+    // By the administrator.
+    let jobs = push(app, &ALL).unwrap();
+    assert_eq!(jobs.len(), 3);
+    stop(app).unwrap();
+    deliver(app, jobs).await;
+    assert_eq!(state(app, &pcs[1]), PcState::Outdated);
+    assert!(!status(app).unwrap().auto && app.db.audit_rows("update_push").is_empty());
+    // By a computer that ran the version and shows the old one again (V12C-01).
+    let jobs = push(app, &ALL).unwrap();
+    version(&room, &pcs[0], OLD);
+    let shown = status(app).unwrap();
+    assert!(shown.rolled_back && !shown.tested);
+    assert_eq!(state(app, &pcs[0]), PcState::RolledBack);
+    deliver(app, jobs).await;
+    assert_eq!(state(app, &pcs[1]), PcState::Outdated);
+    // One computer may still be tried by hand.
+    push_now(app, &one(&pcs[1])).await;
+    assert_eq!(state(app, &pcs[1]), PcState::Waiting);
 }
 
 #[tokio::test(flavor = "multi_thread")]

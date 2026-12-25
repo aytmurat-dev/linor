@@ -41,9 +41,12 @@ export function AdminPage() {
   const [changing, setChanging] = useState(false);
   const lock = () =>
     run(async () => {
-      await flushDraft();
-      await api.adminLock();
-      useStore.setState({ adminUnlocked: false, page: "room" });
+      try {
+        await flushDraft();
+      } finally {
+        await api.adminLock();
+        useStore.setState({ adminUnlocked: false, page: "room" });
+      }
     });
   return (
     <main className="flex min-w-0 flex-1 flex-col">

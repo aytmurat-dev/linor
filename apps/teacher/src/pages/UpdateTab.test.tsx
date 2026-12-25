@@ -67,6 +67,12 @@ test.each<[Partial<PcUpdate>, string]>([
   expect(screen.getByText(text)).toBeInTheDocument();
 });
 
+test("a delivery can be stopped", async () => {
+  await show({ tested: true, pcs: [pcUpdate({ state: "sending", percent: 40 })] });
+  fireEvent.click(button("Yuborishni to'xtatish"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("update_stop"));
+});
+
 test("an old launcher needs the installer", async () => {
   await show({ pcs: [pcUpdate({ state: "error", error: "update_need_setup" })] });
   expect(screen.getByText(/qayta ishga tushirish kerak/)).toBeInTheDocument();

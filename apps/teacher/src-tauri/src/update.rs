@@ -8,7 +8,9 @@ use crate::error::{AppError, Result};
 use crate::lesson::Targets;
 use crate::link::open;
 use futures_util::StreamExt;
-use linor_core::consts::{ALPN_SESSION, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES};
+use linor_core::consts::{
+    ALPN_SESSION, EARLY_FAILURE_MS, UPDATES_DIR, UPDATE_EXTENSION, UPDATE_MAX_BYTES,
+};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
 use linor_core::proto::{ErrCode, UpdatePutArgs, UpdatePutData};
@@ -16,7 +18,7 @@ use linor_core::update::{is_newer, read_manifest, verify_package, UpdateError, U
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -32,13 +34,16 @@ const PARALLEL: usize = 4;
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 const WATCH_EVERY: Duration = Duration::from_secs(5);
 const AUTO_EVERY: Duration = Duration::from_secs(30);
-/// One computer must run the new version for so long before the others get it (3.3.4).
-const PROVE: Duration = Duration::from_secs(120);
+/// One computer must run the new version for so long before the others get it (3.3.4): until
+/// the launcher there no longer takes the version back. One that does so later stops the
+/// delivery (`mark_bad`).
+const PROVE: Duration = Duration::from_millis(EARLY_FAILURE_MS + 60_000);
 /// Pause of the automatic delivery after a failure of the computer itself. A computer that
 /// waits for the end of a lesson is asked again too: it forgets the package when it restarts.
 const RETRY: Duration = Duration::from_secs(600);
 const PART: &str = "new.part";
 const NEED_SETUP: &str = "update_need_setup";
+const STOPPED: &str = "update_stopped";
 
 /// The verified package in `updates\`.
 #[derive(Debug, Clone)]
@@ -74,6 +79,10 @@ struct State {
     updated: HashMap<Pk, Instant>,
     /// One of them stayed so long enough.
     tested: bool,
+    /// Computers that have run this version: one that shows an older one again took it back.
+    had: HashSet<Pk>,
+    /// Grows when the administrator stops the delivery: older jobs end.
+    stops: u64,
 }
 
 pub struct Update {
@@ -126,6 +135,19 @@ fn bad(app: &App, version: &str) -> Result<Option<Bad>> {
     let text = app.db.meta(M_UPDATE_BAD)?;
     let bad = text.and_then(|t| serde_json::from_str::<Bad>(&t).ok());
     Ok(bad.filter(|b| b.version == version))
+}
+
+/// This computer took the version back: the automatic delivery ends.
+fn mark_bad(app: &App, version: &str, pk: &Pk) -> Result<()> {
+    let mut known = bad(app, version)?.unwrap_or_default();
+    known.version = version.to_owned();
+    known.go_on = false;
+    if !known.pcs.contains(pk) {
+        known.pcs.push(pk.clone());
+    }
+    app.db.set_meta(M_UPDATE_AUTO, "false")?;
+    app.db
+        .set_meta(M_UPDATE_BAD, &serde_json::to_string(&known)?)
 }
 
 fn auto(app: &App) -> Result<bool> {
@@ -228,6 +250,7 @@ fn store(app: &App, source: &Path, dir: &Path, part: &Path) -> Result<()> {
             size,
             sha256,
         }),
+        stops: state.stops,
         ..State::default()
     };
     Ok(())
@@ -286,6 +309,16 @@ fn watch(app: &App, rows: &[AgentRow]) {
     };
     for (row, online) in rows.iter().zip(online) {
         let pk = &row.agent_pk;
+        if row.agent_ver.as_ref() == Some(version) {
+            state.had.insert(pk.clone());
+        } else if is_old(row, version) && state.had.remove(pk) {
+            // Nobody has to send the package once more to learn it (V12C-01).
+            tracing::warn!(agent = %pk, version, "the version was taken back");
+            state.tested = false;
+            if let Err(e) = mark_bad(app, version, pk) {
+                tracing::error!("update: {e}");
+            }
+        }
         if online && row.agent_ver.as_ref() == Some(version) {
             let since = state.updated.entry(pk.clone()).or_insert_with(Instant::now);
             state.tested |= since.elapsed() >= app.update.prove;
@@ -450,6 +483,21 @@ pub struct Job {
     package: Package,
     /// The computer had accepted the package before.
     repeated: bool,
+    /// Chosen by hand, one computer: also after a failure of another one.
+    single: bool,
+    stops: u64,
+}
+
+fn stopped(app: &App, job: &Job) -> bool {
+    lock(&app.update.state).stops != job.stops
+}
+
+/// Ends the delivery, also the automatic one. A computer that has the whole package keeps it.
+pub fn stop(app: &App) -> Result<()> {
+    app.admin.touch()?;
+    lock(&app.update.state).stops += 1;
+    app.db.set_meta(M_UPDATE_AUTO, "false")?;
+    app.db.audit("update_stop", None, None)
 }
 
 /// Marks the chosen computers that are online, have an old version and did not take this
@@ -487,6 +535,8 @@ fn claim(app: &App, wanted: impl Fn(&Pk, Option<&Progress>) -> bool) -> Result<V
             repeated: matches!(now, Some(Progress::Waiting { .. })),
             package: package.clone(),
             pk: pk.clone(),
+            single: false,
+            stops: state.stops,
         });
         state.pcs.insert(pk, Progress::Sending(0));
     }
@@ -497,7 +547,11 @@ fn claim(app: &App, wanted: impl Fn(&Pk, Option<&Progress>) -> bool) -> Result<V
 pub fn push(app: &App, targets: &Targets) -> Result<Vec<Job>> {
     app.admin.touch()?;
     match targets {
-        Targets::Some(pks) if pks.len() <= 1 => claim(app, |pk, _| pks.contains(pk)),
+        Targets::Some(pks) if pks.len() <= 1 => {
+            let mut jobs = claim(app, |pk, _| pks.contains(pk))?;
+            jobs.iter_mut().for_each(|job| job.single = true);
+            Ok(jobs)
+        }
         Targets::Some(pks) => {
             check_tested(app)?;
             claim(app, |pk, _| pks.contains(pk))
@@ -519,7 +573,14 @@ pub async fn deliver(app: &App, jobs: Vec<Job>) {
             let order = std::sync::atomic::Ordering::SeqCst;
             app.update.most.fetch_max(used, order);
         }
-        let result = send(app, &job).await;
+        // The package may be bad by now, or the delivery stopped (V12C-13).
+        let version = &job.package.manifest.version;
+        let broken = bad(app, version).is_ok_and(|b| b.is_some_and(|b| !b.go_on));
+        let result = if stopped(app, &job) || (broken && !job.single) {
+            Err(AppError::new(STOPPED))
+        } else {
+            send(app, &job).await
+        };
         if let Err(e) = finish(app, &job, result) {
             tracing::error!(agent = %job.pk, "update: {e}");
         }
@@ -535,7 +596,7 @@ fn finish(app: &App, job: &Job, result: Result<()>) -> Result<()> {
             since: Instant::now(),
             away: false,
         }),
-        Err(e) if ["update_rolled_back", "conflict"].contains(&e.code.as_str()) => None,
+        Err(e) if ["update_rolled_back", "conflict", STOPPED].contains(&e.code.as_str()) => None,
         Err(e) => Some(Progress::Failed {
             code: e.code.clone(),
             at: Instant::now(),
@@ -549,15 +610,7 @@ fn finish(app: &App, job: &Job, result: Result<()>) -> Result<()> {
             None => state.pcs.remove(&job.pk),
         };
         if matches!(&result, Err(e) if e.code == "update_rolled_back") {
-            let mut known = bad(app, version)?.unwrap_or_default();
-            known.version.clone_from(version);
-            known.go_on = false;
-            if !known.pcs.contains(&job.pk) {
-                known.pcs.push(job.pk.clone());
-            }
-            app.db.set_meta(M_UPDATE_AUTO, "false")?;
-            app.db
-                .set_meta(M_UPDATE_BAD, &serde_json::to_string(&known)?)?;
+            mark_bad(app, version, &job.pk)?;
         }
     }
     match result {
@@ -624,6 +677,9 @@ async fn upload(app: &App, job: &Job, rpc: &RpcClient) -> Result<()> {
         file = rest;
         if frame.is_empty() || !upload.send(&frame).await.map_err(answer_error)? {
             break;
+        }
+        if stopped(app, job) {
+            return Err(AppError::new(STOPPED));
         }
         sent += frame.len() as u64;
         let percent = sent.min(package.size) * 100 / package.size.max(1);
