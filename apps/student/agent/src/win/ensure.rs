@@ -6,9 +6,9 @@ use crate::platform::Platform;
 use crate::win::WindowsPlatform;
 use anyhow::Result;
 use linor_core::consts::{
-    ENSURE_STATE_INTERVAL_MS, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DNS_TRICK_OK, FW_NET, KF_STATIC,
-    LAUNCHER_EXE, LINOR_DATA_DIR, NMH_EXE, NMH_HOST, PROBLEM_PROXY, REG_DISABLE_LOCK,
-    REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, TASK_MAINTENANCE, TASK_WATCHDOG,
+    AGENT_EXE, ENSURE_STATE_INTERVAL_MS, FW_DNS_TRICK_OK, KF_STATIC, LAUNCHER_EXE, LINOR_DATA_DIR,
+    NMH_EXE, NMH_HOST, PROBLEM_PROXY, REG_DISABLE_LOCK, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM,
+    TASK_MAINTENANCE, TASK_WATCHDOG,
 };
 use linor_core::hardening::desired_block_rules;
 use linor_core::policy::base::PolicySettings;
@@ -48,10 +48,8 @@ fn native_host(bin: &Path) -> Result<()> {
 /// Returns whether the student can change the proxy.
 pub fn ensure_state(bin: &Path, settings: Option<&PolicySettings>, relay: bool) -> bool {
     let proxy_open = Cell::new(false);
-    let steps: [(&str, &dyn Fn() -> Result<()>); 8] = [
+    let steps: [(&str, &dyn Fn() -> Result<()>); 6] = [
         ("DisableLockWorkstation", &disable_lock_workstation),
-        ("firewall", &|| Ok(firewall::ensure_lan_rules()?)),
-        (FW_NET, &|| Ok(firewall::ensure_net_rule(relay)?)),
         ("Keyboard Filter", &|| super::set_keys(KF_STATIC, true)),
         (TASK_WATCHDOG, &|| {
             Ok(tasks::ensure_watchdog(&install_dir().join(LAUNCHER_EXE))?)
@@ -61,10 +59,13 @@ pub fn ensure_state(bin: &Path, settings: Option<&PolicySettings>, relay: bool) 
             proxy_open.set(browsers::set_policy(settings)?);
             Ok(())
         }),
-        ("blocking rules", &|| {
-            let rules = desired_block_rules(settings.is_some(), FW_DNS_TRICK_OK);
-            let known = [FW_BLOCK_DOT, FW_BLOCK_DNS].concat();
-            Ok(firewall::ensure_block_rules(&rules, &known)?)
+        // The slowest one goes last.
+        ("firewall", &|| {
+            Ok(firewall::ensure_rules(&firewall::Rules {
+                agent: &bin.join(AGENT_EXE),
+                net: relay,
+                block: &desired_block_rules(settings.is_some(), FW_DNS_TRICK_OK),
+            })?)
         }),
     ];
     for (name, step) in steps {

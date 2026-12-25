@@ -24,8 +24,8 @@ use crate::state::{agent_state, state_file, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
-    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, MUTED_FILE, PORT_DISCOVERY, PORT_LAN,
-    RELEASE_PKS, REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
+    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, MUTED_FILE, PAGE_LOG_MAX, PAGE_LOG_MS,
+    PORT_DISCOVERY, PORT_LAN, RELEASE_PKS, REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{RoomDoc, SignedDoc};
@@ -210,6 +210,8 @@ pub struct App {
     pub(crate) browsers: Mutex<Vec<String>>,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
+    /// Pages in the log; shared, so a new connection does not begin a new limit.
+    pub(crate) pages: Mutex<Seen<(i64, String, String)>>,
     inner: Mutex<Inner>,
 }
 
@@ -270,6 +272,7 @@ impl App {
             problems: Problems::default(),
             browsers: Mutex::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
+            pages: Mutex::new(Seen::new(PAGE_LOG_MS, PAGE_LOG_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
                 pc_name,

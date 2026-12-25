@@ -15,7 +15,11 @@
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
-        <FilePathCondition Path="%SYSTEM32%\Tasks\Microsoft\Windows\SyncCenter\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks\*" />
+        <FilePathCondition Path="%SYSTEM32%\mshta.exe" />
+        <FilePathCondition Path="%SYSTEM32%\wscript.exe" />
+        <FilePathCondition Path="%SYSTEM32%\cscript.exe" />
+        <FilePathCondition Path="%WINDIR%\Microsoft.NET\*" />
       </Exceptions>
     </FilePathRule>
     <FilePathRule Id="5e3860c9-6a62-b049-060c-53ee91435cf7" Name="%PROGRAMFILES%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
@@ -55,7 +59,11 @@
         <FilePathCondition Path="%SYSTEM32%\spool\PRINTERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\SERVERS\*" />
         <FilePathCondition Path="%SYSTEM32%\spool\drivers\color\*" />
-        <FilePathCondition Path="%SYSTEM32%\Tasks\Microsoft\Windows\SyncCenter\*" />
+        <FilePathCondition Path="%SYSTEM32%\Tasks\*" />
+        <FilePathCondition Path="%SYSTEM32%\mshta.exe" />
+        <FilePathCondition Path="%SYSTEM32%\wscript.exe" />
+        <FilePathCondition Path="%SYSTEM32%\cscript.exe" />
+        <FilePathCondition Path="%WINDIR%\Microsoft.NET\*" />
       </Exceptions>
     </FilePathRule>
     <FilePathRule Id="29afbf07-9154-298d-c31a-979d96dfc943" Name="%PROGRAMFILES%\*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
@@ -78,5 +86,21 @@
         <FilePathCondition Path="*" />
       </Conditions>
     </FilePathRule>
+  </RuleCollection>
+  <RuleCollection Type="Msi" EnforcementMode="AuditOnly">
+    <FilePathRule Id="0da9bc54-33e1-1b61-60b5-e5120e1929fd" Name="*" Description="Linor" UserOrGroupSid="S-1-5-32-544" Action="Allow">
+      <Conditions>
+        <FilePathCondition Path="*" />
+      </Conditions>
+    </FilePathRule>
+  </RuleCollection>
+  <RuleCollection Type="Appx" EnforcementMode="AuditOnly">
+    <FilePublisherRule Id="e1fa4db0-5180-8644-d72b-960cac7032ad" Name="*" Description="Linor" UserOrGroupSid="S-1-1-0" Action="Allow">
+      <Conditions>
+        <FilePublisherCondition PublisherName="*" ProductName="*" BinaryName="*">
+          <BinaryVersionRange LowSection="0.0.0.0" HighSection="*" />
+        </FilePublisherCondition>
+      </Conditions>
+    </FilePublisherRule>
   </RuleCollection>
 </AppLockerPolicy>

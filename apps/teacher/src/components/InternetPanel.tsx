@@ -7,6 +7,7 @@ import { clock, reasonText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
 import { Categories, overInternet, Programs, Requests, type Act } from "./LessonParts";
 import { NameModal } from "./NameModal";
+import { SiteSets } from "./SiteSets";
 
 const MAX_TEMPLATE_NAME = 40;
 
@@ -255,6 +256,14 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
       {noAllowlist && <p className="mt-1 text-xs text-muted">{t("layer.no_allowlist")}</p>}
       {only && layer.allow.length === 0 && (
         <p className="mt-2 text-warn">{t("layer.only_empty")}</p>
+      )}
+      {only && (
+        <SiteSets
+          disabled={!manual || noAllow}
+          onAdd={(domains) =>
+            void act(() => api.layerSet({ t: "add", list: "allow", text: domains.join(" ") }))
+          }
+        />
       )}
       {layer && (
         <>

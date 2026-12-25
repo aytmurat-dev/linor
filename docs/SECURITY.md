@@ -175,7 +175,9 @@ Dastur nomi bo'yicha taqiq jarayonni ishga tushgandan keyin yopadi; nomini o'zga
 to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va yoqib bo'lmaydi. Yoqilganda ham:
 
 1. AppLocker standart holatda **o'chiq**: bunda o'quvchi istalgan ko'chma dasturni ishga tushira oladi.
-2. Skriptlar faqat `Script` to'plami yoqilganda cheklanadi.
+2. Skriptlar faqat `Script` to'plami yoqilganda cheklanadi. `mshta`, `wscript`, `cscript` va .NET yig'uvchilari
+   "Dasturlash rejimi"siz yopiladi; `powershell.exe` va `cmd.exe` ochiq, ularni "Tizim vositalari" to'plami yopadi.
+   Do'kon dasturlaridan imzosi borlari ishlaydi, `.msi` faqat administrator uchun ochiq.
 3. "Dasturlash rejimi" yoqiq paytda saqlanadigan papkadagi istalgan dastur ishlaydi.
 4. Saqlanadigan papka muzlatilmaydi: undagi fayllar qayta yuklashdan keyin ham qoladi.
 
@@ -183,6 +185,11 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 
 - Domenlar DNS orqali bloklanadi. Brauzerda DNS-over-HTTPS siyosat bilan o'chiriladi, 853-port yopiladi. Boshqa
   dasturlarning tashqi DNS'ga (53-port) so'rovi hali to'silmagan (`FW_DNS_TRICK_OK` = `false`, B-1).
+- **Ko'chma dastur va tashqi DNS birga hamma sayt qoidasini chetlab o'tadi.** O'z DNS'i bor yoki saytga IP manzil bilan
+  ulanadigan dastur Linor proksisidan so'ramaydi, IP bo'yicha ulanish esa umuman filtrlanmaydi. Bunga qarshi hozir faqat
+  dastur nomi bo'yicha taqiq bor (11-bo'lim). Muhim imtihonda maktab routerida ham chiquvchi trafikni cheklang.
+- Sahifa jurnali o'quvchi hisobida ishlaydigan brauzerdan keladi. U o'qituvchiga yordam beradi, lekin **dalil emas**:
+  kompyuterni yaxshi biladigan o'quvchi soxta yozuv yuborishi yoki yozuvni to'xtatishi mumkin.
 - Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6). Kengaytma ishlamayotgan brauzer ochiq bo'lsa,
   kartochkada ogohlantirish chiqadi.
 - Chrome, Edge, Firefox, Brave, Vivaldi va Yandex Browser'da kengaytma o'rnatish yopiq (`ExtensionInstallBlocklist = *`),

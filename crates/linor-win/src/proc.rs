@@ -8,8 +8,9 @@ use std::io::Read;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread::JoinHandle;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
+use windows::Win32::Globalization::{MultiByteToWideChar, CP_OEMCP};
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
@@ -50,11 +51,46 @@ pub fn system_exe(name: &str) -> PathBuf {
     system_dir().join(name)
 }
 
-fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+/// Time for the rest of the output after the end of the program.
+const LAST_OUTPUT: Duration = Duration::from_secs(5);
+
+/// The thread ends with the pipe. A program that was started by the program may keep it open for
+/// days, so nobody waits for the thread itself (V04C-08).
+fn read_all(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = pipe.read_to_end(&mut out);
-        out
+        let mut buf = [0; 8192];
+        while let Ok(n @ 1..) = pipe.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+/// Everything until the end of the pipe or the deadline.
+fn collect(pipe: Option<Receiver<Vec<u8>>>, deadline: Instant) -> String {
+    let mut out = Vec::new();
+    if let Some(pipe) = pipe {
+        let left = || deadline.saturating_duration_since(Instant::now());
+        while let Ok(part) = pipe.recv_timeout(left()) {
+            out.extend(part);
+        }
+    }
+    decode(out)
+}
+
+/// `sc.exe`, `icacls.exe` and `schtasks.exe` write in the code page of the console.
+fn decode(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| {
+        let bytes = e.into_bytes();
+        // SAFETY: both slices carry their length.
+        let len = unsafe { MultiByteToWideChar(CP_OEMCP, Default::default(), &bytes, None) };
+        let mut wide = vec![0u16; usize::try_from(len).unwrap_or(0)];
+        // SAFETY: as above.
+        unsafe { MultiByteToWideChar(CP_OEMCP, Default::default(), &bytes, Some(&mut wide)) };
+        String::from_utf16_lossy(&wide)
     })
 }
 
@@ -81,24 +117,23 @@ pub fn run_hidden(exe: &Path, args: &[&str], timeout: Duration) -> Result<CmdOut
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    let text = |reader: Option<JoinHandle<Vec<u8>>>| {
-        let bytes = reader.and_then(|r| r.join().ok()).unwrap_or_default();
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
+    let deadline = Instant::now() + LAST_OUTPUT;
     Ok(CmdOutput {
         code: status.code().unwrap_or(-1),
-        stdout: text(stdout),
-        stderr: text(stderr),
+        stdout: collect(stdout, deadline),
+        stderr: collect(stderr, deadline),
     })
 }
 
 /// Runs a PowerShell script. The script is passed encoded, so no quoting is needed.
 /// Only an error that stops the script is a failure: without the last line PowerShell also
-/// returns 1 when an ignored error happens to come last.
+/// returns 1 when an ignored error happens to come last. The error is written as plain text:
+/// PowerShell itself would write XML.
 pub fn run_powershell(script: &str, timeout: Duration) -> Result<CmdOutput> {
     let full = format!(
         "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; \
-         [Console]::OutputEncoding=[Text.Encoding]::UTF8\n{script}\nexit 0"
+         [Console]::OutputEncoding=[Text.Encoding]::UTF8\n\
+         try {{\n{script}\n}} catch {{ [Console]::Error.WriteLine($_); exit 1 }}\nexit 0"
     );
     let bytes: Vec<u8> = full.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let encoded = STANDARD.encode(bytes);
@@ -148,12 +183,25 @@ mod tests {
         let out = run_hidden(&cmd, &["/c", "echo hi& exit 3"], Duration::from_secs(20)).unwrap();
         assert_eq!((out.code, out.stdout.trim()), (3, "hi"));
         assert!(out.check("cmd").is_err());
+        // The program ends, and the one that it has started keeps the pipe.
+        let start = Instant::now();
+        let left = ["/c", "echo hi& start /b ping -n 20 127.0.0.1"];
+        let out = run_hidden(&cmd, &left, Duration::from_secs(20)).unwrap();
+        assert!(out.stdout.starts_with("hi"));
+        assert!(start.elapsed() < Duration::from_secs(15));
         let slow = run_hidden(
             &cmd,
             &["/c", "ping -n 20 127.0.0.1"],
             Duration::from_millis(300),
         );
         assert!(matches!(slow, Err(WinError::Timeout(_))));
+    }
+
+    #[test]
+    fn output_in_the_code_page_of_the_console() {
+        assert_eq!(decode("ў".into()), "ў");
+        assert_eq!(decode(b"a\xff".to_vec()).chars().count(), 2);
+        assert!(!decode(b"a\xe0".to_vec()).contains('\u{fffd}'));
     }
 
     #[test]
@@ -165,7 +213,10 @@ mod tests {
         let run = |script| run_powershell(script, Duration::from_secs(60));
         assert!(run("Get-Item C:\\linor-missing -ErrorAction SilentlyContinue").is_ok());
         assert!(run("Get-Item C:\\linor-missing").is_err());
-        assert!(run("throw 'x'").is_err());
+        let Err(WinError::Command { output, .. }) = run("throw 'xato: ў'") else {
+            panic!("the script has stopped");
+        };
+        assert_eq!(output, "xato: ў");
         let json = |script| run_json::<Vec<u32>>(script, Duration::from_secs(60));
         assert_eq!(json("ConvertTo-Json -Compress @(5)").unwrap(), [5]);
         assert!(json("'x'").is_err());

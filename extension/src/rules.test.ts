@@ -43,7 +43,15 @@ test("only web pages have a target", () => {
     expect(parseTarget(url)).toBeNull();
 });
 
-test("new rules replace the old ones; a refused pattern is left out", async () => {
+test("slashes count once", () => {
+  for (const url of ["https://a.uz//games/1", "https://a.uz/games//new//x"]) {
+    expect(matchesRule("a.uz/games", parseTarget(url)!), url).toBe(true);
+    expect(new RegExp(ruleRegex("a.uz/games"), "i").test(url), url).toBe(true);
+  }
+  expect(new RegExp(ruleRegex("a.uz/games/new"), "i").test("https://a.uz/games//new")).toBe(true);
+});
+
+test("new rules replace the old ones; a refused pattern becomes a filter", async () => {
   const updateDynamicRules = vi.fn(async () => undefined);
   vi.stubGlobal("chrome", {
     declarativeNetRequest: {
@@ -53,7 +61,7 @@ test("new rules replace the old ones; a refused pattern is left out", async () =
       updateDynamicRules,
     },
   });
-  await installRules(["a.uz/x", "domain.uz", "a.uz/bad", "b.uz/y"]);
+  await installRules(["a.uz/x", "domain.uz", "b.uz/bad/ў"]);
   expect(updateDynamicRules).toHaveBeenCalledWith({
     removeRuleIds: [1, 7],
     addRules: [
@@ -61,7 +69,10 @@ test("new rules replace the old ones; a refused pattern is left out", async () =
         id: 1,
         action: { type: "redirect", redirect: { extensionPath: "/blocked.html?h=a.uz&r=path" } },
       }),
-      expect.objectContaining({ id: 2 }),
+      expect.objectContaining({
+        id: 2,
+        condition: expect.objectContaining({ urlFilter: "||b.uz/bad/%D1%9E^" }) as unknown,
+      }),
     ],
   });
 });

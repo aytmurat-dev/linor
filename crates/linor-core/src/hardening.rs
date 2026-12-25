@@ -2,9 +2,8 @@
 //! the policy (5.5, 5.7).
 
 use crate::consts::{
-    DNS_SOURCE_PORTS, EXT_ID_CHROME, EXT_ID_EDGE, FW_BLOCK_DNS, FW_BLOCK_DOT, PORT_DNS, PORT_DOT,
-    REG_CHROME, REG_CHROMIUM, REG_EDGE, REG_FIREFOX, REG_FIREFOX_DOH, REG_FIREFOX_PROXY,
-    REG_INTERNET_SETTINGS,
+    EXT_ID_CHROME, EXT_ID_EDGE, FW_BLOCK_DNS, FW_BLOCK_DOT, PORT_DNS, PORT_DOT, REG_CHROME,
+    REG_CHROMIUM, REG_EDGE, REG_FIREFOX, REG_FIREFOX_DOH, REG_FIREFOX_PROXY, REG_INTERNET_SETTINGS,
 };
 use crate::policy::base::{BrowserPolicy, PolicySettings, YoutubeMode};
 use std::collections::BTreeSet;
@@ -28,6 +27,7 @@ pub struct RegValue {
 struct Browser {
     key: &'static str,
     private_mode: &'static str,
+    add_person: &'static str,
     /// Empty until the store has published the extension.
     extension: &'static str,
     update_url: &'static str,
@@ -36,12 +36,14 @@ struct Browser {
 const CHROME: Browser = Browser {
     key: REG_CHROME,
     private_mode: "IncognitoModeAvailability",
+    add_person: "BrowserAddPersonEnabled",
     extension: EXT_ID_CHROME,
     update_url: "https://clients2.google.com/service/update2/crx",
 };
 const EDGE: Browser = Browser {
     key: REG_EDGE,
     private_mode: "InPrivateModeAvailability",
+    add_person: "BrowserAddProfileEnabled",
     extension: EXT_ID_EDGE,
     update_url: "https://edge.microsoft.com/extensionwebstorebase/v1/crx",
 };
@@ -114,7 +116,7 @@ fn chromium(browser: &Browser, rules: &BrowserRules) -> Vec<RegValue> {
             if policy.devtools { 0 } else { 2 },
         ),
         dword(key, "BrowserGuestModeEnabled", 0),
-        dword(key, "BrowserAddPersonEnabled", 0),
+        dword(key, browser.add_person, 0),
         dword(key, browser.private_mode, u32::from(!policy.incognito)),
         // Neither an extension nor the command line sets another proxy.
         text(key.into(), "ProxyMode", "system"),
@@ -153,7 +155,6 @@ fn desired(browsers: [&Browser; 2], rules: &BrowserRules) -> Vec<RegValue> {
     out.extend([
         dword(REG_FIREFOX_DOH, "Enabled", 0),
         dword(REG_FIREFOX_DOH, "Locked", 1),
-        dword(REG_FIREFOX, "DisablePrivateBrowsing", 1),
         text(REG_FIREFOX_PROXY.into(), "Mode", "system"),
         dword(REG_FIREFOX_PROXY, "Locked", 1),
         RegValue {
@@ -162,6 +163,9 @@ fn desired(browsers: [&Browser; 2], rules: &BrowserRules) -> Vec<RegValue> {
             data: RegData::Multi(r#"{"*": {"installation_mode": "blocked"}}"#.into()),
         },
     ]);
+    if !rules.browser.incognito {
+        out.push(dword(REG_FIREFOX, "DisablePrivateBrowsing", 1));
+    }
     if !rules.browser.devtools {
         out.push(dword(REG_FIREFOX, "DisableDeveloperTools", 1));
     }
@@ -173,7 +177,8 @@ fn desired(browsers: [&Browser; 2], rules: &BrowserRules) -> Vec<RegValue> {
 
 /// Everything that `desired` can ask for. Only these values may be deleted.
 fn possible(browsers: [&Browser; 2]) -> BTreeSet<RegValue> {
-    let mut all = BTreeSet::new();
+    // Up to 0.9.1 Edge got the name that only Chrome knows.
+    let mut all = BTreeSet::from([dword(REG_EDGE, CHROME.add_person, 0)]);
     for bits in 0..32 {
         for youtube in [YoutubeMode::Off, YoutubeMode::Moderate, YoutubeMode::Strict] {
             let rules = BrowserRules {
@@ -269,32 +274,31 @@ pub struct BlockRule {
     pub name: &'static str,
     pub protocol: &'static str,
     pub remote_port: u16,
-    /// Empty: every local port.
-    pub local_ports: Vec<String>,
+    /// Only the people who work at the computer. The services of Windows and of Linor may ask
+    /// the outer servers.
+    pub people_only: bool,
 }
 
-/// Rules that the firewall has to hold (5.7). The DNS proxy of Linor asks the outer servers
-/// from `DNS_SOURCE_PORTS`, so the DNS rules leave those ports out.
+/// Rules that the firewall has to hold (5.7). A program of the student can choose its source
+/// port, so the DNS rules look at the user and not at the port (V02S-09).
 pub fn desired_block_rules(has_policy: bool, dns: bool) -> Vec<BlockRule> {
     let mut rules = Vec::new();
     if !has_policy {
         return rules;
     }
-    let mut add = |names: [&'static str; 2], remote_port, local_ports: &[String]| {
+    let mut add = |names: [&'static str; 2], remote_port, people_only| {
         for (name, protocol) in names.into_iter().zip(["TCP", "UDP"]) {
             rules.push(BlockRule {
                 name,
                 protocol,
                 remote_port,
-                local_ports: local_ports.to_vec(),
+                people_only,
             });
         }
     };
-    add(FW_BLOCK_DOT, PORT_DOT, &[]);
+    add(FW_BLOCK_DOT, PORT_DOT, false);
     if dns {
-        let (first, last) = DNS_SOURCE_PORTS;
-        let others = [format!("1-{}", first - 1), format!("{}-65535", last + 1)];
-        add(FW_BLOCK_DNS, PORT_DNS, &others);
+        add(FW_BLOCK_DNS, PORT_DNS, true);
     }
     rules
 }
@@ -372,7 +376,7 @@ mod tests {
                 let devtools = if p.devtools { 0 } else { 2 };
                 assert_eq!(get("DeveloperToolsAvailability"), number(devtools));
                 assert_eq!(get("BrowserGuestModeEnabled"), number(0));
-                assert_eq!(get("BrowserAddPersonEnabled"), number(0));
+                assert_eq!(get(browser.add_person), number(0));
                 assert_eq!(get(browser.private_mode), number(u32::from(!p.incognito)));
                 assert_eq!(get("ProxyMode"), Some(RegData::Text("system".into())));
                 let safe = rules.safe_search.then_some(RegData::Dword(1));
@@ -400,7 +404,7 @@ mod tests {
             let tools = find(&got, REG_FIREFOX, "DisableDeveloperTools");
             assert_eq!(tools, (!p.devtools).then_some(RegData::Dword(1)));
             let private = find(&got, REG_FIREFOX, "DisablePrivateBrowsing");
-            assert_eq!(private, Some(RegData::Dword(1)));
+            assert_eq!(private, (!p.incognito).then_some(RegData::Dword(1)));
             for (name, value) in [("Enabled", 0), ("Locked", 1)] {
                 let doh = find(&got, REG_FIREFOX_DOH, name);
                 assert_eq!(doh, Some(RegData::Dword(value)));
@@ -487,14 +491,12 @@ mod tests {
         let dot = desired_block_rules(true, false);
         let names: Vec<_> = dot.iter().map(|r| (r.name, r.protocol)).collect();
         assert_eq!(names, [(FW_BLOCK_DOT[0], "TCP"), (FW_BLOCK_DOT[1], "UDP")]);
-        assert!(dot
-            .iter()
-            .all(|r| r.remote_port == 853 && r.local_ports.is_empty()));
+        assert!(dot.iter().all(|r| r.remote_port == 853 && !r.people_only));
         let all = desired_block_rules(true, true);
         assert_eq!(all[..2], dot);
         assert_eq!(all.len(), 4);
         assert!(all[2..]
             .iter()
-            .all(|r| r.remote_port == 53 && r.local_ports == ["1-52999", "53016-65535"]));
+            .all(|r| r.remote_port == 53 && r.people_only));
     }
 }

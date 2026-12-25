@@ -2,22 +2,20 @@
 
 use crate::app::lock;
 use hickory_proto::op::{Message, ResponseCode};
-use linor_core::consts::{DNS_FALLBACK, DNS_PORT, DNS_SOURCE_PORTS, FW_DNS_TRICK_OK};
-use rand::RngExt;
+use linor_core::consts::{DNS_FALLBACK, DNS_PORT};
 use std::future::Future;
 use std::io::{Error, ErrorKind, Result};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpSocket, UdpSocket};
+use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
 const UDP_TIMEOUT: Duration = Duration::from_secs(2);
 const TCP_TIMEOUT: Duration = Duration::from_secs(3);
-/// Queries at the same time; every one holds a source port.
+/// Queries at the same time.
 const PARALLEL: usize = 16;
 /// So long the server that has answered is asked before the better ones that were silent.
 const KEEP_SERVER: Duration = Duration::from_secs(300);
@@ -115,29 +113,6 @@ fn refused(answer: &[u8]) -> bool {
     matches!(code, ResponseCode::ServFail | ResponseCode::Refused)
 }
 
-/// The rules of the firewall need the fixed source ports; without them any port is right and
-/// harder to guess. Tries the fixed ports from a random one on until `bind` accepts one.
-/// Windows may have taken all of them for its virtual networks.
-fn bind_source<T>(server: SocketAddr, bind: impl Fn(SocketAddr) -> Result<T>) -> Result<T> {
-    let ip: IpAddr = if server.is_ipv4() {
-        Ipv4Addr::UNSPECIFIED.into()
-    } else {
-        Ipv6Addr::UNSPECIFIED.into()
-    };
-    if !FW_DNS_TRICK_OK {
-        return bind(SocketAddr::new(ip, 0));
-    }
-    let (first, last) = DNS_SOURCE_PORTS;
-    let ports: RangeInclusive<u16> = first..=last;
-    let start = rand::rng().random_range(ports.clone());
-    for port in (start..=last).chain(first..start) {
-        if let Ok(socket) = bind(SocketAddr::new(ip, port)) {
-            return Ok(socket);
-        }
-    }
-    bind(SocketAddr::new(ip, 0))
-}
-
 /// The answer belongs to this query: same id, the response bit and the same question. Some
 /// servers leave the question out of a failure.
 fn answers(query: &[u8], response: &[u8]) -> bool {
@@ -151,11 +126,13 @@ fn answers(query: &[u8], response: &[u8]) -> bool {
 }
 
 async fn ask_udp(server: SocketAddr, packet: &[u8]) -> Result<Vec<u8>> {
-    let socket = bind_source(server, |addr| {
-        let socket = std::net::UdpSocket::bind(addr)?;
-        socket.set_nonblocking(true)?;
-        UdpSocket::from_std(socket)
-    })?;
+    let any: IpAddr = if server.is_ipv4() {
+        Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        Ipv6Addr::UNSPECIFIED.into()
+    };
+    // Windows takes a random port, which is hard to guess for a false answer.
+    let socket = UdpSocket::bind((any, 0)).await?;
     // A connected socket takes packets from this server only.
     socket.connect(server).await?;
     socket.send(packet).await?;
@@ -170,19 +147,7 @@ async fn ask_udp(server: SocketAddr, packet: &[u8]) -> Result<Vec<u8>> {
 }
 
 async fn ask_tcp(server: SocketAddr, packet: &[u8]) -> Result<Vec<u8>> {
-    let socket = bind_source(server, |addr| {
-        let socket = if addr.is_ipv4() {
-            TcpSocket::new_v4()?
-        } else {
-            TcpSocket::new_v6()?
-        };
-        socket.bind(addr)?;
-        Ok(socket)
-    })?;
-    // A reset at the end frees the port at once; otherwise sixteen queries would use up all
-    // of them for minutes.
-    socket.set_zero_linger()?;
-    let mut stream = socket.connect(server).await?;
+    let mut stream = TcpStream::connect(server).await?;
     write_frame(&mut stream, packet).await?;
     let response = read_frame(&mut stream).await?;
     if answers(packet, &response) {

@@ -19,6 +19,9 @@
         font: inherit; font-weight: 600; background: #1d4ed8; color: #fff; cursor: pointer;
       }
       button:hover { background: #1e40af; }
+      .second { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
+      .second:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+      #buttons { display: flex; flex-wrap: wrap; gap: 0.625rem; }
       button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
       [hidden] { display: none; }
     </style>
@@ -28,7 +31,11 @@
       <h1 id="title"></h1>
       <p id="host"></p>
       <p id="reason"></p>
-      <button id="request" type="button" hidden></button>
+      <div id="buttons">
+        <button id="request" type="button" hidden></button>
+        <button id="back" class="second" type="button" hidden></button>
+        <button id="retry" class="second" type="button" hidden></button>
+      </div>
       <p id="requested" role="status" hidden></p>
     </main>
     <script src="blocked.js"></script>

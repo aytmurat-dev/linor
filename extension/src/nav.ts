@@ -9,6 +9,9 @@ export class Navigation {
   private readonly allowed = new Map<string, number>();
   /** The last address of each tab: a late answer must not touch the next page. */
   private readonly current = new Map<number, string>();
+  /** What the tab showed before the page of the block, and what it wanted. */
+  private readonly blocked = new Map<number, { address: string; before: string | undefined }>();
+  private readonly opened = new Map<number, string>();
 
   constructor(private readonly native: Pick<Native, "ask">) {}
 
@@ -19,6 +22,23 @@ export class Navigation {
 
   forget(tabId: number): void {
     this.current.delete(tabId);
+    this.blocked.delete(tabId);
+    this.opened.delete(tabId);
+  }
+
+  /** Where the tab was before the block; `undefined`: nowhere. */
+  before(tabId: number): string | undefined {
+    return this.blocked.get(tabId)?.before;
+  }
+
+  /** Opens the page that was blocked when the rules allow it now. */
+  async retry(tabId: number): Promise<boolean> {
+    const address = this.blocked.get(tabId)?.address;
+    const target = parseTarget(address);
+    if (!address || !target) return false;
+    if ((await this.reason(target.host, target.path)) !== null) return false;
+    await chrome.tabs.update(tabId, { url: address }).catch(() => undefined);
+    return true;
   }
 
   async check(tabId: number, address: string): Promise<void> {
@@ -26,7 +46,12 @@ export class Navigation {
     const target = parseTarget(address);
     if (!target) return;
     const reason = await this.reason(target.host, target.path);
-    if (reason === null || this.current.get(tabId) !== address) return;
+    if (this.current.get(tabId) !== address) return;
+    if (reason === null) {
+      this.opened.set(tabId, address);
+      return;
+    }
+    this.blocked.set(tabId, { address, before: this.opened.get(tabId) });
     const url = chrome.runtime.getURL(blockedPage(target.host, reason));
     // The tab may be closed already.
     await chrome.tabs.update(tabId, { url }).catch(() => undefined);

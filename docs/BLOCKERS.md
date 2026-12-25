@@ -14,7 +14,9 @@
   90 soniyada ishlamagan, ikkinchisi 11,4 soniyada ishlagan: sababi aniqlanmaguncha yoqilmaydi.
 - **Ovoz (6.7):** kod to'liq va yoqiq, avtomatik testlar o'tadi. Haqiqiy mikrofon va karnay bilan 6.7 ning "Tekshiruv"
   ro'yxati (kechikish 1 soniyadan kam, 10 daqiqada o'smaydi) bajarilishi kerak.
-- **DNS qoidasi (5.7):** `FW_DNS_TRICK_OK` o'sha sinovda kutilgandek ishlagan, Windows 11'da ham sinab, `true` qilinadi.
+- **DNS qoidasi (5.7):** qoida endi manba portiga emas, foydalanuvchiga qaraydi (`LocalUser = D:(A;;CC;;;IU)`), shuning
+  uchun GitHub'dagi eski sinov hisobga olinmaydi. Windows 11'da `FW_DNS_TRICK_OK`ni `true` qilib tekshiriladi: o'quvchi
+  hisobida `nslookup example.com 8.8.8.8` ishlamaydi, oddiy nomlar va agentning o'z so'rovlari (SYSTEM) esa ochiladi.
 
 ## B-2. (yopilgan) Chiqariladigan paketlar MSVC bilan yig'ilmagan
 

@@ -31,8 +31,8 @@ impl Rule {
     }
 }
 
-/// The text of a path with its `%xx` parts decoded, in lower case. A path that is not valid
-/// UTF-8 stays as it is.
+/// The text of a path with its `%xx` parts decoded, in lower case and with single slashes: many
+/// servers open `//games` as `/games`. A path that is not valid UTF-8 is not decoded.
 fn plain_path(path: &str) -> String {
     let mut out = Vec::with_capacity(path.len());
     let mut rest = path.as_bytes();
@@ -46,10 +46,14 @@ fn plain_path(path: &str) -> String {
         out.push(code.unwrap_or(*first));
         rest = if code.is_some() { &tail[2..] } else { tail };
     }
-    match String::from_utf8(out) {
+    let mut text = match String::from_utf8(out) {
         Ok(text) => text.to_lowercase(),
         Err(_) => path.to_lowercase(),
+    };
+    while text.contains("//") {
+        text = text.replace("//", "/");
     }
+    text
 }
 
 impl Rule {

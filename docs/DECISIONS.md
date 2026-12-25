@@ -305,6 +305,11 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V04S-03 | desktop faqat qulfda tekshiriladi | har soniyada; `Default`ga qaytarish va 60 soniya ogohlantirish | O'quvchi ko'rinmas desktopga o'tib nazoratdan chiqardi |
 | V04C-01 | 7.5.4: ovoz helper chiqqanda qaytadi | `state/muted` belgisi: keyingi helper ovozni oladi va qaytaradi; o'chirilgan har bir qurilma eslab qolinadi | Kompyuter o'chirilsa jim qolardi. Ovozni oldindan o'zi o'chirgan o'quvchida ham u yoqiladi |
 | V04S-08 | 7.9.4: bufer tozalanadi | ustiga Win+V tarixi HKLM siyosati bilan yopiladi va avvalgi qiymati qaytariladi | Oldindan nusxalangan matn tarixda qolardi |
+| 5.7 | `Linor Block DNS` manba porti bo'yicha | qoida `LocalUser` bo'yicha: faqat sessiyadagi foydalanuvchilar to'siladi, SYSTEM (agent) o'tadi | manba portini istalgan dastur tanlay oladi (V02S-09); sinalmaguncha o'chiq |
+| 5.6.4 | `Exe` va `Script` to'plamlari | `Appx` (imzolilar) va `Msi` (administratorlar) ham bor; `mshta`, `wscript`, `cscript`, .NET yig'uvchilari dasturlash rejimidan tashqarida yopiq; maktabning oldingi siyosati saqlanib, o'chirishda qaytariladi | ochiq qolgan yo'llar va o'chib ketgan maktab siyosati (V02C-11, V02S-08) |
+| 5.4 | — | "Faqat shu saytlar" uchun to'rtta tayyor to'plam (Classroom, YouTube, Wikipedia, Scratch) | sayt bog'liq manzillarsiz ochilmaydi (V02C-05) |
+| 5.2 | `request_access` javobsiz | javob (`re`) bor: so'rov dars va o'qituvchi bor paytda, haqiqatan yopiq sayt uchungina ketadi | "yuborildi" yozuvi yolg'on edi (V03C-01, V03S-05) |
+| 5.2 | sahifa jurnalida to'liq manzil | manzilning uzun yoki kalitga o'xshagan qismlari `…` bilan almashadi | havoladagi maxfiy qism jurnalda ochiq turardi (V03S-08) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

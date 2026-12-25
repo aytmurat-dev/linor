@@ -29,7 +29,20 @@ export async function show(): Promise<void> {
   put("reason", texts[reasonKey(reason)]);
   const button = put("request", texts["blocked.request"]) as HTMLButtonElement;
   const requested = put("requested", "");
-  button.hidden = reason.startsWith("hard");
+  // In a frame of a site the student could press the button without seeing it.
+  const framed = window.top !== window;
+  button.hidden = framed || reason.startsWith("hard");
+  const back = put("back", texts["blocked.back"]) as HTMLButtonElement;
+  const retry = put("retry", texts["blocked.retry"]) as HTMLButtonElement;
+  back.hidden = retry.hidden = framed;
+  back.onclick = () => void chrome.runtime.sendMessage({ t: "back" });
+  retry.onclick = async () => {
+    retry.disabled = true;
+    const open: unknown = await chrome.runtime.sendMessage({ t: "retry" });
+    requested.textContent = open ? "" : (texts["blocked.still"] ?? "");
+    requested.hidden = Boolean(open);
+    retry.disabled = false;
+  };
   button.onclick = async () => {
     button.disabled = true;
     const sent: unknown = await chrome.runtime.sendMessage({ t: "request_access", host });

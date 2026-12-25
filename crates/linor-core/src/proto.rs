@@ -1141,7 +1141,10 @@ pub enum NmhMsg {
         ts_ms: i64,
         active: bool,
     },
+    /// The answer is `re`: `ok` when a teacher got it.
     RequestAccess {
+        #[ts(type = "string")]
+        rid: Uuid,
         host: String,
     },
     Check {

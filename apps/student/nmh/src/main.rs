@@ -30,7 +30,8 @@ fn main() {
             // The other thread waits for the browser and cannot be woken.
             std::process::exit(0);
         });
-        let _ = relay::to_agent(stdin(), &pipe, browser_of(std::process::id()));
+        let browser = browser_of(std::process::id()).unwrap_or("chrome");
+        let _ = relay::to_agent(stdin(), &pipe, browser);
         std::process::exit(0);
     });
 }

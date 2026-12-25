@@ -129,8 +129,16 @@ fn names_of_programs_and_folders() {
         assert_eq!(normalize_exe(bad).unwrap_err().code, "bad_exe", "{bad}");
     }
     assert_eq!(normalize_folder(" D:\\Apps ").unwrap(), "D:\\Apps\\");
-    assert_eq!(normalize_folder("D:\\").unwrap(), "D:\\");
-    for bad in ["", "Apps", "\\\\server\\x", "C:\\a\\..\\b", "C:\\*"] {
+    // The students can write to a whole disk and to the folders of the users.
+    for bad in [
+        "D:\\",
+        "C:\\Users\\Student",
+        "",
+        "Apps",
+        "\\\\server\\x",
+        "C:\\a\\..\\b",
+        "C:\\*",
+    ] {
         let code = normalize_folder(bad).unwrap_err().code;
         assert_eq!(code, "bad_folder", "{bad}");
     }

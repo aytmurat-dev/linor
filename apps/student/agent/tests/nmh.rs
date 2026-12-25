@@ -206,11 +206,24 @@ async fn access_requests_reach_the_teacher() {
         .open_stream::<Value>("events.sub", &json!({}))
         .await
         .unwrap();
+    let guard = json!({"guard": {"block": ["bad.uz", "part.uz/x", "uz"]}});
+    a.put_policy(1, guard).await;
     let mut pipe = browser(&a);
-    for host in ["Bad.uz", "bad.uz", "b/ad", "other.uz"] {
-        write_json(&mut pipe, &json!({"t": "request_access", "host": host}))
-            .await
-            .unwrap();
+    let hello = json!({"t": "hello", "browser": "chrome", "ext_ver": "1"});
+    write_json(&mut pipe, &hello).await.unwrap();
+    rules(&mut pipe).await;
+    // Without a lesson nobody gets the request, and the student has to know it.
+    assert!(!request(&mut pipe, "bad.uz").await);
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    for (host, sent) in [
+        ("Bad.uz", true),
+        ("bad.uz", true),
+        ("b/ad", false),
+        ("open.com", false),
+        ("uz", false),
+        ("part.uz", true),
+    ] {
+        assert_eq!(request(&mut pipe, host).await, sent, "{host}");
     }
     let mut hosts = Vec::new();
     while hosts.len() < 2 {
@@ -219,5 +232,14 @@ async fn access_requests_reach_the_teacher() {
             hosts.push(request.host);
         }
     }
-    assert_eq!(hosts, ["bad.uz", "other.uz"]);
+    assert_eq!(hosts, ["bad.uz", "part.uz"]);
+}
+
+async fn request(pipe: &mut DuplexStream, host: &str) -> bool {
+    let ask = json!({"t": "request_access", "rid": Uuid::new_v4(), "host": host});
+    write_json(pipe, &ask).await.unwrap();
+    match read_json(pipe).await.unwrap() {
+        NmhMsg::Re { ok, .. } => ok,
+        other => panic!("{other:?}"),
+    }
 }

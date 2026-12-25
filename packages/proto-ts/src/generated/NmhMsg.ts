@@ -5,4 +5,4 @@ import type { GuardMode } from "./GuardMode";
 /**
  * Messages of the browser extension (E.7). All of them come from an untrusted side.
  */
-export type NmhMsg = { "t": "hello", browser: string, ext_ver: string, } | { "t": "rules", version: number, mode: GuardMode, block: string[], allow: string[], lang: string, } | { "t": "page", host: string, path: string, title: string, tab_id: number, ts_ms: number, active: boolean, } | { "t": "request_access", host: string, } | { "t": "check", rid: string, host: string, path: string, } | { "t": "re", rid: string, ok: boolean, action: Action, reason: string, } | { "t": "unknown" };
+export type NmhMsg = { "t": "hello", browser: string, ext_ver: string, } | { "t": "rules", version: number, mode: GuardMode, block: string[], allow: string[], lang: string, } | { "t": "page", host: string, path: string, title: string, tab_id: number, ts_ms: number, active: boolean, } | { "t": "request_access", rid: string, host: string, } | { "t": "check", rid: string, host: string, path: string, } | { "t": "re", rid: string, ok: boolean, action: Action, reason: string, } | { "t": "unknown" };

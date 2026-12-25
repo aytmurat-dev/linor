@@ -2,6 +2,7 @@ import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
 import { useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
+import { SiteSets } from "./SiteSets";
 
 const MAX_RULES = 5_000;
 /** A longer list is narrowed with the search. */
@@ -76,6 +77,16 @@ export function RuleListEditor({ list, rules, onChange }: {
           </Button>
         </div>
       </form>
+      {list === "allow" && (
+        <SiteSets
+          disabled={working}
+          onAdd={(domains) => {
+            const added = domains.filter((domain) => !rules.includes(domain));
+            if (rules.length + added.length > MAX_RULES) refuse("too_many_rules");
+            else insert(added);
+          }}
+        />
+      )}
       {rules.length > 0 && (
         <input
           type="search"

@@ -87,20 +87,28 @@ pub fn changed(mut layer: Layer, change: LayerChange) -> Result<Layer> {
                 layer.block_exe.push(name);
             }
         }
+        // A ready set of sites comes as several names.
         LayerChange::Add { list, text } => {
             let bad = || AppError::new("bad_rule");
-            let rule = normalize_rule(&text).map_err(|_| bad())?;
-            let (to, from) = match list {
-                LayerList::Allow if rule.is_path() => return Err(bad()),
-                LayerList::Allow => (&mut layer.allow, &mut layer.block),
-                LayerList::Block => (&mut layer.block, &mut layer.allow),
-            };
-            from.retain(|r| *r != rule);
-            if !to.contains(&rule) {
-                if to.len() >= LAYER_MAX_RULES {
-                    return Err(AppError::new("too_many_rules").with("max", LAYER_MAX_RULES));
+            let rules: std::result::Result<Vec<_>, _> =
+                text.split_whitespace().map(normalize_rule).collect();
+            let rules = rules.map_err(|_| bad())?;
+            if rules.is_empty() {
+                return Err(bad());
+            }
+            for rule in rules {
+                let (to, from) = match list {
+                    LayerList::Allow if rule.is_path() => return Err(bad()),
+                    LayerList::Allow => (&mut layer.allow, &mut layer.block),
+                    LayerList::Block => (&mut layer.block, &mut layer.allow),
+                };
+                from.retain(|r| *r != rule);
+                if !to.contains(&rule) {
+                    if to.len() >= LAYER_MAX_RULES {
+                        return Err(AppError::new("too_many_rules").with("max", LAYER_MAX_RULES));
+                    }
+                    to.push(rule);
                 }
-                to.push(rule);
             }
         }
         LayerChange::Remove { list, rule } => {
@@ -361,26 +369,31 @@ mod tests {
             (Block, "a.uz"),
             (Block, "b.uz/path"),
             (Allow, "c.uz"),
-            (Allow, "C.uz"),
+            (Allow, "C.uz  d.uz"),
         ] {
             layer = run(layer, add(list, text));
         }
         assert_eq!(texts(&layer.block), ["a.uz", "b.uz/path"]);
-        assert_eq!(texts(&layer.allow), ["c.uz"]);
+        assert_eq!(texts(&layer.allow), ["c.uz", "d.uz"]);
         // The last choice counts.
         layer = run(layer, add(Allow, "a.uz"));
         assert_eq!(texts(&layer.block), ["b.uz/path"]);
-        assert_eq!(texts(&layer.allow), ["c.uz", "a.uz"]);
-        layer = run(layer, add(Block, "c.uz"));
+        assert_eq!(texts(&layer.allow), ["c.uz", "d.uz", "a.uz"]);
+        layer = run(layer, add(Block, "c.uz d.uz"));
         assert_eq!(texts(&layer.allow), ["a.uz"]);
 
-        for bad in [add(Allow, "a.uz/path"), add(Block, "a b")] {
+        for bad in [add(Allow, "a.uz/path"), add(Block, "a.uz a..uz")] {
             assert_eq!(changed(layer.clone(), bad).unwrap_err().code, "bad_rule");
         }
         let mode = LayerMode::Allowlist;
         layer = run(layer, LayerChange::Mode { mode });
         assert_eq!(layer.mode, mode);
-        for (list, rule) in [(Block, "b.uz/path"), (Block, "c.uz"), (Allow, "a.uz")] {
+        for (list, rule) in [
+            (Block, "b.uz/path"),
+            (Block, "c.uz"),
+            (Block, "d.uz"),
+            (Allow, "a.uz"),
+        ] {
             let rule = rule.to_owned();
             layer = run(layer, LayerChange::Remove { list, rule });
         }

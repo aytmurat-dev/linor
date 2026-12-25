@@ -66,7 +66,8 @@ O'quvchilarning mikrofoni hech qachon yoqilmaydi. "Ovozni o'chirish" qilingan ko
 "Internet" paneli faqat dars paytida ishlaydi. Dars tugasa, xonaning doimiy qoidalari qaytadi.
 
 - "Saytni bloklash" va "Saytga ruxsat berish": darhol kuchga kiradi.
-- "Faqat shu saytlar": ro'yxatdagidan boshqa hamma sayt yopiladi. Nazorat ishi uchun qulay.
+- "Faqat shu saytlar": ro'yxatdagidan boshqa hamma sayt yopiladi. Nazorat ishi uchun qulay. Google Classroom, YouTube kabi
+  saytlar bir nechta manzildan ishlaydi: ularni "Tayyor to'plamlar"dan qo'shing.
 - "Kategoriyalarni ochish": administrator ruxsat bergan toifani dars davomida ochadi.
 - "Bloklangan urinishlar": kim qaysi saytga kira olmagani.
 

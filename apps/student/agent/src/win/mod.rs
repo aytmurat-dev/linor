@@ -6,11 +6,12 @@ pub mod links;
 pub mod service;
 
 use crate::platform::Platform;
+use crate::state::state_file;
 use anyhow::{Context, Result};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
-    APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR, LINOR_DATA_SDDL, REG_KEY,
-    REG_LAUNCHER_VERSION, TMP_DIR,
+    APPLOCKER_BEFORE_FILE, APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR,
+    LINOR_DATA_SDDL, REG_KEY, REG_LAUNCHER_VERSION, TMP_DIR,
 };
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
@@ -149,9 +150,13 @@ impl Platform for WindowsPlatform {
     }
 
     fn set_applocker(&self, xml: Option<&str>) -> Result<()> {
+        let before = state_file(&data_dir(), APPLOCKER_BEFORE_FILE);
         match xml {
-            Some(xml) => applocker::apply(xml, &data_dir().join(TMP_DIR).join(APPLOCKER_FILE))?,
-            None => applocker::clear()?,
+            Some(xml) => {
+                let file = data_dir().join(TMP_DIR).join(APPLOCKER_FILE);
+                applocker::apply(xml, &file, &before)?;
+            }
+            None => applocker::clear(&before)?,
         }
         Ok(())
     }

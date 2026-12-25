@@ -62,6 +62,21 @@ test("without an answer the page stays open and is not remembered", async () => 
   expect(update).not.toHaveBeenCalled();
 });
 
+test("the way back and the page that is allowed later", async () => {
+  const nav = new Navigation({ ask });
+  await nav.check(1, "https://a.uz/form");
+  expect(await nav.retry(1)).toBe(false);
+  answer = async () => ({ t: "re", ok: true, action: "block", reason: "lesson" });
+  await nav.check(1, "https://b.uz/x");
+  expect(nav.before(1)).toBe("https://a.uz/form");
+  expect(await nav.retry(1)).toBe(false);
+  answer = async () => ({ t: "re", ok: true, action: "allow" });
+  expect(await nav.retry(1)).toBe(true);
+  expect(update).toHaveBeenLastCalledWith(1, { url: "https://b.uz/x" });
+  nav.forget(1);
+  expect(nav.before(1)).toBeUndefined();
+});
+
 test("a late answer does not touch the next page", async () => {
   let finish: (answer: Message) => void = () => {};
   answer = () => new Promise((resolve) => (finish = resolve));

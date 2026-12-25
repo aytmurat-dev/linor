@@ -217,13 +217,13 @@ pub const APPLOCKER_LOG_MS: i64 = 600_000;
 /// Blocked starts of the student UI in a row that end the enforcement (5.6.7).
 pub const APPLOCKER_UI_TRIES: u32 = 3;
 /// File in `tmp` with the policy on its way to Windows.
+/// The policy that the school had before Linor.
+pub const APPLOCKER_BEFORE_FILE: &str = "applocker_before.xml";
 pub const APPLOCKER_FILE: &str = "applocker.xml";
 /// Addresses of the DNS proxy, UDP and TCP (Phase 2).
 pub const DNS_PROXY_V4: &str = "127.0.0.1:53";
 pub const DNS_PROXY_V6: &str = "[::1]:53";
 pub const DNS_PORT: u16 = 53;
-/// First and last source port of upstream DNS queries.
-pub const DNS_SOURCE_PORTS: (u16, u16) = (53000, 53015);
 /// Upstream servers when none can be found (2.4.5).
 pub const DNS_FALLBACK: &[&str] = &["1.1.1.1", "8.8.8.8"];
 /// Remote networks allowed by the LAN firewall rules (1.5.13).

@@ -23,8 +23,21 @@ const WINDIR_EXCEPTIONS: &[&str] = &[
     r"%SYSTEM32%\spool\PRINTERS\*",
     r"%SYSTEM32%\spool\SERVERS\*",
     r"%SYSTEM32%\spool\drivers\color\*",
-    r"%SYSTEM32%\Tasks\Microsoft\Windows\SyncCenter\*",
+    r"%SYSTEM32%\Tasks\*",
 ];
+/// Programs of Windows that run code of anybody. Lessons of programming need them.
+const RUNNERS: &[&str] = &[
+    r"%SYSTEM32%\mshta.exe",
+    r"%SYSTEM32%\wscript.exe",
+    r"%SYSTEM32%\cscript.exe",
+    r"%WINDIR%\Microsoft.NET\*",
+];
+/// Without this collection Windows takes its own packaged programs (Start, Settings, Notepad)
+/// for forbidden ones as soon as `Exe` is enforced (V02C-11).
+const SIGNED_PACKAGES: &str = "      <Conditions>\n        \
+     <FilePublisherCondition PublisherName=\"*\" ProductName=\"*\" BinaryName=\"*\">\n          \
+     <BinaryVersionRange LowSection=\"0.0.0.0\" HighSection=\"*\" />\n        \
+     </FilePublisherCondition>\n      </Conditions>\n";
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -67,7 +80,7 @@ pub fn build_xml(mode: ApplockerMode, allow_paths: &[String], dev_mode: bool) ->
         ApplockerMode::Enforce => "Enabled",
     };
     let mut out = String::from("<AppLockerPolicy Version=\"1\">\n");
-    for collection in ["Exe", "Script"] {
+    for collection in ["Exe", "Script", "Msi", "Appx"] {
         let head =
             format!("  <RuleCollection Type=\"{collection}\" EnforcementMode=\"{enforcement}\"");
         out.push_str(&head);
@@ -76,7 +89,24 @@ pub fn build_xml(mode: ApplockerMode, allow_paths: &[String], dev_mode: bool) ->
             continue;
         }
         out.push_str(">\n");
-        out.push_str(&rule(collection, EVERYONE, WINDIR, WINDIR_EXCEPTIONS));
+        if collection == "Appx" {
+            let id = rule_id(collection, EVERYONE, "*");
+            out.push_str(&format!(
+                "    <FilePublisherRule Id=\"{id}\" Name=\"*\" Description=\"Linor\" \
+                 UserOrGroupSid=\"{EVERYONE}\" Action=\"Allow\">\n{SIGNED_PACKAGES}    \
+                 </FilePublisherRule>\n  </RuleCollection>\n"
+            ));
+            continue;
+        }
+        // Only an administrator installs programs.
+        if collection == "Msi" {
+            out.push_str(&rule(collection, ADMINISTRATORS, "*", &[]));
+            out.push_str("  </RuleCollection>\n");
+            continue;
+        }
+        let runners = if dev_mode { &[] } else { RUNNERS };
+        let exceptions = [WINDIR_EXCEPTIONS, runners].concat();
+        out.push_str(&rule(collection, EVERYONE, WINDIR, &exceptions));
         let own = allow_paths.iter().map(|p| format!("{p}*"));
         let shared = dev_mode.then(|| SHARED_DIR.to_owned());
         let paths = PROGRAMS.iter().map(|p| (*p).to_owned()).chain(own);
@@ -159,7 +189,7 @@ mod tests {
         let xml = build_xml(ApplockerMode::Enforce, &[], true);
         let mut ids: Vec<&str> = xml.split("Id=\"").skip(1).map(|s| &s[..36]).collect();
         let count = ids.len();
-        assert_eq!(count, 10);
+        assert_eq!(count, 12);
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), count);

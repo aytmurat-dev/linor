@@ -4,6 +4,7 @@ use crate::error::{Result, WinError};
 use crate::proc::{run_hidden, system_exe, CmdOutput};
 use linor_core::consts::{TASK_MAINTENANCE, TASK_WATCHDOG, WATCHDOG_INTERVAL_MIN};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 fn schtasks(args: &[&str]) -> Result<CmdOutput> {
@@ -14,11 +15,16 @@ pub fn exists(name: &str) -> Result<bool> {
     Ok(schtasks(&["/Query", "/TN", name])?.code == 0)
 }
 
-/// Creates the task that starts `<launcher> watchdog` as SYSTEM every few minutes.
+/// The task was made by this process.
+static OURS: AtomicBool = AtomicBool::new(false);
+
+/// Creates the task that starts `<launcher> watchdog` as SYSTEM every few minutes. Every user can
+/// make a task with this name, so one that this process did not make is replaced (V04S-06).
 pub fn ensure_watchdog(launcher: &Path) -> Result<()> {
-    if exists(TASK_WATCHDOG)? {
+    if OURS.load(Ordering::SeqCst) && exists(TASK_WATCHDOG)? {
         return Ok(());
     }
+    delete(TASK_WATCHDOG)?;
     schtasks(&[
         "/Create",
         "/TN",
@@ -34,6 +40,7 @@ pub fn ensure_watchdog(launcher: &Path) -> Result<()> {
         "/F",
     ])?
     .check("schtasks.exe")?;
+    OURS.store(true, Ordering::SeqCst);
     Ok(())
 }
 
@@ -45,6 +52,7 @@ pub fn set_maintenance(launcher: &Path, weekday: u8, hour: u8) -> Result<()> {
         .checked_sub(1)
         .and_then(|i| DAYS.get(i));
     let day = day.ok_or_else(|| WinError::Other(format!("weekday {weekday}")))?;
+    delete(TASK_MAINTENANCE)?;
     schtasks(&[
         "/Create",
         "/TN",

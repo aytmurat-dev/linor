@@ -24,12 +24,15 @@ export function parseTarget(address: string | undefined): Target | null {
   }
 }
 
+/** Many servers open `//games` as `/games`, so the slashes count once. */
 function plainPath(path: string): string {
+  let text = path;
   try {
-    return decodeURIComponent(path).toLowerCase();
+    text = decodeURIComponent(path);
   } catch {
-    return path.toLowerCase();
+    // Not UTF-8: it stays as it is.
   }
+  return text.toLowerCase().replace(/\/+/g, "/");
 }
 
 export function matchesRule(rule: string, { host, path }: Target): boolean {
@@ -46,8 +49,17 @@ export function ruleRegex(rule: string): string {
   const slash = rule.indexOf("/");
   const escape = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
   const domain = escape(rule.slice(0, slash));
-  const path = escape(encodeURI(plainPath(rule.slice(slash + 1))));
-  return `^https?://([a-z0-9-]+\\.)*${domain}\\.?(:[0-9]+)?/${path}(/|\\?|#|$)`;
+  const parts = plainPath(rule.slice(slash + 1)).split("/");
+  const path = parts.map((part) => escape(encodeURI(part))).join("/+");
+  return `^https?://([a-z0-9-]+\\.)*${domain}\\.?(:[0-9]+)?/+${path}(/|\\?|#|$)`;
+}
+
+/** The same without the port and double slashes, for a pattern that the browser refuses. */
+export function ruleFilter(rule: string): string {
+  const slash = rule.indexOf("/");
+  // `*` and `|` mean something here, and a filter cannot escape them.
+  const path = encodeURI(plainPath(rule.slice(slash))).replace(/[*|]/g, "^");
+  return `||${rule.slice(0, slash)}${path}^`;
 }
 
 export function blockedPage(host: string, reason: string): string {
@@ -57,22 +69,24 @@ export function blockedPage(host: string, reason: string): string {
 /** Replaces every dynamic rule of the browser. */
 export async function installRules(block: string[]): Promise<void> {
   const api = chrome.declarativeNetRequest;
-  const wanted = block.filter((rule) => rule.includes("/")).slice(0, api.MAX_NUMBER_OF_REGEX_RULES);
-  // One pattern that the browser refuses would cancel the whole change. The check of each
-  // navigation still finds the pages of such a rule.
+  const wanted = block.filter((rule) => rule.includes("/"));
+  // The browser refuses long patterns and more than so many of them; one refused pattern would
+  // cancel the whole change. A plain filter has neither limit.
   const usable = await Promise.all(
-    wanted.map((rule) => api.isRegexSupported({ regex: ruleRegex(rule), isCaseSensitive: false })),
+    wanted
+      .slice(0, api.MAX_NUMBER_OF_REGEX_RULES)
+      .map((rule) => api.isRegexSupported({ regex: ruleRegex(rule), isCaseSensitive: false })),
   );
-  const addRules = wanted
-    .filter((_, i) => usable[i]?.isSupported)
-    .map((rule, i): chrome.declarativeNetRequest.Rule => ({
+  const addRules = wanted.map((rule, i): chrome.declarativeNetRequest.Rule => ({
       id: i + 1,
       action: {
         type: "redirect",
         redirect: { extensionPath: blockedPage(rule.slice(0, rule.indexOf("/")), "path") },
       },
       condition: {
-        regexFilter: ruleRegex(rule),
+        ...(usable[i]?.isSupported
+          ? { regexFilter: ruleRegex(rule) }
+          : { urlFilter: ruleFilter(rule) }),
         isUrlFilterCaseSensitive: false,
         resourceTypes: ["main_frame", "sub_frame"],
       },

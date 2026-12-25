@@ -5,11 +5,10 @@ use crate::app::{lock, App};
 use crate::dns::handler::is_local;
 use crate::events::Event;
 use linor_core::consts::{
-    APP_TITLE_MAX, EXTENSION_NAME, EXT_ID_CHROME, EXT_ID_DEV, EXT_ID_EDGE, NMH_HOST, PAGE_LOG_MAX,
-    PAGE_LOG_MS, PAGE_PATH_MAX,
+    APP_TITLE_MAX, EXTENSION_NAME, EXT_ID_CHROME, EXT_ID_DEV, EXT_ID_EDGE, NMH_HOST, PAGE_PATH_MAX,
 };
 use linor_core::policy::base::GuardMode;
-use linor_core::policy::{Action, Decision};
+use linor_core::policy::{Action, Decision, Rule};
 use linor_core::proto::{AccessRequest, NmhMsg};
 use linor_net::frame::{read_json, write_json, FrameError};
 use serde_json::json;
@@ -37,6 +36,13 @@ impl<K: Eq + Hash> Seen<K> {
             max,
             last: HashMap::new(),
         }
+    }
+
+    /// Went through in this window already.
+    fn contains(&self, key: &K, now: i64) -> bool {
+        self.last
+            .get(key)
+            .is_some_and(|last| within(*last, now, self.window))
     }
 
     pub(crate) fn due(&mut self, key: K, now: i64) -> bool {
@@ -79,6 +85,25 @@ fn clean_host(host: &str) -> Option<String> {
     ok.then_some(host)
 }
 
+/// Some addresses are a key themselves, for example the link to a document or to a new password.
+/// The log shows such a part as `…` (V03S-08).
+fn without_secrets(path: &str) -> String {
+    let secret = |part: &&str| {
+        let any = |test: fn(&char) -> bool| part.chars().any(|c| test(&c));
+        let long = |n| part.split(['-', '_', '.', '~']).any(|run| run.len() > n);
+        part.len() > 16
+            && part.is_ascii()
+            && any(char::is_ascii_digit)
+            && any(char::is_ascii_alphabetic)
+            && (any(char::is_ascii_uppercase)
+                || long(16)
+                || part.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
+    };
+    let parts = path.split('/');
+    let shown = parts.map(|part| if secret(&part) { "…" } else { part });
+    shown.collect::<Vec<_>>().join("/")
+}
+
 fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
@@ -108,12 +133,12 @@ impl App {
         engine.map_or(ALLOW, |e| e.decide_page(host, path))
     }
 
-    fn page_opened(&self, seen: &mut Seen<(i64, String, String)>, page: (i64, &str, &str, &str)) {
-        let (tab_id, host, path, title) = page;
+    fn page_opened(&self, tab_id: i64, host: &str, path: &str, title: &str) {
         let logs = self.log_settings();
-        let path = cut(path.split(['?', '#']).next().unwrap_or(""), PAGE_PATH_MAX);
+        let path = without_secrets(path.split(['?', '#']).next().unwrap_or(""));
+        let path = cut(&path, PAGE_PATH_MAX);
         let key = (tab_id, host.to_owned(), path.clone());
-        if !logs.sites || !seen.due(key, self.clock.now_ms()) {
+        if !logs.sites || !lock(&self.pages).due(key, self.clock.now_ms()) {
             return;
         }
         let title = if logs.titles {
@@ -125,12 +150,36 @@ impl App {
         self.db.log_event("page", Some(host), Some(&detail));
     }
 
-    fn access_requested(&self, host: String) {
-        if !lock(&self.access).due(host.clone(), self.clock.now_ms()) {
-            return;
+    /// The page of the extension names the host, so a site or the student may ask for anything:
+    /// only what is really closed goes to the teacher (V03S-05).
+    fn is_closed(&self, host: &str) -> bool {
+        let blocked = |path: &str| self.page_decision(host, path).action == Action::Block;
+        let section = |rule: &Rule| match rule {
+            Rule::Path { path, .. } => blocked(&format!("/{path}")),
+            Rule::Domain(_) => false,
+        };
+        let engine = self.guard.engine();
+        host.contains('.')
+            && (blocked("/") || engine.is_some_and(|e| e.path_rules().iter().any(section)))
+    }
+
+    /// Returns whether a teacher has got the request, now or a moment ago.
+    fn access_requested(&self, host: String) -> bool {
+        let now = self.clock.now_ms();
+        let mut sent = lock(&self.access);
+        if sent.contains(&host, now) {
+            return true;
+        }
+        if self.inner().lesson.is_none()
+            || self.events.receiver_count() == 0
+            || !self.is_closed(&host)
+            || !sent.due(host.clone(), now)
+        {
+            return false;
         }
         tracing::info!(host, "access_request");
         self.send_event(Event::Access(AccessRequest { host }));
+        true
     }
 }
 
@@ -158,7 +207,6 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
     let (mut reader, mut writer) = tokio::io::split(pipe);
     let (answers, mut waiting) = mpsc::channel(QUEUE);
     let hello = Notify::new();
-    let mut pages = Seen::new(PAGE_LOG_MS, PAGE_LOG_MAX);
     let read = async {
         let mut _known = None;
         loop {
@@ -193,13 +241,18 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
                     ..
                 } => {
                     if let Some(host) = clean_host(&host) {
-                        app.page_opened(&mut pages, (tab_id, &host, &path, &title));
+                        app.page_opened(tab_id, &host, &path, &title);
                     }
                 }
-                NmhMsg::RequestAccess { host } => {
-                    if let Some(host) = clean_host(&host) {
-                        app.access_requested(host);
-                    }
+                NmhMsg::RequestAccess { rid, host } => {
+                    let ok = clean_host(&host).is_some_and(|h| app.access_requested(h));
+                    let answer = NmhMsg::Re {
+                        rid,
+                        ok,
+                        action: Action::Allow,
+                        reason: String::new(),
+                    };
+                    let _ = answers.send(answer).await;
                 }
                 _ => {}
             }
@@ -249,6 +302,26 @@ mod tests {
         assert_eq!(clean_host("WWW.A.uz.").as_deref(), Some("www.a.uz"));
         for bad in ["", ".", "a b", "a/b", "ў.uz", &"a".repeat(254)] {
             assert_eq!(clean_host(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn secrets_in_an_address() {
+        for (path, shown) in [
+            (
+                "/document/d/1AbCdEfGhIjKlMnOpQ-rs_T/edit",
+                "/document/d/…/edit",
+            ),
+            ("/reset/0f8fad5b-d9cb-469f-a165-70867728950e", "/reset/…"),
+            ("/invite/k2j4h5g6f7d8s9a0q1w2", "/invite/…"),
+            (
+                "/9-sinf-matematika-darsi-2024/1",
+                "/9-sinf-matematika-darsi-2024/1",
+            ),
+            ("/shorts/dQw4w9WgXcQ", "/shorts/dQw4w9WgXcQ"),
+            ("/", "/"),
+        ] {
+            assert_eq!(without_secrets(path), shown);
         }
     }
 

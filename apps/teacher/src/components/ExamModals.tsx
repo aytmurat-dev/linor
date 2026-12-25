@@ -5,6 +5,7 @@ import { useStore } from "../store";
 import { clock } from "../text";
 import { overInternet } from "./LessonParts";
 import { NameModal } from "./NameModal";
+import { SiteSets } from "./SiteSets";
 
 const MAX_MINUTES = 480;
 const MAX_NAME = 40;
@@ -119,7 +120,12 @@ export function ExamModal({ snapshot, onStart, onClose }: {
             ]}
           />
         )}
-        <ListField label={t("exam.sites")} hint={t("exam.sites_hint")} value={allow} onChange={setAllow} />
+        <div>
+          <ListField label={t("exam.sites")} hint={t("exam.sites_hint")} value={allow} onChange={setAllow} />
+          <SiteSets
+            onAdd={(domains) => setAllow([...new Set([...lines(allow), ...domains])].join("\n"))}
+          />
+        </div>
         <ListField label={t("exam.apps")} hint={t("exam.apps_hint")} value={apps} onChange={setApps} />
         <ListField label={t("exam.block")} hint={t("exam.block_hint")} value={block} onChange={setBlock} />
         <TextField label={t("exam.minutes")} type="number" min={1} max={MAX_MINUTES} value={minutes} onChange={setMinutes} />

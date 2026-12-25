@@ -168,8 +168,8 @@ pub fn list_processes() -> Result<Vec<Process>> {
 }
 
 /// The browser that started a native messaging host: `edge` or `chrome`. Some versions start
-/// it through the command interpreter.
-pub fn browser_of(pid: u32) -> &'static str {
+/// it through the command interpreter. `None`: something else has started it.
+pub fn browser_of(pid: u32) -> Option<&'static str> {
     let list = list_processes().unwrap_or_default();
     let mut current = pid;
     for _ in 0..3 {
@@ -179,11 +179,12 @@ pub fn browser_of(pid: u32) -> &'static str {
             .and_then(|own| list.iter().find(|p| p.pid == own.parent));
         match parent {
             Some(p) if p.name.eq_ignore_ascii_case("cmd.exe") => current = p.pid,
-            Some(p) if p.name.eq_ignore_ascii_case("msedge.exe") => return "edge",
+            Some(p) if p.name.eq_ignore_ascii_case("msedge.exe") => return Some("edge"),
+            Some(p) if p.name.eq_ignore_ascii_case("chrome.exe") => return Some("chrome"),
             _ => break,
         }
     }
-    "chrome"
+    None
 }
 
 fn kill_pid(pid: u32) -> Result<()> {
@@ -281,7 +282,7 @@ mod tests {
         let name = exe.file_name().unwrap().to_string_lossy().into_owned();
         let listed = list_processes().unwrap();
         assert!(listed.iter().any(|p| p.pid == pid && p.name == name));
-        assert_eq!(browser_of(pid), "chrome");
+        assert_eq!(browser_of(pid), None);
         process_is_system(pid).unwrap();
         is_elevated().unwrap();
         session_of(pid).unwrap();

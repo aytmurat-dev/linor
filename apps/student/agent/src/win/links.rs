@@ -12,6 +12,7 @@ use linor_core::consts::{
 use linor_core::crypto::random_bytes;
 use linor_core::state::atomic_write;
 use linor_win::pipe::{client_exe_path, client_pid, PipeServer};
+use linor_win::process::browser_of;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -155,8 +156,11 @@ async fn accept_browsers(mut server: PipeServer, app: Arc<App>, exe: PathBuf) {
                 continue;
             }
         };
+        // A student can start the host without a browser and write anything (V06S-06). A program
+        // with the name of a browser still gets through, so the log of pages proves nothing.
+        let started = client_pid(&pipe).is_ok_and(|pid| browser_of(pid).is_some());
         match client_exe_path(&pipe) {
-            Ok(path) if path.as_os_str().eq_ignore_ascii_case(&exe) => {}
+            Ok(path) if started && path.as_os_str().eq_ignore_ascii_case(&exe) => {}
             Ok(path) => {
                 if refused.log() {
                     tracing::warn!(path = %path.display(), "unexpected program on the pipe of the browsers");

@@ -13,11 +13,18 @@ const ALREADY_RUNNING: i32 = 1056;
 /// Events of one log that are read at once; the rest waits for the next time.
 const READ_MAX: u32 = 200;
 
-/// Replaces the local policy. `file` is only used on the way.
-pub fn apply(xml: &str, file: &Path) -> Result<()> {
+/// Replaces the local policy. `file` is only used on the way; `before` keeps the policy of the
+/// school until `clear`.
+pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
     std::fs::write(file, xml)?;
-    let path = ps_quote(&file.display().to_string());
-    run_powershell(&format!("Set-AppLockerPolicy -XmlPolicy {path}"), TIMEOUT)?;
+    let [path, before] = [file, before].map(|p| ps_quote(&p.display().to_string()));
+    let script = format!(
+        "$now = Get-AppLockerPolicy -Local -Xml\n\
+         if ($now -match '<File' -and $now -notmatch 'Description=\"Linor\"') \
+         {{ [IO.File]::WriteAllText({before}, $now) }}\n\
+         Set-AppLockerPolicy -XmlPolicy {path}"
+    );
+    run_powershell(&script, TIMEOUT)?;
     // Nothing is checked without this service.
     let out = run_hidden(&system_exe("sc.exe"), &["start", "AppIDSvc"], TIMEOUT)?;
     if out.code != ALREADY_RUNNING {
@@ -26,16 +33,20 @@ pub fn apply(xml: &str, file: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Removes the policy of Linor. A policy that somebody else has made stays.
-pub fn clear() -> Result<()> {
+/// Removes the policy of Linor and gives the one of the school back. A policy that somebody else
+/// has made meanwhile stays.
+pub fn clear(before: &Path) -> Result<()> {
+    let before = ps_quote(&before.display().to_string());
     let off = ps_quote(&build_xml(ApplockerMode::Off, &[], false));
     let script = format!(
         "if ((Get-AppLockerPolicy -Local -Xml) -match 'Description=\"Linor\"') {{\n\
          $file = [IO.Path]::GetTempFileName()\n\
          try {{\n\
-         [IO.File]::WriteAllText($file, {off})\n\
+         if (Test-Path -LiteralPath {before}) {{ Copy-Item -LiteralPath {before} $file }}\n\
+         else {{ [IO.File]::WriteAllText($file, {off}) }}\n\
          Set-AppLockerPolicy -XmlPolicy $file\n\
-         }} finally {{ Remove-Item -LiteralPath $file }} }}"
+         }} finally {{ Remove-Item -LiteralPath $file }} }}\n\
+         Remove-Item -LiteralPath {before} -ErrorAction SilentlyContinue"
     );
     run_powershell(&script, TIMEOUT)?;
     Ok(())
@@ -123,20 +134,23 @@ mod tests {
             run_powershell(script, TIMEOUT).unwrap().stdout
         };
         let file = std::env::temp_dir().join(format!("linor-al-{}.xml", std::process::id()));
+        let before = file.with_extension("before");
         let xml = build_xml(ApplockerMode::Audit, &[r"D:\O‘quv\".into()], false);
 
         let other = xml.replace("\"Linor\"", "\"School\"");
-        apply(&other, &file).unwrap();
-        clear().unwrap();
+        apply(&other, &file, &before).unwrap();
+        clear(&before).unwrap();
         assert!(text().contains("School"), "{}", text());
 
-        apply(&xml, &file).unwrap();
+        apply(&xml, &file, &before).unwrap();
         let now = text();
         assert!(now.contains("Linor") && now.contains("AuditOnly"), "{now}");
         assert!(now.contains(r"D:\O‘quv\"), "{now}");
 
-        clear().unwrap();
-        assert!(!text().contains("Linor"), "{}", text());
+        clear(&before).unwrap();
+        let now = text();
+        assert!(!now.contains("Linor") && now.contains("School"), "{now}");
+        assert!(!before.exists());
         std::fs::remove_file(&file).unwrap();
     }
 }

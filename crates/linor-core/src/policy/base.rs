@@ -315,6 +315,15 @@ fn full_path(path: &str) -> bool {
         && !path.split('\\').any(|part| matches!(part, "." | ".."))
 }
 
+/// A student can write there, so AppLocker would allow everything (V02S-08).
+fn everybody_writes(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path.len() == 3
+        || path == r"c:\programdata\"
+        || path.starts_with(r"c:\users\")
+        || path.starts_with(r"c:\linordata\")
+}
+
 impl BasePolicy {
     pub fn validate(&self) -> Result<(), InvalidField> {
         self.settings.validate()
@@ -350,7 +359,7 @@ impl PolicySettings {
             self.apps
                 .allow_paths
                 .iter()
-                .all(|path| full_path(path) && path.ends_with('\\')),
+                .all(|path| full_path(path) && path.ends_with('\\') && !everybody_writes(path)),
             "apps.allow_paths",
         )?;
         ensure(
@@ -443,7 +452,7 @@ mod tests {
         let ok = [
             json!({"guard": {"block": many(5000), "hard": ["youtube.com/shorts"]}}),
             json!({"guard": {"categories": {"games_1": "hard"}, "upstream": ["1.1.1.1", "2606:4700::1111"]}}),
-            json!({"apps": {"deny_exe": ["opera-1.exe"], "allow_paths": ["C:\\Dasturlar\\", "D:\\"]}}),
+            json!({"apps": {"deny_exe": ["opera-1.exe"], "allow_paths": ["C:\\Dasturlar\\", "D:\\Darslar\\"]}}),
             launcher("Paint", "C:\\Windows\\System32\\mspaint.EXE"),
         ];
         for value in ok {
@@ -471,6 +480,14 @@ mod tests {
             (
                 json!({"apps": {"deny_exe": ["bin/a.exe"]}}),
                 "apps.deny_exe",
+            ),
+            (
+                json!({"apps": {"allow_paths": ["D:\\"]}}),
+                "apps.allow_paths",
+            ),
+            (
+                json!({"apps": {"allow_paths": ["C:\\Users\\Student\\"]}}),
+                "apps.allow_paths",
             ),
             (
                 json!({"apps": {"allow_paths": ["C:\\Dasturlar"]}}),

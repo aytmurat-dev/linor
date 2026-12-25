@@ -8,14 +8,14 @@ use crate::fail::{
 use crate::room::{self, RoomFile};
 use crate::{pair, payload, Cmd, InstallArgs};
 use linor_core::consts::{
-    AGENT_EXE, BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE, DATA_PARENT_DIR,
-    DIAG_FILE, FROZEN_PROFILE_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY, FW_LAN, FW_NET,
-    HEARTBEAT_FILE, HELPER_EXE, KF_FOCUS, KF_STATIC, LANGS, LAUNCHER_EXE, LOGS_DIR, NMH_EXE,
-    PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_CLIPBOARD_HISTORY, REG_DATA_DIR, REG_DENY_REMOTE,
-    REG_DISABLE_LOCK, REG_HIBERBOOT_BEFORE, REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES,
-    REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, REG_TERMINAL_SERVER, SETUP_EXE,
-    SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG,
-    TMP_DIR, UPSTREAM_DNS_FILE,
+    AGENT_EXE, APPLOCKER_BEFORE_FILE, BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE,
+    DATA_PARENT_DIR, DIAG_FILE, FROZEN_PROFILE_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
+    FW_LAN, FW_NET, HEARTBEAT_FILE, HELPER_EXE, KF_FOCUS, KF_STATIC, LANGS, LAUNCHER_EXE, LOGS_DIR,
+    NMH_EXE, PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_CLIPBOARD_HISTORY, REG_DATA_DIR,
+    REG_DENY_REMOTE, REG_DISABLE_LOCK, REG_HIBERBOOT_BEFORE, REG_INSTALL_DIR, REG_KEY,
+    REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, REG_TERMINAL_SERVER,
+    SETUP_EXE, SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE,
+    TASK_WATCHDOG, TMP_DIR, UPSTREAM_DNS_FILE,
 };
 use linor_core::diag::{self, log_files};
 use linor_core::logging;
@@ -455,7 +455,13 @@ fn install_steps(
     run_hidden(&launcher, &["install-service"], Duration::from_secs(60))
         .and_then(|out| out.check(LAUNCHER_EXE))
         .or_fail("service")?;
-    firewall::ensure_lan_rules().or_fail("firewall")?;
+    let agent = data.join(BIN_DIR).join(&payload.version).join(AGENT_EXE);
+    firewall::ensure_rules(&firewall::Rules {
+        agent: &agent,
+        net: false,
+        block: &[],
+    })
+    .or_fail("firewall")?;
     let uninstall = format!("\"{}\" uninstall", own_copy.display());
     for (name, value) in [
         ("DisplayName", STUDENT_NAME),
@@ -807,7 +813,10 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
     step(TASK_WATCHDOG, tasks::delete(TASK_WATCHDOG));
     step(TASK_MAINTENANCE, tasks::delete(TASK_MAINTENANCE));
     step("browser policy", browsers::set_policy(None).map(|_| ()));
-    step("AppLocker", applocker::clear());
+    step(
+        "AppLocker",
+        applocker::clear(&data.join(STATE_DIR).join(APPLOCKER_BEFORE_FILE)),
+    );
     step(REG_CLIPBOARD_HISTORY, clipboard::block_history(false));
     for key in REG_NATIVE_HOSTS {
         step(key, registry::delete_tree(key));

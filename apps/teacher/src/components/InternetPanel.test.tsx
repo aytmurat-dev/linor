@@ -37,6 +37,12 @@ const called = (change: object) =>
 
 beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
 
+test("a ready set opens everything that the site needs", async () => {
+  show({ layer: { layer: layer({ mode: "allowlist" }), template_id: null } });
+  fireEvent.click(button("+ Wikipedia"));
+  await called({ t: "add", list: "allow", text: "wikipedia.org wikimedia.org" });
+});
+
 test("sites are added and removed", async () => {
   show({ layer: { layer: layer({ block: ["b.uz"] }), template_id: null } });
   fireEvent.change(screen.getByLabelText("Saytni bloklash"), { target: { value: "a.uz/b" } });

@@ -91,6 +91,7 @@ Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinm
 3. "Kategoriyalar"da kerakli ro'yxatlarni yoqing. **Kattalar saytlari ro'yxatini "Ro'yxat import qilish" bilan albatta
    qo'shing** va "Qat'iy bloklangan" qiling: ilovaning o'zida u yo'q. `bypass` (veb-proksi va VPN) va `doh` yoqiq tursin.
    "Dasturlar"da "Boshqa brauzerlar" to'plami ham yoqiq tursin: Opera'ning ichki VPN'i cheklovni chetlab o'tadi.
+   Fleshkadan ishga tushirilgan notanish dastur ham qoidalarni chetlab o'tishi mumkin; Linor buni hozircha to'smaydi.
 4. "Xavfsiz qidiruv" va "YouTube cheklovi"ni belgilang.
 5. "Jurnal" bo'limida nima yozilishi va necha kun saqlanishini tanlang. Tanlovingizni o'quvchilar va ota-onalarga
    [yozma e'lon qiling](../privacy/notice.md).
