@@ -16,6 +16,45 @@ use zip::ZipWriter;
 
 const PROGRAMS: [&str; 5] = [LAUNCHER_EXE, AGENT_EXE, HELPER_EXE, STUDENT_UI_EXE, NMH_EXE];
 
+/// The flags of `.cargo/config.toml`, which `CARGO_ENCODED_RUSTFLAGS` replaces.
+const RUST_FLAGS: [&str; 4] = [
+    "-C",
+    "target-feature=+crt-static",
+    "-C",
+    "link-arg=/DEPENDENTLOADFLAG:0x800",
+];
+
+/// Home directory of the person who builds.
+fn home() -> Result<String> {
+    std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .context("home directory")
+}
+
+/// Compiler flags of a release: the programs must not carry the name of the person who builds
+/// them (H03-06). The separator allows spaces in the path.
+fn release_flags() -> Result<String> {
+    let mut flags: Vec<String> = Vec::new();
+    // The GNU toolchain (test builds) does not know the MSVC flags.
+    if !std::env::var("CARGO_BUILD_TARGET").is_ok_and(|t| t.ends_with("-gnu")) {
+        flags.extend(RUST_FLAGS.map(Into::into));
+    }
+    flags.push(format!("--remap-path-prefix={}=~", home()?));
+    Ok(flags.join("\x1f"))
+}
+
+/// Fails when a finished program still names the home directory.
+fn check_names(name: &str, bytes: &[u8]) -> Result<()> {
+    let home = home()?;
+    for text in [home.clone(), home.replace('\\', "/")] {
+        ensure!(
+            !bytes.windows(text.len()).any(|w| w == text.as_bytes()),
+            "{name} contains the path of the home directory"
+        );
+    }
+    Ok(())
+}
+
 /// Runs a command of the repository root and requires success.
 pub fn run(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> Result<()> {
     println!("==> {program} {}", args.join(" "));
@@ -88,7 +127,9 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
     if crash_on_start {
         args.extend(["--features", "linor-agent/crash_on_start"]);
     }
-    run(root, "cargo", &args, &[])?;
+    let flags = release_flags()?;
+    let flags = ("CARGO_ENCODED_RUSTFLAGS", Path::new(&flags));
+    run(root, "cargo", &args, &[flags])?;
     let ui = [
         "build",
         "--release",
@@ -97,7 +138,7 @@ pub fn build_student(root: &Path, crash_on_start: bool) -> Result<PathBuf> {
         "--features",
         "custom-protocol",
     ];
-    run(root, "cargo", &ui, &[])?;
+    run(root, "cargo", &ui, &[flags])?;
     let release = release_dir(root);
     sign_package(root, &PROGRAMS.map(|name| release.join(name)))?;
     Ok(release)
@@ -111,7 +152,10 @@ pub fn student(root: &Path, unsigned: bool) -> Result<()> {
     let payload = dist.join("payload.zip");
     write_payload(&payload, &release, &version::current(root)?)?;
     let setup = ["build", "--release", "-p", "linor-student-setup"];
-    run(root, "cargo", &setup, &[("LINOR_PAYLOAD", &payload)])?;
+    let flags = release_flags()?;
+    let flags = ("CARGO_ENCODED_RUSTFLAGS", Path::new(&flags));
+    run(root, "cargo", &setup, &[("LINOR_PAYLOAD", &payload), flags])?;
+    check_names(SETUP_EXE, &std::fs::read(release.join(SETUP_EXE))?)?;
     let target = dist.join(SETUP_EXE);
     std::fs::copy(release.join(SETUP_EXE), &target).context(SETUP_EXE)?;
     sign_package(root, std::slice::from_ref(&target))?;
@@ -144,7 +188,12 @@ pub fn teacher(root: &Path, unsigned: bool) -> Result<()> {
     } else {
         eprintln!("warning: the installer is not signed");
     }
-    run(root, "pnpm", &args, &[])?;
+    let flags = release_flags()?;
+    let flags = ("CARGO_ENCODED_RUSTFLAGS", Path::new(&flags));
+    run(root, "pnpm", &args, &[flags])?;
+    // The installer is compressed, so the program is checked before it.
+    let program = release_dir(root).join(TEACHER_EXE);
+    check_names(TEACHER_EXE, &std::fs::read(program)?)?;
 
     let dist = root.join("dist").join("teacher");
     std::fs::create_dir_all(&dist)?;
@@ -170,6 +219,7 @@ fn write_payload(path: &Path, release: &Path, version: &str) -> Result<()> {
     let options = SimpleFileOptions::default();
     for name in PROGRAMS {
         let bytes = std::fs::read(release.join(name)).with_context(|| name.to_owned())?;
+        check_names(name, &bytes)?;
         zip.start_file(name, options)?;
         zip.write_all(&bytes)?;
     }
@@ -177,4 +227,19 @@ fn write_payload(path: &Path, release: &Path, version: &str) -> Result<()> {
     zip.write_all(version.as_bytes())?;
     zip.finish()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_keeps_the_flags_of_the_configuration() {
+        let config = include_str!("../../.cargo/config.toml");
+        let line = format!("rustflags = {RUST_FLAGS:?}");
+        assert!(config.contains(&line), "{line}");
+        let home = home().unwrap();
+        assert!(check_names("a.exe", format!("x{home}\\y").as_bytes()).is_err());
+        check_names("a.exe", b"~\\.cargo").unwrap();
+    }
 }

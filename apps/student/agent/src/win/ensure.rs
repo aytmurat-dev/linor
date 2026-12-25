@@ -14,7 +14,7 @@ use linor_core::hardening::desired_block_rules;
 use linor_core::policy::base::PolicySettings;
 use linor_core::state::atomic_write;
 use linor_win::paths::install_dir;
-use linor_win::{browsers, firewall, registry, tasks};
+use linor_win::{browsers, clipboard, firewall, registry, tasks};
 use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
@@ -119,6 +119,11 @@ pub async fn ensure_loop(app: Arc<App>, bin: Arc<Path>) {
                 Ok(Err(e)) => tracing::error!("{TASK_MAINTENANCE}: {e:#}"),
                 Err(e) => tracing::error!("{TASK_MAINTENANCE}: {e}"),
             }
+        }
+        let exam = app.guard.layer().is_some_and(|l| l.layer.sticky);
+        let history = tokio::task::spawn_blocking(move || clipboard::block_history(exam)).await;
+        if let Ok(Err(e)) = history {
+            tracing::error!("history of the clipboard: {e}");
         }
         let bin = bin.clone();
         let relay = app.room().is_some_and(|r| r.relay_url.is_some());

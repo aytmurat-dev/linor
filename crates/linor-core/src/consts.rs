@@ -39,7 +39,15 @@ pub const PROBLEM_DNS_ADAPTER: &str = "dns_adapter";
 pub const PROBLEM_DB: &str = "db";
 /// The proxy of the user stays open to changes: it is the only one on the computer.
 pub const PROBLEM_PROXY: &str = "proxy_open";
-pub const PROBLEMS: [&str; 7] = [
+/// Sections of sites are blocked by the extension only, and the open browser has none.
+pub const PROBLEM_EXTENSION: &str = "extension";
+/// The student works on a desktop that no picture shows.
+pub const PROBLEM_DESKTOP: &str = "desktop";
+/// A program hides its window from the pictures.
+pub const PROBLEM_WINDOW: &str = "window";
+/// A program keeps the clipboard, so an exam cannot empty it.
+pub const PROBLEM_CLIPBOARD: &str = "clipboard";
+pub const PROBLEMS: [&str; 11] = [
     PROBLEM_LOCK,
     PROBLEM_HELPER,
     PROBLEM_UI,
@@ -47,6 +55,10 @@ pub const PROBLEMS: [&str; 7] = [
     PROBLEM_DNS_ADAPTER,
     PROBLEM_DB,
     PROBLEM_PROXY,
+    PROBLEM_EXTENSION,
+    PROBLEM_DESKTOP,
+    PROBLEM_WINDOW,
+    PROBLEM_CLIPBOARD,
 ];
 pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
 
@@ -79,6 +91,8 @@ pub const MEMBERSHIP_FILE: &str = "membership.json";
 /// The policy before the present one.
 pub const POLICY_PREV_FILE: &str = "policy_base.prev.json";
 pub const POLICY_BASE_FILE: &str = "policy_base.json";
+/// Exists while the sound of the computer is off: Windows remembers that over a restart.
+pub const MUTED_FILE: &str = "muted";
 pub const POLICY_LESSON_FILE: &str = "policy_lesson.json";
 pub const ROSTER_FILE: &str = "roster.json";
 pub const UPSTREAM_DNS_FILE: &str = "upstream_dns.json";
@@ -467,6 +481,15 @@ pub const REG_CHROMIUM: [&str; 4] = [
 pub const REG_INTERNET_SETTINGS: &str =
     r"SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings";
 pub const REG_FIREFOX_DOH: &str = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS";
+
+// 7.9.4 the history of the clipboard is off during an exam
+pub const REG_WINDOWS_SYSTEM: &str = r"SOFTWARE\Policies\Microsoft\Windows\System";
+pub const REG_CLIPBOARD_HISTORY: &str = "AllowClipboardHistory";
+/// Value below `REG_KEY`: the setting before the exam.
+pub const REG_CLIPBOARD_HISTORY_BEFORE: &str = "ClipboardHistoryBefore";
+/// 0: Remote Desktop is on.
+pub const REG_TERMINAL_SERVER: &str = r"SYSTEM\CurrentControlSet\Control\Terminal Server";
+pub const REG_DENY_REMOTE: &str = "fDenyTSConnections";
 
 // 1.5.13 policy value that removes "Lock" from Windows
 pub const REG_POLICY_SYSTEM: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System";

@@ -13,7 +13,7 @@ use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
 use linor_core::i18n::t;
 use linor_core::logging::short_text;
-use linor_core::net::valid_relay_url;
+use linor_core::net::{split_relay_url, valid_relay_url};
 use linor_core::permit::SignerCheck;
 use linor_core::proto::{
     valid_pc_name, AgentRenameArgs, DocArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs,
@@ -399,7 +399,8 @@ async fn room_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
             return Ok(read_json_opt::<SignedDoc>(&path)?);
         }
         atomic_write(&path, &serde_json::to_vec(&doc)?)?;
-        tracing::info!(relay = new.relay_url, "new room document");
+        let relay = new.relay_url.as_deref().map(|u| split_relay_url(u).0);
+        tracing::info!(relay, "new room document");
         app.set_room(new);
         Ok(None)
     })

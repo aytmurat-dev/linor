@@ -42,7 +42,7 @@ function SiteField({ list, disabled, note, act }: {
         value={text}
         disabled={disabled}
         placeholder="example.com"
-        hint={note}
+        hint={note ?? (text.includes("/") ? t("layer.sections") : undefined)}
         error={error}
         onChange={(value) => {
           setText(value);
@@ -229,7 +229,12 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
           {t("net.templates_only")}
         </p>
       )}
-      <SiteField list="block" disabled={!manual} act={act} />
+      <SiteField
+        list="block"
+        disabled={!manual}
+        note={layer?.block.some((rule) => rule.includes("/")) ? t("layer.sections") : undefined}
+        act={act}
+      />
       <SiteField
         list="allow"
         disabled={!manual || noAllow}

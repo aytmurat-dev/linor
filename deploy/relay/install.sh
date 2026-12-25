@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs or updates the relay server on Ubuntu LTS. See README.md.
-#   sudo RELAY_HOSTNAME=relay.example.uz CONTACT_EMAIL=admin@example.uz ./install.sh
+#   sudo RELAY_HOSTNAME=relay.example.uz CONTACT_EMAIL=admin@example.uz [RELAY_TOKEN=...] ./install.sh
 set -euo pipefail
 
 VERSION=1.7.0
@@ -20,6 +20,13 @@ esac
 [[ $RELAY_HOSTNAME =~ ^[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$ ]] || { echo "Bad RELAY_HOSTNAME" >&2; exit 1; }
 [[ $CONTACT_EMAIL =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || { echo "Bad CONTACT_EMAIL" >&2; exit 1; }
 
+if [[ -n ${RELAY_TOKEN:-} ]]; then
+  [[ $RELAY_TOKEN =~ ^[A-Za-z0-9_-]{16,128}$ ]] || { echo "Bad RELAY_TOKEN" >&2; exit 1; }
+  ACCESS="access.shared_token = [\"$RELAY_TOKEN\"]"
+else
+  ACCESS='access = "everyone"'
+fi
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -34,8 +41,9 @@ id linor-relay >/dev/null 2>&1 \
 install -m 0755 "$tmp/iroh-relay" /usr/local/bin/iroh-relay
 install -d -m 0755 /etc/linor-relay
 sed -e "s/@RELAY_HOSTNAME@/$RELAY_HOSTNAME/" -e "s/@CONTACT_EMAIL@/$CONTACT_EMAIL/" \
+  -e "s/@ACCESS@/$ACCESS/" \
   "$here/relay.toml" > "$tmp/relay.toml"
-install -m 0644 "$tmp/relay.toml" /etc/linor-relay/relay.toml
+install -m 0640 -g linor-relay "$tmp/relay.toml" /etc/linor-relay/relay.toml
 install -m 0644 "$here/linor-relay.service" /etc/systemd/system/linor-relay.service
 
 systemctl daemon-reload

@@ -11,7 +11,7 @@ use futures_util::StreamExt;
 use linor_core::consts::DEFAULT_RELAY_URL;
 use linor_core::crypto::{sha256_hex, KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, SignedDoc};
-use linor_core::net::valid_relay_url;
+use linor_core::net::{split_relay_url, valid_relay_url};
 use linor_net::endpoint::{build_net_endpoint, net_addr, watch_relay, EndpointError};
 use linor_net::iroh::{Endpoint, EndpointAddr};
 use serde::Serialize;
@@ -268,7 +268,8 @@ fn sign_room(app: &App, room_id: Uuid, relay_url: Option<String>) -> Result<()> 
     room.renew();
     let doc = sign_doc(DocKind::Room, &room, &org, None)?;
     app.db.update_room(&room, &doc)?;
-    let detail = room.relay_url.as_deref().unwrap_or("off");
+    let url = room.relay_url.as_deref();
+    let detail = url.map_or("off", |u| split_relay_url(u).0);
     app.db
         .audit("room_internet", Some(&room_id.to_string()), Some(detail))?;
     app.db.mark_changed()

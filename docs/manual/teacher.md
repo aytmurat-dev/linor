@@ -99,7 +99,7 @@ Natijalar o'zi saqlanadi: keyin "So'rovnoma" oynasidagi "O'tgan testlar natijala
 
 1. "Imtihon rejimi" → "Yangi imtihon".
 2. Davomiyligi, ruxsat etilgan dasturlar (brauzerni ham yozing) va ruxsat etilgan saytlarni kiriting. Saytlar bo'sh qolsa,
-   hamma sayt yopiq bo'ladi.
+   hamma sayt yopiq bo'ladi. Windows'ning o'z dasturlari ham yoziladi, masalan kalkulyator: `calculatorapp.exe`.
 3. "Imtihonni boshlash". Boshqa dastur ochilsa, "Qoidabuzarliklar"ga yoziladi.
 4. Tugagach "Natija"ni faylga saqlang.
 

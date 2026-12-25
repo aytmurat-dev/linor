@@ -201,6 +201,25 @@ pub fn open_abandoned() -> Result<()> {
     Ok(())
 }
 
+/// Brings the student back from a desktop of a program, which nobody can see from here
+/// (V04S-03), and returns its name. Does nothing during a lock: that one keeps its own screen.
+pub fn leave_strange_desktop() -> Option<String> {
+    let locked = || RUNNING.load(Ordering::SeqCst) > 0;
+    let before = locked();
+    let name = input_desktop_name().ok()?;
+    if before || locked() || ["Default", "Winlogon", "Screen-saver"].contains(&&*name) {
+        return None;
+    }
+    let back = open_user_desktop().and_then(|user| {
+        // SAFETY: the desktop is open.
+        unsafe { SwitchDesktop(user.0) }.ctx("SwitchDesktop")
+    });
+    if let Err(e) = back {
+        tracing::warn!("cannot leave the desktop {name:?}: {e}");
+    }
+    Some(name)
+}
+
 struct Desktop(HDESK);
 
 impl Drop for Desktop {

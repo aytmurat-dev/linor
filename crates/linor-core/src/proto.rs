@@ -1068,6 +1068,16 @@ pub enum HelperMsg {
         #[ts(type = "number")]
         ts_ms: i64,
     },
+    /// What the pictures do not show; the helper sends every change.
+    #[serde(rename = "unseen")]
+    Unseen {
+        /// The student was on a desktop of a program and was brought back.
+        desktop: bool,
+        /// Program that hides its window; empty without one.
+        window: String,
+        /// The clipboard cannot be emptied.
+        clipboard: bool,
+    },
     /// The answer is `re`, with a binary frame when it is `ok`.
     #[serde(rename = "cap.thumb")]
     CapThumb { rid: Uuid, max_w: u32, quality: u8 },

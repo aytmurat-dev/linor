@@ -125,6 +125,30 @@ async fn rules_and_decisions() {
 }
 
 #[tokio::test]
+async fn a_browser_without_the_extension_is_reported() {
+    let a = TestAgent::start(true, 60_000).await;
+    a.put_policy(1, json!({"guard": {"block": ["youtube.com/shorts"]}}))
+        .await;
+    a.app.window_changed("chrome.exe".into(), String::new());
+    let reported = || a.app.problems().contains(&"extension".to_owned());
+    for _ in 0..200 {
+        if reported() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(reported());
+    let mut pipe = browser(&a);
+    let hello = json!({"t": "hello", "browser": "chrome", "ext_ver": "1"});
+    write_json(&mut pipe, &hello).await.unwrap();
+    wait_for("still reported", || !reported()).await;
+    // Another program in front is no browser.
+    drop(pipe);
+    a.app.window_changed("notepad.exe".into(), String::new());
+    assert!(!reported());
+}
+
+#[tokio::test]
 async fn pages_in_the_log() {
     let a = TestAgent::start(true, 60_000).await;
     let mut pipe = browser(&a);

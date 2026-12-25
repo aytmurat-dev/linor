@@ -1,7 +1,12 @@
 //! What does not work on this computer; the teacher sees it on the card (H10-01).
 
 use crate::app::{lock, App, Inner};
-use linor_core::consts::{PROBLEM_DB, PROBLEM_HELPER, PROBLEM_LOCK, PROBLEM_UI};
+use linor_core::consts::{
+    PROBLEM_CLIPBOARD, PROBLEM_DB, PROBLEM_DESKTOP, PROBLEM_EXTENSION, PROBLEM_HELPER,
+    PROBLEM_LOCK, PROBLEM_UI, PROBLEM_WINDOW,
+};
+use linor_core::logging::short_text;
+use serde_json::json;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -10,6 +15,19 @@ use std::time::{Duration, Instant};
 const LOCK_LATE: Duration = Duration::from_secs(3);
 /// Time for the helper and the student UI to start again, for example after a logon.
 const HELPER_LATE: Duration = Duration::from_secs(20);
+
+/// Time for the extension of a browser that was opened now.
+const EXTENSION_LATE: Duration = Duration::from_secs(15);
+
+/// The name that the extension of this browser gives; `Some("")`: Linor has none for it.
+fn browser(exe: &str) -> Option<&'static str> {
+    match exe.to_ascii_lowercase().as_str() {
+        "chrome.exe" => Some("chrome"),
+        "msedge.exe" => Some("edge"),
+        "firefox.exe" | "opera.exe" | "brave.exe" | "browser.exe" | "vivaldi.exe" => Some(""),
+        _ => None,
+    }
+}
 
 /// Codes of the problems that exist now.
 #[derive(Default)]
@@ -23,6 +41,7 @@ pub struct HelperState {
     unlocked_since: Option<Instant>,
     gone_since: Option<Instant>,
     ui_gone_since: Option<Instant>,
+    no_extension_since: Option<Instant>,
 }
 
 /// The state holds for `limit` already. `since` keeps its beginning.
@@ -37,6 +56,11 @@ fn lasts(since: &mut Option<Instant>, bad: bool, limit: Duration) -> bool {
 impl App {
     /// `code`: a `PROBLEM_` constant.
     pub fn set_problem(&self, code: &'static str, on: bool) {
+        self.problem_changed(code, on);
+    }
+
+    /// Returns whether the problem is new or gone.
+    fn problem_changed(&self, code: &'static str, on: bool) -> bool {
         let mut list = lock(&self.problems.0);
         let changed = if on {
             list.insert(code)
@@ -48,6 +72,20 @@ impl App {
             tracing::warn!(code, on, "problem");
             self.changed();
         }
+        changed
+    }
+
+    /// The helper tells what the pictures of the screen do not show.
+    pub(crate) fn unseen(&self, desktop: bool, window: &str, clipboard: bool) {
+        if self.problem_changed(PROBLEM_DESKTOP, desktop) && desktop {
+            self.db.log_event("desktop", None, None);
+        }
+        let hidden = !window.is_empty();
+        if self.problem_changed(PROBLEM_WINDOW, hidden) && hidden {
+            let detail = json!({"exe": short_text(window)});
+            self.db.log_event("hidden_window", None, Some(&detail));
+        }
+        self.set_problem(PROBLEM_CLIPBOARD, clipboard);
     }
 
     pub fn problems(&self) -> Vec<String> {
@@ -77,10 +115,23 @@ impl App {
         let gone = lasts(&mut state.gone_since, gone, HELPER_LATE);
         let ui_gone = user && !self.ui.is_connected();
         let ui_gone = lasts(&mut state.ui_gone_since, ui_gone, HELPER_LATE);
+        let bare = self.sections_open();
+        let bare = lasts(&mut state.no_extension_since, bare, EXTENSION_LATE);
+        self.set_problem(PROBLEM_EXTENSION, bare);
         self.set_problem(PROBLEM_LOCK, open);
         self.set_problem(PROBLEM_HELPER, gone);
         self.set_problem(PROBLEM_UI, ui_gone);
         self.set_problem(PROBLEM_DB, self.db.is_failing());
+    }
+
+    /// Rules like `youtube.com/shorts` wait for the extension in the browser in front (H03-02).
+    fn sections_open(&self) -> bool {
+        let rules = self
+            .guard
+            .engine()
+            .is_some_and(|e| !e.path_rules().is_empty());
+        let front = self.active_app().and_then(|a| browser(&a.exe));
+        rules && front.is_some_and(|b| !lock(&self.browsers).iter().any(|name| name == b))
     }
 
     /// The end of the agent also ends the helper, which must not leave a locked screen behind

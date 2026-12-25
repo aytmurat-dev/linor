@@ -39,9 +39,13 @@ beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
 
 test("sites are added and removed", async () => {
   show({ layer: { layer: layer({ block: ["b.uz"] }), template_id: null } });
+  fireEvent.change(screen.getByLabelText("Saytni bloklash"), { target: { value: "a.uz/b" } });
+  // Sections need the extension of Linor.
+  expect(screen.getByText(/kengaytmasi/)).toBeVisible();
   fireEvent.change(screen.getByLabelText("Saytni bloklash"), { target: { value: "a.uz" } });
   fireEvent.click(button("Bloklash"));
   await called({ t: "add", list: "block", text: "a.uz" });
+  expect(screen.queryByText(/kengaytmasi/)).toBeNull();
   await waitFor(() => expect(screen.getByLabelText("Saytni bloklash")).toHaveValue(""));
   fireEvent.click(button("Ro'yxatdan olish: b.uz"));
   await called({ t: "remove", list: "block", rule: "b.uz" });

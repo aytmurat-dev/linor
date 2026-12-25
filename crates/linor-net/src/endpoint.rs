@@ -1,10 +1,10 @@
 //! Endpoint configuration (E.1).
 
 use iroh::endpoint::{presets, QuicTransportConfig, VarInt};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, Watcher};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMap, RelayMode, RelayUrl, SecretKey, Watcher};
 use linor_core::consts::{IDLE_TIMEOUT_MS, KEEP_ALIVE_MS};
 use linor_core::crypto::Pk;
-use linor_core::net::valid_relay_url;
+use linor_core::net::{split_relay_url, valid_relay_url};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
 use thiserror::Error;
@@ -57,7 +57,11 @@ pub async fn build_net_endpoint(
     port: u16,
     relay_url: &str,
 ) -> Result<Endpoint, EndpointError> {
-    let relay = RelayMode::Custom(parse_relay(relay_url)?.into());
+    let mut relay = RelayMap::from(parse_relay(relay_url)?);
+    if let (_, Some(token)) = split_relay_url(relay_url) {
+        relay = relay.with_auth_token(token);
+    }
+    let relay = RelayMode::Custom(relay);
     bind(seed, SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port), relay).await
 }
 
@@ -92,11 +96,13 @@ pub fn net_addr(pk: &Pk, relay_url: &str) -> Result<EndpointAddr, EndpointError>
     Ok(EndpointAddr::new(endpoint_id(pk)?).with_relay_url(parse_relay(relay_url)?))
 }
 
+/// Without the token: other computers and the log see this address.
 fn parse_relay(url: &str) -> Result<RelayUrl, EndpointError> {
     if !valid_relay_url(url) {
         return Err(EndpointError::RelayUrl);
     }
-    url.parse().map_err(|_| EndpointError::RelayUrl)
+    let (address, _) = split_relay_url(url);
+    address.parse().map_err(|_| EndpointError::RelayUrl)
 }
 
 /// Calls `report` with the state of the connection to the relay, first now and then after

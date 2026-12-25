@@ -9,8 +9,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-    PostMessageW, WM_CLOSE,
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, WDA_NONE, WM_CLOSE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,11 +34,55 @@ pub fn active_window() -> Option<ActiveWindow> {
         }
         GetWindowTextW(window, &mut text);
     }
-    let path = process_exe_path(pid).ok()?;
+    let mut exe = exe_name(pid)?;
+    // The frame of a Store program belongs to Windows, the window in it to the program. While
+    // it is still loading there is only the frame.
+    if exe == STORE_FRAME {
+        // SAFETY: as above.
+        let inside = below(unsafe { GetForegroundWindow() })
+            .into_iter()
+            .map(pid_of)
+            .find(|inside| ![0, pid].contains(inside));
+        if let Some((name, inside)) = inside.and_then(|p| Some((exe_name(p)?, p))) {
+            (exe, pid) = (name, inside);
+        }
+    }
     Some(ActiveWindow {
-        exe: path.file_name()?.to_string_lossy().to_lowercase(),
+        exe,
         title: from_wide(&text),
         pid,
+    })
+}
+
+const STORE_FRAME: &str = "applicationframehost.exe";
+
+fn exe_name(pid: u32) -> Option<String> {
+    let path = process_exe_path(pid).ok()?;
+    Some(path.file_name()?.to_string_lossy().to_lowercase())
+}
+
+/// 0 when the window has closed.
+fn pid_of(window: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: a window that closes meanwhile only makes the call fail.
+    unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+    pid
+}
+
+/// Program with a visible window that no picture of the screen shows (V04S-04). Its owner asked
+/// Windows for that, and nobody else can take it back.
+pub fn hidden_from_pictures() -> Option<String> {
+    top_windows().into_iter().find_map(|window| {
+        let mut affinity = 0;
+        // SAFETY: a window that closes meanwhile only makes the calls fail; `affinity` receives
+        // the result.
+        let hidden = unsafe {
+            IsWindowVisible(window).as_bool()
+                && !IsIconic(window).as_bool()
+                && GetWindowDisplayAffinity(window, &mut affinity).is_ok()
+                && affinity != WDA_NONE.0
+        };
+        hidden.then(|| exe_name(pid_of(window)))?
     })
 }
 
@@ -53,10 +97,9 @@ pub fn close_programs(name: &str, wait: Duration) -> Result<()> {
     };
     let first = running()?;
     for window in top_windows() {
-        let mut pid = 0;
+        let pid = pid_of(window);
         // SAFETY: a window that closes meanwhile only makes the calls fail.
         unsafe {
-            GetWindowThreadProcessId(window, Some(&mut pid));
             if first.contains(&pid) && IsWindowVisible(window).as_bool() {
                 let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
@@ -82,14 +125,28 @@ pub fn close_programs(name: &str, wait: Duration) -> Result<()> {
 }
 
 fn top_windows() -> Vec<HWND> {
+    windows_of(None)
+}
+
+fn below(parent: HWND) -> Vec<HWND> {
+    windows_of(Some(parent))
+}
+
+fn windows_of(parent: Option<HWND>) -> Vec<HWND> {
     unsafe extern "system" fn add(window: HWND, list: LPARAM) -> BOOL {
         // SAFETY: `list` is the vector below, which outlives `EnumWindows`.
         unsafe { (*(list.0 as *mut Vec<HWND>)).push(window) };
         true.into()
     }
     let mut list: Vec<HWND> = Vec::new();
-    // SAFETY: the callback runs only during the call and gets a valid pointer.
-    let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut list as isize)) };
+    let to = LPARAM(&raw mut list as isize);
+    // SAFETY: the callback runs only during the calls and gets a valid pointer.
+    unsafe {
+        let _ = match parent {
+            Some(_) => EnumChildWindows(parent, Some(add), to).ok(),
+            None => EnumWindows(Some(add), to),
+        };
+    }
     list
 }
 
@@ -130,6 +187,34 @@ mod tests {
         close_programs(&name.to_uppercase(), Duration::from_millis(200)).unwrap();
         child.wait().unwrap();
         std::fs::remove_file(&exe).unwrap();
+    }
+
+    #[test]
+    fn a_window_that_hides_from_pictures_is_found() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+            WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+        };
+        let style = WS_POPUP | WS_VISIBLE;
+        let (class, extra) = (w!("STATIC"), WS_EX_NOACTIVATE);
+        // SAFETY: a plain window of this thread with a class of Windows, destroyed below.
+        unsafe {
+            let window = CreateWindowExW(
+                extra, class, None, style, 0, 0, 4, 4, None, None, None, None,
+            )
+            .unwrap();
+            let hidden = SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
+            let found = hidden_from_pictures();
+            let children = below(window);
+            DestroyWindow(window).unwrap();
+            assert!(children.is_empty());
+            if hidden.is_err() {
+                eprintln!("skipped: this Windows cannot hide a window");
+                return;
+            }
+            assert!(found.is_some());
+        }
     }
 
     #[test]

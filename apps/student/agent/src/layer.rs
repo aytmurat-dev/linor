@@ -89,6 +89,7 @@ fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyDat
     app.guard.set_layer(Some(stored));
     if sticky != before {
         app.helper.send(HelperMsg::ClipboardGuard { on: sticky });
+        app.ensure.notify_one();
     }
     let detail = json!({"template_id": args.template_id, "by": ctx.holder_name});
     app.db.log_event("layer_on", None, Some(&detail));
@@ -117,6 +118,7 @@ impl App {
         self.guard.set_layer(None);
         if layer.layer.sticky {
             self.helper.send(HelperMsg::ClipboardGuard { on: false });
+            self.ensure.notify_one();
         }
         let detail = json!({"template_id": layer.template_id, "by": by});
         self.db.log_event("layer_off", None, Some(&detail));

@@ -20,12 +20,12 @@ use crate::problems::{HelperState, Problems};
 use crate::relay::Relay;
 use crate::roster::Roster;
 use crate::screen::Screen;
-use crate::state::{agent_state, Loaded};
+use crate::state::{agent_state, state_file, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
-    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, PORT_DISCOVERY, PORT_LAN, RELEASE_PKS,
-    REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
+    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, MUTED_FILE, PORT_DISCOVERY, PORT_LAN,
+    RELEASE_PKS, REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{RoomDoc, SignedDoc};
@@ -34,6 +34,7 @@ use linor_core::net::url_host;
 use linor_core::proto::{
     AgentState, HelperMsg, Kept, LessonClaimArgs, LessonState, TrayState, UiConfig, UiMsg,
 };
+use linor_core::state::atomic_write;
 use linor_core::time::{Clock, SystemClock};
 use linor_net::discovery::HereInfo;
 use linor_store::Db;
@@ -205,6 +206,8 @@ pub struct App {
     pub audio: Audio,
     pub relay: Relay,
     pub problems: Problems,
+    /// Browsers whose extension is connected.
+    pub(crate) browsers: Mutex<Vec<String>>,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     inner: Mutex<Inner>,
@@ -265,6 +268,7 @@ impl App {
             audio: Audio::default(),
             relay: Relay::default(),
             problems: Problems::default(),
+            browsers: Mutex::default(),
             access: Mutex::new(Seen::new(ACCESS_REQUEST_MS, ACCESS_REQUEST_MAX)),
             inner: Mutex::new(Inner {
                 membership: loaded.membership,
@@ -454,8 +458,20 @@ impl App {
 
     pub fn set_mute(&self, inner: &mut Inner, on: bool) {
         if std::mem::replace(&mut inner.muted, on) != on {
-            self.helper.send(HelperMsg::SoundMute { on });
+            let mark = self.muted_file();
+            if on {
+                if let Err(e) = atomic_write(&mark, b"") {
+                    tracing::error!("{}: {e}", mark.display());
+                }
+            }
+            if self.helper.send(HelperMsg::SoundMute { on }) && !on {
+                let _ = std::fs::remove_file(mark);
+            }
         }
+    }
+
+    fn muted_file(&self) -> PathBuf {
+        state_file(&self.cfg.data_dir, MUTED_FILE)
     }
 
     pub(crate) fn send_lock(&self, inner: &Inner) {
@@ -483,7 +499,16 @@ impl App {
         inner.helper.lock_shown = false;
         self.send_lock(&inner);
         // Also `false`: the helper may remember the state of an agent that was restarted.
-        self.helper.send(HelperMsg::SoundMute { on: inner.muted });
+        // The sound of the last lesson may still be off, and a helper gives back only what it took
+        // itself (V04C-01).
+        let mark = self.muted_file();
+        let left = !inner.muted && mark.exists();
+        if left {
+            self.helper.send(HelperMsg::SoundMute { on: true });
+        }
+        if self.helper.send(HelperMsg::SoundMute { on: inner.muted }) && left {
+            let _ = std::fs::remove_file(mark);
+        }
         // The guard of the clipboard ends with its connection.
         if self.guard.layer().is_some_and(|l| l.layer.sticky) {
             self.helper.send(HelperMsg::ClipboardGuard { on: true });

@@ -71,6 +71,11 @@ pub async fn serve_helper(
                 }
                 HelperMsg::Log { text } => foreign.write(&text),
                 HelperMsg::LockState { shown, error } => app.lock_state(shown, &error),
+                HelperMsg::Unseen {
+                    desktop,
+                    window,
+                    clipboard,
+                } => app.unseen(desktop, &window, clipboard),
                 HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
                 HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
                 HelperMsg::Re { rid, ok, msg, w, h } => {

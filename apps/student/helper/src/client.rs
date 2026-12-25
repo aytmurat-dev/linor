@@ -14,13 +14,14 @@ use linor_net::tiles::{write_tile_frame, TileFrame};
 use linor_win::clipboard;
 use linor_win::input::Control;
 use linor_win::lock::{
-    enable_dpi_awareness, lock_state, open_abandoned, wait_unlocked, LockScreen, LockText,
+    enable_dpi_awareness, leave_strange_desktop, lock_state, open_abandoned, wait_unlocked,
+    LockScreen, LockText,
 };
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
-use linor_win::sound::set_mute;
-use linor_win::window::{active_window, close_programs, idle_ms};
+use linor_win::sound::Mute;
+use linor_win::window::{active_window, close_programs, hidden_from_pictures, idle_ms};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc as jobs, Arc};
 use std::time::Duration;
@@ -32,6 +33,11 @@ use tokio::time::{sleep, Instant, MissedTickBehavior};
 const RETRY: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(30);
 const LOCK_STATE_EVERY: Duration = Duration::from_millis(250);
+const UNSEEN_EVERY: Duration = Duration::from_secs(1);
+/// The teacher needs time to notice that the student was on another desktop.
+const STRANGE_DESKTOP: Duration = Duration::from_secs(60);
+/// So many failures in a row: a program keeps the clipboard on purpose.
+const CLIPBOARD_STUCK: u32 = 10;
 const MAX_USER_TEXT: usize = 260;
 /// Messages that wait for the pipe. A slow pipe stops the camera, so a view skips pictures.
 const QUEUE: usize = 4;
@@ -53,9 +59,10 @@ pub fn run(pipe: &str) -> Result<()> {
     let sound = std::thread::Builder::new()
         .name("sound".into())
         .spawn(move || {
+            let mut sound = Mute::default();
             // Without a sound device there is nothing to do; the next turn tries again.
             keep(&wanted, Duration::from_millis(MUTE_INTERVAL_MS), |on| {
-                let _ = set_mute(on);
+                let _ = sound.set(on);
             });
         })?;
     tokio::runtime::Builder::new_current_thread()
@@ -141,7 +148,7 @@ fn control(work: &jobs::Receiver<Input>) {
 }
 
 /// Repeats `set(true)` while it is wanted (7.5.4, 7.9.4); the end of the channel means `false`.
-fn keep(wanted: &jobs::Receiver<bool>, every: Duration, set: impl Fn(bool)) {
+fn keep(wanted: &jobs::Receiver<bool>, every: Duration, mut set: impl FnMut(bool)) {
     let mut on = false;
     loop {
         let next = if on {
@@ -191,14 +198,20 @@ async fn serve(
         .name("input".into())
         .spawn(move || control(&work))?;
     let (guard, exam) = jobs::channel();
+    let stuck = Arc::new(AtomicBool::new(false));
+    let clipboard_stuck = stuck.clone();
     std::thread::Builder::new()
         .name("clipboard".into())
         .spawn(move || {
+            let mut failed = 0;
             keep(&exam, Duration::from_millis(CLIPBOARD_INTERVAL_MS), |on| {
                 // Another program may use it now; the next turn tries again.
-                if on {
-                    let _ = clipboard::clear();
-                }
+                failed = if on && clipboard::clear().is_err() {
+                    failed + 1
+                } else {
+                    0
+                };
+                clipboard_stuck.store(failed >= CLIPBOARD_STUCK, Ordering::SeqCst);
             });
         })?;
     // Neither side is restarted after a cancellation, so half-read frames do not matter.
@@ -206,6 +219,7 @@ async fn serve(
         result = obey(reader, screen, &locked, &jobs, mute, &input, &guard) => result,
         result = watch_lock(out.clone()) => result,
         result = send_lines(out.clone(), lines) => result,
+        result = watch_unseen(out.clone(), &stuck) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -332,6 +346,33 @@ async fn watch_lock(out: mpsc::Sender<Out>) -> Result<()> {
             last = Some(state);
         }
         sleep(LOCK_STATE_EVERY).await;
+    }
+}
+
+/// Reports what the pictures of the screen do not show (V04S-03, V04S-04).
+async fn watch_unseen(out: mpsc::Sender<Out>, clipboard: &AtomicBool) -> Result<()> {
+    let mut last = None;
+    let mut left: Option<Instant> = None;
+    loop {
+        if leave_strange_desktop().is_some() {
+            left = Some(Instant::now());
+        }
+        let state = (
+            left.is_some_and(|at| at.elapsed() < STRANGE_DESKTOP),
+            cut(&hidden_from_pictures().unwrap_or_default()),
+            clipboard.load(Ordering::SeqCst),
+        );
+        if last.as_ref() != Some(&state) {
+            let (desktop, window, clipboard) = state.clone();
+            let msg = HelperMsg::Unseen {
+                desktop,
+                window,
+                clipboard,
+            };
+            out.send(Out::Json(msg)).await?;
+            last = Some(state);
+        }
+        sleep(UNSEEN_EVERY).await;
     }
 }
 

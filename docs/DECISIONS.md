@@ -299,6 +299,12 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V12S-03 | Versiya topish javobidan olinadi | Faqat ulanishdagi (`hello`) versiya saqlanadi; topish javobidagi farq kompyuterdan qayta so'rashga sabab bo'ladi (30 s) | Topish javobi versiyani imzolamaydi: begona hamma kompyuterni "yangi" qilib ko'rsata olardi |
 | V12S-04 | Bitta kompyuter orqaga qaytsa, paket hamma uchun yopiladi | Administrator "Bu kompyuterlarsiz davom etish"ni tanlay oladi; keyingi qaytish yana to'xtatadi | Bitta egallangan kompyuter butun maktabni eski versiyada ushlab turardi |
 | V12S-06 | 7.4.7: papka nomi o'quvchi ismi | "Ism (kompyuter)"; bitta o'quvchi ikki kompyuterda bo'lsa ogohlantiriladi | Ism PIN'siz kirishda isbot emas |
+| H03-02 | sayt bo'limi qoidasi (`/` bilan) kengaytmada | kengaytmasi ulanmagan brauzer ochiq bo'lsa kartochkada ogohlantirish; qoida yozilganda izoh | Kengaytma do'konda yo'q (B-6), qoida jim ishlamasdi |
+| H03-04 | rele manzili faqat `https://server` | `https://server/?token=...` ham mumkin; token `Authorization` sarlavhasida ketadi, log va jurnalga yozilmaydi; `install.sh` `RELAY_TOKEN` oladi | Bitta satr: hujjat, baza va oyna o'zgarmaydi |
+| H03-06 | — | reliz `~` bilan yig'iladi (`--remap-path-prefix`), paket uy papkasi yo'lini topsa to'xtaydi | Dasturda yig'gan odamning ismi qolardi |
+| V04S-03 | desktop faqat qulfda tekshiriladi | har soniyada; `Default`ga qaytarish va 60 soniya ogohlantirish | O'quvchi ko'rinmas desktopga o'tib nazoratdan chiqardi |
+| V04C-01 | 7.5.4: ovoz helper chiqqanda qaytadi | `state/muted` belgisi: keyingi helper ovozni oladi va qaytaradi; o'chirilgan har bir qurilma eslab qolinadi | Kompyuter o'chirilsa jim qolardi. Ovozni oldindan o'zi o'chirgan o'quvchida ham u yoqiladi |
+| V04S-08 | 7.9.4: bufer tozalanadi | ustiga Win+V tarixi HKLM siyosati bilan yopiladi va avvalgi qiymati qaytariladi | Oldindan nusxalangan matn tarixda qolardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

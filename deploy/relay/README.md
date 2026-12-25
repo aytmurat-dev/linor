@@ -46,10 +46,12 @@ U buyruqlarni o'qiy olmaydi. Dastur: `iroh-relay` 1.7.0, Linor ishlatadigan iroh
 
 1. Bir-ikki daqiqadan keyin `curl -I https://relay.example.uz/ping` sertifikat xatosisiz javob beradi.
    Javob bo'lmasa: `journalctl -u linor-relay -n 50`.
-2. `sudo reboot` dan keyin 1-qadam yana ishlaydi.
-3. Ikki xil tarmoqdagi kompyuterlarda `spikes/relay-check` (`cargo run -- keygen`, `server`, `client`).
+2. `systemd-analyze security linor-relay` xizmatning cheklovlarini ko'rsatadi; xizmat ishlab turganini
+   `systemctl status linor-relay` bilan tekshiring.
+3. `sudo reboot` dan keyin 1-qadam yana ishlaydi.
+4. Ikki xil tarmoqdagi kompyuterlarda `spikes/relay-check` (`cargo run -- keygen`, `server`, `client`).
    Natija `docs/spikes/relay.md`ga yoziladi.
-4. Tashqi mavjudlik tekshiruvi (istalgan xizmat) har 5 daqiqada `https://relay.example.uz/ping`ni so'raydi.
+5. Tashqi mavjudlik tekshiruvi (istalgan xizmat) har 5 daqiqada `https://relay.example.uz/ping`ni so'raydi.
 
 Server manzili `https://relay.example.uz` ko'rinishida `crates/linor-core/src/consts.rs`dagi
 `DEFAULT_RELAY_URL`ga yoziladi.
@@ -62,5 +64,16 @@ Server manzili `https://relay.example.uz` ko'rinishida `crates/linor-core/src/co
 
 ## Cheklov
 
-Rele ochiq: manzilini bilgan har kim undan foydalana oladi, lekin sinf kompyuterlariga ruxsatnomasiz ulana olmaydi.
-Trafik begonalar hisobiga oshib ketsa, `relay.toml`da `access.allowlist` yoqiladi (iroh-relay hujjatiga qarang).
+Tokensiz o'rnatilgan rele ochiq: manzilini bilgan har kim undan foydalana oladi, lekin sinf kompyuterlariga
+ruxsatnomasiz ulana olmaydi. Bitta mijoz sekundiga 5 MB dan ko'p yubora olmaydi (`relay.toml`, `[limits.client.rx]`).
+
+Begonalarni to'sish uchun token qo'yiladi:
+
+1. Token yarating: `openssl rand -hex 24`.
+2. Dasturning "Internet" sahifasida rele manzilini token bilan saqlang:
+   `https://relay.example.uz/?token=<token>`. Sinf kompyuterlari uni maktab tarmog'ida oladi, shuning uchun
+   hamma kompyuter yangi manzilni olguncha kuting (0.9.1 dan eski dastur bunday manzilni qabul qilmaydi).
+3. `install.sh`ni shu token bilan qayta bajaring: `sudo RELAY_HOSTNAME=... CONTACT_EMAIL=... RELAY_TOKEN=<token> ./install.sh`.
+
+Token xonadagi har bir kompyuterga ma'lum, u parol emas: faqat begona trafikni to'sadi. Token oshkor bo'lsa,
+yangisi bilan shu uch qadam takrorlanadi.

@@ -151,6 +151,40 @@ fn paint(store: &mut TileStore, colour: u8) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_the_pictures_do_not_show_is_reported() {
+    let room = lesson().await;
+    let app = room.agent.app.clone();
+    let mut helper = room.helper().await;
+    let states: [(bool, &str, bool, &[&str]); 3] = [
+        (true, "help.exe", true, &["clipboard", "desktop", "window"]),
+        (false, "help.exe", false, &["window"]),
+        (false, "", false, &[]),
+    ];
+    for (desktop, window, clipboard, codes) in states {
+        let window = window.to_owned();
+        let msg = HelperMsg::Unseen {
+            desktop,
+            window,
+            clipboard,
+        };
+        write_json(&mut helper, &msg).await.unwrap();
+        // The other problems do not belong to this test.
+        let ours = || {
+            let mut list = app.problems();
+            list.retain(|code| ["clipboard", "desktop", "window"].contains(&&**code));
+            list
+        };
+        for _ in 0..100 {
+            if ours() == codes {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(ours(), codes);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn small_pictures() {
     let room = lesson().await;
     let mut ui = room.ui().await;

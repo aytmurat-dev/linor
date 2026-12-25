@@ -31,6 +31,17 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   urinishi mumkin. Helper har 20 ms da qulfni tiklaydi, klaviatura va sichqonchani bloklaydi. Bunday dastur bo'lsa yoki
   qulf ko'rinmasa, o'qituvchi kartochkada "Qulf ekrani ko'rinmayapti" yozuvini ko'radi. Ekran qancha vaqt miltillashi
   haqiqiy kompyuterda hali o'lchanmagan (`scripts/windows-smoke.ps1`dagi `Fight`).
+- **Boshqa ish stoli:** o'quvchining dasturi alohida ish stoli (desktop) ochib, unga o'tsa, u yerdan rasm olib bo'lmaydi.
+  Helper har soniyada tekshiradi, o'quvchini `Default`ga qaytaradi va kartochkada ogohlantiradi. O'z ish stolini
+  ochadigan imtihon dasturlari (masalan, Safe Exam Browser'ning shu rejimi) bunda ishlamaydi.
+- **Rasmdan yashirilgan oyna:** har qanday dastur o'z oynasini ekran rasmidan chiqarib tashlay oladi
+  (`SetWindowDisplayAffinity`) va buni tashqaridan bekor qilib bo'lmaydi. Kartochkada ogohlantirish chiqadi, dastur nomi
+  jurnalga yoziladi. Rasmda oynaning o'zi ko'rinmaydi.
+- **Imtihonda nusxalash:** bufer har soniyada tozalanadi, Win+V tarixi imtihon davomida Windows siyosati bilan o'chiriladi va
+  keyin avvalgi holatiga qaytariladi (haqiqiy kompyuterda sinalmagan). Boshqa dastur buferni band qilib tursa,
+  o'qituvchi ogohlantiriladi.
+- **Masofaviy ish stoli (Remote Desktop):** Linor faqat kompyuter oldidagi odamni ko'radi va qulflaydi. Shuning uchun u
+  o'chirilgan bo'lishi shart; o'rnatuvchi yoqilganini ko'rsa, ogohlantiradi.
 - **Ochiq qoladi:** Windows'ning o'zidagi yoki helper'dagi hali noma'lum xato. Helper kodi o'zgarganda shu bo'lim
   qayta o'qiladi.
 
@@ -64,6 +75,8 @@ kompyuterning o'z javobidan oladi.
   o'qituvchi yoki agent qilib ko'rsata olmaydi, chunki kalitlar unda yo'q.
 - **Ochiq qoladi:** u aloqani uzishi yoki kechiktirishi, qaysi manzillar qachon bog'langanini ko'rishi mumkin. Mahalliy tarmoqdagi
   ish relega bog'liq emas; aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin ochiladi.
+- **Begonalar:** tokensiz o'rnatilgan reledan har kim foydalana oladi, faqat tezligi cheklangan. Token (`?token=...`)
+  begonalarni to'sadi, lekin u xonadagi hamma kompyuterga ma'lum va o'quvchiga ruxsat bermaydi.
 
 ## 5. O'qituvchi kompyuteri o'g'irlansa
 
@@ -170,7 +183,8 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 
 - Domenlar DNS orqali bloklanadi. Brauzerda DNS-over-HTTPS siyosat bilan o'chiriladi, 853-port yopiladi. Boshqa
   dasturlarning tashqi DNS'ga (53-port) so'rovi hali to'silmagan (`FW_DNS_TRICK_OK` = `false`, B-1).
-- Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6).
+- Sahifa yo'li bo'yicha qoidalar faqat kengaytma o'rnatilganda ishlaydi (B-6). Kengaytma ishlamayotgan brauzer ochiq bo'lsa,
+  kartochkada ogohlantirish chiqadi.
 - Chrome, Edge, Firefox, Brave, Vivaldi va Yandex Browser'da kengaytma o'rnatish yopiq (`ExtensionInstallBlocklist = *`),
   chunki do'kondagi bitta VPN hamma qoidani chetlab o'tardi. Maktabga kerakli kengaytmani administrator Windows
   siyosatidagi `ExtensionInstallAllowlist` bilan ochadi. Firefox'da maktabning o'z `ExtensionSettings` qiymati bo'lsa, Linor

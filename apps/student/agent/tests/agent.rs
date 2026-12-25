@@ -339,7 +339,23 @@ async fn sites_programs_and_the_sound() {
         Some(HelperMsg::SoundMute { on: false })
     );
     ok(&rpc, "sound.mute", json!({"on": true})).await;
-    drop((helper.recv().await, t));
+    let mark = a.dir.join("state/muted");
+    assert!(mark.exists());
+    ok(&rpc, "sound.mute", json!({"on": false})).await;
+    assert!(!mark.exists());
+
+    // The computer was turned off without its sound: a new helper takes it and gives it back.
+    for _ in 0..2 {
+        helper.recv().await;
+    }
+    std::fs::write(&mark, "").unwrap();
+    a.app.helper_ready();
+    helper.recv().await;
+    for on in [true, false] {
+        assert_eq!(helper.recv().await, Some(HelperMsg::SoundMute { on }));
+    }
+    assert!(!mark.exists());
+    drop(t);
     a.app.shutdown.send_replace(true);
 }
 

@@ -134,6 +134,25 @@ impl App {
     }
 }
 
+/// The browser counts as connected while this lives.
+struct Known<'a>(&'a App, String);
+
+impl<'a> Known<'a> {
+    fn new(app: &'a App, name: String) -> Self {
+        lock(&app.browsers).push(name.clone());
+        Self(app, name)
+    }
+}
+
+impl Drop for Known<'_> {
+    fn drop(&mut self) {
+        let mut all = lock(&self.0.browsers);
+        if let Some(i) = all.iter().position(|name| *name == self.1) {
+            all.swap_remove(i);
+        }
+    }
+}
+
 /// Serves one browser until its pipe closes.
 pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Result<(), FrameError> {
     let (mut reader, mut writer) = tokio::io::split(pipe);
@@ -141,11 +160,15 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
     let hello = Notify::new();
     let mut pages = Seen::new(PAGE_LOG_MS, PAGE_LOG_MAX);
     let read = async {
+        let mut _known = None;
         loop {
             match read_json(&mut reader).await? {
                 NmhMsg::Hello { browser, ext_ver } => {
                     let (browser, ext_ver) = (cut(&browser, 16), cut(&ext_ver, 16));
                     tracing::info!("nmh hello browser={browser} ext_ver={ext_ver}");
+                    // First the old one goes: a second `hello` must not count twice.
+                    drop(_known.take());
+                    _known = Some(Known::new(app, browser));
                     hello.notify_one();
                 }
                 NmhMsg::Check { rid, host, path } => {

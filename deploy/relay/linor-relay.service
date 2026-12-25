@@ -14,6 +14,9 @@ StateDirectory=linor-relay
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/linor-relay
 LimitNOFILE=65536
+# SSH must stay usable when many strangers connect.
+MemoryMax=70%
+TasksMax=512
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
@@ -24,6 +27,13 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]

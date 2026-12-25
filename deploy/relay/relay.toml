@@ -1,9 +1,15 @@
-# iroh-relay 1.7.0. install.sh fills in the two @...@ values.
+# iroh-relay 1.7.0. install.sh fills in the @...@ values. The lines before [limits] are not in a table.
 enable_relay = true
 http_bind_addr = "0.0.0.0:80"
 enable_quic_addr_discovery = true
 enable_metrics = false
-access = "everyone"
+@ACCESS@
+
+# A stranger must not take the whole server. One client may send 5 MB in a second: the picture of a
+# teacher for a whole class needs less. (1.7.0 has no working limit for new connections.)
+[limits.client.rx]
+bytes_per_second = 5000000
+max_burst_bytes = 10000000
 
 [tls]
 cert_mode = "LetsEncrypt"

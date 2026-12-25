@@ -21,8 +21,27 @@ pub fn url_host(url: &str) -> Option<String> {
     (!host.is_empty()).then_some(host)
 }
 
-/// `https://<host>[:port][/]`. Plain `http` is accepted only for this computer (tests).
+/// The address of a relay and its token: `https://relay.uz/?token=...` (H03-04). Everybody in the
+/// room knows the token, so it only keeps strangers from using the relay.
+pub fn split_relay_url(url: &str) -> (&str, Option<&str>) {
+    match url.split_once("?token=") {
+        Some((address, token)) => (address, Some(token)),
+        None => (url, None),
+    }
+}
+
+/// `https://<host>[:port][/][?token=<token>]`. Plain `http` is accepted only for this computer
+/// (tests).
 pub fn valid_relay_url(url: &str) -> bool {
+    let (url, token) = split_relay_url(url);
+    if token.is_some_and(|t| {
+        !(16..=128).contains(&t.len())
+            || !t
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }) {
+        return false;
+    }
     let Some((scheme, rest)) = url.split_once("://") else {
         return false;
     };
@@ -65,6 +84,7 @@ mod tests {
             "https://relay.maktab.uz",
             "https://relay.maktab.uz:8443/",
             "http://localhost:3340",
+            "https://relay.maktab.uz/?token=0123456789abcdef",
         ] {
             assert!(valid_relay_url(ok), "{ok}");
         }
@@ -80,6 +100,9 @@ mod tests {
             "https://relay.uz:",
             "https://relay.uz:+80",
             "https://[::1]",
+            "https://relay.maktab.uz/?token=",
+            "https://relay.maktab.uz/?token=0123456789 abcdef",
+            "https://relay.maktab.uz/?key=0123456789abcdef",
         ] {
             assert!(!valid_relay_url(bad), "{bad}");
         }

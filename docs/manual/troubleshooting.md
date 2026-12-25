@@ -84,6 +84,13 @@ Hech qaysi sayt ochilmasa:
   o'rnatuvchini qayta ishga tushiring.
 - **"53-portni boshqa dastur band qilgan"**: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
   nomidan bajaring. Ko'ringan dasturni (boshqa DNS dasturi, "Mobil tarmoq nuqtasi") o'chiring.
+- **"O'quvchi ekran ko'rinmaydigan boshqa ish stoliga o'tdi"**: o'quvchi maxsus dastur bilan o'qituvchidan yashirinmoqchi
+  bo'lgan. Dastur uni qaytaradi; takrorlansa, o'sha dasturni toping va yoping.
+- **"Bir dastur o'z oynasini ekran rasmidan yashiryapti"**: siz ko'rayotgan rasmda bu oyna yo'q. Dastur nomini kompyuter
+  jurnalidan oling va ekranga o'zingiz borib qarang.
+- **"Nusxalangan matn tozalanmayapti"**: imtihonda boshqa dastur buferni band qilib turibdi, uni yoping.
+- **"Brauzerda Linor kengaytmasi yo'q"**: sayt bo'limlari (`youtube.com/shorts` kabi) bu brauzerda yopilmaydi. Butun saytni
+  yoping yoki kengaytmasi bor Chrome va Edge'dan foydalaning.
 - **"Proksi sozlamasi ochiq"**: maktab proksisi faqat Windows foydalanuvchisida yozilgan, shuning uchun Linor uni qulflamadi.
   Proksini kompyuter darajasida yozing (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings`), keyin qulf
   o'zi yoqiladi. Maktabda proksi bo'lmasa, uni o'quvchi yozgan: Windows sozlamalaridan o'chiring.

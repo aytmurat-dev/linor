@@ -23,7 +23,8 @@ Har kompyuterda:
    Autologon dasturidan foydalaning (Sysinternals to'plamida).
 4. BIOS sozlamalarini parol bilan yoping, flesh-disk va diskdan yuklashni o'chiring. Aks holda o'quvchi kompyuterni boshqa
    tizimdan yuklab, himoyani chetlab o'tadi.
-5. Sana va soatni tekshiring. Soati noto'g'ri kompyuter ulanishda muammo qiladi.
+5. Masofaviy ish stolini (Remote Desktop) o'chiring: u orqali kirgan odamni Linor qulflay olmaydi va ko'rmaydi.
+6. Sana va soatni tekshiring. Soati noto'g'ri kompyuter ulanishda muammo qiladi.
 
 Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay oladi.
 
