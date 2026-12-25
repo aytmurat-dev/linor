@@ -557,6 +557,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           collect={dialog.collect}
           targets={targets}
           pcs={pcs}
+          startedMs={lesson?.started_ms ?? Date.now()}
           onClose={() => setDialog(undefined)}
         />
       )}

@@ -341,6 +341,9 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.9 (audit V15SC-01) | Andoza — faqat qoidalar | Ruxsat etilgan dasturlar va ovoz `templates.extra` ustunida (8-sxema), zaxirada ham bor; kompyuterga yuborilmaydi | Andoza tanlanganda dasturlar bo'sh chiqib, brauzer ham "qoidabuzarlik" bo'lardi |
 | 2.8 (audit V12C-07) | `guard.lesson.apply` da andoza to'liq muddat bilan qo'llanadi | Ixtiyoriy `duration_ms`: muddatni faqat qisqartiradi | Internetdagi kompyuter imtihon oxirida qayta ulansa, cheklovni boshidan olardi |
 | 7.1.3 (audit V11C-19) | CSV darhol yoziladi, xatolar soni aytiladi | Avval ko'rib chiqish oynasi, xato qatorlarning raqami (10 tagacha), sarlavha qatori tashlanadi, yopilmagan qo'shtirnoq butun importni to'xtatadi; takror bo'shliq va apostrof turiga qaramay topiladi | Bitta yopilmagan qo'shtirnoq yuzlab o'quvchini bitta xatoga aylantirardi |
+| 7.4 (audit V12C-06, V12C-10) | Uzatish natijasi hamma kompyuter tugagach keladi | Holat ilovada turadi (`files_status`), oyna uni har soniyada so'raydi: yopib qayta ochsa ham davomi ko'rinadi. Bir vaqtda bitta uzatish, "To'xtatish" bor. Uzilgunicha yetgan fayllar soni xato bilan birga aytiladi | O'qituvchi 0 fayl deb o'ylab qayta yuborardi va o'quvchida nusxalar ko'payardi |
+| 7.4.6 (audit V12C-06) | Band nomga raqam qo'shiladi | Xuddi shu mazmunli fayl ikkinchi marta yozilmaydi | "Hammasiga" qayta yuborish muvaffaqiyatli kompyuterlarda ham nusxa yaratardi |
+| 7.4.7 (audit V12C-11) | `Linor\xona\sana\o'quvchi` | Orada sinf papkasi bor, sinf tanlanmagan bo'lsa dars boshlangan vaqt (`10-35`); bitta yozib bo'lmagan fayl "olinmadi" bo'ladi, qolganlari davom etadi | Kun davomida uch sinfning ishlari bitta papkada aralashardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

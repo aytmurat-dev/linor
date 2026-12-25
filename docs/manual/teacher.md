@@ -84,9 +84,12 @@ O'quvchi yopiq sahifada ruxsat so'rasa, "Ruxsat so'rovlari"da ko'rinadi. "Qat'iy
 
 - "Fayl tarqatish": fayllarni va papka nomini tanlang. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
   gacha.
-- "Ishlarni yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi, har kompyuter uchun alohida.
+- "Ishlarni yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi: `Hujjatlar\Linor\xona\sana\sinf`
+  papkasida har o'quvchi uchun alohida. Sinf tanlanmagan bo'lsa, sinf o'rnida dars boshlangan vaqt turadi.
   Papka nomi "Ism (kompyuter)" ko'rinishida: PIN qo'yilmagan bo'lsa, o'quvchi boshqa ism bilan kirgan bo'lishi mumkin,
   kompyuter nomi buni bilishga yordam beradi.
+- Uzatish oynani yopsangiz ham davom etadi: oynani qayta ochsangiz, borishi ko'rinadi. "To'xtatish" uni to'xtatadi, yetib borgan
+  fayllar qoladi.
 - Ekranni ko'rsatish yoki mikrofon yoqilgan bo'lsa, hamma sahifa tepasida ko'k panel va "To'xtatish" tugmasi turadi,
   vazifalar panelidagi belgida qizil nuqta bo'ladi. Linor'ning asosiy oynasi namoyishda o'quvchilarga ko'rinmaydi
   (Windows 10 2004 va undan yangi); alohida ochilgan o'quvchi ekrani oynasi esa ko'rinadi.

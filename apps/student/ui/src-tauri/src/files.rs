@@ -7,7 +7,7 @@ use linor_core::consts::{
     COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COMMON_DIR, FILE_WINDOW, LINOR_DATA_DIR, STUDENTS_DIR,
     SUBMIT_DIR, SUBMIT_MAX_BYTES,
 };
-use linor_core::files::{free_path, is_link, valid_name, valid_rel_path};
+use linor_core::files::{free_path, is_link, numbered, valid_name, valid_rel_path};
 use linor_core::i18n::t;
 use linor_core::proto::{UiMsg, WorksOf};
 use std::collections::HashMap;
@@ -69,6 +69,34 @@ impl Drop for Saving {
         self.file = None;
         let _ = std::fs::remove_file(&self.part);
     }
+}
+
+fn same_content(a: &Path, b: &Path) -> bool {
+    let open = |path: &Path| -> std::io::Result<(File, u64)> {
+        let meta = symlink_metadata(path)?;
+        if !meta.is_file() || is_link(&meta) {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        Ok((File::open(path)?, meta.len()))
+    };
+    let same = || -> std::io::Result<bool> {
+        let ((a, size), (b, other)) = (open(a)?, open(b)?);
+        if size != other {
+            return Ok(false);
+        }
+        let (mut a, mut b) = (a.take(size), b.take(size));
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        loop {
+            left.clear();
+            right.clear();
+            a.by_ref().take(FRAME as u64).read_to_end(&mut left)?;
+            b.by_ref().take(FRAME as u64).read_to_end(&mut right)?;
+            if left != right || left.is_empty() {
+                return Ok(left == right);
+            }
+        }
+    };
+    same().unwrap_or(false)
 }
 
 /// The transfers of one connection to the agent.
@@ -142,9 +170,18 @@ impl Files {
         }
         // Windows does not rename an open file.
         drop(saving.file.take().ok_or("disk")?);
-        let path = free_path(&saving.dir, &saving.name);
-        std::fs::rename(&saving.part, &path).map_err(|_| "disk")?;
-        Ok(Some(path))
+        for path in numbered(&saving.dir, &saving.name) {
+            if symlink_metadata(&path).is_err() {
+                std::fs::rename(&saving.part, &path).map_err(|_| "disk")?;
+                return Ok(Some(path));
+            }
+            // The teacher sends everything again after a failure; the same file is not needed
+            // twice.
+            if same_content(&saving.part, &path) {
+                return Ok(Some(path));
+            }
+        }
+        Err("disk")
     }
 
     /// `file.collect`, in a thread of its own.
@@ -243,9 +280,23 @@ fn send_files(
                     continue;
                 }
             };
+            // A small file is read before its size is told: it may change meanwhile.
+            let mut small = Vec::new();
+            let is_small = size <= FRAME as u64;
+            if is_small && (&file).take(FRAME as u64).read_to_end(&mut small).is_err() {
+                sums.skipped += 1;
+                continue;
+            }
+            let (mut file, mut small) = (file, small.as_slice());
+            let (source, size): (&mut dyn Read, u64) = if is_small {
+                let size = small.len() as u64;
+                (&mut small, size)
+            } else {
+                (&mut file, size)
+            };
             sums.count += 1;
             sums.total += size;
-            send_file(file, rid, rel_path, size, out)?;
+            send_file(source, rid, rel_path, size, out)?;
         }
     }
     Ok(())
@@ -253,7 +304,7 @@ fn send_files(
 
 /// Sends exactly `size` bytes: the agent counts them.
 fn send_file(
-    mut file: File,
+    file: &mut dyn Read,
     rid: Uuid,
     rel_path: String,
     size: u64,
@@ -469,6 +520,9 @@ mod tests {
         };
         assert_eq!(save("1", true), Some(dars.join("a.txt")));
         assert_eq!(save("bad", false), None);
+        assert_eq!(save("2", true), Some(dars.join("a (2).txt")));
+        // The teacher sends them again.
+        assert_eq!(save("1", true), Some(dars.join("a.txt")));
         assert_eq!(save("2", true), Some(dars.join("a (2).txt")));
         assert_eq!(names(&dars), ["a (2).txt", "a.txt"]);
         // The agent goes away in the middle.

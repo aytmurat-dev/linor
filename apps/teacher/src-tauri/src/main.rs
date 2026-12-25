@@ -311,6 +311,8 @@ fn main() -> anyhow::Result<()> {
             commands::files_push,
             commands::files_collect,
             commands::files_open,
+            commands::files_status,
+            commands::files_cancel,
             commands::students_list,
             commands::student_add,
             commands::student_edit,

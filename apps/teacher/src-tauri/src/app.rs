@@ -7,6 +7,7 @@ use crate::demo::Demo;
 use crate::engine::Engine;
 use crate::error::{AppError, Result};
 use crate::exam::Exams;
+use crate::files::Transfers;
 use crate::input::Inputs;
 use crate::internet::Internet;
 use crate::keys::load_teacher_key;
@@ -56,6 +57,7 @@ pub struct App {
     pub revocations: Revocations,
     pub pairing: Pairing,
     pub quizzes: Quizzes,
+    pub transfers: Transfers,
     /// Speed of the pictures over the internet.
     pub net_pace: Mutex<NetPace>,
 }
@@ -113,6 +115,7 @@ impl App {
             revocations: Revocations::default(),
             pairing: Pairing::default(),
             quizzes: Quizzes::default(),
+            transfers: Transfers::default(),
             net_pace: Mutex::default(),
         })
     }

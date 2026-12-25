@@ -395,7 +395,7 @@ pub async fn files_push(
     targets: Targets,
     paths: Vec<PathBuf>,
     folder: String,
-) -> Result<Vec<files::PcFiles>> {
+) -> Result<files::Transfer> {
     files::push(&app, &targets, paths, folder).await
 }
 
@@ -406,9 +406,20 @@ pub async fn files_collect(
     targets: Targets,
     folder: String,
     date: String,
-) -> Result<files::Collected> {
+    time: String,
+) -> Result<files::Transfer> {
     let root = documents(&handle)?;
-    files::collect(&app, &targets, folder, &root, &date).await
+    files::collect(&app, &targets, folder, &root, &date, &time).await
+}
+
+#[tauri::command(async)]
+pub fn files_status(app: AppState) -> files::Transfer {
+    files::status(&app)
+}
+
+#[tauri::command(async)]
+pub fn files_cancel(app: AppState) {
+    app.transfers.cancel();
 }
 
 #[tauri::command(async)]

@@ -1,6 +1,7 @@
 //! Files for the students and the works that come back (7.4).
 
 use crate::app::App;
+use crate::db::ACTIVE;
 use crate::error::{AppError, Result};
 use crate::lesson::{each_value, Targets};
 use crate::update::{copy_hashed, FRAME};
@@ -19,17 +20,21 @@ use std::fs::File;
 use std::future::Future;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-use tokio::sync::Semaphore;
+use tokio::sync::{watch, Semaphore};
+use uuid::Uuid;
 
 const PARALLEL: usize = 4;
 /// The longest silence of a computer.
 const WAIT: Duration = Duration::from_secs(60);
 
-/// Result for one computer.
+/// State of one computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PcFiles {
     pub agent_pk: Pk,
+    pub done: bool,
+    /// The files counted before it are there all the same.
     pub error: Option<String>,
     #[serde(flatten)]
     pub count: Count,
@@ -44,13 +49,110 @@ pub struct Count {
     pub unmarked: u32,
 }
 
-#[derive(Debug, Serialize)]
-pub struct Collected {
-    /// The folder of this day.
-    pub dir: PathBuf,
+impl Count {
+    fn add(&mut self, step: &Step) {
+        match step {
+            Step::Bytes(_) => {}
+            Step::Kept { marked } => {
+                self.files += 1;
+                self.unmarked += u32::from(!marked);
+            }
+            Step::Skipped(n) => self.skipped += n,
+        }
+    }
+}
+
+/// The present transfer or the last one of the lesson. The page may be closed meanwhile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Transfer {
+    #[serde(skip)]
+    lesson_id: Option<Uuid>,
+    pub collect: bool,
+    pub running: bool,
+    /// Bytes for one computer; 0: not known.
+    pub size: u64,
+    /// Bytes that all computers together have got or given.
+    pub bytes: u64,
+    /// The folder of the collected works.
+    pub dir: Option<PathBuf>,
     /// Students who are on more than one computer: one of them may be somebody else.
     pub doubled: Vec<String>,
     pub pcs: Vec<PcFiles>,
+}
+
+/// One transfer at a time.
+#[derive(Default)]
+pub struct Transfers {
+    now: Mutex<Transfer>,
+    stop: watch::Sender<bool>,
+}
+
+/// Ends the transfer also after an error.
+struct Running<'a>(&'a Transfers);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.lock().running = false;
+    }
+}
+
+impl Transfers {
+    fn lock(&self) -> MutexGuard<'_, Transfer> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn begin(&self, lesson_id: Option<Uuid>, collect: bool) -> Result<Running<'_>> {
+        let mut now = self.lock();
+        if now.running {
+            return Err(AppError::new("files_running"));
+        }
+        *now = Transfer {
+            lesson_id,
+            collect,
+            running: true,
+            ..Transfer::default()
+        };
+        self.stop.send_replace(false);
+        Ok(Running(self))
+    }
+
+    fn pc(&self, pk: &Pk, change: impl FnOnce(&mut PcFiles)) {
+        let mut now = self.lock();
+        let at = now.pcs.iter().position(|p| p.agent_pk == *pk);
+        let at = at.unwrap_or_else(|| {
+            now.pcs.push(PcFiles {
+                agent_pk: pk.clone(),
+                done: false,
+                error: None,
+                count: Count::default(),
+            });
+            now.pcs.len() - 1
+        });
+        change(&mut now.pcs[at]);
+    }
+
+    fn passed(&self, bytes: usize) {
+        self.lock().bytes += bytes as u64;
+    }
+
+    /// The computers keep what they have got already.
+    pub fn cancel(&self) {
+        self.stop.send_replace(true);
+    }
+}
+
+fn lesson_id(app: &App) -> Option<Uuid> {
+    app.engine.state().lesson.as_ref().map(|l| l.lesson_id)
+}
+
+/// Empty when the last transfer belongs to an earlier lesson.
+pub fn status(app: &App) -> Transfer {
+    let now = app.transfers.lock().clone();
+    if now.running || now.lesson_id == lesson_id(app) {
+        now
+    } else {
+        Transfer::default()
+    }
 }
 
 async fn blocking<T: Send + 'static>(
@@ -61,25 +163,36 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Works with at most four computers at a time.
-async fn transfer<F: Future<Output = Result<Count>>>(
+async fn transfer<F: Future<Output = Result<()>>>(
     app: &App,
     targets: &Targets,
     one: impl Fn(Pk, RpcClient) -> F,
-) -> Result<Vec<PcFiles>> {
+) -> Result<()> {
     let places = Semaphore::new(PARALLEL);
     let (places, one) = (&places, &one);
     let results = each_value(app, targets, |pk, rpc| async move {
-        // Never closed.
-        let _place = places.acquire().await;
-        one(pk, rpc).await
+        app.transfers.pc(&pk, |_| {});
+        let mut stop = app.transfers.stop.subscribe();
+        let work = async {
+            // Never closed.
+            let _place = places.acquire().await;
+            one(pk.clone(), rpc).await
+        };
+        let result = tokio::select! {
+            _ = stop.wait_for(|stop| *stop) => Err(AppError::new("files_stopped")),
+            result = work => result,
+        };
+        app.transfers.pc(&pk, |p| p.done = true);
+        result
     })
     .await?;
-    let results = results.into_iter().map(|(agent_pk, result)| PcFiles {
-        agent_pk,
-        count: *result.as_ref().unwrap_or(&Count::default()),
-        error: result.err().map(|e| e.code),
-    });
-    Ok(results.collect())
+    for (pk, result) in results {
+        app.transfers.pc(&pk, |p| {
+            p.done = true;
+            p.error = result.err().map(|e| e.code);
+        });
+    }
+    Ok(())
 }
 
 /// Meaning of the answers to both commands.
@@ -135,26 +248,29 @@ pub async fn push(
     targets: &Targets,
     paths: Vec<PathBuf>,
     folder: String,
-) -> Result<Vec<PcFiles>> {
+) -> Result<Transfer> {
     check_folder(&folder)?;
+    let running = app.transfers.begin(lesson_id(app), false)?;
     let files = tokio::task::spawn_blocking(move || {
         let files = paths.iter().map(|path| prepare(path, &folder));
         files.collect::<Result<Vec<_>>>()
     });
     let files = files.await.map_err(AppError::internal)??;
+    app.transfers.lock().size = files.iter().map(|f| f.args.size).sum();
     let files = &files;
-    transfer(app, targets, |_, rpc| async move {
-        let mut count = Count::default();
+    transfer(app, targets, |pk, rpc| async move {
         for file in files {
-            send(&rpc, file).await?;
-            count.files += 1;
+            send(app, &rpc, file).await?;
+            app.transfers.pc(&pk, |p| p.count.files += 1);
         }
-        Ok(count)
+        Ok(())
     })
-    .await
+    .await?;
+    drop(running);
+    Ok(status(app))
 }
 
-async fn send(rpc: &RpcClient, prepared: &Prepared) -> Result<()> {
+async fn send(app: &App, rpc: &RpcClient, prepared: &Prepared) -> Result<()> {
     let path = prepared.path.clone();
     let mut file = blocking(move || File::open(path)).await?;
     let upload = rpc.upload("files.push", &prepared.args).await;
@@ -170,6 +286,7 @@ async fn send(rpc: &RpcClient, prepared: &Prepared) -> Result<()> {
         if frame.is_empty() || !upload.send(&frame).await.map_err(answer_error)? {
             break;
         }
+        app.transfers.passed(frame.len());
     }
     let answer = upload.finish::<Value>(WAIT).await;
     answer.map(|_| ()).map_err(answer_error)
@@ -179,8 +296,9 @@ async fn send(rpc: &RpcClient, prepared: &Prepared) -> Result<()> {
 
 /// The folder of every computer: the student and the computer, because a name alone does not
 /// prove whose work it is. Also the students who are on more than one computer.
-fn folders(app: &App) -> Result<(BTreeMap<Pk, String>, Vec<String>)> {
-    let rows = app.db.agents()?;
+fn folders(app: &App, room_id: Uuid) -> Result<(BTreeMap<Pk, String>, Vec<String>)> {
+    let mut rows = app.db.agents()?;
+    rows.retain(|r| r.room_id == room_id && r.state == ACTIVE);
     let state = app.engine.state();
     let (mut seen, mut doubled) = (BTreeSet::new(), BTreeSet::new());
     let folders = rows.into_iter().map(|row| {
@@ -218,33 +336,52 @@ fn check_space(dir: &Path, size: u64) -> Result<()> {
     Ok(())
 }
 
-/// `root`: "Linor" in the documents of the teacher; `date`: today, as the teacher sees it.
+/// `root`: "Linor" in the documents of the teacher; `date` and `time`: today and the begin of the
+/// lesson, as the teacher sees them. The works of a lesson without a class lie under its time.
 pub async fn collect(
     app: &App,
     targets: &Targets,
     folder: String,
     root: &Path,
     date: &str,
-) -> Result<Collected> {
+    time: &str,
+) -> Result<Transfer> {
     check_folder(&folder)?;
     check_folder(date)?;
-    let room_id = app.engine.state().selected;
+    check_folder(time)?;
+    let running = app.transfers.begin(lesson_id(app), true)?;
+    let (room_id, class) = {
+        let state = app.engine.state();
+        let class = state.lesson.as_ref().and_then(|l| l.desired.class.clone());
+        (state.selected, class.unwrap_or_else(|| time.to_owned()))
+    };
     let room = app.db.rooms()?;
     let room = room.into_iter().find(|r| Some(r.room_id) == room_id);
     let room = room.ok_or_else(|| AppError::new("not_found"))?;
     let dir = root.join(safe_name(&room.name)).join(date);
+    let dir = dir.join(safe_name(&class));
     std::fs::create_dir_all(&dir).map_err(AppError::file)?;
     check_space(&dir, 0)?;
-    let (folders, doubled) = folders(app)?;
+    let (folders, doubled) = folders(app, room.room_id)?;
+    {
+        let mut now = app.transfers.lock();
+        now.dir = Some(dir.clone());
+        now.doubled = doubled;
+    }
     let (args, folders, day) = (&FilesCollectArgs { folder }, &folders, &dir);
-    let pcs = transfer(app, targets, |pk, rpc| async move {
+    transfer(app, targets, |pk, rpc| async move {
         let name = folders.get(&pk).map_or(pk.as_str(), String::as_str);
         let stream = rpc.open_stream::<Value>("files.collect", args).await;
         let (_, _send, mut recv) = stream.map_err(answer_error)?;
-        receive(&mut recv, day, name).await
+        let told = |step| match step {
+            Step::Bytes(n) => app.transfers.passed(n),
+            step => app.transfers.pc(&pk, |p| p.count.add(&step)),
+        };
+        receive(&mut recv, day, name, &told).await
     })
     .await?;
-    Ok(Collected { dir, doubled, pcs })
+    drop(running);
+    Ok(status(app))
 }
 
 async fn in_time<T>(read: impl Future<Output = std::result::Result<T, FrameError>>) -> Result<T> {
@@ -254,16 +391,31 @@ async fn in_time<T>(read: impl Future<Output = std::result::Result<T, FrameError
         .map_err(AppError::internal)
 }
 
-async fn receive(recv: &mut RecvStream, day: &Path, name: &str) -> Result<Count> {
+/// What has happened with one file, told at once: the rest may fail.
+enum Step {
+    Bytes(usize),
+    /// `marked`: Windows will warn before it opens the file.
+    Kept {
+        marked: bool,
+    },
+    Skipped(u32),
+}
+
+async fn receive(
+    recv: &mut RecvStream,
+    day: &Path,
+    name: &str,
+    told: &(dyn Fn(Step) + Sync),
+) -> Result<()> {
     let dir = day.join(name);
     let mut paths = HashSet::new();
-    let (mut count, mut seen, mut total) = (Count::default(), 0, 0u64);
+    let (mut seen, mut total) = (0, 0u64);
     loop {
         let (rel_path, size) = match in_time(read_json(recv)).await? {
             CollectEvent::File { rel_path, size } => (rel_path, size),
             CollectEvent::Done { skipped } => {
-                count.skipped += skipped;
-                return Ok(count);
+                told(Step::Skipped(skipped));
+                return Ok(());
             }
         };
         // The computer checks the same, but it belongs to the students.
@@ -276,7 +428,7 @@ async fn receive(recv: &mut RecvStream, day: &Path, name: &str) -> Result<Count>
         let mut part = if valid_rel_path(&rel_path) && paths.insert(rel_path.to_lowercase()) {
             check_space(day, size)?;
             let path = dir.join(rel_path.split('/').collect::<PathBuf>());
-            Some(blocking(move || Part::create(&path)).await?)
+            stored(blocking(move || Part::create(&path)).await)
         } else {
             tracing::warn!("a file with a dangerous or repeated path is left out");
             None
@@ -287,19 +439,24 @@ async fn receive(recv: &mut RecvStream, day: &Path, name: &str) -> Result<Count>
             let rest = left.checked_sub(bytes.len() as u64);
             let rest = rest.filter(|_| !bytes.is_empty());
             left = rest.ok_or_else(|| AppError::internal("size of a file"))?;
+            told(Step::Bytes(bytes.len()));
             if let Some(mut open) = part.take() {
-                part = Some(blocking(move || open.write(&bytes).map(|()| open)).await?);
+                part = stored(blocking(move || open.write(&bytes).map(|()| open)).await);
             }
         }
-        match part {
-            Some(part) => {
-                let marked = blocking(move || part.keep()).await?;
-                count.files += 1;
-                count.unmarked += u32::from(!marked);
-            }
-            None => count.skipped += 1,
-        }
+        let kept = match part {
+            Some(part) => stored(blocking(move || part.keep()).await),
+            None => None,
+        };
+        told(kept.map_or(Step::Skipped(1), |marked| Step::Kept { marked }));
     }
+}
+
+/// One file that cannot be written here must not stop the others.
+fn stored<T>(result: Result<T>) -> Option<T> {
+    result
+        .inspect_err(|e| tracing::warn!("a collected file: {e}"))
+        .ok()
 }
 
 /// A file that is being received; deleted unless it is kept.
@@ -445,7 +602,10 @@ mod tests {
             .unwrap();
         let base = std::env::temp_dir().join(format!("linor-works-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&base).unwrap();
-        let count = receive(&mut recv, &base, "pc").await.unwrap();
+        let count = Mutex::new(Count::default());
+        let told = |step| count.lock().unwrap().add(&step);
+        receive(&mut recv, &base, "pc", &told).await.unwrap();
+        let count = *count.lock().unwrap();
         assert_eq!((count.files, count.skipped, count.unmarked), (2, 6, 0));
         let names = |dir: &Path| std::fs::read_dir(dir).unwrap().count();
         assert_eq!((names(&base), names(&base.join("pc"))), (1, 2));

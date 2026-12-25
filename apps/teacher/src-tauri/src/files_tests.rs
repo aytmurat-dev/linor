@@ -1,6 +1,6 @@
 //! Files between the application and real agents (7.4). The student UI is a fake one.
 
-use crate::files::{collect, open, push, Count};
+use crate::files::{collect, open, push, status, Count};
 use crate::lesson;
 use crate::lesson_tests::{Pc, Room, ALL};
 use linor_agent::pipes::serve_ui;
@@ -94,8 +94,11 @@ async fn files_go_out_and_works_come_back() {
     let paths = vec![a, b];
     let results = push(app, &ALL, paths.clone(), "Dars".into()).await;
     let results = results.unwrap();
-    let of = |pc: &Pc| results.iter().find(|r| r.agent_pk == pc.pk).unwrap();
+    let of = |pc: &Pc| results.pcs.iter().find(|r| r.agent_pk == pc.pk).unwrap();
     assert_eq!((of(&pc1).error.as_deref(), of(&pc1).count.files), (None, 2));
+    let size = big.len() as u64;
+    assert!(!results.running && results.size == size && results.bytes == size);
+    assert_eq!(status(app), results);
     // Nobody is logged on there.
     assert_eq!(of(&pc2).error.as_deref(), Some("no_student_ui"));
     let expected = [
@@ -108,9 +111,12 @@ async fn files_go_out_and_works_come_back() {
 
     let root = room.dir.path().join("Linor");
     let day = "2026-12-23";
-    let collected = collect(app, &ALL, "Topshiriq".into(), &root, day);
+    let time = "10-35";
+    let collected = collect(app, &ALL, "Topshiriq".into(), &root, day, time);
     let collected = collected.await.unwrap();
-    assert_eq!(collected.dir, root.join("R").join(day));
+    // The lesson has no class.
+    let works = collected.dir.clone().unwrap();
+    assert_eq!(works, root.join("R").join(day).join(time));
     let one = collected.pcs.iter().find(|r| r.agent_pk == pc1.pk).unwrap();
     let count = Count {
         files: 2,
@@ -118,14 +124,14 @@ async fn files_go_out_and_works_come_back() {
         unmarked: 0,
     };
     assert_eq!((one.error.as_deref(), one.count), (None, count));
-    let dir = collected.dir.join("PC-01");
+    let dir = works.join("PC-01");
     assert_eq!(text(&dir.join("ish.txt")), "1");
     assert_eq!(text(&dir.join("x").join("a.txt")), "2");
-    assert!(!collected.dir.join("PC-02").exists());
+    assert!(!works.join("PC-02").exists());
 
     // The same work is not stored twice and another one does not replace it.
     fake_ui(&pc1, vec![("ish.txt", b"1"), ("x/a.txt", b"new")]);
-    let again = collect(app, &ALL, "Topshiriq".into(), &root, day).await;
+    let again = collect(app, &ALL, "Topshiriq".into(), &root, day, time).await;
     again.unwrap();
     assert!(!dir.join("ish (2).txt").exists());
     assert_eq!(text(&dir.join("x").join("a.txt")), "2");
@@ -133,15 +139,18 @@ async fn files_go_out_and_works_come_back() {
     assert_eq!(std::fs::read_dir(dir.join("x")).unwrap().count(), 2);
 
     // A dangerous path does not come out of the folder.
-    fake_ui(&pc1, vec![("../../evil.txt", b"1")]);
-    let bad = collect(app, &ALL, "Topshiriq".into(), &root, day).await;
+    fake_ui(&pc1, vec![("good.txt", b"1"), ("../../evil.txt", b"1")]);
+    let bad = collect(app, &ALL, "Topshiriq".into(), &root, day, time).await;
     let bad = bad.unwrap();
     let one = bad.pcs.iter().find(|r| r.agent_pk == pc1.pk).unwrap();
     assert_eq!(one.error.as_deref(), Some("internal"));
+    // What came before the failure is told.
+    assert_eq!(one.count.files, 1);
     assert!(!root.join("R").join("evil.txt").exists());
 
     for other in [room.dir.path().to_owned(), root.join("..")] {
         assert_eq!(open(&root, &other).unwrap_err().code, "not_found");
     }
     lesson::end(app).await.unwrap();
+    assert!(status(app).pcs.is_empty());
 }

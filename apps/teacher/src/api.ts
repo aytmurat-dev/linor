@@ -672,9 +672,11 @@ export const appRun = (targets: Targets, launcherId: string) =>
 export const appClose = (targets: Targets, exe: string) => invoke<ActionResult[]>("app_close", { targets, exe });
 export const soundMute = (targets: Targets, on: boolean) => invoke<ActionResult[]>("sound_mute", { targets, on });
 
-/** Result of a transfer with one computer. */
+/** A transfer with one computer. */
 export interface PcFiles {
   agent_pk: string;
+  done: boolean;
+  /** The files counted before it are there all the same. */
   error: string | null;
   files: number;
   skipped: number;
@@ -682,11 +684,27 @@ export interface PcFiles {
   unmarked: number;
 }
 
+/** The present transfer or the last one of the lesson. */
+export interface Transfer {
+  collect: boolean;
+  running: boolean;
+  /** Bytes for one computer; 0: not known. */
+  size: number;
+  /** Bytes of all computers together. */
+  bytes: number;
+  dir: string | null;
+  doubled: string[];
+  pcs: PcFiles[];
+}
+
 export const chooseFiles = () => open({ multiple: true });
 export const filesPush = (targets: Targets, paths: string[], folder: string) =>
-  invoke<PcFiles[]>("files_push", { targets, paths, folder });
-export const filesCollect = (targets: Targets, folder: string, date: string) =>
-  invoke<{ dir: string; doubled: string[]; pcs: PcFiles[] }>("files_collect", { targets, folder, date });
+  invoke<Transfer>("files_push", { targets, paths, folder });
+export const filesCollect = (targets: Targets, folder: string, date: string, time: string) =>
+  invoke<Transfer>("files_collect", { targets, folder, date, time });
+export const filesStatus = () => invoke<Transfer>("files_status");
+/** The computers keep what they have already. */
+export const filesCancel = () => invoke<void>("files_cancel");
 export const filesOpen = (dir: string) => invoke<void>("files_open", { dir });
 export const seatsGet = (roomId: string) => invoke<Seating>("seats_get", { roomId });
 export const seatsSet = (roomId: string, seats: Seats) => invoke<void>("seats_set", { roomId, seats });
