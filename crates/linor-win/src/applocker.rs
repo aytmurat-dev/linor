@@ -137,19 +137,21 @@ mod tests {
         let before = file.with_extension("before");
         let xml = build_xml(ApplockerMode::Audit, &[r"D:\O‘quv\".into()], false);
 
-        let other = xml.replace("\"Linor\"", "\"School\"");
+        // The folder of Linor is in the rules of the school too.
+        let (ours, school) = ("Description=\"Linor\"", "Description=\"School\"");
+        let other = xml.replace(ours, school);
         apply(&other, &file, &before).unwrap();
         clear(&before).unwrap();
-        assert!(text().contains("School"), "{}", text());
+        assert!(text().contains(school), "{}", text());
 
         apply(&xml, &file, &before).unwrap();
         let now = text();
-        assert!(now.contains("Linor") && now.contains("AuditOnly"), "{now}");
+        assert!(now.contains(ours) && now.contains("AuditOnly"), "{now}");
         assert!(now.contains(r"D:\O‘quv\"), "{now}");
 
         clear(&before).unwrap();
         let now = text();
-        assert!(!now.contains("Linor") && now.contains("School"), "{now}");
+        assert!(!now.contains(ours) && now.contains(school), "{now}");
         assert!(!before.exists());
         std::fs::remove_file(&file).unwrap();
     }
