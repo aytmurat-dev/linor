@@ -13,7 +13,10 @@ macro_rules! export {
 }
 
 pub fn run(root: &Path) -> Result<()> {
-    let package = root.join("packages/proto-ts");
+    write(&root.join("packages/proto-ts"))
+}
+
+fn write(package: &Path) -> Result<()> {
     let out = package.join("src/generated");
     if out.exists() {
         fs::remove_dir_all(&out)?;
@@ -111,4 +114,39 @@ pub fn run(root: &Path) -> Result<()> {
     fs::write(package.join("src/index.ts"), index)?;
     println!("{} types written to {}", names.len(), out.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn files(dir: &Path, all: &mut BTreeMap<String, String>, prefix: &str) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if path.is_dir() {
+                files(&path, all, &format!("{prefix}{name}/"));
+            } else {
+                let text = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
+                all.insert(format!("{prefix}{name}"), text);
+            }
+        }
+    }
+
+    /// After a change of the protocol somebody has to run `cargo xtask gen-ts` (H07-06).
+    #[test]
+    fn the_stored_types_are_current() {
+        let new = std::env::temp_dir().join(format!("linor-gen-ts-{}", std::process::id()));
+        write(&new).unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let (mut stored, mut current) = (BTreeMap::new(), BTreeMap::new());
+        files(&root.join("packages/proto-ts/src"), &mut stored, "");
+        files(&new.join("src"), &mut current, "");
+        fs::remove_dir_all(&new).unwrap();
+        assert!(stored.keys().eq(current.keys()));
+        for (name, text) in current {
+            assert_eq!(stored[&name], text, "{name}");
+        }
+    }
 }

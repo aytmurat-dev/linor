@@ -150,6 +150,51 @@ async fn wrong_policies_change_nothing() {
     assert!(!state_file(&a.dir, POLICY_BASE_FILE).exists());
 }
 
+/// An old document of a deputy administrator who has left, brought by an honest application.
+#[tokio::test]
+async fn documents_of_a_revoked_permit_are_refused_everywhere() {
+    let a = TestAgent::start(true, LONG).await;
+    let mut gone = a.teacher("Gone", &[TeacherRole, Admin]).await;
+    let boss = a.teacher("Boss", &[TeacherRole, Admin]).await;
+    let sign = |kind, payload: &Value| {
+        let doc = sign_doc(kind, payload, &gone.key, Some(gone.permit.clone()));
+        json!({"doc": doc.unwrap()})
+    };
+    let member = json!({
+        "room_id": a.room.room_id, "agent_pk": a.app.agent_pk(), "pc_name": "PC-09",
+        "approved_ms": now_ms()
+    });
+    let roster = json!({"serial": 1, "issued_ms": now_ms(), "students": [], "seats": {}});
+    let template = json!({
+        "template_id": Uuid::new_v4(), "name": "T", "owner_pk": gone.key.public(), "layer": {}
+    });
+    let admin_docs = [
+        ("policy.put", by_admin(&gone, &payload(&a, 1, &[]))),
+        ("roster.put", sign(DocKind::Roster, &roster)),
+        ("membership.put", sign(DocKind::Membership, &member)),
+    ];
+    let template = sign(DocKind::Template, &template);
+
+    let admin = a.admin(&boss).await;
+    let list = revocations(&a.org, 1, &[serial_of(&gone)]);
+    ok(&a.session(&boss).await, "revocations.put", list).await;
+    for (op, args) in admin_docs {
+        let got = fails(&admin, op, args).await;
+        assert_eq!(
+            (got.0, got.1.as_str()),
+            (ErrCode::Forbidden, "revoked"),
+            "{op}"
+        );
+    }
+    // The same person with a new permit; the template still carries the old one.
+    let mut permit: PermitDoc = gone.permit.payload().unwrap();
+    permit.serial = Uuid::new_v4();
+    gone.permit = sign_doc(DocKind::Permit, &permit, &a.org, None).unwrap();
+    let got = fails(&a.session(&gone).await, "template.put", template).await;
+    assert_eq!((got.0, got.1.as_str()), (ErrCode::Forbidden, "revoked"));
+    assert!(a.app.guard.engine().is_none() && a.app.roster.get().is_none());
+}
+
 #[tokio::test]
 async fn deputy_admin_cannot_push_the_serial_away() {
     let a = TestAgent::start(true, LONG).await;

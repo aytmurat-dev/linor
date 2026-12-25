@@ -50,6 +50,8 @@ pub struct FakePlatform {
     /// `None`: the state cannot be read.
     pub uwf: Mutex<Option<UwfStatus>>,
     pub uwf_cmds: Mutex<Vec<UwfCmd>>,
+    /// This command fails.
+    pub uwf_failure: Mutex<Option<UwfCmd>>,
     pub prepared: AtomicU32,
     pub updaters: Mutex<Updaters>,
     /// AppLocker policies in the order they were set; `None` removes it.
@@ -74,6 +76,7 @@ impl Default for FakePlatform {
             boot: Mutex::new("first".into()),
             uwf: Mutex::new(Some(UwfStatus::off())),
             uwf_cmds: Mutex::default(),
+            uwf_failure: Mutex::default(),
             prepared: AtomicU32::default(),
             updaters: Mutex::default(),
             applocker: Mutex::default(),
@@ -133,6 +136,9 @@ impl Platform for FakePlatform {
     }
     fn uwf(&self, cmd: &UwfCmd) -> anyhow::Result<()> {
         self.uwf_cmds.lock().unwrap().push(cmd.clone());
+        if self.uwf_failure.lock().unwrap().as_ref() == Some(cmd) {
+            anyhow::bail!("test failure");
+        }
         let mut uwf = self.uwf.lock().unwrap();
         let uwf = uwf.as_mut().unwrap();
         match cmd {

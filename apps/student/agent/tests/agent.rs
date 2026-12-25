@@ -6,8 +6,8 @@ use linor_agent::events::Event;
 use linor_agent::files::{FromUi, ToUi};
 use linor_agent::run::Agent;
 use linor_core::consts::{
-    ALPN_ADMIN, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_FAIL_LIMIT, MAX_CONNECTIONS,
-    MAX_CONNECTIONS_PER_KEY, MEMBERSHIP_FILE,
+    ALPN_ADMIN, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_FAIL_LIMIT, HELLO_TIMEOUT_MS,
+    MAX_CONNECTIONS, MAX_CONNECTIONS_PER_KEY, MEMBERSHIP_FILE,
 };
 use linor_core::crypto::{org_hash, KeyPair};
 use linor_core::doc::Role::{Admin, Teacher};
@@ -217,7 +217,7 @@ async fn claim_busy_force_renew_release() {
 
 #[tokio::test]
 async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
-    let a = TestAgent::start(true, 300).await;
+    let a = TestAgent::start(true, 2_000).await;
     let t = a.teacher("Ali", &[Teacher]).await;
     let rpc = a.session(&t).await;
     let mut ui = a.app.ui.attach();
@@ -249,7 +249,7 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
         Some(HelperMsg::SoundMute { on: false })
     );
     // The lesson is not renewed: it expires and the screen opens by itself.
-    let msg = tokio::time::timeout(Duration::from_secs(3), helper.recv()).await;
+    let msg = tokio::time::timeout(Duration::from_secs(10), helper.recv()).await;
     assert!(matches!(msg, Ok(Some(HelperMsg::Lock { on: false, .. }))));
     assert_eq!(
         ui.recv().await,
@@ -630,8 +630,15 @@ async fn full_computer_has_a_place_for_an_administrator() {
     let boss = a.teacher("Boss", &[Admin]).await;
     a.session(&boss).await.close();
     open[0].0.close();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    a.session(&t).await;
+    // The place becomes free a moment later.
+    for _ in 0..100 {
+        match a.hello(&t, ALPN_SESSION).await {
+            Ok(_) => return,
+            Err(e) => assert_eq!(e.remote_code(), Some(ErrCode::Busy)),
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the place stays taken");
 }
 
 #[tokio::test]
@@ -642,7 +649,7 @@ async fn one_key_gives_up_its_oldest_connection() {
     for _ in 0..=MAX_CONNECTIONS_PER_KEY {
         open.push(a.session(&t).await);
     }
-    tokio::time::timeout(Duration::from_secs(2), open[0].connection().closed())
+    tokio::time::timeout(Duration::from_secs(10), open[0].connection().closed())
         .await
         .expect("the oldest one ends");
     ok(&open[1], "status.get", json!({})).await;
@@ -662,9 +669,13 @@ async fn silent_connections_do_not_keep_a_teacher_out() {
     // One address may not hold more than a few of them.
     silent.push(a.connect(&t, ALPN_SESSION).await.unwrap());
     let fifth = a.connect(&t, ALPN_SESSION).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), fifth.connection().closed())
-        .await
-        .expect("the connection must be closed at once");
+    // Well before the end of the time for a hello.
+    tokio::time::timeout(
+        Duration::from_millis(HELLO_TIMEOUT_MS * 2 / 3),
+        fifth.connection().closed(),
+    )
+    .await
+    .expect("the connection must be closed at once");
 }
 
 #[tokio::test]

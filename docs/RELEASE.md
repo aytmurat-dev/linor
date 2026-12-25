@@ -36,8 +36,14 @@ Bu ro'yxat yangi versiyani chiqaradigan odam uchun. Buyruqlar repozitoriy ildizi
    `dist/SHA256SUMS`da har faylning xeshi va u yig'ilgan commit turadi.
 
 6. Imzo tekshiriladi: har o'rnatuvchining "Xususiyatlar" oynasida "Raqamli imzolar" varag'i bor.
-7. Sinov, toza Windows 11 Enterprise yoki Education kompyuterida:
-   - [ ] toza o'rnatish: `docs/manual/admin.md`ning 2–5-bo'limlari;
+7. Sinov, toza Windows 11 Enterprise yoki Education kompyuterida (virtual mashina ham bo'ladi, "snapshot" bilan). CI
+   o'rnatuvchini Windows Server'da oxirigacha yurgizadi, lekin u yerda Keyboard Filter va UWF yo'q, shuning uchun bu
+   qadamlar qo'lda bajariladi:
+   - [ ] toza o'rnatish: `docs/manual/admin.md`ning 2–5-bo'limlari; chiqish kodi `3010` yoki `0`, qayta yuklashdan keyin
+     `Get-Service LinorAgent` ishlayapti, `Get-ScheduledTask LinorWatchdog` bor, qulf paytida Alt+Tab va Win ishlamaydi;
+   - [ ] oldingi reliz o'rnatuvchisidan keyin ustiga yangisi: chiqish kodi `0`, kompyuter qayta tasdiq so'ramaydi, siyosat
+     saqlanadi, `C:\ProgramData\Linor\Student\previous.txt`da oldingi raqam turadi;
+   - [ ] o'qituvchi paketi toza va oldingi versiya ustiga: ilova ochiladi, xonalar va jurnal joyida;
    - [ ] oldingi versiyadan `.lnrpkg` orqali yangilash, xona va siyosat saqlanadi;
    - [ ] qulflash, namoyish, bloklangan sayt, muzlatish va eritish;
    - [ ] o'chirishdan keyin internet cheklovsiz ishlaydi.

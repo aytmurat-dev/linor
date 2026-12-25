@@ -351,6 +351,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 4.2 | Oynaning eng kichik o'lchami 1024x700 | 900x500, oyna ekrandan oshmaydi; 1024 pikseldan tor oynada xona sahifasining o'ng paneli "Yon panel" tugmasi bilan ochiladi (tugmada qo'l ko'targan va so'rov yuborganlar soni) | masshtabi 125–150% noutbukda oynaning pasti ekrandan chiqib ketardi (H08-01) |
 | 4.2 | Xabar 5 soniyadan keyin yo'qoladi | xato yopilmaguncha turadi va boshqa xabar uni almashtirmaydi | qaysi kompyuterda amal bajarilmagani o'qib ulgurilmasdi (V16SC-08) |
 | 8.7.2 | Tiklashdan keyin eski kompyuter haqida bir marta so'raladi | javob berilmaguncha savol bazada saqlanadi va asosiy oynada turadi | oyna yopilsa, yo'qolgan kompyuterning ruxsatnomasi amal qilib qolaverardi (V17SC-04) |
+| 1.10 | Smoke skript o'rnatuvchini Keyboard Filter qadamigacha kuzatadi | o'rnatuvchi oxirigacha yuradi va kodi tekshiriladi; eski raqamli versiya ustiga o'rnatish va o'qituvchi paketi (o'rnatish, ishga tushish, o'chirish) ham sinaladi | o'rnatuvchi xatosi birinchi marta sinfda ko'rinardi (H07-01, H07-02, H07-03) |
+| 1.10 | Tauri buyruqlari va turlari ikki tomonda qo'lda yoziladi | `contract.test.ts` buyruq parametrlari va bir xil nomli turlar maydonini solishtiradi; `xtask` testi `gen-ts` natijasi yangiligini tekshiradi | nom o'zgarsa, xato faqat ishlayotgan ilovada chiqardi (H07-06) |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

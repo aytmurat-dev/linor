@@ -5,7 +5,7 @@ use common::{claim, code, ok, wait_for, Teacher, TestAgent};
 use linor_agent::demo::{DemoOut, DemoOutput};
 use linor_core::consts::{ALPN_PEER, PERMIT_SKEW_MS};
 use linor_core::crypto::{KeyPair, Pk};
-use linor_core::doc::{sign_doc, DocKind, GrantDoc, Role, SignedDoc};
+use linor_core::doc::{sign_doc, DocKind, GrantDoc, PermitDoc, Role, SignedDoc};
 use linor_core::proto::{ErrCode, RelayStartData, UiMsg};
 use linor_core::screen::Frame;
 use linor_core::time::now_ms;
@@ -133,6 +133,14 @@ async fn every_condition_of_the_grant() {
     let taker = a.session(&other).await;
     ok(&taker, "lesson.claim", claim(Uuid::new_v4(), true)).await;
     assert_eq!(code(&newer, "demo.start", args).await, ErrCode::NotOwner);
+
+    // The permit of the owner is revoked: the grants end with it (V07SC-04).
+    let permit: PermitDoc = other.permit.payload().unwrap();
+    let list = json!({"serial": 1, "issued_ms": now_ms(), "revoked": [permit.serial]});
+    let list = sign_doc(DocKind::Revocations, &list, &a.org, None).unwrap();
+    ok(&owner, "revocations.put", json!({ "doc": list })).await;
+    let doc = signed(DocKind::Grant, &good, &other);
+    assert!(reason(doc).await.contains("revoked"));
 }
 
 fn paint(store: &mut TileStore, shade: u8) {

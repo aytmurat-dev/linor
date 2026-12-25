@@ -147,12 +147,18 @@ Run $setup @('install', '--room', $room, '--quiet', '--no-reboot') | Write-Host
 $code = $LASTEXITCODE
 Check "setup refuses Windows Server (exit code $code)" { $code -eq 3 -and -not (Test-Path $data) }
 
-# This server has no Keyboard Filter, so the installer can only be followed up to that step.
-$edition = $os.EditionID
-Set-ItemProperty $windowsKey EditionID 'Enterprise'
-try { Run $setup @('install', '--room', $room, '--quiet', '--no-reboot') | Write-Host; $code = $LASTEXITCODE }
-finally { Set-ItemProperty $windowsKey EditionID $edition }
-Write-Host "install with the edition check satisfied: exit code $code"
+# This server has no Keyboard Filter and no UWF. The installer warns about them and goes on, so
+# every other step is followed to its end (H07-01).
+function Install-Student {
+    param([string[]]$More = @())
+    $edition = $os.EditionID
+    Set-ItemProperty $windowsKey EditionID 'Enterprise'
+    try { Run $setup (@('install', '--quiet', '--no-reboot') + $More) | Write-Host; return $LASTEXITCODE }
+    finally { Set-ItemProperty $windowsKey EditionID $edition }
+}
+$code = Install-Student @('--room', $room)
+Check "the installer reports success (exit code $code)" { $code -eq 0 -or $code -eq 3010 }
+Check 'the installer itself registered and started the service' { (Get-Service LinorAgent).Status -eq 'Running' }
 Check 'setup wrote the programs and the room' {
     (Test-Path "$install\linor-launcher.exe") -and (Test-Path "$data\state\room.json") -and
     (Test-Path "$data\bin\$((Get-Content "$data\current.txt" -Raw).Trim())\linor-agent.exe")
@@ -508,6 +514,34 @@ Start-Service LinorAgent
 $t = Wait-For { Test-Proxied } 40
 Check "the proxy is used again ($t s)" { $null -ne $t }
 
+# ---- installation over an older version (H07-02) ----
+$good = (Get-Content "$data\current.txt" -Raw).Trim()
+$identity = (Get-FileHash "$data\state\identity.key").Hash
+Stop-Service LinorAgent
+# The same programs under an older number: no older release is at hand here.
+Rename-Item "$data\bin\$good" '0.0.1'
+[IO.File]::WriteAllText("$data\current.txt", '0.0.1')
+Start-Service LinorAgent
+$t = Wait-For { @(Get-Program 'linor-agent.exe' | ForEach-Object { $_ } | Where-Object { $_.ExecutablePath -match '\\0\.0\.1\\' }).Count -eq 1 } 30
+Check "the older version runs ($t s)" { $null -ne $t }
+$code = Install-Student
+Check "installation over a running version (exit code $code)" { $code -eq 0 -or $code -eq 3010 }
+Check 'the new version is current and the old one is kept' {
+    (Get-Content "$data\current.txt" -Raw).Trim() -eq $good -and (Get-Content "$data\previous.txt" -Raw).Trim() -eq '0.0.1' -and
+    (Get-Program 'linor-agent.exe')[0].ExecutablePath -match [regex]::Escape("\$good\")
+}
+Check 'the key, the room and the approval are kept' {
+    $t = Wait-For { (Call 'status.get') -match '"active"' } 30
+    $null -ne $t -and (Get-FileHash "$data\state\identity.key").Hash -eq $identity
+}
+Check 'one service and one set of firewall rules' {
+    @(Get-Service LinorAgent).Count -eq 1 -and
+    $null -ne (Wait-For { @(Get-NetFirewallRule -Name 'Linor LAN', 'Linor Discovery' -ErrorAction SilentlyContinue).Count -eq 2 } 60)
+}
+Remove-Item "$data\previous.txt"
+$t = Wait-For { Test-Proxied } 40
+Check "the proxy is used after the installation ($t s)" { $null -ne $t }
+
 # ---- freezing: Windows Server has no UWF, so only the parts around it ----
 $freeze = Call 'freeze.get' '{}' 'admin'
 Write-Host $freeze
@@ -575,6 +609,38 @@ Check 'removal leaves no task and no browser policy' {
     -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue) -and
     -not (Test-Path 'HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts\uz.linor.guard') -and
     -not (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue | Where-Object { $_.PSObject.Properties['DnsOverHttpsMode'] })
+}
+
+# ---- the application of the teacher (H07-03) ----
+$teacher = @(Get-ChildItem (Join-Path $root 'dist\teacher') -Filter *.exe)
+Check 'there is one teacher package' { $teacher.Count -eq 1 }
+if ($teacher.Count -eq 1) {
+    $process = Start-Process $teacher[0].FullName -ArgumentList '/S' -PassThru
+    Check 'the teacher package installs' { $process.WaitForExit(180000) -and $process.ExitCode -eq 0 }
+    $exe = Get-ChildItem "$env:ProgramFiles\Linor Teacher" -Filter linor-teacher.exe -ErrorAction SilentlyContinue
+    Check 'the program is in Program Files' { $null -ne $exe }
+    Check 'the rule of the firewall is for UDP only' {
+        $rule = Get-NetFirewallRule -DisplayName 'Linor Teacher'
+        @($rule).Count -eq 1 -and ($rule | Get-NetFirewallPortFilter).Protocol -eq 'UDP'
+    }
+    if ($exe) {
+        $process = Start-Process $exe.FullName -PassThru
+        Start-Sleep 15
+        Save-Screen 'teacher'
+        Check 'the application still runs after 15 s and has a window' {
+            $process.Refresh(); -not $process.HasExited -and $process.MainWindowHandle -ne [IntPtr]::Zero
+        }
+        Check 'the application made its database' { Test-Path "$env:LOCALAPPDATA\Linor\Teacher\teacher.sqlite" }
+        Copy-Item "$env:LOCALAPPDATA\Linor\Teacher\logs" (Join-Path $out 'teacher-logs') -Recurse -ErrorAction SilentlyContinue
+        if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+        Start-Process (Join-Path $exe.DirectoryName 'uninstall.exe') -ArgumentList '/S' -Wait
+        # The remover goes on in a copy of itself.
+        $t = Wait-For { -not (Test-Path $exe.FullName) } 60
+        Check "the application is removed with its rule ($t s)" {
+            $null -ne $t -and -not (Get-NetFirewallRule -DisplayName 'Linor Teacher' -ErrorAction SilentlyContinue)
+        }
+        Check 'the data of the teacher stay' { Test-Path "$env:LOCALAPPDATA\Linor\Teacher\teacher.sqlite" }
+    }
 }
 Write-Host "failed checks: $script:failed"
 exit $script:failed

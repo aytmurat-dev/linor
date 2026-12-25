@@ -194,7 +194,7 @@ async fn layer_ends_with_its_time_or_lesson() {
 
 #[tokio::test]
 async fn layer_ends_when_the_teacher_disappears() {
-    let (a, _t, rpc, _) = lesson(700).await;
+    let (a, _t, rpc, _) = lesson(2_000).await;
     ok(&rpc, "guard.lesson.apply", json!({"layer": {}})).await;
     wait_for("the layer stays", || a.app.guard.layer().is_none()).await;
 }

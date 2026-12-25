@@ -315,6 +315,39 @@ async fn unknown_state_changes_nothing() {
     assert!(a.app.db.meta_get("last_boot").unwrap().is_none());
 }
 
+/// Without the exclusion of its folder the agent would lose its state with every restart.
+#[tokio::test]
+async fn a_failed_preparation_does_not_freeze() {
+    let a = start(uwf(false), Updaters::default(), json!({})).await;
+    let folder = UwfCmd::FileExclusion(a.dir.display().to_string());
+    *a.platform.uwf_failure.lock().unwrap() = Some(folder.clone());
+    let t = a.teacher("Anna", &[Admin]).await;
+    let admin = a.admin(&t).await;
+    let set = json!({"mode": "frozen", "reboot": true});
+    assert_eq!(code(&admin, "freeze.set", set).await, ErrCode::Internal);
+    let done = cmds(&a);
+    assert!(done.contains(&folder) && !done.contains(&UwfCmd::FilterEnable));
+    assert!(a.platform.powers.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_maintenance_that_cannot_begin_lets_lessons_go_on() {
+    let a = start(uwf(true), Updaters::default(), json!({})).await;
+    *a.platform.uwf_failure.lock().unwrap() = Some(UwfCmd::ServicingEnable);
+    let t = a.teacher("Anna", &[Teacher, Admin]).await;
+    let (rpc, admin) = (a.session(&t).await, a.admin(&t).await);
+    std::fs::write(a.dir.join(TMP_DIR).join(MAINT_REQUEST_FILE), "").unwrap();
+    ok(&admin, "freeze.set", json!({"mode": "frozen"})).await;
+    let asked = || cmds(&a).contains(&UwfCmd::ServicingEnable);
+    wait_for("the maintenance is not tried", asked).await;
+    wait_for("the state stays", || counters(&a)["maint_state"] == "idle").await;
+    assert!(!a.app.in_maintenance() && a.platform.powers.lock().unwrap().is_empty());
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    // The restart would interrupt it (V12C-12).
+    let now = json!({"mode": "thawed", "reboot": true});
+    assert_eq!(code(&admin, "freeze.set", now).await, ErrCode::Busy);
+}
+
 #[tokio::test]
 async fn an_overlay_needs_room() {
     let platform = FakePlatform::default();

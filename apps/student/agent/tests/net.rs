@@ -1,7 +1,7 @@
 //! The internet endpoint and its limits (6.2, 6.4).
 mod common;
 
-use common::{code, ok, wait_for, TestAgent};
+use common::{claim, code, ok, wait_for, TestAgent};
 use linor_agent::conn::ConnCtx;
 use linor_agent::ops::{Via, OPS};
 use linor_core::consts::{ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, ROOM_FILE};
@@ -115,7 +115,11 @@ async fn net_matrix_admin_protocol_is_not_offered() {
     for alpn in [ALPN_ADMIN, ALPN_PEER] {
         assert!(a.connect_to(addr, &t, alpn).await.is_err());
     }
-    assert!(a.hello_at(addr, &t, ALPN_SESSION).await.is_ok());
+    // The connection knows its way: what is only for the local network is refused (V07SC-01).
+    let (rpc, _) = a.hello_at(addr, &t, ALPN_SESSION).await.unwrap();
+    for op in ["template.put", "policy.put", "files.collect"] {
+        assert_eq!(code(&rpc, op, json!({})).await, ErrCode::LanOnly, "{op}");
+    }
 }
 
 /// The owner may give a permit only for the network of the school (H01-05).
@@ -207,22 +211,68 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "agent.unpair",
 ];
 
-#[tokio::test(flavor = "multi_thread")]
-async fn net_matrix_every_command() {
-    let a = TestAgent::start(true, 60_000).await;
-    let key = KeyPair::generate().unwrap();
-    let ctx = |alpn: &'static [u8]| ConnCtx {
-        peer_pk: key.public(),
+/// What every teacher of the room may do during the lesson of another one, written here a second
+/// time on purpose as well (V07SC-02). Everything else belongs to the owner of the lesson.
+const WITHOUT_LESSON: &[&str] = &[
+    "hello",
+    "status.get",
+    "lesson.claim",
+    "events.sub",
+    "guard.now",
+    "template.put",
+    "template.list",
+    "template.delete",
+    "log.pull",
+    "revocations.get",
+    "revocations.put",
+    "policy.put",
+    "policy.get",
+    "roster.get",
+    "room.put",
+    "roster.put",
+    "lists.put",
+    "update.put",
+];
+
+fn caller(alpn: &'static [u8], via: Via) -> ConnCtx {
+    ConnCtx {
+        peer_pk: KeyPair::generate().unwrap().public(),
         holder_name: "T".into(),
         roles: vec![Teacher, Admin],
         serial: Uuid::new_v4(),
-        via: Via::Net,
+        via,
         alpn,
         not_after_ms: i64::MAX,
         demo_id: None,
         log_told: Default::default(),
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
-    };
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_teacher_cannot_act_on_the_lesson() {
+    let a = TestAgent::start(true, 60_000).await;
+    let t = a.teacher("Owner", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let other = caller(ALPN_SESSION, Via::Lan);
+    let mut open: Vec<&str> = Vec::new();
+    for op in OPS.iter().filter(|o| o.alpn == ALPN_SESSION) {
+        match linor_agent::commands::check_caller(&a.app, &other, op.op) {
+            Ok(()) => open.push(op.op),
+            Err(e) => assert_eq!(e.code, ErrCode::NotOwner, "{}", op.op),
+        }
+    }
+    open.sort_unstable();
+    let mut expected = WITHOUT_LESSON.to_vec();
+    expected.sort_unstable();
+    assert_eq!(open, expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn net_matrix_every_command() {
+    let a = TestAgent::start(true, 60_000).await;
+    let ctx = |alpn| caller(alpn, Via::Net);
     let expected = NET.len() + LAN_ONLY.len() + ADMIN_LAN_ONLY.len() + PEER_LAN_ONLY.len();
     assert_eq!(OPS.len(), expected, "a command is missing in this test");
     let cases = [
