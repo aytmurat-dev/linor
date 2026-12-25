@@ -13,7 +13,7 @@ test("a code counts down and ends with the window", async () => {
   vi.mocked(invoke).mockImplementation((name) =>
     Promise.resolve(name === "pair_start" ? { code: "ABCD-2345", until_ms: Date.now() + 600_000 } : undefined),
   );
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 0 }], selectedRoom: "r1" });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 0, classes: [] }], selectedRoom: "r1" });
   const { unmount } = render(<PairModal onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Kod yaratish" }));
   await act(() => vi.advanceTimersByTimeAsync(0));

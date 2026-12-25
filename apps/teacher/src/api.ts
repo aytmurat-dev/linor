@@ -65,6 +65,8 @@ export interface Room {
   room_id: string;
   name: string;
   active: number;
+  /** Classes that learn here; none: all of them. */
+  classes: string[];
 }
 
 export interface Settings {
@@ -473,6 +475,8 @@ export const roomList = () => invoke<Room[]>("room_list");
 export const roomCreate = (name: string) => invoke<string>("room_create", { name });
 export const roomRename = (roomId: string, name: string) =>
   invoke<void>("room_rename", { roomId, name });
+export const roomClasses = (roomId: string, classes: string[]) =>
+  invoke<void>("room_classes", { roomId, classes });
 export const roomDelete = (roomId: string) => invoke<void>("room_delete", { roomId });
 export const roomExport = (roomId: string, path: string) =>
   invoke<void>("room_export", { roomId, path });

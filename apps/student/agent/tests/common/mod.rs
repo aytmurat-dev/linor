@@ -60,6 +60,8 @@ pub struct FakePlatform {
     pub applocker_failures: AtomicU32,
     /// Paths of all programs that AppLocker stopped.
     pub applocker_events: Mutex<Vec<String>>,
+    /// A program of the student that has taken the port of the DNS server before the agent.
+    pub port_holder: Mutex<Option<std::net::TcpListener>>,
 }
 
 impl Default for FakePlatform {
@@ -82,6 +84,7 @@ impl Default for FakePlatform {
             applocker: Mutex::default(),
             applocker_failures: AtomicU32::default(),
             applocker_events: Mutex::default(),
+            port_holder: Mutex::default(),
         }
     }
 }
@@ -110,6 +113,17 @@ impl Platform for FakePlatform {
             adapter.dns_v4 = vec![Ipv4Addr::new(10, 0, 0, 2)];
         }
         Ok(())
+    }
+    fn free_port(&self, port: u16) -> anyhow::Result<Vec<String>> {
+        let mut holder = self.port_holder.lock().unwrap();
+        let held = holder
+            .as_ref()
+            .is_some_and(|s| s.local_addr().unwrap().port() == port);
+        Ok(if held && holder.take().is_some() {
+            vec!["dns-game.exe".into()]
+        } else {
+            Vec::new()
+        })
     }
     fn flush_dns(&self) -> anyhow::Result<()> {
         self.flushes.fetch_add(1, Ordering::SeqCst);
@@ -330,13 +344,19 @@ impl TestAgent {
         let loaded = load(&dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
         std::fs::write(state_file(&dir, COUNTERS_FILE), counters.to_string()).unwrap();
+        let dns_addr = {
+            let held = platform.port_holder.lock().unwrap();
+            held.as_ref()
+                .map_or(LOOPBACK.into(), |s| s.local_addr().unwrap())
+        };
         let platform = Arc::new(platform);
         let net = Arc::new(FakeNet::default());
         let cfg = Config {
             data_dir: dir.clone(),
             lan_addr: LOOPBACK,
             discovery_addr: LOOPBACK,
-            dns_addrs: vec![LOOPBACK.into()],
+            dns_addrs: vec![dns_addr],
+            dns_retry: Duration::from_millis(50),
             lesson_ttl: Duration::from_millis(lesson_ttl_ms),
             revoked_check: Duration::from_millis(200),
             release_pks: vec![org.public().to_string()],

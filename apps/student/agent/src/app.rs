@@ -58,6 +58,8 @@ pub struct Config {
     pub lan_addr: SocketAddrV4,
     pub discovery_addr: SocketAddrV4,
     pub dns_addrs: Vec<SocketAddr>,
+    /// Between two attempts to open the DNS server.
+    pub dns_retry: Duration,
     pub lesson_ttl: Duration,
     /// How often open connections are compared with the revoked permits (D.6).
     pub revoked_check: Duration,
@@ -83,6 +85,7 @@ impl Config {
                 .iter()
                 .filter_map(|addr| addr.parse().ok())
                 .collect(),
+            dns_retry: Duration::from_secs(10),
             lesson_ttl: Duration::from_millis(LESSON_TTL_MS),
             revoked_check: Duration::from_millis(REVOKED_CHECK_MS),
             release_pks: RELEASE_PKS.iter().map(ToString::to_string).collect(),

@@ -26,7 +26,8 @@ boshqarish faqat dars paytida bo'ladi.
 - **Test va imtihon:** javoblar va ball. Imtihon paytida boshqa dasturga o'tilsa, dastur nomi va oyna sarlavhasi o'qituvchiga
   ko'rinadi; u bu ro'yxatni faylga saqlashi mumkin.
 - **O'quvchi ismi va sinfi,** agar xonada o'quvchi kirishi yoqilgan bo'lsa; davomat.
-  Maktab o'quvchilarining ismi va sinfi xonadagi har kompyuterda ham saqlanadi.
+  O'quvchilarning ismi va sinfi xonadagi har kompyuterda ham saqlanadi (administrator xonaga sinf belgilagan bo'lsa, faqat
+  shu sinflarniki).
 - **Ekran tasviri:** dars paytida o'qituvchi ekranni jonli ko'rishi va unga yordam berish uchun boshqarishi mumkin. Tasvirlar
   yozib olinmaydi va saqlanmaydi. Kimdir ekranni katta oynada ko'rayotganda Linor belgisi to'q sariq bo'ladi.
 

@@ -1,9 +1,9 @@
 //! Rooms (1.8.6, 1.8.7, 1.8.11).
 
 use crate::app::App;
-use crate::db::{M_ORG_NAME, M_ORG_PK};
+use crate::db::{room_classes_key, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
-use crate::org::room_name;
+use crate::org::{class_name, room_name};
 use crate::revocations;
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, RoomDoc, RoomFileDoc};
@@ -18,18 +18,38 @@ pub struct RoomInfo {
     room_id: Uuid,
     name: String,
     active: i64,
+    /// Classes that learn here; none: all of them.
+    classes: Vec<String>,
 }
 
 pub fn list(app: &App) -> Result<Vec<RoomInfo>> {
     let rows = app.db.rooms()?;
-    Ok(rows
-        .into_iter()
-        .map(|r| RoomInfo {
-            room_id: r.room_id,
-            name: r.name,
-            active: r.active,
+    rows.into_iter()
+        .map(|r| {
+            Ok(RoomInfo {
+                room_id: r.room_id,
+                name: r.name,
+                active: r.active,
+                classes: classes(app, r.room_id)?,
+            })
         })
-        .collect())
+        .collect()
+}
+
+pub fn classes(app: &App, room_id: Uuid) -> Result<Vec<String>> {
+    let text = app.db.meta(&room_classes_key(room_id))?;
+    Ok(text.map_or(Ok(Vec::new()), |t| serde_json::from_str(&t))?)
+}
+
+/// The computers of the room get only the students of these classes, with the next publication
+/// of the roster.
+pub fn set_classes(app: &App, room_id: Uuid, classes: &[String]) -> Result<()> {
+    app.admin.key()?;
+    app.db.room(room_id)?;
+    let classes: Result<Vec<_>> = classes.iter().map(|c| class_name(c)).collect();
+    let text = serde_json::to_string(&classes?)?;
+    app.db.set_meta(&room_classes_key(room_id), &text)?;
+    app.db.mark_changed()
 }
 
 pub fn create(app: &App, name: &str) -> Result<Uuid> {

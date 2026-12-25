@@ -18,7 +18,7 @@ let loading: () => Promise<unknown>;
 
 beforeEach(() => {
   loading = () => Promise.resolve();
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1 }], notice: null });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: [] }], notice: null });
   vi.mocked(invoke).mockReset().mockImplementation((command) => {
     if (command === "update_status") return Promise.resolve(status);
     return command === "update_load_package" ? loading() : Promise.resolve();

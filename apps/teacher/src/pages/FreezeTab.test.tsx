@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   freezeOk = true;
   results = Promise.resolve([{ agent_pk: "a1", error: null }]);
-  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0 }));
+  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0, classes: [] }));
   useStore.setState({ rooms, selectedRoom: "r1", snapshot: null, notice: null, unlocking: null });
   vi.mocked(invoke)
     .mockReset()

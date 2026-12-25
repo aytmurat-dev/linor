@@ -129,6 +129,9 @@ impl Platform for FakePlatform {
     fn use_dns_proxy(&self, _index: u32) -> anyhow::Result<()> {
         Ok(())
     }
+    fn free_port(&self, _port: u16) -> anyhow::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
     fn flush_dns(&self) -> anyhow::Result<()> {
         Ok(())
     }
@@ -194,6 +197,7 @@ impl Pc {
             lan_addr: LOOPBACK,
             discovery_addr: discovery,
             dns_addrs: vec![LOOPBACK.into()],
+            dns_retry: Duration::from_secs(10),
             lesson_ttl: Duration::from_secs(60),
             revoked_check: Duration::from_secs(60),
             release_pks: vec![release_key().public().to_string()],

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::db::{last_class_key, Seats};
 use crate::engine::active_rows;
 use crate::error::{AppError, Result};
+use crate::rooms;
 use linor_core::crypto::Pk;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -48,8 +49,12 @@ pub fn get(app: &App, room_id: Uuid) -> Result<Seating> {
     for places in seats.values_mut() {
         places.retain(|pk, _| pcs.contains(pk));
     }
+    let here = rooms::classes(app, room_id)?;
+    let mut students = pupils(app)?;
+    // The computers of this room do not know the others.
+    students.retain(|s| here.is_empty() || here.contains(&s.class));
     Ok(Seating {
-        students: pupils(app)?,
+        students,
         seats,
         last_class: app
             .db

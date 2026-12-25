@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockImplementation((name, args) =>
     Promise.resolve(answers[name]?.(args as Record<string, unknown>)),
   );
-  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0 }));
+  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0, classes: [] }));
   useStore.setState({ rooms, selectedRoom: "r1", notice: null, unlocking: null });
 });
 afterEach(() => vi.useRealTimers());

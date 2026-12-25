@@ -158,6 +158,14 @@ pub const M_NET_MBPS: &str = "net_mbps";
 pub fn last_class_key(room_id: Uuid) -> String {
     format!("last_class_{room_id}")
 }
+/// JSON: the classes that learn in the room; none: all of them.
+pub fn room_classes_key(room_id: Uuid) -> String {
+    format!("room_classes_{room_id}")
+}
+/// The signed roster of a room that has its own classes.
+pub fn room_roster_key(room_id: Uuid) -> String {
+    format!("roster_doc_{room_id}")
+}
 /// `true` while the stored package goes to every computer by itself (3.3.5).
 pub const M_UPDATE_AUTO: &str = "update_auto";
 /// JSON: the broken package and the computers that took it back (3.3.6).
@@ -165,7 +173,7 @@ pub const M_UPDATE_BAD: &str = "update_rolled_back";
 const M_SCHEMA: &str = "schema_version";
 /// Serial of the last roster of this application (F.9).
 pub const M_ROSTER_SERIAL: &str = "roster_serial";
-/// Serial of the list of the students that a computer told.
+/// Room and serial of the list of the students that a computer told.
 const M_ROSTER_MIRROR: &str = "roster_mirror";
 /// The last signed roster, JSON (7.1.5).
 pub const M_ROSTER_DOC: &str = "roster_doc";
@@ -1019,7 +1027,8 @@ impl Db {
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
         let keys = foreign_keys(room_id).into_iter().chain(known_keys(room_id));
-        for key in keys.chain([scan_key(room_id), last_class_key(room_id)]) {
+        let own = [scan_key, last_class_key, room_classes_key, room_roster_key];
+        for key in keys.chain(own.map(|key| key(room_id))) {
             tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
         }
         if tx.execute("DELETE FROM rooms WHERE room_id = ?1", [&id])? == 0 {
@@ -1636,14 +1645,16 @@ impl Db {
         Ok(seats)
     }
 
-    pub fn mirror_serial(&self) -> Result<u64> {
-        let serial = self.meta(M_ROSTER_MIRROR)?;
-        Ok(serial.and_then(|v| v.parse().ok()).unwrap_or(0))
+    pub fn mirror_serial(&self, room_id: Uuid) -> Result<u64> {
+        let known = self.meta(M_ROSTER_MIRROR)?;
+        // The computers of another room may keep other classes.
+        let serial = known.and_then(|v| v.strip_prefix(&format!("{room_id} "))?.parse().ok());
+        Ok(serial.unwrap_or(0))
     }
 
     /// The students that a computer told: this application has no list of its own. Seats that
     /// the teacher has chosen for a class stay.
-    pub fn mirror_roster(&self, roster: &RosterGetData) -> Result<()> {
+    pub fn mirror_roster(&self, room_id: Uuid, roster: &RosterGetData) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute("UPDATE students SET active = 0", [])?;
@@ -1665,7 +1676,11 @@ impl Db {
                 insert_seat(&tx, class, pk, *id)?;
             }
         }
-        set_meta(&tx, M_ROSTER_MIRROR, &roster.serial.to_string())?;
+        set_meta(
+            &tx,
+            M_ROSTER_MIRROR,
+            &format!("{room_id} {}", roster.serial),
+        )?;
         Ok(tx.commit()?)
     }
 

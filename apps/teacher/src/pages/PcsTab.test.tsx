@@ -19,7 +19,7 @@ test.each([
   };
   vi.mocked(invoke).mockImplementation((name) => Promise.resolve(answers[name]));
   const refresh = () => Promise.resolve();
-  const rooms = [{ room_id: own.room_id, name: "Xona", active: 1 }];
+  const rooms = [{ room_id: own.room_id, name: "Xona", active: 1, classes: [] }];
   useStore.setState({ rooms, notice: null, refresh });
   await act(async () => void render(<PcsTab />));
   fireEvent.click(screen.getByRole("button", { name: "Ro'yxatdan olib tashlash" }));

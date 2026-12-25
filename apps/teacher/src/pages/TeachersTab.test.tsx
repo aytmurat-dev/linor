@@ -42,8 +42,8 @@ beforeEach(() => {
   });
   useStore.setState({
     rooms: [
-      { room_id: "r1", name: "10-xona", active: 0 },
-      { room_id: "r2", name: "11-xona", active: 0 },
+      { room_id: "r1", name: "10-xona", active: 0, classes: [] },
+      { room_id: "r2", name: "11-xona", active: 0, classes: [] },
     ],
   });
 });

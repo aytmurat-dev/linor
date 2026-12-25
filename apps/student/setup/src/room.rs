@@ -60,7 +60,10 @@ pub fn install(state_dir: &Path, new: &RoomFile) -> Result<()> {
     let same_room = read_room(&target).is_some_and(|old| old.room_id == new.room.room_id);
     if !same_room {
         // First the approval: an interruption must not leave it next to a foreign room.
-        gone(std::fs::remove_file(state_dir.join(MEMBERSHIP_FILE))).or_fail(MEMBERSHIP_FILE)?;
+        // Another room may have other classes: it gets its own list of the students.
+        for name in [MEMBERSHIP_FILE, ROSTER_FILE] {
+            gone(std::fs::remove_file(state_dir.join(name))).or_fail(name)?;
+        }
     }
     atomic_write(&target, &new.bytes).or_fail(ROOM_FILE)
 }
@@ -272,10 +275,12 @@ mod tests {
         assert_eq!(install(&dir.0, &other).unwrap_err().code, ROOM_CONFLICT);
         assert_eq!(agent_state(&dir.0), AgentState::Active);
 
-        // Another room of the same organization needs a new approval.
+        let roster = dir.0.join(ROSTER_FILE);
+        std::fs::write(&roster, "{}").unwrap();
+        // Another room of the same organization needs a new approval and its own students.
         let second = load(&dir.room_file(&org, &org)).unwrap();
         install(&dir.0, &second).unwrap();
-        assert!(!member.exists());
+        assert!(!member.exists() && !roster.exists());
         assert_eq!(agent_state(&dir.0), AgentState::Pending);
     }
 }

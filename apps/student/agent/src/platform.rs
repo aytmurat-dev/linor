@@ -25,6 +25,8 @@ pub trait Platform: Send + Sync + 'static {
     fn use_dns_proxy(&self, index: u32) -> Result<()>;
     /// Gives the adapters the DNS servers back that they had before the proxy.
     fn restore_dns(&self, data_dir: &Path) -> Result<()>;
+    /// Ends the programs of the student that hold the port, and returns their names.
+    fn free_port(&self, port: u16) -> Result<Vec<String>>;
     /// Empties the DNS cache of Windows.
     fn flush_dns(&self) -> Result<()>;
     /// Free bytes on the disk of `dir`.

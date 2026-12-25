@@ -1,7 +1,7 @@
 //! DNS setting of the computer: what is replaced, saved and asked (2.4).
 mod common;
 
-use common::{wait_for, TestAgent};
+use common::{wait_for, FakePlatform, TestAgent};
 use linor_agent::dns::system::guard_dns_apply;
 use linor_core::consts::{
     COUNTERS_FILE, DNS_PORT, HEARTBEAT_FILE, STATE_DIR, TMP_DIR, UPSTREAM_DNS_FILE,
@@ -132,4 +132,20 @@ async fn a_closed_server_opens_the_internet_only_when_allowed() {
     a.put_policy(2, json!({"guard": {"fail_mode": "open"}}))
         .await;
     wait_for("the internet stays closed", || !stuck()).await;
+}
+
+/// A program that took the port while the agent was not running would answer every query.
+#[tokio::test]
+async fn a_program_of_the_student_on_the_dns_port_is_ended() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = taken.local_addr().unwrap();
+    let platform = FakePlatform {
+        port_holder: Some(taken).into(),
+        ..FakePlatform::default()
+    };
+    let a = TestAgent::start_on(true, 120_000, platform, json!({})).await;
+    a.put_policy(1, json!({})).await;
+    wait_for("server", || *a.app.dns.listening.borrow() == [addr]).await;
+    let detail = json!({"exe": "dns-game.exe", "source": "dns_port"});
+    assert!(a.events().contains(&("app_block".into(), detail)));
 }

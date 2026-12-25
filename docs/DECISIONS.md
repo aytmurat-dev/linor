@@ -257,7 +257,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | V10S-08 | O'quvchining ismi kompyuterdan olinadi | Ism o'qituvchi bazasidan olinadi. Bir kompyuterdan bir darsda ikki o'quvchi kirgan bo'lsa, davomatda belgi turadi | Bitta buzilgan kompyuter butun sinfni "keldi" qilib ko'rsata olardi |
 | V11S-01 | Jurnal qatorlari kelganicha yoziladi | JSON obyekt bo'lmagan `detail` tashlanadi, kelajakdagi vaqt hozirgi vaqtga tushadi, matn uzunligi cheklangan. Bitta so'rovda 100 sahifa, kompyuter boshiga 500 000 qator | Bitta buzuq qator hamma hisobotni to'xtatardi |
 | V11S-06 | Kirish oynasi hamma sinfni va kimda PIN borligini ko'rsatadi | Dars sinf bilan boshlansa, oyna faqat shu sinfni ko'rsatadi (`lesson.claim`dagi `class`), boshqa sinf o'quvchisini o'qituvchi biriktiradi. PIN maydoni hammada turadi, PIN borligi faqat kirishga urinilganda bilinadi | Istalgan o'quvchi butun tashkilot ro'yxatini va kimning nomidan PIN'siz kirish mumkinligini ko'rardi |
-| V01S-05 | PIN 4 xonali | Yangi PIN 6 xonali, eskilari ishlaydi. Ro'yxat hamon butun tashkilot uchun bitta | Xeshdan 4 xonali PIN daqiqalarda topiladi. Xona bo'yicha alohida ro'yxat uchun "xona qaysi sinflarniki" degan sozlama kerak, u hozir yo'q |
+| V01S-05 | PIN 4 xonali | Yangi PIN 6 xonali, eskilari ishlaydi. Xonaga sinflar belgilanadi (`room_classes`), uning kompyuterlari faqat shu sinflarning imzolangan ro'yxatini oladi; belgilanmasa hammasi | Xeshdan 4 xonali PIN daqiqalarda topiladi. Agent o'zgarmadi: ro'yxat hujjati o'sha, faqat ichida kam o'quvchi. Tanlov nashrdan keyin o'zgarsa, eski to'liq ro'yxat bu xonaga boshqa yuborilmaydi |
 | V05C-02 | Bitta kompyuterga berilgan qulf va ovoz saqlanmaydi | Dars holatida har kompyuterning o'z qulfi va ovozi turadi, xona buyrug'i ularni tozalaydi | Kabelni 10 soniya uzgan o'quvchining qulfi ochilib ketardi |
 | V08S-03 | O'quvchi oynasida `single-instance` plagini (E.7) | Plagin olib tashlandi. Agent oynani ochishdan oldin uning begona nusxalarini to'xtatadi, oyna 20 soniya ulanmasa kartochkada `ui` muammosi ko'rinadi | O'quvchi bitta buyruq bilan oynani butun sessiyaga o'chirib qo'ya olardi |
 | V08C-09 | Helper va o'quvchi oynasida log yo'q | Ular log qatorini `log` xabari bilan agentga beradi, agent uni `agent.log`ga yozadi: daqiqasiga 20 qator, qatorda 200 belgi | Oyna yoki qulf ochilmasa sababi hech qayerda qolmasdi |
@@ -365,6 +365,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | H11-02 | paroli yo'qolgan muzlatilgan xona | `linor-student-setup thaw` | Windows administratori buni `uwfmgr` bilan ham qila oladi, yangi huquq berilmaydi; hisoblagich ham nolga tushadi |
 | H11-09 | litsenziya matnlari | `THIRD_PARTY.md`da to'liq, bir xil matn bir marta | fayl 870 KB, dasturda siqilganda 71 KB |
 | H11-10 | aloqa manzili | `SUPPORT_CONTACT` bo'sh bo'lsa reliz to'xtaydi; manzil faqat o'qituvchi ilovasida ko'rinadi | o'quvchi savol bilan maktabiga murojaat qiladi |
+| V06S-05 | 53-port band bo'lsa | Ikkinchi urinish ham o'tmasa, agent portni ushlagan foydalanuvchi dasturini yopadi va `app_block` (`source: dns_port`) yozadi; 0-sessiya (xizmatlar) va Windows dasturlariga tegmaydi | Birinchi xato oldingi agentning yopilib ulgurmagani bo'lishi mumkin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

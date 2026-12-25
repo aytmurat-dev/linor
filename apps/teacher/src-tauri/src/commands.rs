@@ -247,6 +247,11 @@ pub fn room_rename(app: AppState, room_id: Uuid, name: String) -> Result<()> {
     rooms::rename(&app, room_id, &name)
 }
 
+#[tauri::command(async)]
+pub fn room_classes(app: AppState, room_id: Uuid, classes: Vec<String>) -> Result<()> {
+    rooms::set_classes(&app, room_id, &classes)
+}
+
 #[tauri::command]
 pub async fn room_delete(app: AppState<'_>, room_id: Uuid) -> Result<()> {
     link::delete_room(&app, room_id).await

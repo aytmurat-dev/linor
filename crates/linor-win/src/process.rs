@@ -1,6 +1,7 @@
 //! Information about other processes, and handles of started ones.
 
 use crate::error::{Ctx, Result};
+use crate::net::port_holders;
 use crate::paths::data_dir;
 use crate::proc::system_dir;
 use crate::util::{from_wide, OwnedHandle};
@@ -224,8 +225,8 @@ pub fn session_programs(session: u32) -> Result<Vec<Process>> {
 }
 
 /// Terminates the process if its file still has this name: the number may already belong to
-/// another process.
-pub fn kill_named(pid: u32, name: &str) -> Result<()> {
+/// another process. Returns whether it was ended.
+pub fn kill_named(pid: u32, name: &str) -> Result<bool> {
     let process = open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)?;
     // The open handle keeps the number from being used again.
     let path = process_exe_path(pid)?;
@@ -233,10 +234,26 @@ pub fn kill_named(pid: u32, name: &str) -> Result<()> {
         .file_name()
         .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
     if !same || is_needed(name, &path) {
-        return Ok(());
+        return Ok(false);
     }
     // SAFETY: the handle was opened with terminate rights.
-    unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")
+    unsafe { TerminateProcess(process.0, 1) }.ctx("TerminateProcess")?;
+    Ok(true)
+}
+
+/// Ends the programs of the logged-on users that hold `port`. Services and Windows itself are left
+/// alone. Returns the names.
+pub fn free_port(port: u16) -> Result<Vec<String>> {
+    let holders = port_holders(port)?;
+    let mut ended = Vec::new();
+    for Process { pid, name, .. } in list_processes()? {
+        // Services have the session 0.
+        let of_a_user = holders.contains(&pid) && session_of(pid).is_ok_and(|s| s != 0);
+        if of_a_user && pid != std::process::id() && kill_named(pid, &name)? {
+            ended.push(name);
+        }
+    }
+    Ok(ended)
 }
 
 /// Terminates the programs called `names` whose files are inside `dir`. Returns their count.
@@ -309,6 +326,6 @@ mod tests {
         let session = session_programs(session_of(pid).unwrap()).unwrap();
         assert!(session.iter().any(|p| p.pid == pid));
         // Another name: this test goes on.
-        kill_named(pid, "other.exe").unwrap();
+        assert!(!kill_named(pid, "other.exe").unwrap());
     }
 }

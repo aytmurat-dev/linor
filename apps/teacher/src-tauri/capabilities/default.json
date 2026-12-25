@@ -34,6 +34,7 @@
     "allow-room-list",
     "allow-room-create",
     "allow-room-rename",
+    "allow-room-classes",
     "allow-room-delete",
     "allow-room-export",
     "allow-settings-get",

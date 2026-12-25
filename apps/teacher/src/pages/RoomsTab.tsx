@@ -1,6 +1,7 @@
 import { Button, Card, Modal, t } from "@linor/ui-kit";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as api from "../api";
+import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
 import { OrgCode, RoomPackage } from "../components/RoomPackage";
@@ -8,7 +9,48 @@ import { useStore } from "../store";
 
 type Dialog =
   | { kind: "create" }
-  | { kind: "rename" | "delete" | "export"; room: api.Room };
+  | { kind: "rename" | "classes" | "delete" | "export"; room: api.Room };
+
+/** Which classes learn in the room: its computers get no other students. */
+function ClassesModal({ room, onSave, onClose }: {
+  room: api.Room;
+  onSave: (classes: string[]) => void;
+  onClose: () => void;
+}) {
+  const { run } = useStore();
+  const [all, setAll] = useState<string[]>();
+  const [chosen, setChosen] = useState(room.classes);
+  useEffect(() => {
+    void run(async () => {
+      const students = (await api.studentsList()).filter((s) => s.active);
+      // A class without students stays visible, so that it can be taken away.
+      const names = new Set([...students.map((s) => s.class), ...room.classes]);
+      setAll([...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
+    });
+  }, [run, room]);
+  return (
+    <ConfirmModal
+      title={t("rooms.classes_title", { name: room.name })}
+      action={t("common.save")}
+      disabled={!all}
+      onConfirm={() => onSave(chosen)}
+      onClose={onClose}
+    >
+      <p className="mb-3">{t("rooms.classes_note")}</p>
+      {all?.length === 0 && <p className="text-muted">{t("rooms.classes_none")}</p>}
+      <div className="grid max-h-64 grid-cols-3 gap-2 overflow-y-auto">
+        {all?.map((name) => (
+          <Check
+            key={name}
+            label={name}
+            on={chosen.includes(name)}
+            onChange={(on) => setChosen(on ? [...chosen, name] : chosen.filter((c) => c !== name))}
+          />
+        ))}
+      </div>
+    </ConfirmModal>
+  );
+}
 
 export function RoomsTab() {
   const { rooms, run, refresh } = useStore();
@@ -33,6 +75,11 @@ export function RoomsTab() {
               <span className="mr-3 text-muted">{t("rooms.pcs", { count: room.active })}</span>
               <Button kind="secondary" onClick={() => setDialog({ kind: "export", room })}>
                 {t("rooms.export")}
+              </Button>
+              <Button kind="secondary" onClick={() => setDialog({ kind: "classes", room })}>
+                {room.classes.length > 0
+                  ? t("rooms.classes_count", { count: room.classes.length })
+                  : t("rooms.classes")}
               </Button>
               <Button kind="secondary" onClick={() => setDialog({ kind: "rename", room })}>
                 {t("rooms.rename")}
@@ -65,6 +112,13 @@ export function RoomsTab() {
           initial={dialog.room.name}
           max={40}
           onSave={(name) => change(() => api.roomRename(dialog.room.room_id, name))}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === "classes" && (
+        <ClassesModal
+          room={dialog.room}
+          onSave={(classes) => change(() => api.roomClasses(dialog.room.room_id, classes))}
           onClose={close}
         />
       )}

@@ -12,7 +12,7 @@ const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started
 
 function show(lesson: LessonInfo | null) {
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({
       lesson,
       pcs: [pc(), pc({ agent_pk: "a2", pc_name: "PC-02", online: false, connected: false })],
@@ -47,7 +47,7 @@ test("a lesson begins without the computers of another teacher", async () => {
     Promise.resolve(command === "seats_get" ? { students: [], seats: {}, last_class: null } : []),
   );
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({
       lesson: { lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null, asks: false },
       pcs: [pc({ pc_name: "PC-07", busy_owner: "Karimov" }), pc({ agent_pk: "a2" })],
@@ -92,7 +92,7 @@ test("a student is assigned and logged out from the menu of a card", async () =>
     Promise.resolve(command === "seats_get" ? seating : command === "guard_now" ? { active: null, hosts: [] } : []),
   );
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({
       lesson: { ...mine, class: "5-B" },
       pcs: [pc({ student: { id: "s1", name: "Ali" } })],
@@ -120,7 +120,7 @@ test("a site, a program and the sound for the whole room", async () => {
     ),
   );
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({
       lesson: mine,
       pcs: [
@@ -300,7 +300,7 @@ test("the demonstration", async () => {
 
 test("computers on the internet", () => {
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({ pcs: [pc({ path: "net" }), pc({ agent_pk: "a2", pc_name: "PC-02" })], relay: true }),
   });
   const { unmount } = render(<RoomPage roomId="r1" />);
@@ -354,7 +354,7 @@ test("an administrator takes a busy room after a question", async () => {
 
 test("an interrupted lesson asks, and a computer outside of the lesson is named", async () => {
   useStore.setState({
-    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2, classes: [] }],
     snapshot: snapshot({ lesson: { ...mine, asks: true }, pcs: [pc({ in_lesson: false })] }),
   });
   render(<RoomPage roomId="r1" />);

@@ -2,9 +2,10 @@
 
 use crate::agents::carry;
 use crate::app::App;
-use crate::db::{ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
+use crate::db::{room_roster_key, ACTIVE, M_ROSTER_DOC, M_ROSTER_SERIAL};
 use crate::error::{AppError, Result};
 use crate::policy::REQUEST_EXTRA;
+use crate::rooms;
 use futures_util::StreamExt;
 use linor_core::consts::{MAX_JSON_FRAME, ROSTER_MAX, SERIAL_JUMP_MAX, SERIAL_MAX};
 use linor_core::crypto::Pk;
@@ -12,9 +13,11 @@ use linor_core::doc::{sign_doc, DocKind, RosterDoc, RosterPin, RosterStudent, Si
 use linor_core::time::now_ms;
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::hash_map::{Entry, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::MissedTickBehavior;
+use uuid::Uuid;
 
 const SYNC_EVERY: Duration = Duration::from_secs(30);
 const PARALLEL: usize = 8;
@@ -29,12 +32,39 @@ pub fn serial(app: &App) -> Result<u64> {
         .unwrap_or(0))
 }
 
-pub fn stored_doc(app: &App) -> Result<Option<(u64, SignedDoc)>> {
-    let Some(text) = app.db.meta(M_ROSTER_DOC)? else {
+fn read_doc(app: &App, key: &str) -> Result<Option<(RosterDoc, SignedDoc)>> {
+    let Some(text) = app.db.meta(key)?.filter(|text| !text.is_empty()) else {
         return Ok(None);
     };
     let doc: SignedDoc = serde_json::from_str(&text)?;
-    Ok(Some((doc.payload::<RosterDoc>()?.serial, doc)))
+    Ok(Some((doc.payload()?, doc)))
+}
+
+/// The roster with every class.
+pub fn stored_doc(app: &App) -> Result<Option<(u64, SignedDoc)>> {
+    Ok(read_doc(app, M_ROSTER_DOC)?.map(|(roster, doc)| (roster.serial, doc)))
+}
+
+/// A computer keeps only the students who may sit at it: somebody who takes its disk finds a
+/// PIN of 4 digits in minutes (V01S-05). No classes: the room is for all of them.
+fn only(classes: &[String], mut roster: RosterDoc) -> RosterDoc {
+    if !classes.is_empty() {
+        roster.students.retain(|s| classes.contains(&s.class));
+        roster.seats.retain(|class, _| classes.contains(class));
+    }
+    roster
+}
+
+/// What the computers of the room get of the publication `serial`; `full` is the whole roster.
+fn doc_of(app: &App, room_id: Uuid, serial: u64, full: &SignedDoc) -> Result<Option<SignedDoc>> {
+    if let Some((_, doc)) =
+        read_doc(app, &room_roster_key(room_id))?.filter(|(roster, _)| roster.serial == serial)
+    {
+        return Ok(Some(doc));
+    }
+    // The classes were chosen after the publication: nobody gets the rest of the school.
+    let all = rooms::classes(app, room_id)?.is_empty();
+    Ok(all.then(|| full.clone()))
 }
 
 fn students(app: &App) -> Result<Vec<RosterStudent>> {
@@ -71,11 +101,22 @@ pub fn publish(app: &App) -> Result<u64> {
     if serial > SERIAL_MAX {
         return Err(AppError::internal("no serials are left"));
     }
-    let doc = sign_doc(DocKind::Roster, &payload(app, serial)?, &org, None)?;
+    let roster = payload(app, serial)?;
+    let doc = sign_doc(DocKind::Roster, &roster, &org, None)?;
     // A larger request cannot be sent, which would look like a network error for ever.
     let text = serde_json::to_string(&doc)?;
     if text.len() + REQUEST_EXTRA > MAX_JSON_FRAME {
         return Err(AppError::new("too_large"));
+    }
+    for room in app.db.rooms()? {
+        let classes = rooms::classes(app, room.room_id)?;
+        let own = if classes.is_empty() {
+            String::new()
+        } else {
+            let roster = only(&classes, roster.clone());
+            serde_json::to_string(&sign_doc(DocKind::Roster, &roster, &org, None)?)?
+        };
+        app.db.set_meta(&room_roster_key(room.room_id), &own)?;
     }
     app.db.set_meta(M_ROSTER_DOC, &text)?;
     app.db.set_meta(M_ROSTER_SERIAL, &serial.to_string())?;
@@ -124,22 +165,30 @@ pub async fn sync(app: &App) -> Result<()> {
         return Ok(());
     };
     let sync = app.db.roster_sync()?;
-    let waiting: Vec<Pk> = app
+    let mut docs = HashMap::new();
+    let agents = app
         .db
         .agents()?
         .into_iter()
         // Names and PINs go only to a computer that an administrator has approved with a
         // signature.
         .filter(|a| a.state == ACTIVE && a.membership_doc.is_some())
-        .map(|a| a.agent_pk)
-        .filter(|pk| sync.get(pk.as_str()).copied().unwrap_or(0) < serial)
-        .filter(|pk| !app.roster_refused.holds(pk, serial))
-        .filter(|pk| app.engine.address(pk).is_ok())
-        .collect();
-    let doc = &doc;
+        .filter(|a| sync.get(a.agent_pk.as_str()).copied().unwrap_or(0) < serial)
+        .filter(|a| !app.roster_refused.holds(&a.agent_pk, serial))
+        .filter(|a| app.engine.address(&a.agent_pk).is_ok());
+    let mut waiting: Vec<(Pk, Arc<SignedDoc>)> = Vec::new();
+    for agent in agents {
+        let of_room = match docs.entry(agent.room_id) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => {
+                new.insert(doc_of(app, agent.room_id, serial, &doc)?.map(Arc::new))
+            }
+        };
+        waiting.extend(of_room.clone().map(|doc| (agent.agent_pk, doc)));
+    }
     futures_util::stream::iter(waiting)
-        .for_each_concurrent(PARALLEL, |pk| async move {
-            let answer = carry(app, &pk, "roster.put", doc.clone()).await;
+        .for_each_concurrent(PARALLEL, |(pk, doc)| async move {
+            let answer = carry(app, &pk, "roster.put", SignedDoc::clone(&doc)).await;
             let stored = match outcome(serial, answer) {
                 Outcome::Keeps(kept) => app
                     .db
@@ -192,15 +241,30 @@ pub struct RosterInfo {
     pub refused: Vec<RosterRefusal>,
 }
 
+/// The students, their seats or the classes of a room are not as in the publication.
+fn unpublished(app: &App, published: Option<&RosterDoc>) -> Result<bool> {
+    let now = (students(app)?, app.db.seats()?);
+    let Some(published) = published else {
+        return Ok(now != Default::default());
+    };
+    if (&published.students, &published.seats) != (&now.0, &now.1) {
+        return Ok(true);
+    }
+    for room in app.db.rooms()? {
+        let own = read_doc(app, &room_roster_key(room.room_id))?.map(|(roster, _)| roster);
+        let classes = rooms::classes(app, room.room_id)?;
+        let wanted = (!classes.is_empty()).then(|| only(&classes, published.clone()));
+        if own != wanted {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub fn info(app: &App) -> Result<RosterInfo> {
     app.admin.check()?;
-    let (serial, published) = match stored_doc(app)? {
-        Some((serial, doc)) => {
-            let doc: RosterDoc = doc.payload()?;
-            (serial, (doc.students, doc.seats))
-        }
-        None => Default::default(),
-    };
+    let published = read_doc(app, M_ROSTER_DOC)?.map(|(roster, _)| roster);
+    let serial = published.as_ref().map_or(0, |r| r.serial);
     let sync = app.db.roster_sync()?;
     let agents: Vec<_> = app
         .db
@@ -212,7 +276,7 @@ pub fn info(app: &App) -> Result<RosterInfo> {
     Ok(RosterInfo {
         serial,
         stale: self::serial(app)? > serial,
-        unpublished: published != (students(app)?, app.db.seats()?),
+        unpublished: unpublished(app, published.as_ref())?,
         total: agents.len(),
         synced: agents
             .iter()
@@ -239,7 +303,6 @@ mod tests {
     use linor_core::crypto::KeyPair;
     use rusqlite::params;
     use std::collections::BTreeMap;
-    use uuid::Uuid;
 
     #[test]
     fn payload_and_publishing() {
@@ -384,6 +447,42 @@ mod tests {
         sync(app).await.unwrap();
         assert_eq!(pc.app.roster.get().unwrap().serial, 10);
         assert!(info(app).unwrap().refused.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_room_gets_only_its_classes() {
+        let room = crate::lesson_tests::Room::new().await;
+        let app = &room.app;
+        let pc = room.add("PC-01").await;
+        let room_id = app.db.agent(&pc.pk).unwrap().room_id;
+        let ali = students::add(app, "Ali", "5-A").unwrap();
+        students::add(app, "Vali", "6-B").unwrap();
+        let kept = || -> Vec<String> {
+            let roster = pc.app.roster.get().unwrap();
+            roster.students.iter().map(|s| s.name.clone()).collect()
+        };
+        publish(app).unwrap();
+        let class = ["5-A".to_owned()];
+        rooms::set_classes(app, room_id, &class).unwrap();
+        assert!(info(app).unwrap().unpublished);
+        // The published roster has the other class too: it does not go there any more.
+        sync(app).await.unwrap();
+        assert!(pc.app.roster.get().is_none());
+
+        publish(app).unwrap();
+        assert!(!info(app).unwrap().unpublished);
+        sync(app).await.unwrap();
+        assert_eq!(kept(), ["Ali"]);
+        let seating = crate::seats::get(app, room_id).unwrap();
+        assert_eq!(seating.students.len(), 1);
+        assert_eq!(seating.students[0].student_id, ali);
+
+        rooms::set_classes(app, room_id, &[]).unwrap();
+        assert!(info(app).unwrap().unpublished);
+        publish(app).unwrap();
+        assert!(!info(app).unwrap().unpublished);
+        sync(app).await.unwrap();
+        assert_eq!(kept().len(), 2);
     }
 
     #[test]

@@ -20,7 +20,7 @@ const row = (over: Partial<JournalRow> = {}): JournalRow => ({
 const none = { room_id: "r1", agent_pk: null, from_ms: null, to_ms: null, group: null, host: "", offset: 0, max_id: null };
 
 beforeEach(() => {
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1 }], selectedRoom: "r1" });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: [] }], selectedRoom: "r1" });
   vi.mocked(invoke)
     .mockReset()
     .mockResolvedValue({ rows: [row()], more: true, pcs: [{ agent_pk: "a1", pc_name: "PC-01" }], max_id: 900 });
@@ -61,7 +61,7 @@ test("a slow answer about another room is dropped", async () => {
     (_, args) => new Promise((done) => (pages[(args as { filter: { room_id: string } }).filter.room_id] = done)),
   );
   useStore.setState({
-    rooms: ["r1", "r2"].map((id) => ({ room_id: id, name: id, active: 1 })),
+    rooms: ["r1", "r2"].map((id) => ({ room_id: id, name: id, active: 1, classes: [] })),
   });
   render(<JournalPage />);
   fireEvent.change(screen.getByLabelText("Xona"), { target: { value: "r2" } });

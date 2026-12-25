@@ -194,8 +194,10 @@ Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
    yozilmaydi.
 2. PIN bilan kirish kerak bo'lsa, o'quvchilarni belgilab "PIN yaratish"ni bosing va ro'yxatni **darhol** chop eting: u bir marta
    ko'rsatiladi. Ro'yxat siz "Ha, yozib oldim"ni bosmaguningizcha yopilmaydi.
-3. "Ro'yxatni nashr qilish"ni bosing.
-4. "Xona siyosati" → "O'quvchi kirishi"da usulni tanlab, qoidalarni nashr qiling.
+3. "Xonalar" → "Sinflar"da har xonada o'qiydigan sinflarni belgilang: kompyuterlarda faqat shu bolalarning ismi va PIN xeshi
+   turadi. Hech biri belgilanmagan xonaga butun maktab ro'yxati boradi.
+4. "Ro'yxatni nashr qilish"ni bosing.
+5. "Xona siyosati" → "O'quvchi kirishi"da usulni tanlab, qoidalarni nashr qiling.
 
 Haqiqiy o'quvchilar kiritilgan har o'qituvchi noutbukida BitLocker yoqilgan bo'lishi **shart**: ro'yxat, davomat va jurnal
 diskda shifrlanmagan holda turadi.
@@ -207,7 +209,8 @@ Sinflarni yuqorisidan boshlab ko'chiring, aks holda "faol o'quvchilar bor" xatos
 1. Bitiruvchi sinfni tanlang, hammasini belgilab "Faolsiz qilish"ni bosing. Ularning PIN'lari darhol o'chadi.
 2. 10-A ni tanlab "Sinfni ko'chirish" → `11-A`, keyin 9-A → `10-A` va hokazo. PIN, o'rin va davomat tarixi saqlanadi.
 3. Yangi kelganlarni CSV fayldan yuklang. Oldin faolsiz qilingan bola qaytgan bo'lsa, oyna uni faollashtirishni taklif qiladi.
-4. Ro'yxatni nashr qiling.
+4. "Xonalar" → "Sinflar"dagi belgilarni yangilang: belgilanmagan yangi sinf o'quvchilari o'sha xonada kira olmaydi.
+5. Ro'yxatni nashr qiling.
 
 ### O'quvchi ma'lumotini o'chirish
 

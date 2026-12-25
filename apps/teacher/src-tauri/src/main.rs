@@ -206,6 +206,7 @@ fn main() -> anyhow::Result<()> {
             commands::room_list,
             commands::room_create,
             commands::room_rename,
+            commands::room_classes,
             commands::room_delete,
             commands::room_export,
             commands::settings_get,

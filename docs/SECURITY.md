@@ -137,9 +137,12 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 
 ## 7. O'quvchi kompyuteri o'g'irlansa
 
-- **Nima bo'lishi mumkin:** diskdan agent kaliti, xona siyosati, jurnal (saytlar, dastur nomlari) va **butun tashkilot
-  o'quvchilarining ismi, sinfi va PIN xeshlari** o'qib olinadi. Xeshdan 4 xonali PIN bir necha daqiqada, 6 xonali PIN
+- **Nima bo'lishi mumkin:** diskdan agent kaliti, xona siyosati, jurnal (saytlar, dastur nomlari) va shu xonaga yuborilgan
+  **o'quvchilarning ismi, sinfi va PIN xeshlari** o'qib olinadi. Xeshdan 4 xonali PIN bir necha daqiqada, 6 xonali PIN
   ancha uzoqroq vaqtda topiladi.
+- **Zararni kamaytirish:** "Xonalar" → "Sinflar"da shu xonada o'qiydigan sinflarni belgilang: kompyuterlarga faqat ularning
+  o'quvchilari yuboriladi. Belgilanmagan xonaga hamon **butun tashkilot** ro'yxati boradi. Bu tanlov har administratorning
+  o'z ilovasida turadi: bir nechta administrator ro'yxat nashr qilsa, har biri belgilashi kerak.
 - **Himoya:** bu kalit faqat shu kompyuterni bildiradi: u bilan o'qituvchi bo'lib ko'rinib yoki boshqa kompyuterga
   buyruq berib bo'lmaydi. Tarqatuvchi bo'lish uchun ham dars egasining 4 soatlik, aynan shu kompyuterga berilgan
   imzosi kerak.
@@ -216,8 +219,8 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
   bir-biridan operatsion tizim darajasida **ajratilmagan**: o'quvchi boshqasining papkasini ochishi, o'zgartirishi va
   o'chirishi mumkin.
 - PIN'i yo'q o'quvchi nomidan istalgan kishi kira oladi. `seat` rejimida "Ha" javobi tekshirilmaydi.
-- Dars vaqtida kirish oynasi faqat dars sinfini ko'rsatadi. PIN rejimida darsdan tashqari paytda oynada tashkilotning
-  hamma sinf va ismlari ko'rinadi.
+- Dars vaqtida kirish oynasi faqat dars sinfini ko'rsatadi. PIN rejimida darsdan tashqari paytda oynada shu xonaga
+  yuborilgan hamma sinf va ismlar ko'rinadi ("Xonalar" → "Sinflar").
 - Kirish oynasi ham shu umumiy sessiyada ochiladi. Oldingi o'quvchi qoldirgan dastur uni taqlid qilib yoki tugmalarni
   yozib olib, keyingi o'quvchining PIN'ini bilib olishi mumkin. PIN hazildan himoya qiladi, bahoni emas. Imtihonda
   o'quvchini kompyuterga o'qituvchining o'zi biriktirsin va kompyuterlar muzlatilgan, dars oldidan qayta yuklangan bo'lsin.

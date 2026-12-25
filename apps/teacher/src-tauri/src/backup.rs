@@ -2,8 +2,8 @@
 
 use crate::app::App;
 use crate::db::{
-    last_class_key, scan_key, Extra, KeptLesson, PolicyRow, Published, Seats, StudentRow,
-    TemplateRow, M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC,
+    last_class_key, room_classes_key, scan_key, Extra, KeptLesson, PolicyRow, Published, Seats,
+    StudentRow, TemplateRow, M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC,
     M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
 };
 use crate::error::{AppError, Result};
@@ -80,7 +80,7 @@ fn setting_keys(rooms: &HashSet<Uuid>) -> Vec<String> {
         .map(String::from)
         .to_vec();
     for id in rooms {
-        keys.extend([last_class_key(*id), scan_key(*id)]);
+        keys.extend([last_class_key(*id), room_classes_key(*id), scan_key(*id)]);
     }
     keys
 }

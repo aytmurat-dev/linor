@@ -26,7 +26,7 @@ const answers: Record<string, unknown> = {
 const reports = () => vi.mocked(invoke).mock.calls.filter(([c]) => c !== "report_pcs");
 
 beforeEach(() => {
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1 }], selectedRoom: "r1" });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: [] }], selectedRoom: "r1" });
   vi.mocked(invoke)
     .mockReset()
     .mockImplementation((command) => Promise.resolve(answers[command]));

@@ -96,6 +96,10 @@ impl Platform for WindowsPlatform {
         Ok(fs::free_space(dir)?)
     }
 
+    fn free_port(&self, port: u16) -> Result<Vec<String>> {
+        Ok(process::free_port(port)?)
+    }
+
     fn windows_version(&self) -> String {
         registry::windows_version()
     }
@@ -171,7 +175,8 @@ impl Platform for WindowsPlatform {
     }
 
     fn end_program(&self, pid: u32, name: &str) -> Result<()> {
-        Ok(process::kill_named(pid, name)?)
+        process::kill_named(pid, name)?;
+        Ok(())
     }
 
     fn set_applocker(&self, xml: Option<&str>) -> Result<()> {

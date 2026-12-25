@@ -28,8 +28,8 @@ pub fn policy_serial(app: &App, room_id: Uuid) -> Result<u64> {
 }
 
 /// An administrator has the list with the PINs; a list without them must not replace it.
-fn wants_roster(app: &App, serial: u64) -> Result<bool> {
-    Ok(access(app)? == Access::None && serial > app.db.mirror_serial()?)
+fn wants_roster(app: &App, room_id: Uuid, serial: u64) -> Result<bool> {
+    Ok(access(app)? == Access::None && serial > app.db.mirror_serial(room_id)?)
 }
 
 /// Takes what is newer on a computer. `Err` that is not about the network: do not ask again.
@@ -40,7 +40,7 @@ pub async fn learn(
     policy: u64,
     roster: u64,
 ) -> Result<()> {
-    if policy <= policy_serial(app, room_id)? && !wants_roster(app, roster)? {
+    if policy <= policy_serial(app, room_id)? && !wants_roster(app, room_id, roster)? {
         return Ok(());
     }
     // One computer is enough; the others look again a moment later.
@@ -55,12 +55,12 @@ pub async fn learn(
         app.db.set_known_policy(room_id, theirs.serial, &doc)?;
         tracing::info!(serial = theirs.serial, "policy of the room is learned");
     }
-    if wants_roster(app, roster)? {
+    if wants_roster(app, room_id, roster)? {
         let data: RosterGetData = rpc.call("roster.get", &json!({})).await?;
         if data.serial > SERIAL_MAX {
             return Err(AppError::new("bad_request"));
         }
-        app.db.mirror_roster(&data)?;
+        app.db.mirror_roster(room_id, &data)?;
         tracing::info!(serial = data.serial, "students are learned");
     }
     app.engine.changed.send_replace(());

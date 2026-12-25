@@ -166,7 +166,8 @@ Shu kunning o'zida, shu tartibda:
   o'quvchi o'zi olib kelgan dasturni yoping. Takrorlansa, kompyuterni qayta yoqing.
 - **"Linor yordamchi dasturi ishlamayapti"**: antivirus `linor-helper.exe` faylini to'xtatmaganini tekshiring, keyin
   o'rnatuvchini qayta ishga tushiring.
-- **"53-portni boshqa dastur band qilgan"**: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
+- **"53-portni boshqa dastur band qilgan"**: o'quvchi ochgan dasturni Linor o'zi yopadi va jurnalga "Dastur bloklandi" deb yozadi.
+  Yozuv qolsa, portni Windows xizmati yoki boshqa foydalanuvchisiz ishlaydigan dastur ushlab turibdi: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
   nomidan bajaring. Ko'ringan dasturni (boshqa DNS dasturi, "Mobil tarmoq nuqtasi") o'chiring.
 - **"O'quvchi ekran ko'rinmaydigan boshqa ish stoliga o'tdi"**: o'quvchi maxsus dastur bilan o'qituvchidan yashirinmoqchi
   bo'lgan. Dastur uni qaytaradi; takrorlansa, o'sha dasturni toping va yoping.

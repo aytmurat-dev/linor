@@ -1,16 +1,17 @@
 //! Network interfaces of this computer.
 
-use crate::error::{Result, WinError};
+use crate::error::{Ctx, Result, WinError};
 use std::net::Ipv4Addr;
 use windows::Win32::Foundation::{
-    ERROR_BUFFER_OVERFLOW, ERROR_NO_DATA, ERROR_SUCCESS, WIN32_ERROR,
+    ERROR_BUFFER_OVERFLOW, ERROR_INSUFFICIENT_BUFFER, ERROR_NO_DATA, ERROR_SUCCESS, WIN32_ERROR,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
-    GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
-    GET_ADAPTERS_ADDRESSES_FLAGS, IF_TYPE_IEEE80211, IP_ADAPTER_ADDRESSES_LH,
+    GetAdaptersAddresses, GetExtendedTcpTable, GetExtendedUdpTable, GAA_FLAG_SKIP_ANYCAST,
+    GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GET_ADAPTERS_ADDRESSES_FLAGS,
+    IF_TYPE_IEEE80211, IP_ADAPTER_ADDRESSES_LH, TCP_TABLE_OWNER_PID_LISTENER, UDP_TABLE_OWNER_PID,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::Networking::WinSock::{ADDRESS_FAMILY, AF_INET, SOCKADDR_IN};
+use windows::Win32::Networking::WinSock::{ADDRESS_FAMILY, AF_INET, AF_INET6, SOCKADDR_IN};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ipv4Interface {
@@ -21,6 +22,87 @@ pub struct Ipv4Interface {
     /// Speed of sending; 0: not known.
     pub link_mbps: u32,
     pub wireless: bool,
+}
+
+/// A table of the open ports: a count, then rows of 32-bit numbers.
+#[derive(Clone, Copy)]
+struct Rows {
+    /// Numbers in one row, then the places of the port and of the process in it.
+    len: usize,
+    port: usize,
+    pid: usize,
+}
+
+const TCP4: Rows = Rows {
+    len: 6,
+    port: 2,
+    pid: 5,
+};
+const TCP6: Rows = Rows {
+    len: 14,
+    port: 5,
+    pid: 13,
+};
+const UDP4: Rows = Rows {
+    len: 3,
+    port: 1,
+    pid: 2,
+};
+const UDP6: Rows = Rows {
+    len: 7,
+    port: 5,
+    pid: 6,
+};
+
+/// Processes that hold `port`. The port is stored in the byte order of the network.
+fn holders(table: &[u32], rows: Rows, port: u16) -> Vec<u32> {
+    let Some((count, table)) = table.split_first() else {
+        return Vec::new();
+    };
+    let table = table.chunks_exact(rows.len).take(*count as usize);
+    table
+        .filter(|row| u16::from_be((row[rows.port] & 0xFFFF) as u16) == port)
+        .map(|row| row[rows.pid])
+        .collect()
+}
+
+fn read_table(read: impl Fn(*mut core::ffi::c_void, *mut u32) -> u32) -> Result<Vec<u32>> {
+    let mut size = 16 * 1024u32;
+    // The table can grow between two calls, so a few attempts are made.
+    for _ in 0..4 {
+        let mut buf = vec![0u32; size.div_ceil(4) as usize];
+        size = u32::try_from(buf.len() * 4).unwrap_or(u32::MAX);
+        match WIN32_ERROR(read(buf.as_mut_ptr().cast(), &mut size)) {
+            ERROR_SUCCESS => return Ok(buf),
+            ERROR_INSUFFICIENT_BUFFER => {}
+            e => e.ok().ctx("table of the ports")?,
+        }
+    }
+    Err(WinError::Timeout("table of the ports".into()))
+}
+
+/// Processes that receive on this port, over TCP or UDP, on any address.
+pub fn port_holders(port: u16) -> Result<Vec<u32>> {
+    let mut found = Vec::new();
+    for (family, tcp, udp) in [(AF_INET, TCP4, UDP4), (AF_INET6, TCP6, UDP6)] {
+        let family = u32::from(family.0);
+        let table = read_table(|buf, size| {
+            // SAFETY: `buf` has room for `size` bytes.
+            unsafe {
+                let class = TCP_TABLE_OWNER_PID_LISTENER;
+                GetExtendedTcpTable(Some(buf), size, false, family, class, 0)
+            }
+        })?;
+        found.extend(holders(&table, tcp, port));
+        let table = read_table(|buf, size| {
+            // SAFETY: `buf` has room for `size` bytes.
+            unsafe { GetExtendedUdpTable(Some(buf), size, false, family, UDP_TABLE_OWNER_PID, 0) }
+        })?;
+        found.extend(holders(&table, udp, port));
+    }
+    found.sort_unstable();
+    found.dedup();
+    Ok(found)
 }
 
 fn broadcast(addr: Ipv4Addr, prefix: u8) -> Ipv4Addr {
@@ -108,6 +190,20 @@ unsafe fn collect(mut adapter: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<Ipv4Interf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_holds_a_port() {
+        let own = [std::process::id()];
+        for addr in ["127.0.0.1:0", "[::1]:0"] {
+            let tcp = std::net::TcpListener::bind(addr).unwrap();
+            let port = tcp.local_addr().unwrap().port();
+            assert_eq!(port_holders(port).unwrap(), own, "TCP {addr}");
+            drop(tcp);
+            let udp = std::net::UdpSocket::bind(addr).unwrap();
+            let port = udp.local_addr().unwrap().port();
+            assert_eq!(port_holders(port).unwrap(), own, "UDP {addr}");
+        }
+    }
 
     #[test]
     fn broadcast_address() {
