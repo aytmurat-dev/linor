@@ -34,13 +34,17 @@ pub async fn unpair(app: &Arc<App>, ctx: &ConnCtx) -> Reply {
     .await?;
     log_admin(app, ctx, "unpaired", None);
     tracing::info!("taken out of the room");
+    restart_after_answer(app);
+    empty()
+}
+
+pub(crate) fn restart_after_answer(app: &Arc<App>) {
     let app = app.clone();
     tokio::spawn(async move {
         tokio::time::sleep(ANSWER_TIME).await;
         app.update.restart.store(true, Ordering::SeqCst);
         app.shutdown.send_replace(true);
     });
-    empty()
 }
 
 /// Called at the start, before the files are read. Without a room and an approval nothing of
@@ -82,7 +86,7 @@ pub fn clean(data_dir: &Path, db: &Db, restore_dns: impl FnOnce() -> Result<()>)
     }
 }
 
-fn gone(result: IoResult<()>) -> IoResult<()> {
+pub(crate) fn gone(result: IoResult<()>) -> IoResult<()> {
     match result {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(e),
         _ => Ok(()),

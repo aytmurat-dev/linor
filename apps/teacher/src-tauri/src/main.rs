@@ -66,6 +66,9 @@ mod revocations_tests;
 mod room_tests;
 mod rooms;
 mod roster;
+mod rotation;
+#[cfg(test)]
+mod rotation_tests;
 mod saved;
 mod scan;
 mod screens;
@@ -137,6 +140,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(internet::keep_loop(app.clone()));
     tauri::async_runtime::spawn(internet::sync_loop(app.clone()));
     tauri::async_runtime::spawn(roster::sync_loop(app.clone()));
+    tauri::async_runtime::spawn(rotation::sync_loop(app.clone()));
     tauri::async_runtime::spawn(revocations::sync_loop(app.clone()));
     tauri::async_runtime::spawn(share::share_loop(app.clone()));
     tauri::async_runtime::spawn(policy::queue_loop(app.clone()));
@@ -185,6 +189,9 @@ fn main() -> anyhow::Result<()> {
             commands::org_create,
             commands::org_restore,
             commands::backup_export,
+            commands::recovery_create,
+            commands::org_rotate,
+            commands::org_key_info,
             commands::diag_save,
             commands::admin_unlock,
             commands::admin_set_password,

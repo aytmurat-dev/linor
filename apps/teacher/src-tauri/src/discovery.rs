@@ -7,6 +7,7 @@ use crate::engine::Seen;
 use crate::error::{AppError, Result};
 use crate::link::open;
 use crate::revocations;
+use crate::rotation;
 use crate::scan::{due, expand};
 use linor_core::consts::{
     ALPN_SESSION, DISCOVERY_INTERVAL_MS, PORT_DISCOVERY, SCAN_SWEEP_IDLE_MS, SCAN_SWEEP_MS,
@@ -83,6 +84,11 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
     let pk = &here.agent_pk;
     let name = clean(&here.pc_name);
     let known = app.db.find_agent(pk)?;
+    if rotation::is_left(app, pk)? {
+        // What it says about its documents is about those of the former key.
+        found(app, here, ip)?;
+        return Ok(false);
+    }
     let mut lost = false;
     let proven = match &known {
         None => {
@@ -134,6 +140,12 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
             _ => true,
         },
     };
+    found(app, here, ip)?;
+    Ok(lost || (active && !proven))
+}
+
+fn found(app: &App, here: &Here, ip: Ipv4Addr) -> Result<()> {
+    let pk = &here.agent_pk;
     app.db.agent_seen(pk, ip)?;
     app.update.heard(pk, clean(&here.ver));
     let seen = Seen {
@@ -141,7 +153,7 @@ pub fn on_here(app: &App, here: &Here, ip: IpAddr) -> Result<bool> {
         at: Instant::now(),
     };
     app.engine.state().seen.insert(pk.clone(), seen);
-    Ok(lost || (active && !proven))
+    Ok(())
 }
 
 /// The document says that an administrator of the organization has approved this computer for
@@ -268,8 +280,12 @@ impl Discovery {
         Ok(this)
     }
 
-    fn org(&self) -> Option<String> {
-        self.app.org_pk().ok()?.as_ref().map(org_hash)
+    /// Also the former key, until every computer has the new one.
+    fn orgs(&self) -> Vec<String> {
+        let former = rotation::former(&self.app).ok().flatten();
+        let own = self.app.org_pk().ok().flatten();
+        let keys = own.into_iter().chain(former.map(|f| f.org_pk));
+        keys.map(|pk| org_hash(&pk)).collect()
     }
 
     async fn probe_loop(self: Arc<Self>) {
@@ -277,13 +293,18 @@ impl Discovery {
         every.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            let Some(org) = self.org() else { continue };
+            let orgs = self.orgs();
+            if orgs.is_empty() {
+                continue;
+            }
             let mut ips = known_ips(&self.app).unwrap_or_default();
             ips.insert(Ipv4Addr::BROADCAST);
             ips.extend(broadcasts());
             let targets: Vec<SocketAddr> = ips.into_iter().map(target).collect();
-            if let Err(e) = self.client.probe(&org, &targets).await {
-                tracing::error!("probe: {e}");
+            for org in orgs {
+                if let Err(e) = self.client.probe(&org, &targets).await {
+                    tracing::error!("probe: {e}");
+                }
             }
         }
     }
@@ -295,7 +316,7 @@ impl Discovery {
         every.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            let Some(org) = self.org() else { continue };
+            let orgs = self.orgs();
             let Ok(rooms) = self.app.db.rooms() else {
                 continue;
             };
@@ -311,7 +332,9 @@ impl Discovery {
                 let sweep = sweeps.entry(room.room_id).or_default();
                 let known = || known_ips(&self.app).unwrap_or_default();
                 for ip in sweep.step(ranges, period, known, Instant::now()) {
-                    let _ = self.client.probe_more(&org, target(ip)).await;
+                    for org in &orgs {
+                        let _ = self.client.probe_more(org, target(ip)).await;
+                    }
                 }
             }
         }
@@ -319,9 +342,14 @@ impl Discovery {
 
     /// The "Search" button: asks every address of the room now.
     pub async fn scan_now(&self, room_id: Uuid) -> Result<()> {
-        let org = self.org().ok_or_else(|| AppError::new("not_configured"))?;
+        let orgs = self.orgs();
+        if orgs.is_empty() {
+            return Err(AppError::new("not_configured"));
+        }
         for ip in expand(&self.app.db.scan_ranges(room_id)?)? {
-            let _ = self.client.probe_more(&org, target(ip)).await;
+            for org in &orgs {
+                let _ = self.client.probe_more(org, target(ip)).await;
+            }
             tokio::time::sleep(SCAN_NOW_GAP).await;
         }
         Ok(())

@@ -40,6 +40,7 @@ Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay o
 4. **Zaxira faylini** (`.lnrkey`) flesh-diskka saqlang. Uni shu kompyuterda qoldirmang.
 
 > Zaxira fayli va parol yo'qolsa, tashkilot kalitini tiklab bo'lmaydi: hamma kompyuterlarni qaytadan ulash kerak bo'ladi.
+> Ilova sozlangach, [tiklash kalitini](#tiklash-kaliti) ham yarating: u noutbukingiz o'g'irlanganda kerak bo'ladi.
 
 5. Birinchi xona nomini kiriting, masalan `Informatika-1`.
 6. Xona paketini (`.lnrroom`) o'rnatish flesh-diskiga saqlang.
@@ -289,6 +290,36 @@ Kompyuteringiz almashganda:
 1. Yangi kompyuterda Linor Teacher'ni o'rnating va "Zaxiradan tiklash"ni tanlang.
 2. Zaxira fayli va boshqaruv parolini kiriting.
 3. Eski kompyuter yo'qolgan yoki o'g'irlangan bo'lsa, so'ralganda "ha" deb javob bering: uning ruxsatnomasi bekor qilinadi.
+   Parolni boshqa birov bilishi mumkin bo'lsa, tashkilot kalitini ham almashtiring (pastda).
+
+### Tiklash kaliti
+
+Noutbukingiz yoki zaxira fayli parol bilan birga begona qo'lga o'tsa, tashkilot kalitini almashtirish kerak bo'ladi. Buni
+faqat oldindan yaratilgan tiklash kaliti bilan qilish mumkin, shuning uchun uni **birinchi kuniyoq** yarating:
+
+1. "Boshqaruv" → "Zaxira" → "Tiklash kalitini yaratish".
+2. Boshqaruv parolidan boshqa parol o'ylab toping va faylni (`.lnrrecovery`) flesh-diskka saqlang.
+3. Faylni ikkinchi flesh-diskka ham ko'chiring. Ikkalasi noutbuk va `.lnrkey` faylidan alohida, qulflanadigan joyda tursin,
+   paroli esa boshqa joyda qog'ozda.
+4. Har xona kompyuterlarini bir marta yoqib, ilovani 5 daqiqa ochiq qoldiring, boshqa o'qituvchilar ham o'z ilovasini xonada
+   bir marta ochsin: ular kalitni shunda bilib oladi. Kompyuterlar avval 0.9.1 dan keyingi versiyaga yangilangan bo'lsin.
+
+Tiklash kaliti bitta bo'ladi: fayl yoki paroli yo'qolsa, o'rniga boshqasini yaratib bo'lmaydi. Avval saqlangan xona paketlarini
+(`.lnrroom`) qayta saqlang.
+
+### Tashkilot kalitini almashtirish
+
+1. Noutbuk yo'qolgan bo'lsa, avval ilovani boshqa kompyuterda zaxiradan tiklang. Dars ketayotgan bo'lmasin.
+2. "Boshqaruv" → "Zaxira" → "Tashkilot kalitini almashtirish". Tiklash kalitining paroli va Boshqaruv uchun **yangi** parolni
+   kiriting, keyin `.lnrrecovery` faylini tanlang.
+3. Kompyuterlarni xonada yoqing va ilovani ochiq qoldiring. Ular yangi kalitni o'zi oladi va Linor ularda qayta ishga tushadi.
+   "Zaxira" varag'ida yangi kalitni hali olmagan kompyuterlar yozib turiladi. Ro'yxat bo'shamaguncha o'sha kompyuterlar eski
+   kalitga ham bo'ysunadi. Topilmagan kompyuterda `uninstall`, keyin yangi xona fayli bilan `install` bajaring.
+4. Yangi zaxira saqlang, eski `.lnrkey` fayllarini o'chiring, xona paketlarini qayta saqlang.
+5. Har bir o'qituvchiga yangi fayl bering: "O'qituvchilar" → "Uzaytirish". U faylni o'z ilovasida ochmaguncha kompyuterlarga
+   ulana olmaydi. Yordamchi adminni qayta tayinlang. Ilova faylni "boshqa tashkilotniki" desa, u kompyuterlar tiklash kalitini
+   olganidan beri xonada ochilmagan: unda Linor Teacher'ni noldan sozlab, odatdagidek yangi ruxsatnoma bering.
+6. Yordamchi admin nashr qilgan siyosat o'tmaydi, faqat o'zingiz nashr qilgani o'tadi. Har xonaning "Xona siyosati"ni tekshirib, qayta nashr qiling.
 
 ## 12. Kompyuterni chiqarish yoki ko'chirish
 

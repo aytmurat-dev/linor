@@ -37,6 +37,7 @@ pub mod state;
 pub mod supervisor;
 pub mod templates;
 pub mod tools;
+pub mod transfer;
 pub mod unpair;
 pub mod update;
 #[cfg(windows)]

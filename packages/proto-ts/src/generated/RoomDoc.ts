@@ -5,4 +5,8 @@ export type RoomDoc = { org_pk: Pk, org_name: string, room_id: string, room_name
 /**
  * Time of this version: a computer refuses an older one. 0 in the first versions.
  */
-issued_ms: number, };
+issued_ms: number, 
+/**
+ * The computers keep the first one: only its owner may give them another organization key.
+ */
+recovery_pk?: Pk, };

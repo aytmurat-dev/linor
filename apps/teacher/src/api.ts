@@ -412,6 +412,18 @@ export const orgCreate = (orgName: string, myName: string, password: string) =>
 export const orgRestore = (path: string, password: string, myName: string) =>
   invoke<string | null>("org_restore", { path, password, myName });
 export const backupExport = (path: string) => invoke<void>("backup_export", { path });
+
+/** `left`: computers that still obey the key before the current one. */
+export interface OrgKeyInfo {
+  recovery: boolean;
+  left: string[];
+}
+export const orgKeyInfo = () => invoke<OrgKeyInfo>("org_key_info");
+export const recoveryCreate = (path: string, password: string) =>
+  invoke<void>("recovery_create", { path, password });
+export const orgRotate = (path: string, recoveryPassword: string, password: string) =>
+  invoke<void>("org_rotate", { path, recoveryPassword, password });
+
 export const adminUnlock = (password: string) => invoke<void>("admin_unlock", { password });
 export const adminLock = () => invoke<void>("admin_lock");
 export const adminChangePassword = (old: string, password: string) =>
@@ -981,6 +993,9 @@ export const chooseTeacherTarget = (name: string) => saveAs(name, "lnrteacher");
 export const chooseTeacherFile = () => openOnly("lnrteacher");
 export const choosePermitTarget = (name: string) => saveAs(name, "lnrpermit");
 export const choosePermitFile = () => openOnly("lnrpermit");
+
+export const chooseRecoveryTarget = () => saveAs("linor-recovery", "lnrrecovery");
+export const chooseRecoveryFile = () => openOnly("lnrrecovery");
 
 export const packageName = (room: string) => fileName(room, "lnrroom");
 

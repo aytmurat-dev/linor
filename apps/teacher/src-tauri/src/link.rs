@@ -7,6 +7,7 @@ use crate::internet::relay_of;
 use crate::lesson::{
     apply_desired, apply_mute, assign_seat, claim, release, release_owed, taken_over, Claimed,
 };
+use crate::rotation;
 use crate::way::{Action, Event, Path};
 use crate::{attendance, audio, demo, exam, journal, known, layer, quiz, rooms, screens, way};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
@@ -68,9 +69,7 @@ async fn open_at(
     to: (Endpoint, EndpointAddr),
     alpn: &[u8],
 ) -> Result<(RpcClient, HelloData)> {
-    let permit = app
-        .db
-        .my_permit()?
+    let permit = rotation::permit_for(app, &Pk::from_bytes(to.1.id.as_bytes()))?
         .ok_or_else(|| AppError::new("not_configured"))?;
     greet(app, to, alpn, permit).await
 }

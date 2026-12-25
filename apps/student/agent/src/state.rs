@@ -206,6 +206,7 @@ mod tests {
                 relay_url: None,
                 created_ms: 0,
                 issued_ms: 0,
+                recovery_pk: None,
             };
             Self { dir, org, room }
         }

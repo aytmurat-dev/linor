@@ -7,7 +7,7 @@ use crate::db::{
     AgentRow, Extra, NewOrg, NewPermit, ACTIVE, M_FORMER_PERMIT, M_MY_NAME, M_ORG_NAME, M_ORG_PK,
 };
 use crate::error::{AppError, Result};
-use crate::keys::{load_key, OrgKeyFile};
+use crate::keys::{load_key, read_password_key, save_password_key, OrgKeyFile};
 use crate::policy;
 use crate::revocations;
 use crate::templates;
@@ -15,7 +15,7 @@ use base64::prelude::{Engine as _, BASE64_STANDARD as BASE64};
 use linor_core::consts::{AAD_BACKUP, ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE};
 use linor_core::crypto::{open, seal, KeyPair, Pk, Zeroizing};
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
-use linor_core::state::{atomic_write, read_json_opt};
+use linor_core::state::atomic_write;
 use linor_core::time::now_ms;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use uuid::Uuid;
 
+/// The key of the organization that is taking the place of the old one.
+pub const NEXT_KEY_FILE: &str = "org_key.next.json";
 const PERMIT_BEFORE_MS: i64 = 86_400_000;
 const PERMIT_AFTER_MS: i64 = 315_360_000_000;
 /// Far longer than the section stays open: the clock of a computer may be wrong.
@@ -104,7 +106,7 @@ struct BackupAgent {
 }
 
 /// Permit for the daily work. The role `admin` needs the password, see [`owner_pass`].
-fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc, SignedDoc)> {
+pub fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc, SignedDoc)> {
     let now = now_ms();
     let permit = PermitDoc {
         serial: Uuid::new_v4(),
@@ -122,7 +124,7 @@ fn my_permit(holder: Pk, holder_name: &str, org: &KeyPair) -> Result<(PermitDoc,
 }
 
 /// Rights of the owner for one opening of the section: a new key that stays in the memory.
-fn owner_pass(org: &KeyPair, name: &str) -> Result<Pass> {
+pub fn owner_pass(org: &KeyPair, name: &str) -> Result<Pass> {
     let key = KeyPair::generate()?;
     let now = now_ms();
     let permit = PermitDoc {
@@ -157,6 +159,7 @@ pub fn rename_me(app: &App, teacher: &str) -> Result<()> {
         templates: &templates,
         rooms: &[],
         agents: &[],
+        switch: None,
     })?;
     app.db.mark_changed()
 }
@@ -170,23 +173,29 @@ pub fn key_lost(app: &App) -> Result<bool> {
 }
 
 pub fn read_key_file(app: &App) -> Result<OrgKeyFile> {
-    read_json_opt(&app.dir.join(ORG_KEY_FILE))?.ok_or_else(|| AppError::new("bad_key_file"))
+    let next = app.dir.join(NEXT_KEY_FILE);
+    if next.exists() {
+        // The key was being replaced: the database tells whether that was done.
+        let new = read_password_key(&next)?
+            .filter(|f| app.org_pk().ok().flatten() == Some(f.org_pk.clone()));
+        if let Some(new) = new {
+            write_key_file(app, &new)?;
+        }
+        std::fs::remove_file(&next).map_err(AppError::internal)?;
+    }
+    read_password_key(&app.dir.join(ORG_KEY_FILE))?.ok_or_else(|| AppError::new("bad_key_file"))
 }
 
 /// The key file is written first: a database without its key would be useless, while a
 /// key file without a database is replaced by the next attempt.
-fn write_key_file(app: &App, file: &OrgKeyFile) -> Result<()> {
+pub fn write_key_file(app: &App, file: &OrgKeyFile) -> Result<()> {
     let path = app.dir.join(ORG_KEY_FILE);
     if path.exists() {
         // Left without its database. It may be the only copy of that key.
         let kept = path.with_extension(format!("{}.json", now_ms()));
         std::fs::rename(&path, kept).map_err(AppError::file)?;
     }
-    save_password(&path, file)
-}
-
-fn save_password(path: &Path, file: &OrgKeyFile) -> Result<()> {
-    Ok(atomic_write(path, &serde_json::to_vec_pretty(file)?)?)
+    save_password_key(&path, file)
 }
 
 /// What people type first, and whoever finds the key file tries first.
@@ -205,7 +214,7 @@ const COMMON: [&str; 12] = [
     "uzbekistan",
 ];
 
-fn strong(password: &str) -> Result<()> {
+pub fn strong(password: &str) -> Result<()> {
     if password.chars().count() < MIN_PASSWORD {
         return Err(AppError::new("weak_password").with("min", MIN_PASSWORD));
     }
@@ -472,7 +481,7 @@ pub fn unlock(app: &App, password: &str) -> Result<()> {
             }
         }
         Access::Deputy => {
-            let file: Option<OrgKeyFile> = read_json_opt(&app.dir.join(ADMIN_KEY_FILE))?;
+            let file = read_password_key(&app.dir.join(ADMIN_KEY_FILE))?;
             let Some(file) = file else {
                 let new = new_admin_key(app)?.is_some();
                 let code = if new { "no_password" } else { "bad_key_file" };
@@ -501,11 +510,11 @@ pub fn change_password(app: &App, old: &str, new: &str) -> Result<()> {
     let path = app
         .dir
         .join(if owner { ORG_KEY_FILE } else { ADMIN_KEY_FILE });
-    let file: Option<OrgKeyFile> = read_json_opt(&path)?;
+    let file = read_password_key(&path)?;
     let file = file.ok_or_else(|| AppError::new("bad_key_file"))?;
     let key = app.admin.open(&file, old)?;
     strong(new)?;
-    save_password(&path, &OrgKeyFile::encrypt(&key, new)?)?;
+    save_password_key(&path, &OrgKeyFile::encrypt(&key, new)?)?;
     app.db.mark_changed()?;
     app.db.audit("admin_password", None, None)
 }
@@ -517,7 +526,7 @@ pub fn set_password(app: &App, password: &str) -> Result<()> {
     }
     let key = new_admin_key(app)?.ok_or_else(|| AppError::new("bad_request"))?;
     strong(password)?;
-    save_password(
+    save_password_key(
         &app.dir.join(ADMIN_KEY_FILE),
         &OrgKeyFile::encrypt(&key, password)?,
     )?;

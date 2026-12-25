@@ -3,6 +3,7 @@ import { useState } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
 import { ChangePasswordModal } from "../components/ChangePasswordModal";
+import { OrgKeyCard } from "../components/OrgKeyCard";
 import { flushDraft } from "../draft";
 import { useStore } from "../store";
 import { AuditTab } from "./AuditTab";
@@ -23,13 +24,16 @@ const DEPUTY: readonly Tab[] = ["pcs", "policy", "freeze", "update", "audit"];
 function BackupTab() {
   const stale = useStore((s) => s.status?.backup_stale === true);
   return (
-    <Card className="max-w-2xl">
-      <p className="mb-3">{t("backup.help")}</p>
-      <p className={`mb-4 ${stale ? "text-warn" : "text-ok"}`}>
-        {stale ? t("backup.stale") : t("backup.fresh")}
-      </p>
-      <BackupButton />
-    </Card>
+    <>
+      <Card className="max-w-2xl">
+        <p className="mb-3">{t("backup.help")}</p>
+        <p className={`mb-4 ${stale ? "text-warn" : "text-ok"}`}>
+          {stale ? t("backup.stale") : t("backup.fresh")}
+        </p>
+        <BackupButton />
+      </Card>
+      <OrgKeyCard />
+    </>
   );
 }
 

@@ -96,10 +96,18 @@ kompyuterning o'z javobidan oladi.
   belgisisiz bering: unda o'g'irlangan noutbuk faqat maktab tarmog'ida ishlaydi (0.9.1 agenti bu belgini bilmaydi).
 - **Kalitdan nusxa olingan bo'lsa:** "O'z ruxsatnomamni qayta chiqarish" kalitni almashtirmaydi. Kalitni almashtirish
   yo'li: [admin qo'llanmasi](manual/admin.md#kalitni-almashtirish).
-- **Tashkilot egasining noutbuki yoki `.lnrkey` fayli o'g'irlansa:** undagi tashkilot kaliti faqat parol bilan himoyalangan
-  va uni Windows parolisiz ham cheksiz terib ko'rish mumkin. Parol zaif yoki boshqalarga ma'lum bo'lsa, ruxsatnomani
-  bekor qilish yetmaydi: o'g'ri o'ziga yangisini chiqara oladi. Yangi tashkilot yarating va har kompyuterda `uninstall`,
-  keyin `install` bajaring. Kalitni almashtiradigan hujjat hozircha yo'q.
+- **Tashkilot egasining noutbuki yoki `.lnrkey` fayli o'g'irlansa:** parol zaif yoki boshqalarga ma'lum bo'lsa, ruxsatnomani
+  bekor qilish yetmaydi: o'g'ri tashkilot kalitini ochib, o'ziga yangisini chiqara oladi. `.lnrkey` faylining parolini
+  cheksiz terib ko'rish mumkin. `org_key.json` esa shu kompyuterga ham bog'langan (DPAPI): faylning nusxasi boshqa
+  kompyuterda ochilmaydi, lekin noutbukning o'zi yoki butun diski olingan bo'lsa, bu to'smaydi.
+- **Tashkilot kalitini almashtirish:** oldindan yaratilgan tiklash kaliti (`.lnrrecovery`) kerak. Kompyuterlar uning ochiq
+  yarmini xona hujjati bilan oladi va birinchisini saqlab qoladi. Yangi tashkilot kalitini ular faqat eski kalit ham,
+  tiklash kaliti ham imzolagan bo'lsa qabul qiladi. O'g'rida ikkinchisi yo'q.
+- **Ochiq qoladi:** tiklash kaliti yaratilmagan bo'lsa, uni o'g'ri o'zi yaratib, kompyuterlarni o'ziniki qilib olishi mumkin,
+  shuning uchun u tashkilot bilan birga yaratilsin. Kompyuter yangi kalitni olguncha (u yoqilib, egasining ilovasi bilan bir
+  tarmoqda turguncha) eskisiga bo'ysunadi. Tiklash fayli yo'qolsa, o'rniga boshqasini yaratib bo'lmaydi. Eski agent
+  (0.9.1) bu buyruqni bilmaydi, avval yangilanadi. Bularning hammasida yo'l bitta: yangi tashkilot, har kompyuterda
+  `uninstall`, keyin `install`.
 - **Joylarni egallab olish:** kompyuterda 16 ta ulanish joyi bor. Bitta kalit ulardan 6 tasini, internet orqali
   kelganlar jami 8 tasini oladi, 2 tasi administrator uchun bo'sh turadi. Shuning uchun o'g'irlangan bitta ruxsatnoma
   bekor qilish ro'yxatining yo'lini to'sa olmaydi. Muddati tugagan yoki bekor qilingan ruxsatnoma ochiq ulanishni ham uzadi.
@@ -155,7 +163,7 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
 - **Nima bo'lishi mumkin:** admin kompyuteri buziladi, zaxira fayli yoki uning paroli yo'q.
 - **Oqibati:** siyosatni o'zgartirib, yangi kompyuter qo'shib yoki ruxsatnoma berib **bo'lmaydi**. Kompyuterlar eski siyosat
   bilan ishlayveradi. Yagona yo'l — yangi tashkilot yaratib, har kompyuterga qayta o'rnatish. Parolni tiklash yo'li
-  ataylab yo'q.
+  ataylab yo'q. Tiklash kaliti (5-bo'lim) bu yerda yordam bermaydi: almashtirishni eski kalit ham imzolashi kerak.
 - **Himoya:** ilova eskirgan zaxira haqida ogohlantiradi. Zaxira fayli ikki joyda, paroli alohida saqlanishi kerak.
 
 ## 9. Mahalliy tarmoqdagi begona qurilma va adashib tasdiqlangan kompyuter

@@ -268,6 +268,7 @@ fn an_old_permit_without_a_password_is_replaced() {
         templates: &[],
         rooms: &[],
         agents: &[],
+        switch: None,
     };
     app.db.replace_my_permit(&new).unwrap();
     app.admin.lock();

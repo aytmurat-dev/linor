@@ -8,7 +8,7 @@ use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
     audio, demo, diag, events, freeze, input, layer, login, policy, poll, relay, roster, templates,
-    tools,
+    tools, transfer,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
@@ -144,6 +144,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "input.stop" => input::stop(app, ctx),
         "membership.put" => membership_put(app, ctx, args).await,
         "room.put" => room_put(app, ctx, args).await,
+        "org.transfer" => transfer::accept(app, ctx, args).await,
         "agent.rename" => agent_rename(app, ctx, args).await,
         "agent.unpair" => unpair(app, ctx).await,
         "policy.put" => policy::policy_put(app, ctx, args).await,
@@ -399,19 +400,27 @@ async fn room_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     }
     let state = app.clone();
     let app = app.clone();
-    let newer = blocking(move || -> anyhow::Result<Option<SignedDoc>> {
-        let path = state_file(&app.cfg.data_dir, ROOM_FILE);
-        let _write = lock(&app.room_file);
-        if app.room().is_some_and(|now| now.issued_ms > new.issued_ms) {
-            return Ok(read_json_opt::<SignedDoc>(&path)?);
-        }
-        atomic_write(&path, &serde_json::to_vec(&doc)?)?;
-        let relay = new.relay_url.as_deref().map(|u| split_relay_url(u).0);
-        tracing::info!(relay, "new room document");
-        app.set_room(new);
-        Ok(None)
-    })
-    .await?;
+    let newer = blocking(
+        move || -> anyhow::Result<Result<Option<SignedDoc>, CmdError>> {
+            let path = state_file(&app.cfg.data_dir, ROOM_FILE);
+            let _write = lock(&app.room_file);
+            if let Some(now) = app.room() {
+                // An older one comes from a teacher who does not know the recovery key yet.
+                if now.issued_ms > new.issued_ms {
+                    return Ok(Ok(read_json_opt::<SignedDoc>(&path)?));
+                }
+                if !new.keeps_recovery(&now) {
+                    return Ok(Err(CmdError::new(ErrCode::Forbidden, "recovery")));
+                }
+            }
+            atomic_write(&path, &serde_json::to_vec(&doc)?)?;
+            let relay = new.relay_url.as_deref().map(|u| split_relay_url(u).0);
+            tracing::info!(relay, "new room document");
+            app.set_room(new);
+            Ok(Ok(None))
+        },
+    )
+    .await??;
     let Some(newer) = newer else {
         log_admin(&state, ctx, "room", None);
         return empty();

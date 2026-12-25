@@ -4,7 +4,8 @@ use crate::error::{Ctx, Result};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{LocalFree, HLOCAL};
 use windows::Win32::Security::Cryptography::{
-    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    CryptProtectData, CryptUnprotectData, CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN,
+    CRYPT_INTEGER_BLOB,
 };
 
 fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
@@ -33,7 +34,18 @@ unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     }
 }
 
+/// For the current Windows user; lost when an administrator resets the password of the user.
 pub fn protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
+    protect_with(data, entropy, CRYPTPROTECT_UI_FORBIDDEN)
+}
+
+/// For this computer, whoever uses it: a copy of the file is of no use on another one.
+pub fn protect_here(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
+    let flags = CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE;
+    protect_with(data, entropy, flags)
+}
+
+fn protect_with(data: &[u8], entropy: &[u8], flags: u32) -> Result<Vec<u8>> {
     let mut out = CRYPT_INTEGER_BLOB::default();
     // SAFETY: both input blobs outlive the call; `out` is taken over by `take`.
     unsafe {
@@ -43,7 +55,7 @@ pub fn protect(data: &[u8], entropy: &[u8]) -> Result<Vec<u8>> {
             Some(&blob(entropy)),
             None,
             None,
-            CRYPTPROTECT_UI_FORBIDDEN,
+            flags,
             &mut out,
         )
         .ctx("CryptProtectData")?;
@@ -76,10 +88,12 @@ mod tests {
     #[test]
     fn round_trip() {
         let secret = [7u8; 32];
-        let wrapped = protect(&secret, b"entropy").unwrap();
-        assert!(!wrapped.windows(32).any(|w| w == secret));
-        assert_eq!(unprotect(&wrapped, b"entropy").unwrap(), secret);
-        assert!(unprotect(&wrapped, b"other").is_err());
+        for protect in [protect, protect_here] {
+            let wrapped = protect(&secret, b"entropy").unwrap();
+            assert!(!wrapped.windows(32).any(|w| w == secret));
+            assert_eq!(unprotect(&wrapped, b"entropy").unwrap(), secret);
+            assert!(unprotect(&wrapped, b"other").is_err());
+        }
         assert!(unprotect(b"garbage", b"entropy").is_err());
     }
 }

@@ -971,6 +971,7 @@ CREATE TABLE attendance (
 | --- | --- | --- | --- |
 | `.lnrroom` | `SignedDoc` (`room`) JSON matni | Boshqaruv, xonani eksport qilish | 1 |
 | `.lnrkey` | tashkilot kaliti zaxirasi (D.7) | Boshqaruv, zaxira | 1 |
+| `.lnrrecovery` | tiklash kaliti, `org_key.json` formatida (audit H01-04) | Boshqaruv, zaxira | 8 |
 | `.lnrpkg` | yangilanish paketi (F.8) | `cargo xtask package-update` | 3 |
 | `.lnrteacher` | `{"v":1,"teacher_pk":"<hex>","name":"..."}` | yangi o'qituvchining ilovasi | 8 |
 | `.lnrpermit` | `{"v":1,"permit":<SignedDoc>,"rooms":[<SignedDoc>],"agents":[{"agent_pk","room_id","pc_name"}]}` | Boshqaruv, o'qituvchilar | 8 |

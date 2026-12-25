@@ -158,7 +158,9 @@ Shu kunning o'zida, shu tartibda:
    deb javob bering. Yuqoridagi 2–4-qadamlarni bajaring.
 2. Boshqaruv paroli uzun va hech kimga ma'lum bo'lmasa, shu yetadi. Parol oson, noutbukka yopishtirilgan yoki `.lnrkey` bilan birga
    yozilgan bo'lsa, o'g'ri tashkilot kalitini ochib, o'ziga ruxsatnoma chiqara oladi. Parolni almashtirish bunga **yordam bermaydi**:
-   yangi tashkilot yarating va har kompyuterda `uninstall`, keyin yangi xona fayli bilan `install` bajaring.
+   [tashkilot kalitini almashtiring](admin.md#tashkilot-kalitini-almashtirish).
+3. Tiklash kaliti oldindan yaratilmagan bo'lsa, kalitni almashtirib bo'lmaydi: yangi tashkilot yarating va har kompyuterda
+   `uninstall`, keyin yangi xona fayli bilan `install` bajaring.
 
 ## Kartochkada qizil yozuv chiqdi
 

@@ -366,6 +366,8 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | H11-09 | litsenziya matnlari | `THIRD_PARTY.md`da to'liq, bir xil matn bir marta | fayl 870 KB, dasturda siqilganda 71 KB |
 | H11-10 | aloqa manzili | `SUPPORT_CONTACT` bo'sh bo'lsa reliz to'xtaydi; manzil faqat o'qituvchi ilovasida ko'rinadi | o'quvchi savol bilan maktabiga murojaat qiladi |
 | V06S-05 | 53-port band bo'lsa | Ikkinchi urinish ham o'tmasa, agent portni ushlagan foydalanuvchi dasturini yopadi va `app_block` (`source: dns_port`) yozadi; 0-sessiya (xizmatlar) va Windows dasturlariga tegmaydi | Birinchi xato oldingi agentning yopilib ulgurmagani bo'lishi mumkin |
+| H01-04 | Tashkilot kaliti abadiy (D.1) | Oldindan yaratilgan tiklash kaliti: ochiq yarmi `RoomDoc.recovery_pk`da, agent birinchisini saqlaydi. `org_transfer` hujjatini eski kalit va tiklash kaliti birga imzolaydi, u yangi xona hujjatining `chain`ida turadi. Agent `org.transfer` bilan qabul qiladi, ilova eski kalitning ruxsatnomasi bilan ulanib yetkazadi | Eski kalitning yolg'iz imzosi yetmaydi: u o'g'rida ham bor. Hujjat xona hujjati ichida bo'lgani uchun o'rnatuvchi va o'qituvchi ruxsatnomasi ham uni tekshira oladi |
+| H01-04, V09S-08 | `org_key.json`da faqat parol (D.7) | Ustidan DPAPI bilan ham o'raladi, kompyuter doirasida (`CRYPTPROTECT_LOCAL_MACHINE`). Eski fayl o'qilganda o'raladi, `.lnrkey` o'zgarmaydi | Foydalanuvchi doirasida Windows paroli tiklansa, kalit yo'qolar edi. Faylning nusxasi boshqa kompyuterda ochilmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

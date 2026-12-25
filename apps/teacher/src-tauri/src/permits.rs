@@ -1,11 +1,13 @@
 //! Teachers of the organization and their permits (8.1, F.10).
 
 use crate::app::App;
-use crate::db::{AgentRow, Extra, NewOrg, NewPermit, PermitRow, ACTIVE, M_MY_NAME, M_ORG_PK};
+use crate::db::{
+    AgentRow, Extra, NewOrg, NewPermit, PermitRow, Switch, ACTIVE, M_MY_NAME, M_ORG_PK,
+};
 use crate::error::{AppError, Result};
 use crate::keys::load_key;
 use crate::org::{admin_pk, check_new, key_lost, my_name};
-use crate::{policy, revocations, templates};
+use crate::{policy, revocations, rotation, templates};
 use linor_core::consts::{ADMIN_KEY_FILE, ADMIN_SEED_FILE};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, RoomDoc, SignedDoc};
@@ -171,15 +173,26 @@ pub fn join(app: &App, path: &Path) -> Result<()> {
 /// Another permit of the same organization.
 pub fn renew(app: &App, path: &Path) -> Result<()> {
     let file = check(read(path)?, &app.teacher.public())?;
-    if app.org_pk()?.as_ref() != Some(&file.doc.signer) {
-        return Err(AppError::new("permit_other_org"));
-    }
+    let switch = if app.org_pk()?.as_ref() == Some(&file.doc.signer) {
+        None
+    } else {
+        // The organization has another key; its recovery key proves that.
+        rotation::check_moved(app, &file.rooms)?;
+        Some(Switch {
+            org_pk: &file.doc.signer,
+            permits: &[],
+            policies: &[],
+            memberships: &[],
+            former: "",
+        })
+    };
     let templates = templates::signed_with(app, &file.doc)?;
     app.db.replace_my_permit(&NewPermit {
         permit: (&file.permit, &file.doc),
         templates: &templates,
         rooms: &file.rooms,
         agents: &file.agents,
+        switch,
     })?;
     app.unknown_room.store(false, Ordering::Relaxed);
     // An open section still works with the old permit.

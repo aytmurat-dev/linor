@@ -58,7 +58,7 @@ pub struct Guard {
     /// Grows by one with every new engine.
     versions: watch::Sender<u32>,
     /// Held from the serial check to the end of the change.
-    write: Mutex<()>,
+    pub(crate) write: Mutex<()>,
     /// One change of `current` at a time.
     changing: Mutex<()>,
 }

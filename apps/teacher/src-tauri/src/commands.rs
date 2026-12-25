@@ -19,7 +19,7 @@ use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
-    permits, policy, reports, revocations, rooms, roster, scan, screens, seats, students,
+    permits, policy, reports, revocations, rooms, roster, rotation, scan, screens, seats, students,
     templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
@@ -142,6 +142,31 @@ pub async fn diag_save(app: AppState<'_>, path: PathBuf) -> Result<()> {
 pub fn backup_export(app: AppState, path: PathBuf) -> Result<()> {
     app.admin.key()?;
     org::export_backup(&app, &path)
+}
+
+#[tauri::command]
+pub async fn recovery_create(app: AppState<'_>, path: PathBuf, password: String) -> Result<()> {
+    blocking(&app, move |app| rotation::create(app, &path, &password)).await
+}
+
+#[tauri::command]
+pub async fn org_rotate(
+    app: AppState<'_>,
+    path: PathBuf,
+    recovery_password: String,
+    password: String,
+) -> Result<()> {
+    blocking(&app, move |app| {
+        rotation::rotate(app, &path, &recovery_password, &password)
+    })
+    .await?;
+    link::reopen(&app).await;
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn org_key_info(app: AppState) -> Result<rotation::KeyInfo> {
+    rotation::info(&app)
 }
 
 #[tauri::command]

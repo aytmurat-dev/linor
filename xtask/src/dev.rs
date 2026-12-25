@@ -270,6 +270,7 @@ fn org_new(out: &Path) -> Result<()> {
         relay_url: None,
         created_ms: now,
         issued_ms: 0,
+        recovery_pk: None,
     };
     fs::write(out.join(ORG_KEY), org.seed_hex())?;
     fs::write(out.join(TEACHER_KEY), teacher.seed_hex())?;

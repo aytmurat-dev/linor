@@ -127,6 +127,8 @@ pub static OPS: &[Op] = &[
     session("policy.get", false, AgentState::Active),
     session("roster.get", false, AgentState::Active),
     delivery("room.put"),
+    // The recovery key has signed it.
+    lan(session("org.transfer", false, AgentState::Pending)),
     delivery("roster.put"),
     delivery("lists.put"),
     delivery("update.put"),

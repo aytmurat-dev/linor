@@ -5,6 +5,7 @@ use crate::db::{room_classes_key, M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::org::{class_name, room_name};
 use crate::revocations;
+use crate::rotation;
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, RoomDoc, RoomFileDoc};
 use linor_core::state::atomic_write;
@@ -63,6 +64,7 @@ pub fn create(app: &App, name: &str) -> Result<Uuid> {
         relay_url: None,
         created_ms: now_ms(),
         issued_ms: 0,
+        recovery_pk: rotation::recovery_pk(app)?,
     };
     room.renew();
     let doc = sign_doc(DocKind::Room, &room, &org, None)?;
@@ -73,10 +75,12 @@ pub fn create(app: &App, name: &str) -> Result<Uuid> {
 
 pub fn rename(app: &App, room_id: Uuid, name: &str) -> Result<()> {
     let org = app.admin.key()?;
-    let mut room = app.db.room(room_id)?.doc.verified_room()?;
+    let old = app.db.room(room_id)?.doc;
+    let mut room = old.verified_room()?;
     room.room_name = room_name(name)?;
     room.renew();
-    let doc = sign_doc(DocKind::Room, &room, &org, None)?;
+    // A computer that was away may still have to learn the new key of the organization.
+    let doc = sign_doc(DocKind::Room, &room, &org, old.chain.into_iter().next())?;
     app.db.update_room(&room, &doc)?;
     app.db.mark_changed()
 }

@@ -179,6 +179,10 @@ const M_ROSTER_MIRROR: &str = "roster_mirror";
 pub const M_ROSTER_DOC: &str = "roster_doc";
 /// Serial of the roster that every computer keeps (7.1.6).
 const M_ROSTER_SYNC: &str = "roster_sync";
+/// Public half of the recovery key of the organization (H01-04).
+pub const M_RECOVERY_PK: &str = "recovery_pk";
+/// JSON of `rotation::Former`; empty when every computer has the new key.
+pub const M_FORMER_ORG: &str = "former_org";
 /// Permit of the computer whose backup was restored, until somebody decides about it.
 pub const M_FORMER_PERMIT: &str = "former_permit";
 pub const M_REVOCATIONS_SERIAL: &str = "revocations_serial";
@@ -361,6 +365,46 @@ fn insert_policy(c: &Connection, room_id: Uuid, draft: &PolicySettings) -> Resul
         params![room_id.to_string(), serde_json::to_string(draft)?, now_ms()],
     )?;
     Ok(())
+}
+
+fn switch_org(tx: &Connection, new: &Switch) -> Result<()> {
+    tx.execute("DELETE FROM permits", [])?;
+    for (permit, doc) in new.permits {
+        insert_permit(tx, permit, doc, false)?;
+    }
+    tx.execute(
+        "UPDATE policies SET published_serial = 0, published_doc = NULL",
+        [],
+    )?;
+    for (room_id, serial, doc) in new.policies {
+        tx.execute(
+            "UPDATE policies SET published_serial = ?2, published_doc = ?3 WHERE room_id = ?1",
+            params![
+                room_id.to_string(),
+                sql_serial(*serial)?,
+                serde_json::to_string(doc)?
+            ],
+        )?;
+    }
+    tx.execute(
+        "UPDATE agents SET base_serial = 0, membership_doc = NULL",
+        [],
+    )?;
+    for (pk, doc) in new.memberships {
+        tx.execute(
+            "UPDATE agents SET membership_doc = ?2 WHERE agent_pk = ?1",
+            params![pk.as_str(), serde_json::to_string(doc)?],
+        )?;
+    }
+    // The serials too: whoever has stolen the key may have used up all of them.
+    tx.execute(
+        "DELETE FROM meta WHERE key LIKE 'roster%' OR key LIKE 'revocations%'
+         OR key LIKE 'policy_known%' OR key LIKE 'policy_foreign%'
+         OR key IN (?1, ?2)",
+        [M_ROOM_SYNC, M_FORMER_PERMIT],
+    )?;
+    set_meta(tx, M_FORMER_ORG, new.former)?;
+    set_meta(tx, M_ORG_PK, new.org_pk.as_str())
 }
 
 fn insert_my_permit(tx: &Connection, permit: &PermitDoc, doc: &SignedDoc) -> Result<()> {
@@ -564,6 +608,18 @@ pub struct KeptAttendance {
     pub marked: bool,
 }
 
+/// The organization has another key: nothing that the old one has signed is of use any more.
+pub struct Switch<'a> {
+    pub org_pk: &'a Pk,
+    /// The permits of the others.
+    pub permits: &'a [(PermitDoc, SignedDoc)],
+    /// Published policies with their serials.
+    pub policies: &'a [(Uuid, u64, SignedDoc)],
+    pub memberships: &'a [(Pk, SignedDoc)],
+    /// For [`M_FORMER_ORG`].
+    pub former: &'a str,
+}
+
 /// What a new permit of this application brings, in one transaction.
 pub struct NewPermit<'a> {
     pub permit: (&'a PermitDoc, &'a SignedDoc),
@@ -572,6 +628,7 @@ pub struct NewPermit<'a> {
     /// Everything that the permit opens. Empty: nothing has changed.
     pub rooms: &'a [(RoomDoc, SignedDoc)],
     pub agents: &'a [AgentRow],
+    pub switch: Option<Switch<'a>>,
 }
 
 pub struct PermitRow {
@@ -831,6 +888,9 @@ impl Db {
         let (permit, doc) = new.permit;
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        if let Some(switch) = &new.switch {
+            switch_org(&tx, switch)?;
+        }
         insert_my_permit(&tx, permit, doc)?;
         for (id, doc) in new.templates {
             tx.execute(
@@ -983,6 +1043,17 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         insert_room(&tx, room, doc)?;
+        Ok(tx.commit()?)
+    }
+
+    /// The recovery key and every room that names it now.
+    pub fn set_recovery(&self, pk: &Pk, rooms: &[(RoomDoc, SignedDoc)]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        set_meta(&tx, M_RECOVERY_PK, pk.as_str())?;
+        for (room, doc) in rooms {
+            update_room(&tx, room, doc)?;
+        }
         Ok(tx.commit()?)
     }
 

@@ -457,6 +457,15 @@ pub struct MembershipPutArgs {
     pub doc: SignedDoc,
 }
 
+/// The organization has another key: everything that the old one has signed is replaced.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrgTransferArgs {
+    pub room: SignedDoc,
+    /// `None`: the computer still waits for the approval.
+    pub membership: Option<SignedDoc>,
+    pub policy: Option<SignedDoc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct AgentRenameArgs {
     pub pc_name: String,

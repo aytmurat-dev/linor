@@ -62,7 +62,7 @@ pub struct Internet {
     pub relays: Box<dyn Relays>,
     up: Mutex<Option<Up>>,
     /// Computers that refused a room document, by its hash and their version.
-    refused: Refusals,
+    pub refused: Refusals,
 }
 
 impl Default for Internet {
@@ -260,13 +260,14 @@ pub async fn check(app: &App, url: &str) -> Result<()> {
 
 fn sign_room(app: &App, room_id: Uuid, relay_url: Option<String>) -> Result<()> {
     let org = app.admin.key()?;
-    let mut room = app.db.room(room_id)?.doc.verified_room()?;
+    let old = app.db.room(room_id)?.doc;
+    let mut room = old.verified_room()?;
     if room.relay_url == relay_url {
         return Ok(());
     }
     room.relay_url = relay_url;
     room.renew();
-    let doc = sign_doc(DocKind::Room, &room, &org, None)?;
+    let doc = sign_doc(DocKind::Room, &room, &org, old.chain.into_iter().next())?;
     app.db.update_room(&room, &doc)?;
     let url = room.relay_url.as_deref();
     let detail = url.map_or("off", |u| split_relay_url(u).0);
@@ -358,7 +359,8 @@ fn newer_room(app: &App, room_id: Uuid, answer: &AppError) -> Result<()> {
     let doc: SignedDoc = serde_json::from_value(doc).map_err(|_| bad())?;
     let theirs = doc.verified_room().map_err(|_| bad())?;
     let ours = app.db.room(room_id)?.doc.verified_room()?;
-    if theirs.org_pk != ours.org_pk || theirs.room_id != room_id {
+    let same = theirs.org_pk == ours.org_pk && theirs.room_id == room_id;
+    if !same || !theirs.keeps_recovery(&ours) {
         return Err(bad());
     }
     if theirs.issued_ms > ours.issued_ms {

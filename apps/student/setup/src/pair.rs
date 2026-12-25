@@ -91,6 +91,7 @@ mod tests {
             relay_url: None,
             created_ms: 0,
             issued_ms: 0,
+            recovery_pk: None,
         };
         let doc = sign_doc(DocKind::Room, &room, signer, None).unwrap();
         let mut responder = Responder::new("ABCD2345", &doc).unwrap().unwrap();

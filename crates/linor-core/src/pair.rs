@@ -226,6 +226,7 @@ mod tests {
             relay_url: None,
             created_ms: 0,
             issued_ms: 0,
+            recovery_pk: None,
         };
         sign_doc(DocKind::Room, &room, &org, None).unwrap()
     }

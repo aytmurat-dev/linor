@@ -27,6 +27,7 @@ pub enum DocKind {
     UpdateManifest,
     Revocations,
     Takeover,
+    OrgTransfer,
 }
 
 impl DocKind {
@@ -42,6 +43,7 @@ impl DocKind {
             Self::UpdateManifest => "update_manifest",
             Self::Revocations => "revocations",
             Self::Takeover => "takeover",
+            Self::OrgTransfer => "org_transfer",
         }
     }
 }
@@ -131,6 +133,34 @@ impl SignedDoc {
         }
         Ok(room)
     }
+
+    /// The document of `old` under another key of the organization. Whoever steals the old key
+    /// cannot make one: the recovery key, kept apart, has to sign the change as well (H01-04).
+    pub fn moved_room(&self, old: &RoomDoc) -> Result<RoomDoc> {
+        let refused = Err(Error::InvalidDoc("not moved by the recovery key"));
+        let new = self.verified_room()?;
+        let Some(transfer) = self.chain.first() else {
+            return refused;
+        };
+        let Some(by_old) = transfer.chain.first() else {
+            return refused;
+        };
+        let signed = |doc: &SignedDoc, by: Option<&Pk>| {
+            doc.kind == DocKind::OrgTransfer && Some(&doc.signer) == by && doc.verify_sig()
+        };
+        let same = by_old.payload_b64 == transfer.payload_b64;
+        if !same
+            || !signed(transfer, old.recovery_pk.as_ref())
+            || !signed(by_old, Some(&old.org_pk))
+        {
+            return refused;
+        }
+        let change: OrgTransferDoc = transfer.payload()?;
+        if change.from != old.org_pk || change.to != new.org_pk || new.room_id != old.room_id {
+            return refused;
+        }
+        Ok(new)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -148,9 +178,36 @@ pub struct RoomDoc {
     #[serde(default)]
     #[ts(type = "number")]
     pub issued_ms: i64,
+    /// The computers keep the first one: only its owner may give them another organization key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub recovery_pk: Option<Pk>,
+}
+
+/// The organization gets another key. Signed by the old key and then by the recovery key, over
+/// the same bytes; travels in the chain of the room documents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrgTransferDoc {
+    pub from: Pk,
+    pub to: Pk,
+}
+
+pub fn sign_transfer(old: &KeyPair, new: &Pk, recovery: &KeyPair) -> Result<SignedDoc> {
+    let change = OrgTransferDoc {
+        from: old.public(),
+        to: new.clone(),
+    };
+    let by_old = sign_doc(DocKind::OrgTransfer, &change, old, None)?;
+    sign_doc(DocKind::OrgTransfer, &change, recovery, Some(by_old))
 }
 
 impl RoomDoc {
+    /// The computer already knows another recovery key: a thief of the organization key must not
+    /// put an own one in its place.
+    pub fn keeps_recovery(&self, old: &Self) -> bool {
+        old.recovery_pk.is_none() || old.recovery_pk == self.recovery_pk
+    }
+
     /// Always later than the version before, whatever the clock says.
     pub fn renew(&mut self) {
         self.issued_ms = now_ms().max(self.issued_ms + 1);
@@ -327,7 +384,46 @@ mod tests {
             relay_url: None,
             created_ms: 1,
             issued_ms: 0,
+            recovery_pk: None,
         }
+    }
+
+    #[test]
+    fn another_key_of_the_organization() {
+        let [old, new, recovery, thief] = [(); 4].map(|()| KeyPair::generate().unwrap());
+        let mut before = room(&old);
+        let after = RoomDoc {
+            org_pk: new.public(),
+            ..before.clone()
+        };
+        let sign = |room: &RoomDoc, key: &KeyPair, chain| {
+            sign_doc(DocKind::Room, room, key, chain).unwrap()
+        };
+        let transfer = sign_transfer(&old, &new.public(), &recovery).unwrap();
+        let good = sign(&after, &new, Some(transfer.clone()));
+        // No recovery key was made in time.
+        assert!(good.moved_room(&before).is_err());
+        before.recovery_pk = Some(recovery.public());
+        assert_eq!(good.moved_room(&before).unwrap(), after);
+
+        assert!(sign(&after, &new, None).moved_room(&before).is_err());
+        // The thief has the old key, but not the recovery key.
+        let own = sign_transfer(&old, &new.public(), &thief).unwrap();
+        assert!(sign(&after, &new, Some(own)).moved_room(&before).is_err());
+        // Only the recovery key.
+        let own = sign_transfer(&thief, &new.public(), &recovery).unwrap();
+        assert!(sign(&after, &new, Some(own)).moved_room(&before).is_err());
+        // The transfer names another new key.
+        let stolen = RoomDoc {
+            org_pk: thief.public(),
+            ..after.clone()
+        };
+        let stolen = sign(&stolen, &thief, Some(transfer.clone()));
+        assert!(stolen.moved_room(&before).is_err());
+        let other = sign(&room(&new), &new, Some(transfer));
+        assert!(other.moved_room(&before).is_err());
+
+        assert!(before.keeps_recovery(&after) && !after.keeps_recovery(&before));
     }
 
     #[test]

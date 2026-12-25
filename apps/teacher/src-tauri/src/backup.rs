@@ -3,8 +3,8 @@
 use crate::app::App;
 use crate::db::{
     last_class_key, room_classes_key, scan_key, Extra, KeptLesson, PolicyRow, Published, Seats,
-    StudentRow, TemplateRow, M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC,
-    M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
+    StudentRow, TemplateRow, M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RECOVERY_PK, M_RELAY_URL,
+    M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
 };
 use crate::error::{AppError, Result};
 use crate::exam::ExamExtra;
@@ -76,7 +76,7 @@ struct Student {
 }
 
 fn setting_keys(rooms: &HashSet<Uuid>) -> Vec<String> {
-    let mut keys = [M_LANG, M_DEMO_MBPS, M_NET_MBPS, M_RELAY_URL]
+    let mut keys = [M_LANG, M_DEMO_MBPS, M_NET_MBPS, M_RELAY_URL, M_RECOVERY_PK]
         .map(String::from)
         .to_vec();
     for id in rooms {

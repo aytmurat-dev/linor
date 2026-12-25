@@ -293,6 +293,7 @@ impl TestAgent {
             relay_url: None,
             created_ms: now_ms(),
             issued_ms: 0,
+            recovery_pk: None,
         };
         let place = Place {
             org,

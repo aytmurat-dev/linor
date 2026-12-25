@@ -57,7 +57,14 @@ pub fn check_conflict(state_dir: &Path, new: &RoomFile) -> Result<bool> {
 pub fn install(state_dir: &Path, new: &RoomFile) -> Result<()> {
     check_conflict(state_dir, new)?;
     let target = state_dir.join(ROOM_FILE);
-    let same_room = read_room(&target).is_some_and(|old| old.room_id == new.room.room_id);
+    let old = read_room(&target);
+    let same_room = old
+        .as_ref()
+        .is_some_and(|old| old.room_id == new.room.room_id);
+    // A file from before the recovery key was made must not take the key away (H01-04).
+    if same_room && old.is_some_and(|old| !new.room.keeps_recovery(&old)) {
+        return Ok(());
+    }
     if !same_room {
         // First the approval: an interruption must not leave it next to a foreign room.
         // Another room may have other classes: it gets its own list of the students.
@@ -167,6 +174,7 @@ mod tests {
                 relay_url: None,
                 created_ms: 0,
                 issued_ms: 0,
+                recovery_pk: None,
             };
             let doc = sign_doc(DocKind::Room, &room, signer, None).unwrap();
             let path = self.0.join(format!("{}.lnrroom", room.room_id));
@@ -274,6 +282,14 @@ mod tests {
         let other = load(&dir.room_file(&foreign, &foreign)).unwrap();
         assert_eq!(install(&dir.0, &other).unwrap_err().code, ROOM_CONFLICT);
         assert_eq!(agent_state(&dir.0), AgentState::Active);
+
+        // An older file of the room does not take the recovery key away.
+        let mut room = first.room.clone();
+        room.recovery_pk = Some(org.public());
+        let known = sign_doc(DocKind::Room, &room, &org, None).unwrap();
+        install(&dir.0, &parse(serde_json::to_vec(&known).unwrap()).unwrap()).unwrap();
+        install(&dir.0, &first).unwrap();
+        assert_eq!(read_room(&dir.0.join(ROOM_FILE)).unwrap(), room);
 
         let roster = dir.0.join(ROSTER_FILE);
         std::fs::write(&roster, "{}").unwrap();

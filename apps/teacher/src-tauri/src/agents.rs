@@ -168,7 +168,7 @@ pub async fn carry(app: &App, pk: &Pk, op: &str, doc: SignedDoc) -> Result<()> {
     Ok(())
 }
 
-async fn ask<T: DeserializeOwned>(
+pub async fn ask<T: DeserializeOwned>(
     app: &App,
     pk: &Pk,
     (alpn, op): (&[u8], &str),
