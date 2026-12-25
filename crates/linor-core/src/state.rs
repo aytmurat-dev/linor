@@ -103,6 +103,22 @@ pub fn mark_bad(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Deletes the damaged files that were set aside, and the unfinished ones: they too hold names
+/// and PIN hashes. Nobody may write to the folder meanwhile.
+pub fn remove_bad(dir: &Path) -> std::io::Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "bad" || e == "tmp") {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +138,9 @@ mod tests {
         assert!(read_json_opt::<u32>(&file).is_err());
         mark_bad(&file).unwrap();
         assert!(dir.join("a.json.bad").exists() && !file.exists());
+        remove_bad(&dir).unwrap();
+        remove_bad(&dir.join("missing")).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
         set_json_field(&file, "a", 1.into()).unwrap();
         set_json_field(&file, "b", "x".into()).unwrap();
         let both = read_json_opt::<Value>(&file).unwrap().unwrap();
@@ -132,7 +151,7 @@ mod tests {
         assert!(set_json_field(&busy, "a", 1.into()).is_err());
         assert!(atomic_write(&busy, b"1").is_err());
         let names = fs::read_dir(&dir).unwrap().count();
-        assert_eq!(names, 3, "a temporary file is left");
+        assert_eq!(names, 2, "a temporary file is left");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

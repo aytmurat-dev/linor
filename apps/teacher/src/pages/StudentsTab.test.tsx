@@ -58,19 +58,22 @@ test("imports a CSV file", async () => {
   const { useStore } = await import("../store");
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(
-      command === "students_import" ? { added: 28, duplicates: [], inactive: [], errors: 2 } : command === "students_list" ? [] : null,
+      command === "students_import" ? { added: 28, duplicates: [], inactive: [], errors: 2, error_lines: [3, 9] } : command === "students_list" ? [] : null,
     ),
   );
   render(<StudentsTab />);
   fireEvent.click(await screen.findByRole("button", { name: "CSV fayldan yuklash" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("3, 9");
+  expect(invoke).not.toHaveBeenCalledWith("students_import", { path: "C:\\s.csv", write: true });
+  fireEvent.click(screen.getByRole("button", { name: "Qo'shish (28)" }));
   await waitFor(() =>
     expect(useStore.getState().notice?.text).toBe("Qo'shildi: 28, takror: 0, xato qatorlar: 2"),
   );
-  expect(invoke).toHaveBeenCalledWith("students_import", { path: "C:\\s.csv" });
+  expect(invoke).toHaveBeenCalledWith("students_import", { path: "C:\\s.csv", write: true });
 });
 
 test("the rows of the file that were not added are named", async () => {
-  const result = { added: 1, duplicates: ["5-A Ali"], inactive: [{ student_id: "s9", name: "5-A Olim" }], errors: 0 };
+  const result = { added: 1, duplicates: ["5-A Ali"], inactive: [{ student_id: "s9", name: "5-A Olim" }], errors: 0, error_lines: [] };
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(command === "students_import" ? result : command === "students_list" ? [ali] : null),
   );

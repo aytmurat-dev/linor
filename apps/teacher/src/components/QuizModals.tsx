@@ -4,7 +4,7 @@ import * as api from "../api";
 import { useStore } from "../store";
 import { dateTime, letter } from "../text";
 import { BarList } from "./BarList";
-import { ConfirmModal } from "./ConfirmModal";
+import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
 
 const MAX_OPTIONS = 6;
 const MAX_QUESTIONS = 100;
@@ -93,6 +93,10 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
   const [past, setPast] = useState<api.PastQuiz[]>([]);
   /** The results of an earlier test are open. */
   const [shown, setShown] = useState<string>();
+  /** The form as it was opened or saved. */
+  const [kept, setKept] = useState(() => JSON.stringify({ title: "", questions: [blank()] }));
+  /** Waits for the answer whether the changes may be lost. */
+  const [leave, setLeave] = useState<{ go: () => void }>();
 
   useEffect(() => void run(async () => setFiles(await api.quizList())), [run]);
   useEffect(() => {
@@ -105,11 +109,13 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
       setName(next);
       setTitle(quiz.title);
       setQuestions(quiz.questions);
+      setKept(JSON.stringify({ title: quiz.title, questions: quiz.questions }));
       setAt(0);
     });
   const save = () =>
     run(async () => {
       setName(await api.quizSave(name === "" ? null : name, { title, questions }));
+      setKept(JSON.stringify({ title, questions }));
       setFiles(await api.quizList());
       notify(t("quiz.saved"));
     });
@@ -123,15 +129,20 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
   };
   const question = questions[at];
   const ready = questions.every(complete);
+  const guarded = (go: () => void) => {
+    if (JSON.stringify({ title, questions }) === kept) go();
+    else setLeave({ go });
+  };
 
   if (shown !== undefined) return <QuizResults runId={shown} onClose={() => setShown(undefined)} />;
+  if (leave) return <UnsavedModal onLeave={leave.go} onClose={() => setLeave(undefined)} />;
   return (
     <Modal
       title={t("quiz.title")}
-      onClose={onClose}
+      onClose={() => guarded(onClose)}
       footer={
         <>
-          <Button kind="secondary" onClick={onClose}>
+          <Button kind="secondary" onClick={() => guarded(onClose)}>
             {t("common.cancel")}
           </Button>
           <Button kind="secondary" disabled={!ready || title.trim() === ""} onClick={() => void save()}>
@@ -147,7 +158,10 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
         <SelectField
           label={t("quiz.saved_tests")}
           value={name}
-          onChange={(next) => void open(next)}
+          onChange={(next) => guarded(() => {
+            setLeave(undefined);
+            void open(next);
+          })}
           options={[
             { value: "", text: t("quiz.new") },
             ...files.map((f) => ({ value: f.name, text: `${f.title} (${f.count})` })),
@@ -216,6 +230,28 @@ export function QuizProgress({ quiz, onClose }: { quiz: api.QuizInfo; onClose: (
   const run = useStore((s) => s.run);
   const answers = Object.values(quiz.answers);
   const last = quiz.at + 1 >= quiz.count;
+  /** The question that was passed over: a second click must not touch the next one. */
+  const [passed, setPassed] = useState<number>();
+  const [stopping, setStopping] = useState(false);
+  if (stopping) {
+    return (
+      <ConfirmModal
+        title={t("quiz.stop")}
+        action={t("quiz.stop")}
+        danger
+        onConfirm={() => void run(api.quizStop)}
+        onClose={() => setStopping(false)}
+      >
+        <p>{t("quiz.stop_confirm")}</p>
+      </ConfirmModal>
+    );
+  }
+  const next = () => {
+    setPassed(quiz.at);
+    void run(() => api.quizNext(quiz.at)).then((done) => {
+      if (!done) setPassed(undefined);
+    });
+  };
   return (
     <Modal
       title={quiz.title === "" ? t("quiz.title") : quiz.title}
@@ -225,10 +261,10 @@ export function QuizProgress({ quiz, onClose }: { quiz: api.QuizInfo; onClose: (
           <Button kind="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
-          <Button kind="danger" onClick={() => void run(api.quizStop)}>
+          <Button kind="danger" onClick={() => setStopping(true)}>
             {t("quiz.stop")}
           </Button>
-          {!last && <Button onClick={() => void run(api.quizNext)}>{t("quiz.next")}</Button>}
+          {!last && <Button disabled={passed === quiz.at} onClick={next}>{t("quiz.next")}</Button>}
         </>
       }
     >

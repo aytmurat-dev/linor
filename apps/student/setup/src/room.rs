@@ -9,7 +9,7 @@ use linor_core::consts::{
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
 use linor_core::proto::AgentState;
-use linor_core::state::{atomic_write, read_json_opt};
+use linor_core::state::{atomic_write, read_json_opt, remove_bad};
 use std::io::ErrorKind;
 use std::path::Path;
 
@@ -83,6 +83,7 @@ pub fn forget_identity(data: &Path) -> Result<()> {
     for name in files {
         gone(std::fs::remove_file(state.join(name))).or_fail(name)?;
     }
+    remove_bad(&state).or_fail(STATE_DIR)?;
     for name in [
         data.join(DB_DIR),
         data.join(LOGS_DIR),

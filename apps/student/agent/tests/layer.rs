@@ -292,6 +292,16 @@ async fn templates_belong_to_their_teacher() {
     assert_eq!(action(&a, "wikipedia.org"), Action::Block);
     let active = a.app.guard.layer().unwrap();
     assert_eq!(active.template_id, Some(id));
+    // The rest of an exam is shorter than the template; more than the template is not possible.
+    let whole = active.layer.duration_ms;
+    for (asked, got) in [(120_000, 120_000), (whole + 1, whole)] {
+        let args = json!({"template_id": id, "duration_ms": asked});
+        dispatch(&a.app, &net, "guard.lesson.apply", args)
+            .await
+            .unwrap();
+        let active = a.app.guard.layer().unwrap();
+        assert_eq!(active.layer.duration_ms, got);
+    }
 
     ok(&rpc, "template.delete", by_id.clone()).await;
     assert_eq!(

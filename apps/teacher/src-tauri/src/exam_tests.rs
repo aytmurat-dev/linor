@@ -175,7 +175,9 @@ async fn the_rules_outlive_the_lesson() {
     room.wait_pcs("connected", |p| p.connected).await;
     publish(&room, true).await;
     exam::save(app, "Imtihon", &args()).unwrap();
-    assert_eq!(exam::saved(app).unwrap()[0].minutes, 45);
+    let saved = exam::saved(app).unwrap().remove(0);
+    assert_eq!((saved.minutes, saved.mute), (45, true));
+    assert_eq!(saved.apps, ["chrome.exe"]);
     lesson::start(app, room.room_id, None).await.unwrap();
     exam::start(app, args()).await.unwrap();
     lesson::end(app).await.unwrap();

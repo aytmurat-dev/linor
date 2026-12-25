@@ -13,6 +13,7 @@ use linor_core::permit::SignerCheck;
 use linor_core::proto::{DocArgs, ErrCode, RosterGetData, SerialData};
 use linor_core::state::{atomic_write, read_json_opt};
 use serde_json::Value;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -120,6 +121,12 @@ fn accept(app: &App, doc: &SignedDoc, roster: RosterDoc, by_org: bool) -> Result
     let bytes = serde_json::to_vec(doc).map_err(CmdError::internal)?;
     atomic_write(&state_file(&app.cfg.data_dir, ROSTER_FILE), &bytes)
         .map_err(CmdError::internal)?;
+    // A damaged one that was set aside is of no use any more.
+    let bad = state_file(&app.cfg.data_dir, &format!("{ROSTER_FILE}.bad"));
+    match std::fs::remove_file(bad) {
+        Err(e) if e.kind() != ErrorKind::NotFound => tracing::warn!("the damaged roster: {e}"),
+        _ => {}
+    }
     let serial = roster.serial;
     let students = roster.students.len();
     *current = Some(Arc::new(roster));

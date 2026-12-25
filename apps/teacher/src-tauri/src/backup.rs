@@ -7,6 +7,7 @@ use crate::db::{
     M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
 };
 use crate::error::{AppError, Result};
+use crate::exam::ExamExtra;
 use crate::org::{class_name, student_name, template_name};
 use crate::{revocations, templates};
 use linor_core::consts::SERIAL_MAX;
@@ -60,6 +61,8 @@ struct Template {
     template_id: Uuid,
     name: String,
     layer: Layer,
+    #[serde(default)]
+    extra: ExamExtra,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -110,6 +113,7 @@ pub fn collect(app: &App) -> Result<More> {
         template_id: t.template_id,
         name: t.name,
         layer: t.layer,
+        extra: t.extra,
     });
     let students = db.students()?.into_iter().map(|s| Student {
         student_id: s.student_id,
@@ -191,6 +195,7 @@ impl More {
                 layer: t.layer,
                 doc,
                 updated_ms: now_ms(),
+                extra: t.extra,
             });
         }
         let mut seen = HashSet::new();
@@ -279,7 +284,11 @@ mod tests {
         revocations::revoke(&first, gone).unwrap();
 
         let layer = Layer::default();
-        crate::templates::store(&first, "Test", &layer).unwrap();
+        let extra = ExamExtra {
+            apps: vec!["chrome.exe".into()],
+            mute: true,
+        };
+        crate::templates::store(&first, "Test", &layer, &extra).unwrap();
         let mut draft = db.policy(room).unwrap().draft;
         draft.guard.block = vec!["example.com".parse().unwrap()];
         db.set_draft(room, &draft).unwrap();
@@ -330,6 +339,7 @@ mod tests {
             (templates[0].name.as_str(), &templates[0].layer),
             ("Test", &layer)
         );
+        assert_eq!(templates[0].extra, extra);
         assert_eq!(templates[0].doc.signer, second.teacher.public());
 
         // The table has the permits of the old computer; its own is not ours any more.

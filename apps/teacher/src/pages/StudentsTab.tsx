@@ -92,16 +92,17 @@ function RosterCard() {
   );
 }
 
-const importText = (result: api.ImportResult) =>
-  t("students.imported", {
+const importText = (key: "students.imported" | "students.import_plan", result: api.ImportResult) =>
+  t(key, {
     added: result.added,
     duplicates: result.duplicates.length + result.inactive.length,
     errors: result.errors,
   });
 
-/** Names the rows of the file that were not added. */
-function ImportModal({ result, onActivate, onClose }: {
+/** What the file would change; nothing is written before the answer. */
+function ImportModal({ result, onAdd, onActivate, onClose }: {
   result: api.ImportResult;
+  onAdd: () => void;
   onActivate: () => void;
   onClose: () => void;
 }) {
@@ -127,11 +128,17 @@ function ImportModal({ result, onActivate, onClose }: {
               {t("students.activate", { count: result.inactive.length })}
             </Button>
           )}
-          <Button onClick={onClose}>{t("common.close")}</Button>
+          <Button kind={result.added > 0 ? "secondary" : "primary"} onClick={onClose}>
+            {t(result.added > 0 ? "common.cancel" : "common.close")}
+          </Button>
+          {result.added > 0 && <Button onClick={onAdd}>{t("students.import_add", { count: result.added })}</Button>}
         </>
       }
     >
-      <p>{importText(result)}</p>
+      <p>{importText("students.import_plan", result)}</p>
+      {result.error_lines.length > 0 && (
+        <p className="mt-3">{t("students.import_lines", { list: result.error_lines.join(", ") })}</p>
+      )}
       {list(t("students.import_inactive"), result.inactive.map((s) => s.name))}
       {list(t("students.import_same"), result.duplicates)}
     </Modal>
@@ -146,7 +153,7 @@ export function StudentsTab() {
   const [edit, setEdit] = useState<Edit>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = useState<
-    { kind: "pins" } | { kind: "move" } | { kind: "delete"; student: api.StudentInfo } | { kind: "import"; result: api.ImportResult }
+    { kind: "pins" } | { kind: "move" } | { kind: "delete"; student: api.StudentInfo } | { kind: "import"; path: string; result: api.ImportResult }
   >();
   const [working, setWorking] = useState(false);
 
@@ -195,10 +202,10 @@ export function StudentsTab() {
     act(async () => {
       const path = await api.chooseCsv();
       if (path === null) return;
-      const result = await api.studentsImport(path);
-      if (result.duplicates.length + result.inactive.length > 0) setDialog({ kind: "import", result });
-      else notify(importText(result));
+      setDialog({ kind: "import", path, result: await api.studentsImport(path, false) });
     });
+  const addFrom = (path: string) =>
+    act(async () => notify(importText("students.imported", await api.studentsImport(path, true))));
 
   return (
     <>
@@ -349,6 +356,7 @@ export function StudentsTab() {
         {dialog?.kind === "import" && (
           <ImportModal
             result={dialog.result}
+            onAdd={() => void addFrom(dialog.path)}
             onActivate={() => void setActive(dialog.result.inactive.map((s) => s.student_id), true)}
             onClose={() => setDialog(undefined)}
           />

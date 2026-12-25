@@ -598,7 +598,8 @@ export interface PastQuiz {
 }
 
 export const quizStart = (targets: Targets, quiz: Quiz) => invoke<ActionResult[]>("quiz_start", { targets, quiz });
-export const quizNext = () => invoke<void>("quiz_next");
+/** `at`: the question that is on the screen. */
+export const quizNext = (at: number) => invoke<void>("quiz_next", { at });
 export const quizStop = () => invoke<void>("quiz_stop");
 /** Makes room for another test; the results stay in the list of the past ones. */
 export const quizClose = () => invoke<void>("quiz_close");
@@ -628,6 +629,17 @@ export interface ExamTemplate {
   allow: string[];
   block_exe: string[];
   minutes: number;
+  apps: string[];
+  mute: boolean;
+}
+
+/** A computer that was not watched for a time. */
+export interface ExamGap {
+  agent_pk: string;
+  name: string;
+  from_ms: number;
+  /** `null` while it lasts. */
+  to_ms: number | null;
 }
 
 export interface ExamInfo {
@@ -641,6 +653,8 @@ export interface ExamInfo {
   /** All violations; the list has only the newest ones. */
   count: number;
   violations: { ts_ms: number; name: string; exe: string; title: string }[];
+  /** Newest first. */
+  gaps: ExamGap[];
 }
 
 export const examStart = (exam: Exam) => invoke<ActionResult[]>("exam_start", { exam });
@@ -702,6 +716,8 @@ export interface ImportResult {
   duplicates: string[];
   inactive: { student_id: string; name: string }[];
   errors: number;
+  /** The first of them. */
+  error_lines: number[];
 }
 
 /** What a person did in this application. */
@@ -735,7 +751,9 @@ export interface RosterInfo {
 
 export const rosterPublish = () => invoke<number>("roster_publish");
 export const rosterInfo = () => invoke<RosterInfo>("roster_info");
-export const studentsImport = (path: string) => invoke<ImportResult>("students_import", { path });
+/** Without `write` only tells what would happen. */
+export const studentsImport = (path: string, write: boolean) =>
+  invoke<ImportResult>("students_import", { path, write });
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");

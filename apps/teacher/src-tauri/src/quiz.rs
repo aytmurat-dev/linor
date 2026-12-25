@@ -466,9 +466,10 @@ pub fn present_poll(app: &App) -> Uuid {
     app.quizzes.lock().as_ref().unwrap().poll_id
 }
 
-/// Goes on without the missing answers.
-pub fn next(app: &App) {
-    if let Some(run) = app.quizzes.lock().as_mut() {
+/// Goes on without the missing answers. `at`: the question that the teacher saw; a second click
+/// must not pass over the next one.
+pub fn next(app: &App, at: usize) {
+    if let Some(run) = app.quizzes.lock().as_mut().filter(|r| r.at == at) {
         run.skip = true;
     }
 }

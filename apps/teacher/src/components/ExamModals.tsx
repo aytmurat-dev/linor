@@ -3,11 +3,13 @@ import { useCallback, useEffect, useId, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { clock } from "../text";
+import { ConfirmModal } from "./ConfirmModal";
 import { overInternet } from "./LessonParts";
 import { NameModal } from "./NameModal";
 import { SiteSets } from "./SiteSets";
 
 const MAX_MINUTES = 480;
+const DEFAULT_MINUTES = 45;
 const MAX_NAME = 40;
 
 const lines = (text: string) => text.split(/[\s,;]+/).filter((line) => line !== "");
@@ -47,7 +49,7 @@ export function ExamModal({ snapshot, onStart, onClose }: {
   const [allow, setAllow] = useState("");
   const [apps, setApps] = useState("");
   const [block, setBlock] = useState("");
-  const [minutes, setMinutes] = useState("45");
+  const [minutes, setMinutes] = useState(String(DEFAULT_MINUTES));
   const [mute, setMute] = useState(false);
   const [naming, setNaming] = useState(false);
 
@@ -57,10 +59,11 @@ export function ExamModal({ snapshot, onStart, onClose }: {
   const open = (id: string) => {
     setTemplate(id);
     const exam = saved.find((x) => x.template_id === id);
-    if (!exam) return;
-    setAllow(exam.allow.join("\n"));
-    setBlock(exam.block_exe.join("\n"));
-    setMinutes(String(exam.minutes));
+    setAllow(exam?.allow.join("\n") ?? "");
+    setApps(exam?.apps.join("\n") ?? "");
+    setBlock(exam?.block_exe.join("\n") ?? "");
+    setMinutes(String(exam?.minutes ?? DEFAULT_MINUTES));
+    setMute(exam?.mute ?? false);
   };
   const exam: api.Exam = {
     allow: lines(allow),
@@ -171,6 +174,8 @@ export function ExamResults({ exam, onEnd, onClose }: {
   onClose: () => void;
 }) {
   const { run, notify } = useStore();
+  /** A question before something that cannot be taken back. */
+  const [asks, setAsks] = useState<"end" | "forget">();
   const over = exam.ended_ms !== null;
   const save = () =>
     run(async () => {
@@ -184,6 +189,24 @@ export function ExamResults({ exam, onEnd, onClose }: {
       await api.examClose();
       onClose();
     });
+  if (asks !== undefined) {
+    const action = asks === "end" ? "exam.end" : "exam.forget";
+    return (
+      <ConfirmModal
+        title={t(action)}
+        action={t(action)}
+        danger
+        onConfirm={() => {
+          setAsks(undefined);
+          if (asks === "end") onEnd();
+          else void forget();
+        }}
+        onClose={() => setAsks(undefined)}
+      >
+        <p>{t(`${action}_confirm`)}</p>
+      </ConfirmModal>
+    );
+  }
   return (
     <Modal
       title={over ? t("exam.finished") : t("exam.title")}
@@ -192,11 +215,11 @@ export function ExamResults({ exam, onEnd, onClose }: {
         <>
           <Button kind="secondary" onClick={onClose}>{t("common.close")}</Button>
           {over ? (
-            <Button kind="secondary" onClick={() => void forget()}>{t("exam.forget")}</Button>
+            <Button kind="secondary" onClick={() => setAsks("forget")}>{t("exam.forget")}</Button>
           ) : (
-            <Button kind="danger" onClick={onEnd}>{t("exam.end")}</Button>
+            <Button kind="danger" onClick={() => setAsks("end")}>{t("exam.end")}</Button>
           )}
-          <Button disabled={exam.count === 0} onClick={() => void save()}>{t("exam.export")}</Button>
+          <Button disabled={exam.count + exam.gaps.length === 0} onClick={() => void save()}>{t("exam.export")}</Button>
         </>
       }
     >
@@ -225,6 +248,25 @@ export function ExamResults({ exam, onEnd, onClose }: {
           </li>
         ))}
       </ul>
+      {exam.gaps.length > 0 && (
+        <>
+          <h3 className="mt-4 font-semibold">{t("exam.gaps")}</h3>
+          <p className="text-xs text-muted">{t("exam.gaps_note")}</p>
+          <ul aria-label={t("exam.gaps")} className="mt-2 max-h-48 overflow-y-auto">
+            {exam.gaps.map((gap) => (
+              <li
+                key={`${gap.agent_pk} ${gap.from_ms}`}
+                className="flex justify-between gap-2 border-b border-line py-1.5 last:border-0"
+              >
+                <span className="truncate font-medium">{gap.name}</span>
+                <span className="shrink-0 text-muted tabular-nums">
+                  {clock(gap.from_ms)} – {gap.to_ms === null ? t("exam.gap_now") : clock(gap.to_ms)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </Modal>
   );
 }

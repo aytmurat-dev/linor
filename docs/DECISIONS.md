@@ -337,6 +337,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 8.7 | tiklangan ro'yxat raqami zaxiradagidek | 100 ga oshiriladi, sahifa qayta nashrni so'raydi | teng raqamli yangi ro'yxat kompyuterda rad etilib, "yetkazildi" deyilardi (V11C-14) |
 | 7.1.4 | PIN kartalari sahifa ichida | ilova darajasida, tasdiq bilan yopiladi; Boshqaruv o'zi qulflansa ham qoladi | butun maktab PIN'i Escape bilan yo'qolardi (V16SC-03); kartalar ekranda qoladi, shuning uchun chop etgach yopish kerak |
 | F.9 | baza butunligi tekshirilmaydi | ochilganda fonda `quick_check`; buzilgan bo'lsa qizil ogohlantirish chiqadi va tozalash to'xtaydi | jurnal yozilmayotgani kech bilinardi (H04-02); avtomatik ta'mirlash va haftalik nusxa yo'q |
+| 7.9 (audit V11C-15) | Imtihonda faqat ko'ringan qoidabuzarlik yoziladi | "Uzilishlar" ro'yxati bor: qaysi kompyuter, qachondan qachongacha kuzatilmagan (10 soniyadan qisqasi yozilmaydi). Ilovaning o'zi yopilib qolgan vaqt ham uzilish. Faylga saqlashda shu vaqtning `app` yozuvlari jurnaldan olinadi va ruxsat etilmaganlari qo'shiladi | "Qoidabuzarliklar: 0" hamma vaqt kuzatilgan degani emas edi: kabelni sug'urish iz qoldirmasdi |
+| 7.9 (audit V15SC-01) | Andoza — faqat qoidalar | Ruxsat etilgan dasturlar va ovoz `templates.extra` ustunida (8-sxema), zaxirada ham bor; kompyuterga yuborilmaydi | Andoza tanlanganda dasturlar bo'sh chiqib, brauzer ham "qoidabuzarlik" bo'lardi |
+| 2.8 (audit V12C-07) | `guard.lesson.apply` da andoza to'liq muddat bilan qo'llanadi | Ixtiyoriy `duration_ms`: muddatni faqat qisqartiradi | Internetdagi kompyuter imtihon oxirida qayta ulansa, cheklovni boshidan olardi |
+| 7.1.3 (audit V11C-19) | CSV darhol yoziladi, xatolar soni aytiladi | Avval ko'rib chiqish oynasi, xato qatorlarning raqami (10 tagacha), sarlavha qatori tashlanadi, yopilmagan qo'shtirnoq butun importni to'xtatadi; takror bo'shliq va apostrof turiga qaramay topiladi | Bitta yopilmagan qo'shtirnoq yuzlab o'quvchini bitta xatoga aylantirardi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

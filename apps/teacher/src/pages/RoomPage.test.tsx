@@ -159,6 +159,24 @@ test("a site, a program and the sound for the whole room", async () => {
   await called("sound_mute", { on: true });
 });
 
+test("a refused action leaves what was typed", async () => {
+  vi.mocked(invoke).mockImplementation((command) =>
+    command === "site_open" ? Promise.reject({ code: "bad_rule", params: {} }) : Promise.resolve([]),
+  );
+  show(mine);
+  fireEvent.click(button("Asboblar"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Saytni ochish" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "example.com" } });
+  const send = within(dialog).getAllByRole("button").at(-1)!;
+  fireEvent.click(send);
+  // The second click comes before the answer.
+  fireEvent.click(send);
+  await waitFor(() => expect(useStore.getState().notice?.kind).toBe("error"));
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "site_open")).toHaveLength(1);
+  expect(within(dialog).getByRole("textbox")).toHaveValue("example.com");
+});
+
 test("locking all, then a selection", async () => {
   show(mine);
   fireEvent.click(button("Hammasini qulflash"));

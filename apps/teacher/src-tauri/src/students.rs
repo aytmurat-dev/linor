@@ -10,6 +10,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use uuid::Uuid;
 
+/// So many wrong lines of a file are named.
+const ERROR_LINES: usize = 10;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StudentInfo {
     pub student_id: Uuid,
@@ -125,37 +128,59 @@ pub fn make_pins(app: &App, ids: &[Uuid]) -> Result<Vec<PinCard>> {
 
 /// Records of a CSV text; the separator is `;` when the first line has one, else `,`.
 /// Fields in double quotes may hold the separator, line breaks and doubled quotes.
-pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
+/// Each record comes with the number of its first line. A quote that is not closed would swallow the
+/// rest of the file, so it is an error.
+pub fn parse_csv(text: &str) -> Result<Vec<(usize, Vec<String>)>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let first = text.lines().next().unwrap_or("");
     let sep = if first.contains(';') { ';' } else { ',' };
     let (mut records, mut record, mut field) = (Vec::new(), Vec::new(), String::new());
     let (mut quoted, mut chars) = (false, text.chars().peekable());
+    let (mut line, mut begin, mut quote) = (1, 1, 1);
     while let Some(c) = chars.next() {
+        if c == '\n' {
+            line += 1;
+        }
         match c {
             '"' if quoted && chars.peek() == Some(&'"') => {
                 chars.next();
                 field.push('"');
             }
             '"' if quoted => quoted = false,
-            '"' if field.is_empty() => quoted = true,
+            '"' if field.is_empty() => (quoted, quote) = (true, line),
             c if quoted => field.push(c),
             c if c == sep => record.push(std::mem::take(&mut field)),
             '\r' => {}
             '\n' => {
                 record.push(std::mem::take(&mut field));
-                records.push(std::mem::take(&mut record));
+                records.push((begin, std::mem::take(&mut record)));
+                begin = line;
             }
             c => field.push(c),
         }
     }
+    if quoted {
+        return Err(AppError::new("csv_quote").with("line", quote));
+    }
     if !field.is_empty() || !record.is_empty() {
         record.push(field);
-        records.push(record);
+        records.push((begin, record));
+    }
+    for (_, record) in &mut records {
+        // Excel writes empty columns too.
+        while record.len() > 2 && record.last().is_some_and(|f| f.trim().is_empty()) {
+            record.pop();
+        }
     }
     // Empty lines are no records.
-    records.retain(|r| r.len() > 1 || r.first().is_some_and(|f| !f.trim().is_empty()));
-    records
+    records.retain(|(_, r)| r.iter().any(|f| !f.trim().is_empty()));
+    Ok(records)
+}
+
+/// The first line of many tables.
+fn is_head(record: &[String]) -> bool {
+    let first = record.first().map(|f| f.trim().to_lowercase());
+    first.is_some_and(|f| ["sinf", "синф", "klass", "класс", "class"].contains(&f.as_str()))
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
@@ -166,6 +191,8 @@ pub struct ImportResult {
     /// Are here too, but not active: perhaps they came back, perhaps it is another child.
     pub inactive: Vec<Inactive>,
     pub errors: usize,
+    /// Lines of the first wrong rows.
+    pub error_lines: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -175,12 +202,21 @@ pub struct Inactive {
     pub name: String,
 }
 
-/// Same class and name, letter case aside.
+/// Same class and name: letter case, spaces and the kind of the apostrophe aside.
 fn same_key(class: &str, name: &str) -> (String, String) {
-    (class.to_lowercase(), name.to_lowercase())
+    let key = |text: &str| {
+        let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let one = |c| match c {
+            '\u{2bb}' | '\u{2bc}' | '\u{2018}' | '\u{2019}' | '`' | '\u{b4}' => '\'',
+            c => c,
+        };
+        words.to_lowercase().chars().map(one).collect::<String>()
+    };
+    (key(class), key(name))
 }
 
-pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
+/// Without `write` only tells what would happen.
+pub fn import_csv(app: &App, path: &Path, write: bool) -> Result<ImportResult> {
     app.admin.key()?;
     let bytes = std::fs::read(path).map_err(AppError::file)?;
     let text = String::from_utf8(bytes).map_err(|_| AppError::new("csv_not_utf8"))?;
@@ -193,13 +229,19 @@ pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
     }
     let mut result = ImportResult::default();
     let mut new = Vec::new();
-    for record in parse_csv(&text) {
+    for (n, (line, record)) in parse_csv(&text)?.into_iter().enumerate() {
+        if n == 0 && is_head(&record) {
+            continue;
+        }
         let row = match record.as_slice() {
             [class, name] => class_name(class).and_then(|c| Ok((c, student_name(name)?))),
             _ => Err(AppError::new("bad_request")),
         };
         let Ok((class, name)) = row else {
             result.errors += 1;
+            if result.error_lines.len() < ERROR_LINES {
+                result.error_lines.push(line);
+            }
             continue;
         };
         if let Some(left) = known.insert(same_key(&class, &name), None) {
@@ -218,8 +260,11 @@ pub fn import_csv(app: &App, path: &Path) -> Result<ImportResult> {
             active: true,
         });
     }
-    app.db.insert_students(&new)?;
     result.added = new.len();
+    if !write {
+        return Ok(result);
+    }
+    app.db.insert_students(&new)?;
     let count = result.added.to_string();
     app.db.audit("students_import", None, Some(&count))?;
     Ok(result)
@@ -363,14 +408,29 @@ mod tests {
 
     #[test]
     fn csv_parser() {
+        let parse_csv = |text: &str| -> Vec<Vec<String>> {
+            let records = super::parse_csv(text).unwrap().into_iter();
+            records.map(|(_, record)| record).collect()
+        };
         let semicolon = parse_csv("5-A;Ali\r\n5-B;Vali, Aliyev\n");
         assert_eq!(semicolon, v(&[&["5-A", "Ali"], &["5-B", "Vali, Aliyev"]]));
         let comma = parse_csv("5-A,Ali\n5-B;Vali");
         assert_eq!(comma, v(&[&["5-A", "Ali"], &["5-B;Vali"]]));
         let quoted = parse_csv("\u{feff}\"5-A\",\"Aliyev, \"\"Vali\"\"\"\n\n  \n\"10\nB\",X");
         assert_eq!(quoted, v(&[&["5-A", "Aliyev, \"Vali\""], &["10\nB", "X"]]));
-        assert_eq!(parse_csv("a;b;c\n;\n"), v(&[&["a", "b", "c"], &["", ""]]));
+        assert_eq!(
+            parse_csv("a;b;c\n;\n;d;;\n"),
+            v(&[&["a", "b", "c"], &["", "d"]])
+        );
         assert!(parse_csv("").is_empty());
+        let lines = super::parse_csv("a;b\n\n\"c\nd\";e\nf;g").unwrap();
+        let lines: Vec<usize> = lines.into_iter().map(|(line, _)| line).collect();
+        assert_eq!(lines, [1, 3, 5]);
+        let open = super::parse_csv("a;b\nc;\"d\ne;f\n").unwrap_err();
+        assert_eq!(
+            (open.code.as_str(), &open.params["line"]),
+            ("csv_quote", &2.into())
+        );
     }
 
     #[test]
@@ -383,9 +443,11 @@ mod tests {
         set_active(&app, left, false).unwrap();
         let file = dir.path().join("s.csv");
         let text =
-            "5-A;ali\n5-A;Olim\n5-A;Vali\n5-a;VALI\n5-B;\n5-B;Hasan;x\n;Husan\n\n5-B;\"Husan\"\n";
+            "Sinf;Ism\n5-A;ali\n5-A;Olim;;\n5-A;Vali\n5-a;VALI\n5-B;\n5-B;Hasan;x\n;Husan\n\n5-B;\"Husan\"\n";
         std::fs::write(&file, text).unwrap();
-        let result = import_csv(&app, &file).unwrap();
+        let result = import_csv(&app, &file, false).unwrap();
+        assert_eq!(list(&app).unwrap().len(), 2);
+        assert_eq!(import_csv(&app, &file, true).unwrap(), result);
         let want = ImportResult {
             added: 2,
             duplicates: vec!["5-A ali".into(), "5-a VALI".into()],
@@ -394,10 +456,14 @@ mod tests {
                 name: "5-A Olim".into(),
             }],
             errors: 3,
+            error_lines: vec![6, 7, 8],
         };
         assert_eq!(result, want);
         assert_eq!(list(&app).unwrap().len(), 4);
         std::fs::write(&file, [0xff, 0xfe, 0x41]).unwrap();
-        assert_eq!(import_csv(&app, &file).unwrap_err().code, "csv_not_utf8");
+        assert_eq!(
+            import_csv(&app, &file, true).unwrap_err().code,
+            "csv_not_utf8"
+        );
     }
 }

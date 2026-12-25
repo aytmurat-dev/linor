@@ -70,11 +70,37 @@ test("a saved test is changed and saved again", async () => {
   expect(invoke).toHaveBeenCalledWith("quiz_save", { name: "kasrlar", quiz: answers.quiz_load });
 });
 
+test("questions that are not saved are lost only after an answer", async () => {
+  answers.quiz_list = [];
+  const close = vi.fn();
+  const { rerender } = render(<QuizModal onStart={vi.fn()} onClose={close} />);
+  await act(async () => undefined);
+  type("Savol", "2 + 2?");
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(button("Bekor qilish"));
+  expect(screen.getByLabelText("Savol")).toHaveValue("2 + 2?");
+  fireEvent.click(button("Bekor qilish"));
+  fireEvent.click(button("Saqlamasdan chiqish"));
+  expect(close).toHaveBeenCalledOnce();
+  // Nothing was typed: no question.
+  rerender(<QuizModal key="new" onStart={vi.fn()} onClose={close} />);
+  await act(async () => undefined);
+  fireEvent.click(button("Bekor qilish"));
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
 test("answers while they come", () => {
   const { rerender } = render(<QuizProgress quiz={quiz()} onClose={vi.fn()} />);
   expect(screen.getByText("Javob berdi: 1 / 3")).toBeInTheDocument();
   fireEvent.click(button("Keyingi savol"));
-  expect(invoke).toHaveBeenCalledWith("quiz_next");
+  expect(invoke).toHaveBeenCalledWith("quiz_next", { at: 0 });
+  expect(button("Keyingi savol")).toBeDisabled();
+  rerender(<QuizProgress quiz={quiz({ at: 1, count: 3 })} onClose={vi.fn()} />);
+  expect(button("Keyingi savol")).toBeEnabled();
+  fireEvent.click(button("Tugatish"));
+  expect(invoke).not.toHaveBeenCalledWith("quiz_stop");
+  fireEvent.click(button("Bekor qilish"));
   rerender(<QuizProgress quiz={quiz({ at: 1 })} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Keyingi savol" })).not.toBeInTheDocument();
 });

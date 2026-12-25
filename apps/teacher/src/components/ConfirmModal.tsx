@@ -29,3 +29,12 @@ export function ConfirmModal({ title, children, action, danger = false, disabled
     </Modal>
   );
 }
+
+/** Asks before changes are lost. */
+export function UnsavedModal({ onLeave, onClose }: { onLeave: () => void; onClose: () => void }) {
+  return (
+    <ConfirmModal title={t("common.unsaved")} action={t("common.discard")} danger onConfirm={onLeave} onClose={onClose}>
+      <p>{t("common.unsaved_text")}</p>
+    </ConfirmModal>
+  );
+}

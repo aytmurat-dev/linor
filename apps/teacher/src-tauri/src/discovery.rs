@@ -495,7 +495,8 @@ mod tests {
         let ip: IpAddr = "10.0.0.5".parse().unwrap();
         let pk = KeyPair::generate().unwrap().public();
         let stale_after = |pk: &Pk, room, state| {
-            app.db.mark_backup().unwrap();
+            let seen = app.db.changed_ms().unwrap();
+            app.db.mark_backup(seen).unwrap();
             on_here(&app, &here(pk, Some(room), state, "PC"), ip).unwrap();
             app.db.backup_stale().unwrap()
         };

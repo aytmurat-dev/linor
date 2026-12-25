@@ -179,6 +179,7 @@ async fn send(
     pk: &Pk,
     rpc: &RpcClient,
     want: &WantedLayer,
+    left_ms: Option<i64>,
 ) -> Result<Option<Effective>> {
     let call = |args: LayerApplyArgs| async move {
         rpc.call::<LayerApplyData>("guard.lesson.apply", &args)
@@ -197,6 +198,7 @@ async fn send(
             call(LayerApplyArgs {
                 layer: Some(layer.clone()),
                 template_id: None,
+                duration_ms: left_ms,
             })
             .await
         }
@@ -204,6 +206,7 @@ async fn send(
             let args = LayerApplyArgs {
                 layer: None,
                 template_id: Some(*id),
+                duration_ms: left_ms,
             };
             // The background task may not have been here yet.
             templates::put_missing(app, pk, rpc, *id).await?;
@@ -222,7 +225,7 @@ async fn send(
 /// Brings the layer of one computer to the wanted one. The caller holds `lock_gate` of the
 /// link. Refusals are remembered for the panel.
 pub async fn apply(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
-    let (mut want, rev, serial) = {
+    let (want, rev, serial) = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref().filter(|l| l.lesson_id == lesson_id);
         let Some((lesson, link)) = lesson.zip(state.links.get(pk)) else {
@@ -231,12 +234,8 @@ pub async fn apply(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Resu
         let desired = &lesson.desired;
         (desired.layer.clone(), desired.layer_rev, link.base_serial)
     };
-    if let WantedLayer::Inline(layer) = &mut want {
-        if let Some(left) = app.exams.left_ms(lesson_id) {
-            layer.duration_ms = left;
-        }
-    }
-    let result = send(app, pk, rpc, &want).await;
+    let left_ms = app.exams.left_ms(lesson_id);
+    let result = send(app, pk, rpc, &want, left_ms).await;
     if result.as_ref().is_err_and(AppError::is_network) {
         return result.map(|_| ());
     }

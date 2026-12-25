@@ -33,6 +33,9 @@ const MAX_STUDENT_NAME: usize = 80;
 const MAX_CLASS_NAME: usize = 20;
 
 /// Trims and checks a name entered by the person.
+/// A change while the content is read; more than one is rare.
+const BACKUP_TRIES: usize = 5;
+
 fn name(text: &str, max: usize) -> Result<String> {
     let text = text.trim();
     let len = text.chars().count();
@@ -284,9 +287,20 @@ fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPa
 }
 
 pub fn export_backup(app: &App, path: &Path) -> Result<()> {
-    let bytes = seal_backup(&content(app)?, &app.admin.key()?)?;
+    // Everything in the file is of one moment.
+    let mut seen = app.db.changed_ms()?;
+    let mut all = content(app)?;
+    for _ in 0..BACKUP_TRIES {
+        let now = app.db.changed_ms()?;
+        if now == seen {
+            break;
+        }
+        seen = now;
+        all = content(app)?;
+    }
+    let bytes = seal_backup(&all, &app.admin.key()?)?;
     atomic_write(path, &bytes).map_err(AppError::file)?;
-    app.db.mark_backup()
+    app.db.mark_backup(seen)
 }
 
 fn content(app: &App) -> Result<Backup> {

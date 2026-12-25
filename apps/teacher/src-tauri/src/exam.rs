@@ -3,8 +3,9 @@
 
 use crate::app::App;
 use crate::db::M_LANG;
-use crate::engine::rights;
+use crate::engine::{rights, Link};
 use crate::error::{AppError, Result};
+use crate::journal::{EventGroup, LogFilter};
 use crate::layer::{self, changed, LayerChange, LayerList, WantedLayer};
 use crate::lesson::{self, ActionResult, AllWord, Targets};
 use crate::policy::normalize_exe;
@@ -16,6 +17,7 @@ use linor_core::crypto::Pk;
 use linor_core::i18n;
 use linor_core::policy::layer::LayerMode;
 use linor_core::policy::Layer;
+use linor_core::proto::ActiveApp;
 use linor_core::time::now_ms;
 use rust_xlsxwriter::Workbook;
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,9 @@ const MAX_VIOLATIONS: usize = 10_000;
 /// The room page shows the newest ones.
 const SHOWN: usize = 50;
 const TURN: Duration = Duration::from_millis(500);
+const SHORT_GAP_MS: i64 = 10_000;
+/// The run is written to the disk when it changes, so this time moves in steps.
+const WATCHED_STEP_MS: i64 = 10_000;
 /// Programs of Windows and of Linor that a student cannot avoid.
 const SYSTEM: [&str; 6] = [
     "explorer.exe",
@@ -83,6 +88,25 @@ pub struct Violation {
     pub title: String,
 }
 
+/// A computer that was not watched for a time: the programs of that time are unknown here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gap {
+    pub agent_pk: Pk,
+    /// Name of the student, or else of the computer.
+    pub name: String,
+    pub from_ms: i64,
+    /// `None` while it lasts.
+    pub to_ms: Option<i64>,
+}
+
+/// What an exam needs besides the rules: kept with the template in this application.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExamExtra {
+    pub apps: Vec<String>,
+    pub mute: bool,
+}
+
 /// `saved` keeps it on the disk while its lesson runs.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Run {
@@ -101,6 +125,57 @@ pub struct Run {
     /// Computers with a forbidden program in front, and that program.
     wrong: BTreeMap<Pk, String>,
     violations: Vec<Violation>,
+    /// Every computer that has been in the exam, with the last known name.
+    #[serde(default)]
+    names: BTreeMap<Pk, String>,
+    #[serde(default)]
+    gaps: Vec<Gap>,
+    /// Roughly the last look at the computers; after a crash of this application the gap
+    /// begins here.
+    #[serde(default)]
+    watched_ms: i64,
+}
+
+impl Run {
+    /// Notes who is here and who is gone.
+    fn look(&mut self, here: BTreeMap<Pk, Option<String>>, now: i64) {
+        let slept = now - self.watched_ms > 2 * WATCHED_STEP_MS;
+        let from_ms = if slept { self.watched_ms } else { now };
+        for (pk, name) in &self.names {
+            let open = self
+                .gaps
+                .iter()
+                .any(|g| g.agent_pk == *pk && g.to_ms.is_none());
+            if (slept || !here.contains_key(pk)) && !open && self.gaps.len() < MAX_VIOLATIONS {
+                self.gaps.push(Gap {
+                    agent_pk: pk.clone(),
+                    name: name.clone(),
+                    from_ms,
+                    to_ms: None,
+                });
+            }
+        }
+        for (pk, student) in here {
+            for gap in self.gaps.iter_mut().filter(|g| g.agent_pk == pk) {
+                gap.to_ms = gap.to_ms.or(Some(now));
+            }
+            let name = student.or_else(|| self.pc_names.get(&pk).cloned());
+            self.names.insert(pk, name.unwrap_or_default());
+        }
+        // The change of the network path takes a moment.
+        self.gaps
+            .retain(|g| g.to_ms.is_none_or(|to| to - g.from_ms >= SHORT_GAP_MS));
+        self.watched_ms = now - now % WATCHED_STEP_MS;
+    }
+
+    fn finish(&mut self) {
+        let now = now_ms();
+        self.ended_ms = Some(now);
+        self.wrong.clear();
+        for gap in &mut self.gaps {
+            gap.to_ms = gap.to_ms.or(Some(now));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -144,6 +219,8 @@ pub struct ExamInfo {
     pub count: usize,
     /// Newest first.
     pub violations: Vec<Violation>,
+    /// Newest first.
+    pub gaps: Vec<Gap>,
 }
 
 pub fn info(app: &App) -> Option<ExamInfo> {
@@ -157,6 +234,7 @@ pub fn info(app: &App) -> Option<ExamInfo> {
         wrong: run.wrong.keys().cloned().collect(),
         count: run.violations.len(),
         violations: run.violations.iter().rev().take(SHOWN).cloned().collect(),
+        gaps: run.gaps.iter().rev().take(SHOWN).cloned().collect(),
     })
 }
 
@@ -215,6 +293,9 @@ pub async fn start(app: &Arc<App>, args: ExamArgs) -> Result<Vec<ActionResult>> 
             pc_names,
             wrong: BTreeMap::new(),
             violations: Vec::new(),
+            names: BTreeMap::new(),
+            gaps: Vec::new(),
+            watched_ms: started_ms,
         });
     }
     let results = layer::change(app, |_| Ok(want)).await;
@@ -245,8 +326,16 @@ async fn silence(app: &App, on: bool) {
 async fn drive(app: &App, id: Uuid) {
     loop {
         tokio::time::sleep(TURN).await;
-        let lesson = app.engine.state().lesson.as_ref().map(|l| l.lesson_id);
-        let over = {
+        let (lesson, here) = {
+            let state = app.engine.state();
+            let lesson = state.lesson.as_ref().map(|l| l.lesson_id);
+            let links = state.links.iter();
+            let links = links.filter(|(_, l)| l.claimed.is_some_and(|(id, _)| Some(id) == lesson));
+            let name = |l: &Link| l.student.as_ref().map(|s| s.name.clone());
+            let here = links.map(|(pk, l)| (pk.clone(), name(l)));
+            (lesson, here.collect::<BTreeMap<_, _>>())
+        };
+        let (over, news) = {
             let mut run = app.exams.lock();
             let run = run.as_mut();
             let Some(run) = run.filter(|r| r.id == id && r.ended_ms.is_none()) else {
@@ -254,13 +343,17 @@ async fn drive(app: &App, id: Uuid) {
             };
             if lesson != Some(run.lesson_id) {
                 // The rules stay on the computers until their own end.
-                run.ended_ms = Some(now_ms());
+                run.finish();
                 run.kept = true;
-                run.wrong.clear();
                 break;
             }
-            now_ms() >= run.ends_ms
+            let before = run.gaps.clone();
+            run.look(here, now_ms());
+            (now_ms() >= run.ends_ms, run.gaps != before)
         };
+        if news {
+            app.engine.changed.send_replace(());
+        }
         if over {
             if let Err(e) = end(app).await {
                 tracing::info!("the end of the exam: {e}");
@@ -276,8 +369,7 @@ pub async fn end(app: &App) -> Result<Vec<ActionResult>> {
         let mut run = app.exams.lock();
         let run = run.as_mut().filter(|r| r.ended_ms.is_none());
         let run = run.ok_or_else(|| AppError::new("not_found"))?;
-        run.ended_ms = Some(now_ms());
-        run.wrong.clear();
+        run.finish();
         (run.mute, run.before.clone())
     };
     app.engine.changed.send_replace(());
@@ -346,12 +438,51 @@ pub fn watch(app: &App, pk: &Pk) {
     });
 }
 
+/// Forbidden programs in the gaps, from the log that the computer has kept meanwhile.
+fn unseen(app: &App, run: &Run) -> Result<Vec<Violation>> {
+    let mut found = Vec::new();
+    for gap in &run.gaps {
+        let Ok(agent) = app.db.agent(&gap.agent_pk) else {
+            continue;
+        };
+        let filter = LogFilter {
+            room_id: agent.room_id,
+            agent_pk: Some(gap.agent_pk.clone()),
+            from_ms: Some(gap.from_ms),
+            to_ms: gap.to_ms,
+            group: Some(EventGroup::Apps),
+            host: String::new(),
+            offset: 0,
+            max_id: None,
+        };
+        let mut last = String::new();
+        // Oldest first: a program that stays in front is written again and again.
+        for row in app.db.events(&filter, MAX_VIOLATIONS)?.into_iter().rev() {
+            let detail = row.detail.as_deref().unwrap_or_default();
+            let Ok(app) = serde_json::from_str::<ActiveApp>(detail) else {
+                last.clear();
+                continue;
+            };
+            if app.exe != last && is_violation(&app.exe, &run.apps) {
+                found.push(Violation {
+                    ts_ms: row.ts_ms,
+                    name: row.student.unwrap_or_else(|| gap.name.clone()),
+                    exe: app.exe.clone(),
+                    title: app.title,
+                });
+            }
+            last = app.exe;
+        }
+    }
+    Ok(found)
+}
+
 pub fn export(app: &App, path: &Path, tz_offset_min: i32) -> Result<()> {
-    let rows = {
-        let run = app.exams.lock();
-        let run = run.as_ref().ok_or_else(|| AppError::new("not_found"))?;
-        run.violations.clone()
-    };
+    let run = app.exams.lock().clone();
+    let run = run.ok_or_else(|| AppError::new("not_found"))?;
+    let mut rows = run.violations.clone();
+    rows.extend(unseen(app, &run)?);
+    rows.sort_by_key(|v| v.ts_ms);
     app.db.audit("exam_export", None, None)?;
     let lang = app.db.meta(M_LANG)?;
     let lang = lang.as_deref().unwrap_or(DEFAULT_LANG);
@@ -368,6 +499,15 @@ pub fn export(app: &App, path: &Path, tz_offset_min: i32) -> Result<()> {
     let mut book = Workbook::new();
     let widths = [20.0, 30.0, 25.0, 60.0];
     sheet(&mut book, &t("violations"), head, widths, rows)?;
+    let head = [t("student"), t("gap_from"), t("gap_to")];
+    let rows = run.gaps.into_iter().map(|g| {
+        [
+            Cell::Text(g.name),
+            local_time(g.from_ms, tz_offset_min),
+            local_time(g.to_ms.unwrap_or_else(now_ms), tz_offset_min),
+        ]
+    });
+    sheet(&mut book, &t("gaps"), head, [30.0, 20.0, 20.0], rows)?;
     book.save(path)?;
     Ok(())
 }
@@ -381,10 +521,12 @@ pub struct ExamTemplate {
     pub allow: Vec<String>,
     pub block_exe: Vec<String>,
     pub minutes: i64,
+    pub apps: Vec<String>,
+    pub mute: bool,
 }
 
-/// The saved exams. A template holds the rules; the allowed programs and the sound belong to
-/// this application.
+/// The saved exams. The document of a template holds the rules; the allowed programs and the
+/// sound belong to this application.
 pub fn saved(app: &App) -> Result<Vec<ExamTemplate>> {
     let rows = app.db.templates()?.into_iter();
     let exams = rows.filter(|t| t.layer.sticky && t.layer.mode == LayerMode::Allowlist);
@@ -395,10 +537,118 @@ pub fn saved(app: &App) -> Result<Vec<ExamTemplate>> {
             allow: t.layer.allow.iter().map(ToString::to_string).collect(),
             block_exe: t.layer.block_exe,
             minutes: t.layer.duration_ms / 60_000,
+            apps: t.extra.apps,
+            mute: t.extra.mute,
         })
         .collect())
 }
 
 pub fn save(app: &App, name: &str, args: &ExamArgs) -> Result<Uuid> {
-    templates::store(app, name, &args.layer()?)
+    let apps = args.apps.iter().map(|name| program(name));
+    let extra = ExamExtra {
+        apps: apps.collect::<Result<_>>()?,
+        mute: args.mute,
+    };
+    templates::store(app, name, &args.layer()?, &extra)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::ACTIVE;
+    use crate::testing::TempDir;
+    use crate::{org, rooms};
+    use linor_core::crypto::KeyPair;
+    use linor_core::proto::EventRow;
+
+    fn run(apps: Vec<String>) -> Run {
+        Run {
+            id: Uuid::new_v4(),
+            lesson_id: Uuid::new_v4(),
+            started_ms: 0,
+            ends_ms: 1_000_000,
+            ended_ms: None,
+            kept: false,
+            apps,
+            mute: false,
+            before: (WantedLayer::None, false),
+            pc_names: BTreeMap::new(),
+            wrong: BTreeMap::new(),
+            violations: Vec::new(),
+            names: BTreeMap::new(),
+            gaps: Vec::new(),
+            watched_ms: 0,
+        }
+    }
+
+    #[test]
+    fn a_computer_that_is_not_watched_is_noted() {
+        let pk = KeyPair::generate().unwrap().public();
+        let mut run = run(Vec::new());
+        run.pc_names.insert(pk.clone(), "PC-01".into());
+        let here = |name: Option<&str>| BTreeMap::from([(pk.clone(), name.map(String::from))]);
+        let times = |run: &Run| -> Vec<(i64, Option<i64>)> {
+            run.gaps.iter().map(|g| (g.from_ms, g.to_ms)).collect()
+        };
+        run.look(BTreeMap::new(), 1_000);
+        assert_eq!(times(&run), []);
+        run.look(here(None), 2_000);
+        run.look(here(Some("Ali")), 3_000);
+        // The other path of the network.
+        run.look(BTreeMap::new(), 4_000);
+        run.look(here(Some("Ali")), 9_000);
+        assert_eq!(times(&run), []);
+        for now in [12_000, 20_000, 30_000, 40_000] {
+            run.look(BTreeMap::new(), now);
+        }
+        assert_eq!(times(&run), [(12_000, None)]);
+        assert_eq!(run.gaps[0].name, "Ali");
+        run.look(here(None), 50_000);
+        assert_eq!(times(&run), [(12_000, Some(50_000))]);
+        // This application was gone.
+        run.look(BTreeMap::new(), 300_000);
+        assert_eq!(times(&run)[1], (50_000, None));
+        run.finish();
+        assert!(run.gaps[1].to_ms.is_some());
+    }
+
+    #[test]
+    fn the_log_of_the_computer_fills_the_gap() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
+        let room = rooms::create(&app, "R").unwrap();
+        let pk = KeyPair::generate().unwrap().public();
+        app.db.insert_agent(&pk, room, "PC-01", ACTIVE).unwrap();
+        let programs = [
+            (500, "early.exe"),
+            (1_100, "chrome.exe"),
+            (1_200, "Telegram.exe"),
+            (1_300, "Telegram.exe"),
+            (1_400, "chrome.exe"),
+            (2_500, "late.exe"),
+        ];
+        let events: Vec<EventRow> = (1..)
+            .zip(programs)
+            .map(|(id, (ts_ms, exe))| EventRow {
+                id,
+                ts_ms,
+                kind: "app".into(),
+                host: None,
+                detail: Some(serde_json::json!({"exe": exe, "title": "T"}).to_string()),
+                student_id: None,
+            })
+            .collect();
+        app.db.add_events(&pk, &events, 6).unwrap();
+        let mut run = run(vec!["chrome.exe".into()]);
+        run.gaps.push(Gap {
+            agent_pk: pk,
+            name: "Ali".into(),
+            from_ms: 1_000,
+            to_ms: Some(2_000),
+        });
+        let found = unseen(&app, &run).unwrap();
+        let found: Vec<_> = found.iter().map(|v| (v.ts_ms, &*v.name, &*v.exe)).collect();
+        assert_eq!(found, [(1_200, "Ali", "Telegram.exe")]);
+    }
 }

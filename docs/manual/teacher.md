@@ -109,6 +109,9 @@ Natijalar o'zi saqlanadi: keyin "So'rovnoma" oynasidagi "O'tgan testlar natijala
 3. "Imtihonni boshlash". Boshqa dastur ochilsa, "Qoidabuzarliklar"ga yoziladi.
 4. Tugagach "Natija"ni faylga saqlang.
 
+"Uzilishlar" — kompyuter kuzatilmagan vaqt: tarmoq uzilgan yoki kompyuter o'chirilgan. Kompyuter qaytgach, shu vaqtda ochilgan
+ruxsat etilmagan dasturlar saqlangan faylga qo'shiladi, shuning uchun faylni hamma kompyuter ulangandan keyin saqlang.
+
 Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 
 ## Davomat va hisobotlar

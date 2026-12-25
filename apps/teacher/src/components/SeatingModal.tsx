@@ -2,7 +2,7 @@ import { Button, SelectField, t } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
-import { ConfirmModal } from "./ConfirmModal";
+import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
 
 /** Students in the order of their names onto the computers in the order of theirs (7.2.2). */
 export function alphabetical(
@@ -108,6 +108,7 @@ export function SeatingModal({ roomId, pcs, onClose }: {
   const [chosen, setChosen] = useState<string>();
   /** Classes changed here; all of them are saved. */
   const [edited, setEdited] = useState<api.Seats>({});
+  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     void run(async () => setSeating(await api.seatsGet(roomId)));
   }, [run, roomId]);
@@ -128,14 +129,16 @@ export function SeatingModal({ roomId, pcs, onClose }: {
     if (await run(() => api.seatsSet(roomId, edited))) onClose();
   };
   const left = students.length - Object.keys(seats).length;
+  const changed = Object.keys(edited).length > 0;
 
+  if (leaving) return <UnsavedModal onLeave={onClose} onClose={() => setLeaving(false)} />;
   return (
     <ConfirmModal
       title={t("seats.title")}
       action={t("common.save")}
-      disabled={Object.keys(edited).length === 0}
+      disabled={!changed}
       onConfirm={() => void save()}
-      onClose={onClose}
+      onClose={() => (changed ? setLeaving(true) : onClose())}
     >
       {cls === undefined ? (
         <p className="text-muted">{t("seats.no_students")}</p>

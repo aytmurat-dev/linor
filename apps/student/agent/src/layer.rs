@@ -54,11 +54,14 @@ pub async fn apply(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
 }
 
 fn store(app: &App, ctx: &ConnCtx, args: LayerApplyArgs) -> Result<LayerApplyData, CmdError> {
-    let layer = match (args.layer, args.template_id) {
+    let mut layer = match (args.layer, args.template_id) {
         (Some(layer), _) => layer,
         (None, Some(id)) => templates::layer_of(app, id, &ctx.peer_pk)?,
         (None, None) => return Err(CmdError::new(ErrCode::BadRequest, "layer")),
     };
+    if let Some(left) = args.duration_ms {
+        layer.duration_ms = layer.duration_ms.min(left);
+    }
     layer
         .validate()
         .map_err(|e| CmdError::new(ErrCode::BadRequest, e.0))?;

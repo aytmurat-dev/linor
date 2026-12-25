@@ -522,7 +522,7 @@ pub struct RevocationsGetData {
     pub doc: Option<SignedDoc>,
 }
 
-/// Exactly one of the two fields is given.
+/// Exactly one of `layer` and `template_id` is given.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct LayerApplyArgs {
@@ -531,6 +531,10 @@ pub struct LayerApplyArgs {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(type = "string | null")]
     pub template_id: Option<Uuid>,
+    /// Makes the time of the rules shorter, never longer: the rest of an exam.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub duration_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -2,6 +2,7 @@
 
 use crate::engine::natural_cmp;
 use crate::error::{AppError, Result};
+use crate::exam::ExamExtra;
 use crate::journal::{EventGroup, JournalPc, JournalRow, LogFilter};
 use crate::policy::new_draft;
 use crate::quiz;
@@ -129,6 +130,10 @@ CREATE INDEX events_agent ON events (agent_pk);
     "
 ALTER TABLE rooms ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
 ",
+    // What an exam needs besides the rules.
+    "
+ALTER TABLE templates ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
+",
 ];
 
 const BACKUP_DAYS: i64 = 30;
@@ -237,6 +242,7 @@ pub struct TemplateRow {
     pub layer: Layer,
     pub doc: SignedDoc,
     pub updated_ms: i64,
+    pub extra: ExamExtra,
 }
 
 /// What a person did in this application.
@@ -472,14 +478,15 @@ impl Extra {
         }
         for t in &self.templates {
             tx.execute(
-                "INSERT INTO templates (template_id, name, layer, doc, updated_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO templates (template_id, name, layer, doc, updated_ms, extra)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     t.template_id.to_string(),
                     t.name,
                     serde_json::to_string(&t.layer)?,
                     serde_json::to_string(&t.doc)?,
-                    t.updated_ms
+                    t.updated_ms,
+                    serde_json::to_string(&t.extra)?
                 ],
             )?;
         }
@@ -682,14 +689,27 @@ impl Db {
 
     /// Rooms or computers changed: the last backup is out of date.
     pub fn mark_changed(&self) -> Result<()> {
-        // Strictly after the backup, even within the same millisecond.
-        let now = now_ms().max(self.meta_ms(M_BACKUP_MS)? + 1);
-        self.set_meta(M_CHANGED_MS, &now.to_string())
+        // Strictly after the backup and the last change, even within the same millisecond.
+        let before = self.meta_ms(M_BACKUP_MS)?.max(self.changed_ms()?);
+        self.set_meta(M_CHANGED_MS, &now_ms().max(before + 1).to_string())
     }
 
-    pub fn mark_backup(&self) -> Result<()> {
-        let now = now_ms().max(self.meta_ms(M_CHANGED_MS)?);
-        self.set_meta(M_BACKUP_MS, &now.to_string())
+    pub fn changed_ms(&self) -> Result<i64> {
+        self.meta_ms(M_CHANGED_MS)
+    }
+
+    /// `seen`: `changed_ms` before the content was read. Whatever changed after it may be
+    /// missing in the file, so the file is out of date at once.
+    pub fn mark_backup(&self, seen: i64) -> Result<()> {
+        let conn = self.conn();
+        let changed = meta(&conn, M_CHANGED_MS)?.and_then(|v| v.parse().ok());
+        let changed: i64 = changed.unwrap_or(0);
+        let at = if changed == seen {
+            now_ms().max(changed)
+        } else {
+            changed - 1
+        };
+        set_meta(&conn, M_BACKUP_MS, &at.to_string())
     }
 
     /// Also a backup older than 30 days (8.7.3).
@@ -1180,6 +1200,8 @@ impl Db {
         self.change_map(M_ROOM_SYNC, |sync: &mut RoomSync| {
             sync.remove(pk.as_str());
         })?;
+        let sql = "DELETE FROM template_sync WHERE agent_pk = ?1";
+        self.conn().execute(sql, [pk.as_str()])?;
         Ok(())
     }
 
@@ -1332,7 +1354,7 @@ impl Db {
     pub fn templates(&self) -> Result<Vec<TemplateRow>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT template_id, name, layer, doc, updated_ms FROM templates ORDER BY name",
+            "SELECT template_id, name, layer, doc, updated_ms, extra FROM templates ORDER BY name",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok(TemplateRow {
@@ -1341,6 +1363,7 @@ impl Db {
                 layer: text(row, 2, |s| serde_json::from_str(s))?,
                 doc: text(row, 3, |s| serde_json::from_str(s))?,
                 updated_ms: row.get(4)?,
+                extra: text(row, 5, |s| serde_json::from_str(s))?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1360,22 +1383,24 @@ impl Db {
         name: &str,
         layer: &Layer,
         doc: &SignedDoc,
+        extra: &ExamExtra,
     ) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let key = id.to_string();
         tx.execute(
-            "INSERT INTO templates (template_id, name, layer, doc, updated_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO templates (template_id, name, layer, doc, updated_ms, extra)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (template_id) DO UPDATE SET name = excluded.name,
-             layer = excluded.layer, doc = excluded.doc,
+             layer = excluded.layer, doc = excluded.doc, extra = excluded.extra,
              updated_ms = MAX(excluded.updated_ms, updated_ms + 1)",
             params![
                 key,
                 name,
                 serde_json::to_string(layer)?,
                 serde_json::to_string(doc)?,
-                now_ms()
+                now_ms(),
+                serde_json::to_string(extra)?
             ],
         )?;
         tx.execute("DELETE FROM template_sync WHERE template_id = ?1", [&key])?;
@@ -1976,7 +2001,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("7"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("8"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -1984,7 +2009,7 @@ mod tests {
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
 
-        db.set_meta(M_SCHEMA, "8").unwrap();
+        db.set_meta(M_SCHEMA, "9").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
     }
@@ -2091,7 +2116,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("7"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("8"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);
@@ -2141,9 +2166,14 @@ mod tests {
         for _ in 0..3 {
             db.mark_changed().unwrap();
             assert!(db.backup_stale().unwrap());
-            db.mark_backup().unwrap();
+            db.mark_backup(db.changed_ms().unwrap()).unwrap();
             assert!(!db.backup_stale().unwrap());
         }
+        // A computer has come while the file was written.
+        let seen = db.changed_ms().unwrap();
+        db.mark_changed().unwrap();
+        db.mark_backup(seen).unwrap();
+        assert!(db.backup_stale().unwrap());
         for (days, stale) in [(29, false), (31, true)] {
             let then = now_ms() - days * 86_400_000;
             db.set_meta(M_CHANGED_MS, "1").unwrap();

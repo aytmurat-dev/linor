@@ -26,16 +26,23 @@ const exam = (over: Partial<ExamInfo> = {}): ExamInfo => ({
   wrong: [],
   count: 0,
   violations: [],
+  gaps: [],
   ...over,
 });
 
 test("the form makes an exam, also from a template", async () => {
-  saved = [{ template_id: "t1", name: "Algebra", allow: ["test.uz"], block_exe: ["game.exe"], minutes: 90 }];
+  saved = [{ template_id: "t1", name: "Algebra", allow: ["test.uz"], block_exe: ["game.exe"], minutes: 90, apps: ["word.exe"], mute: true }];
   const start = vi.fn();
   render(<ExamModal snapshot={snapshot()} onStart={start} onClose={vi.fn()} />);
   fireEvent.change(await screen.findByLabelText("Andozalar"), { target: { value: "t1" } });
+  expect(screen.getByLabelText("Ruxsat etilgan dasturlar")).toHaveValue("word.exe");
+  expect(screen.getByLabelText("Ovozni o'chirish")).toBeChecked();
+  // A new one begins empty.
+  fireEvent.change(screen.getByLabelText("Andozalar"), { target: { value: "" } });
+  expect(screen.getByLabelText("Ruxsat etilgan saytlar")).toHaveValue("");
+  expect(screen.getByLabelText("Ovozni o'chirish")).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText("Andozalar"), { target: { value: "t1" } });
   type("Ruxsat etilgan dasturlar", " chrome.exe,\nnotepad.exe ");
-  fireEvent.click(screen.getByLabelText("Ovozni o'chirish"));
   for (const bad of ["0", "481", "1.5", ""]) {
     type("Davomiyligi, daqiqa (1-480)", bad);
     expect(button("Imtihonni boshlash")).toBeDisabled();
@@ -69,13 +76,21 @@ test("violations and the end", async () => {
   const end = vi.fn();
   const close = vi.fn();
   const violations = [{ ts_ms: 1, name: "Ali", exe: "telegram.exe", title: "Chat" }];
-  const info = exam({ count: 1, violations });
+  const gaps = [{ agent_pk: "a1", name: "Vali", from_ms: 0, to_ms: null }];
+  const info = exam({ count: 1, violations, gaps });
   const { rerender } = render(<ExamResults exam={info} onEnd={end} onClose={close} />);
   expect(screen.getByRole("list", { name: "Qoidabuzarliklar" })).toHaveTextContent(/Ali.*telegram.exe Chat/);
+  expect(screen.getByRole("list", { name: "Uzilishlar" })).toHaveTextContent(/Vali.*hozirgacha/);
+  fireEvent.click(button("Imtihonni tugatish"));
+  fireEvent.click(button("Bekor qilish"));
+  expect(end).not.toHaveBeenCalled();
+  fireEvent.click(button("Imtihonni tugatish"));
   fireEvent.click(button("Imtihonni tugatish"));
   expect(end).toHaveBeenCalledOnce();
   rerender(<ExamResults exam={{ ...info, ended_ms: 30 * 60_000 }} onEnd={end} onClose={close} />);
   expect(screen.getByText("Imtihon 30 daqiqa davom etdi.")).toBeInTheDocument();
+  fireEvent.click(button("Natijani o'chirish"));
+  expect(invoke).not.toHaveBeenCalledWith("exam_close");
   fireEvent.click(button("Natijani o'chirish"));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(invoke).toHaveBeenCalledWith("exam_close");

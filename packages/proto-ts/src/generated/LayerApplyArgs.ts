@@ -2,6 +2,10 @@
 import type { Layer } from "./Layer";
 
 /**
- * Exactly one of the two fields is given.
+ * Exactly one of `layer` and `template_id` is given.
  */
-export type LayerApplyArgs = { layer: Layer | null, template_id: string | null, };
+export type LayerApplyArgs = { layer: Layer | null, template_id: string | null, 
+/**
+ * Makes the time of the rules shorter, never longer: the rest of an exam.
+ */
+duration_ms: number | null, };

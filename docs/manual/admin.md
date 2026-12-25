@@ -183,6 +183,8 @@ Kimdir ochiq qolgan kompyuterda ishlagan bo'lsa va ilova kalitidan nusxa olgan b
 Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
 
 1. "Boshqaruv" → "O'quvchilar" → "CSV fayldan yuklash". Har qatorda sinf va ism: `5-A;Aliyev Vali`.
+   Avval nima qo'shilishi ko'rsatiladi: yangilar, takrorlar va xato qatorlarning raqami. "Qo'shish"ni bosguningizcha hech narsa
+   yozilmaydi.
 2. PIN bilan kirish kerak bo'lsa, o'quvchilarni belgilab "PIN yaratish"ni bosing va ro'yxatni **darhol** chop eting: u bir marta
    ko'rsatiladi. Ro'yxat siz "Ha, yozib oldim"ni bosmaguningizcha yopilmaydi.
 3. "Ro'yxatni nashr qilish"ni bosing.

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::db::{TemplateRow, ACTIVE};
 use crate::engine::Link;
 use crate::error::{AppError, Result};
+use crate::exam::ExamExtra;
 use crate::layer::WantedLayer;
 use crate::link::open;
 use crate::org::template_name;
@@ -70,11 +71,11 @@ pub fn save(app: &App, name: &str) -> Result<Uuid> {
     };
     // There is nothing to save yet.
     let layer = layer.ok_or_else(|| AppError::new("bad_request"))?;
-    store(app, name, &layer)
+    store(app, name, &layer, &ExamExtra::default())
 }
 
 /// Saves a layer. A known name replaces that template.
-pub fn store(app: &App, name: &str, layer: &Layer) -> Result<Uuid> {
+pub fn store(app: &App, name: &str, layer: &Layer, extra: &ExamExtra) -> Result<Uuid> {
     let name = template_name(name)?;
     let rows = app.db.templates()?;
     let id = match rows.iter().find(|t| t.name == name) {
@@ -88,7 +89,7 @@ pub fn store(app: &App, name: &str, layer: &Layer) -> Result<Uuid> {
     let permit = app.db.my_permit()?;
     let permit = permit.ok_or_else(|| AppError::new("not_configured"))?;
     let doc = sign(app, id, &name, layer, permit)?;
-    app.db.save_template(id, &name, layer, &doc)?;
+    app.db.save_template(id, &name, layer, &doc, extra)?;
     app.db.mark_changed()?;
     Ok(id)
 }

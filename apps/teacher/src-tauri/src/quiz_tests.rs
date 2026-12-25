@@ -80,7 +80,11 @@ async fn a_test_from_the_first_question_to_the_file() {
     let info = room.snapshot().quiz.unwrap();
     assert!(info.running && info.answers.len() == 1);
     assert_eq!((info.sent, info.count), (2, 2));
-    quiz::next(app);
+    // The second click on the first question came late.
+    quiz::next(app, 0);
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(room.snapshot().quiz.unwrap().running);
+    quiz::next(app, 1);
     wait(&room, "the end", |q| !q.running).await;
 
     let results = quiz::results(app, None).unwrap();
@@ -208,7 +212,7 @@ async fn a_question_waits_for_the_network() {
     quiz::start(app, ALL, test).await.unwrap();
     let dir = pc.stop().await;
     room.wait("gone", |s| !s.pcs[0].connected).await;
-    quiz::next(app);
+    quiz::next(app, 0);
     wait(&room, "nobody", |q| q.at == 1 && q.waiting).await;
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     wait(&room, "still the same", |q| q.at == 1 && q.running).await;

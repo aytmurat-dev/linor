@@ -7,8 +7,9 @@ use crate::state::state_file;
 use anyhow::{Context, Result};
 use linor_core::consts::{
     LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, ROOM_FILE,
-    ROSTER_FILE, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
+    ROSTER_FILE, STATE_DIR, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
 };
+use linor_core::state::remove_bad;
 use linor_store::Db;
 use std::io::{ErrorKind, Result as IoResult};
 use std::path::Path;
@@ -63,6 +64,7 @@ pub fn clean(data_dir: &Path, db: &Db, restore_dns: impl FnOnce() -> Result<()>)
     ] {
         log(name, std::fs::remove_file(file(name)));
     }
+    log("damaged files", remove_bad(&data_dir.join(STATE_DIR)));
     for name in [TEMPLATES_DIR, LISTS_DIR] {
         log(name, std::fs::remove_dir_all(file(name)));
     }

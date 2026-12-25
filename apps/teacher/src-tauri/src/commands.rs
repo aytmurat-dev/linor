@@ -479,8 +479,8 @@ pub async fn quiz_start(
 }
 
 #[tauri::command(async)]
-pub fn quiz_next(app: AppState) {
-    quiz::next(&app);
+pub fn quiz_next(app: AppState, at: usize) {
+    quiz::next(&app, at);
 }
 
 #[tauri::command(async)]
@@ -601,8 +601,8 @@ pub fn audit_list(app: AppState, before: Option<i64>) -> Result<Vec<db::AuditRow
 }
 
 #[tauri::command(async)]
-pub fn students_import(app: AppState, path: PathBuf) -> Result<ImportResult> {
-    students::import_csv(&app, &path)
+pub fn students_import(app: AppState, path: PathBuf, write: bool) -> Result<ImportResult> {
+    students::import_csv(&app, &path, write)
 }
 
 #[tauri::command]

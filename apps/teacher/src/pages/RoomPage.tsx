@@ -1,6 +1,6 @@
 import type { PowerAction } from "@linor/proto";
 import { Button, Modal, t } from "@linor/ui-kit";
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import * as api from "../api";
 import { AttendanceModal } from "../components/AttendanceModal";
 import { DemoModal, LockModal, MessageModal, PowerModal } from "../components/ActionModals";
@@ -32,7 +32,7 @@ const VIEWS = ["grid", "layout"] as const;
 const CHOICE =
   "border border-line bg-white px-2.5 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium";
 
-type Dialog = { kind: "start"; seating: api.Seating; busy: api.Busy } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam" } | { kind: "end_exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
+type Dialog = { kind: "start"; seating: api.Seating; busy: api.Busy } | { kind: "force" } | { kind: "assign"; pc: api.PcInfo; seating: api.Seating } | { kind: "files"; collect: boolean } | { kind: "site" } | { kind: "quiz" } | { kind: "exam"; form: boolean } | { kind: "end_exam" } | { kind: "attendance" } | { kind: "close" } | { kind: "run"; launchers: api.LauncherInfo[] } | { kind: "demo" } | { kind: "lock" } | { kind: "message" } | { kind: "seating" } | { kind: "power"; action: PowerAction };
 
 export function elapsed(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.floor((nowMs - fromMs) / 1000));
@@ -89,13 +89,19 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const outside = mine && !lesson.asks ? pcs.filter((pc) => pc.online && !pc.in_lesson) : [];
   const nameOf = (pk: string) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
 
+  /** The dialog whose answer is awaited: a second click must not send it again. */
+  const sending = useRef<Dialog>(undefined);
+  // The dialog stays until the action has worked, so a refusal does not lose what is typed.
   const act = async (action: () => Promise<api.ActionResult[]>) => {
-    setDialog(undefined);
     setMenu(undefined);
-    await run(async () => {
+    if (dialog && sending.current === dialog) return;
+    sending.current = dialog;
+    const done = await run(async () => {
       const results = await action();
       reportResults(results, nameOf);
     });
+    if (sending.current === dialog) sending.current = undefined;
+    if (done) setDialog((now) => (now === dialog ? undefined : now));
   };
   // The dialog stays and shows the answers.
   const startQuiz = (test: api.Quiz) =>
@@ -291,7 +297,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <span className={exam.count > 0 ? "font-medium text-danger" : ""}>
             {t("exam.violations_count", { count: exam.count })}
           </span>
-          <Button kind="secondary" className="ml-auto" onClick={() => show({ kind: "exam" })}>
+          <Button kind="secondary" className="ml-auto" onClick={() => show({ kind: "exam", form: exam === null })}>
             {t(exam.ended_ms === null ? "exam.show" : "exam.results")}
           </Button>
         </div>
@@ -341,7 +347,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "quiz" })}>
           {t("quiz.title")}
         </Button>
-        <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "exam" })}>
+        <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "exam", form: exam === null })}>
           {t("exam.title")}
         </Button>
         <Button kind="secondary" disabled={!mine} onClick={() => show({ kind: "files", collect: false })}>
@@ -505,7 +511,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
         ))}
       {dialog?.kind === "exam" &&
         current &&
-        (exam === null ? (
+        (dialog.form || exam === null ? (
           <ExamModal
             snapshot={current}
             onStart={(next) => void act(() => api.examStart(next))}
