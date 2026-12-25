@@ -10,7 +10,7 @@ use crate::screens::lock;
 use futures_util::StreamExt;
 use linor_core::consts::DEFAULT_RELAY_URL;
 use linor_core::crypto::{sha256_hex, KeyPair, Pk};
-use linor_core::doc::{sign_doc, DocKind};
+use linor_core::doc::{sign_doc, DocKind, SignedDoc};
 use linor_core::net::valid_relay_url;
 use linor_net::endpoint::{build_net_endpoint, net_addr, watch_relay, EndpointError};
 use linor_net::iroh::{Endpoint, EndpointAddr};
@@ -265,6 +265,7 @@ fn sign_room(app: &App, room_id: Uuid, relay_url: Option<String>) -> Result<()> 
         return Ok(());
     }
     room.relay_url = relay_url;
+    room.renew();
     let doc = sign_doc(DocKind::Room, &room, &org, None)?;
     app.db.update_room(&room, &doc)?;
     let detail = room.relay_url.as_deref().unwrap_or("off");
@@ -293,7 +294,7 @@ pub fn set_room(app: &App, room_id: Uuid, on: bool) -> Result<()> {
 
 // ---- delivery of the room documents ----
 
-fn doc_hash(doc: &linor_core::doc::SignedDoc) -> Result<String> {
+fn doc_hash(doc: &SignedDoc) -> Result<String> {
     Ok(sha256_hex(&serde_json::to_vec(doc)?))
 }
 
@@ -329,6 +330,8 @@ pub async fn sync(app: &App) -> Result<()> {
             let pk = &agent.agent_pk;
             let stored = match carry(app, pk, "room.put", doc).await {
                 Ok(()) => app.db.room_sent(pk, &hash),
+                // The next cycle finds our copy replaced.
+                Err(e) if e.code == "conflict" => newer_room(app, agent.room_id, &e),
                 Err(e) => {
                     if !e.is_network() {
                         // An older version does not know the command. It is asked again after
@@ -344,6 +347,23 @@ pub async fn sync(app: &App) -> Result<()> {
             }
         })
         .await;
+    Ok(())
+}
+
+/// Takes the document that a computer has got from another application of the organization.
+fn newer_room(app: &App, room_id: Uuid, answer: &AppError) -> Result<()> {
+    let bad = || AppError::new("bad_request");
+    let doc = answer.params.get("doc").cloned().ok_or_else(bad)?;
+    let doc: SignedDoc = serde_json::from_value(doc).map_err(|_| bad())?;
+    let theirs = doc.verified_room().map_err(|_| bad())?;
+    let ours = app.db.room(room_id)?.doc.verified_room()?;
+    if theirs.org_pk != ours.org_pk || theirs.room_id != room_id {
+        return Err(bad());
+    }
+    if theirs.issued_ms > ours.issued_ms {
+        app.db.update_room(&theirs, &doc)?;
+        tracing::info!(%room_id, "newer room document");
+    }
     Ok(())
 }
 

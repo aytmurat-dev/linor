@@ -1,7 +1,9 @@
 //! The list of revoked permits and its way to the computers (8.2, D.8).
 
 use crate::app::App;
-use crate::db::{ACTIVE, M_MY_NAME, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL};
+use crate::db::{
+    ACTIVE, M_MY_NAME, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA, M_REVOCATIONS_SERIAL, PENDING,
+};
 use crate::engine::LAN_ONLY;
 use crate::error::{AppError, Result};
 use crate::link::open;
@@ -70,7 +72,7 @@ fn listed(app: &App) -> Result<Vec<Uuid>> {
 }
 
 /// Revoked permits that are not in the table of permits.
-fn extra(app: &App) -> Result<Vec<Uuid>> {
+pub fn extra(app: &App) -> Result<Vec<Uuid>> {
     let text = app.db.meta(M_REVOCATIONS_EXTRA)?;
     Ok(text
         .map(|t| serde_json::from_str(&t))
@@ -109,7 +111,11 @@ fn issue(app: &App, more: &[Uuid]) -> Result<()> {
     }
     // The computers keep what they got from the earlier lists.
     revoked.drain(..revoked.len().saturating_sub(REVOKED_DOC_MAX));
-    let serial = serial(app)? + 1;
+    // By the clock: an application restored from an old backup must not give a number that was
+    // used already, or the computers would not take the list.
+    let serial = u64::try_from(now_ms() / 1000)
+        .unwrap_or(0)
+        .max(serial(app)? + 1);
     if serial > SERIAL_MAX {
         return Err(AppError::internal("no serials are left"));
     }
@@ -167,7 +173,8 @@ pub fn renew_mine(app: &App) -> Result<()> {
     app.db.audit("permit_renew", None, Some(&name))
 }
 
-/// Takes a list that came from a computer. Returns false when ours is as new.
+/// Takes a list that came from a computer. Returns false when ours is as new; the owner still
+/// learns from an older one what it does not know after a restore from a backup.
 fn accept(app: &App, doc: &SignedDoc) -> Result<bool> {
     let bad = || AppError::new("bad_request");
     let signed = Some(&doc.signer) == app.org_pk()?.as_ref() && doc.verify_sig();
@@ -179,9 +186,8 @@ fn accept(app: &App, doc: &SignedDoc) -> Result<bool> {
         return Err(bad());
     }
     let _gate = lock(&app.revocations.gate);
-    if list.serial <= serial(app)? {
-        return Ok(false);
-    }
+    let ours = serial(app)?;
+    let newer = list.serial > ours;
     let mut extra = extra(app)?;
     let mut known = Vec::new();
     if org::access(app)? == Access::Owner {
@@ -195,9 +201,13 @@ fn accept(app: &App, doc: &SignedDoc) -> Result<bool> {
             }
         }
     }
-    app.db.set_revocations(list.serial, doc, &known, &extra)?;
-    tracing::info!(serial = list.serial, "newer list of revoked permits");
-    Ok(true)
+    if newer {
+        app.db.set_revocations(list.serial, doc, &known, &extra)?;
+        tracing::info!(serial = list.serial, "newer list of revoked permits");
+    } else if let Some(doc) = stored_doc(app)? {
+        app.db.set_revocations(ours, &doc, &known, &extra)?;
+    }
+    Ok(newer)
 }
 
 /// Looks for permits that are revoked here and missing in the list, and signs a new list when
@@ -210,6 +220,9 @@ fn settle(app: &App) -> Result<()> {
         stale = rows
             .iter()
             .any(|r| r.revoked && needed(&r.permit) && !listed.contains(&r.permit.serial));
+        // The oldest of them leave a full list.
+        let room = listed.len() < REVOKED_DOC_MAX;
+        stale |= room && extra(app)?.iter().any(|id| !listed.contains(id));
         if stale && app.admin.is_unlocked() {
             return reissue(app);
         }
@@ -234,6 +247,14 @@ async fn exchange(rpc: &RpcClient, app: &App, theirs: u64) -> Result<u64> {
     let Some(doc) = stored_doc(app)?.filter(|_| theirs < ours) else {
         return Ok(theirs);
     };
+    if org::access(app)? == Access::Owner {
+        // Our list takes the place of theirs, which may be of another application of the owner.
+        let args = RevocationsGetArgs { have: 0 };
+        let data: RevocationsGetData = rpc.call("revocations.get", &args).await?;
+        if let Some(doc) = &data.doc {
+            accept(app, doc)?;
+        }
+    }
     match rpc
         .call::<Value>("revocations.put", &DocArgs { doc })
         .await
@@ -263,7 +284,22 @@ async fn sync_one(app: &App, pk: &Pk, theirs: u64) -> Result<u64> {
     result
 }
 
-/// One cycle: every active computer of all rooms on the local network whose list differs.
+/// The list has to be on a computer before its approval: until then it trusts everybody whom the
+/// organization has ever trusted.
+pub async fn bring(app: &App, pk: &Pk) {
+    let done = match sync_one(app, pk, 0).await {
+        Ok(now) => app.db.revocations_seen(pk, now),
+        Err(e) => Err(e),
+    };
+    // Versions up to 0.9.1 take it only after the approval, and get it then.
+    if let Err(e) = done {
+        tracing::warn!(agent = %pk, "list of revoked permits: {e}");
+    }
+    app.revocations.refused.forget(pk);
+}
+
+/// One cycle: every computer of all rooms on the local network whose list differs, also those
+/// that wait for approval.
 pub async fn sync(app: &App) -> Result<()> {
     let ours = serial(app)?;
     let kept = app.db.revocations_sync()?;
@@ -271,7 +307,7 @@ pub async fn sync(app: &App) -> Result<()> {
         .db
         .agents()?
         .into_iter()
-        .filter(|a| a.state == ACTIVE)
+        .filter(|a| a.state == ACTIVE || a.state == PENDING)
         .map(|a| {
             let theirs = kept.get(a.agent_pk.as_str()).copied().unwrap_or(0);
             (a.agent_pk, theirs)

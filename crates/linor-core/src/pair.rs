@@ -225,6 +225,7 @@ mod tests {
             room_name: "9-xona".into(),
             relay_url: None,
             created_ms: 0,
+            issued_ms: 0,
         };
         sign_doc(DocKind::Room, &room, &org, None).unwrap()
     }

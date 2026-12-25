@@ -11,4 +11,8 @@ export type BasePolicy = { serial: number, room_id: string, issued_ms: number,
 /**
  * SHA-256 of the category lists by name: any teacher may carry these files.
  */
-lists?: { [key in string]: string }, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, };
+lists?: { [key in string]: string }, 
+/**
+ * `POLICY_FORMAT` that a computer needs to follow every field; 0 in the first versions.
+ */
+format: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, };

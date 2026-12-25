@@ -193,6 +193,7 @@ mod tests {
                 room_name: "R".into(),
                 relay_url: None,
                 created_ms: 0,
+                issued_ms: 0,
             };
             Self { dir, org, room }
         }

@@ -7,12 +7,13 @@ use linor_agent::conn::ConnCtx;
 use linor_agent::ops::Via;
 use linor_agent::state::{load, state_file};
 use linor_core::consts::{
-    ALPN_SESSION, POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, SERIAL_FIRST_MAX,
-    SERIAL_JUMP_MAX,
+    ALPN_SESSION, POLICY_BASE_FILE, POLICY_PREV_FILE, REVOKED_DOC_MAX, REVOKED_FILE,
+    SERIAL_FIRST_MAX, SERIAL_JUMP_MAX,
 };
 use linor_core::crypto::KeyPair;
 use linor_core::doc::Role::{Admin, Teacher as TeacherRole};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, SignedDoc};
+use linor_core::policy::base::POLICY_FORMAT;
 use linor_core::policy::Action;
 use linor_core::proto::ErrCode;
 use linor_core::time::now_ms;
@@ -197,6 +198,25 @@ async fn policy_survives_a_restart() {
     std::fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
     assert!(load(&a.dir, now_ms()).unwrap().policy.is_none());
     assert!(!path.exists() && path.with_file_name("policy_base.json.bad").exists());
+
+    // A policy of a later version waits for it, and the one before works on.
+    let sign = |serial: u64, format: u32| {
+        let mut policy = payload(&a, serial, &[]);
+        policy["format"] = json!(format);
+        policy["guard"]["mode"] = json!(if format > 1 { "new" } else { "blocklist" });
+        sign_doc(DocKind::PolicyBase, &policy, &a.org, None).unwrap()
+    };
+    let write = |path: &std::path::Path, doc| {
+        std::fs::write(path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    };
+    write(&path, sign(9, POLICY_FORMAT + 1));
+    write(&state_file(&a.dir, POLICY_PREV_FILE), sign(8, 1));
+    let policy = load(&a.dir, now_ms()).unwrap().policy.unwrap();
+    assert!(policy.base.serial == 8 && path.exists());
+    let t = a.teacher("T", &[TeacherRole]).await;
+    let args = json!({ "doc": sign(5, POLICY_FORMAT + 1) });
+    let got = code(&a.session(&t).await, "policy.put", args).await;
+    assert_eq!(got, ErrCode::Unsupported);
 }
 
 #[tokio::test]

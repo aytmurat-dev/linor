@@ -6,11 +6,15 @@ use crate::dns::system::store_fail_mode;
 use crate::lists;
 use crate::state::{load_or_mark_bad, state_file};
 use anyhow::{bail, Result};
-use linor_core::consts::{POLICY_BASE_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX};
+use linor_core::consts::{
+    POLICY_BASE_FILE, POLICY_PREV_FILE, REVOKED_DOC_MAX, REVOKED_FILE, REVOKED_SET_MAX, ROOM_FILE,
+};
 use linor_core::crypto::Pk;
-use linor_core::doc::{check_serial, DocKind, RevocationsDoc, RoomDoc, SerialError, SignedDoc};
+use linor_core::doc::{
+    check_serial, DocKind, RevocationsDoc, RoomDoc, RoomFileDoc, SerialError, SignedDoc,
+};
 use linor_core::permit::SignerCheck;
-use linor_core::policy::base::CategoryLevel;
+use linor_core::policy::base::{is_newer_policy, CategoryLevel};
 use linor_core::policy::decide::CategoryLists;
 use linor_core::policy::{BasePolicy, Engine, StoredLayer};
 use linor_core::proto::{
@@ -200,9 +204,21 @@ pub(crate) fn room(app: &App) -> Result<Arc<RoomDoc>, CmdError> {
 
 // ---- base policy ----
 
-/// Reads the stored policy and checks it again. A damaged file is set aside.
+/// Reads the stored policy and checks it again; the one before it is better than none. A damaged
+/// file is set aside, one of a later version waits for that version.
 pub fn load_policy(data_dir: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
-    load_or_mark_bad(&state_file(data_dir, POLICY_BASE_FILE), |path| {
+    let file = state_file(data_dir, POLICY_BASE_FILE);
+    let doc = read_json_opt::<SignedDoc>(&file).ok().flatten();
+    let newer = doc.is_some_and(|doc| doc.verify_sig() && is_newer_policy(&doc));
+    if newer {
+        tracing::error!("the policy is of a later version");
+    }
+    let now = || (!newer).then(|| read_policy(&file, room)).flatten();
+    now().or_else(|| read_policy(&state_file(data_dir, POLICY_PREV_FILE), room))
+}
+
+fn read_policy(path: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
+    load_or_mark_bad(path, |path| {
         let Some(doc) = read_json_opt::<SignedDoc>(path)? else {
             return Ok(None);
         };
@@ -216,8 +232,8 @@ pub fn load_policy(data_dir: &Path, room: &RoomDoc) -> Option<ActivePolicy> {
             room_id: Some(room.room_id),
             revoked: &[],
         };
+        // The limits may have become narrower since it was accepted.
         signer.stored_admin(&doc, base.issued_ms)?;
-        base.validate()?;
         if base.room_id != room.room_id {
             bail!("policy of another room");
         }
@@ -233,6 +249,9 @@ pub async fn policy_put(app: &Arc<App>, args: Value) -> Reply {
     }
     if !doc.verify_sig() {
         return Err(bad("bad_signature"));
+    }
+    if is_newer_policy(&doc) {
+        return Err(CmdError::new(ErrCode::Unsupported, "policy format"));
     }
     let base: BasePolicy = doc.payload().map_err(|e| bad(e.to_string()))?;
     let signer = SignerCheck {
@@ -267,8 +286,13 @@ fn accept_policy(app: &App, policy: ActivePolicy, by_org: bool) -> Result<(), Cm
         e => bad(e.to_string()),
     })?;
     let bytes = serde_json::to_vec(&policy.doc).map_err(CmdError::internal)?;
-    atomic_write(&state_file(&app.cfg.data_dir, POLICY_BASE_FILE), &bytes)
-        .map_err(CmdError::internal)?;
+    let file = state_file(&app.cfg.data_dir, POLICY_BASE_FILE);
+    if let Some(old) = guard.policy() {
+        let old = serde_json::to_vec(&old.doc).map_err(CmdError::internal)?;
+        atomic_write(&state_file(&app.cfg.data_dir, POLICY_PREV_FILE), &old)
+            .map_err(CmdError::internal)?;
+    }
+    atomic_write(&file, &bytes).map_err(CmdError::internal)?;
     let fail_mode = policy.base.settings.guard.fail_mode;
     if let Err(e) = store_fail_mode(&app.cfg.data_dir, fail_mode) {
         tracing::error!("fail_mode: {e}");
@@ -312,14 +336,58 @@ struct RevokedFile {
 /// The list of another organization counts as empty.
 pub fn load_revocations(data_dir: &Path, org_pk: &Pk) -> Revocations {
     let path = state_file(data_dir, REVOKED_FILE);
-    load_or_mark_bad(&path, |path| Ok(read_json_opt::<RevokedFile>(path)?))
+    let stored = load_or_mark_bad(&path, |path| Ok(read_json_opt::<RevokedFile>(path)?))
         .filter(|file| file.org_pk == *org_pk)
         .map(|file| Revocations {
             serial: file.serial,
             revoked: file.revoked,
             doc: file.doc,
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // A computer that was just installed got the list with its room.
+    let room = read_json_opt::<RoomFileDoc>(&state_file(data_dir, ROOM_FILE));
+    let Some(doc) = room.ok().flatten().and_then(|room| room.revocations) else {
+        return stored;
+    };
+    let signed = doc.kind == DocKind::Revocations && doc.signer == *org_pk && doc.verify_sig();
+    let list = doc.payload::<RevocationsDoc>().ok().filter(|_| signed);
+    let Some(list) = list.filter(|list| list.serial > stored.serial) else {
+        return stored;
+    };
+    store_revocations(data_dir, org_pk, &stored, doc, &list).unwrap_or_else(|e| {
+        tracing::error!("list of the room file: {e}");
+        stored
+    })
+}
+
+/// Adds a newer list to the stored one.
+fn store_revocations(
+    data_dir: &Path,
+    org_pk: &Pk,
+    stored: &Revocations,
+    doc: SignedDoc,
+    list: &RevocationsDoc,
+) -> linor_core::error::Result<Revocations> {
+    let mut revoked = stored.revoked.clone();
+    merge_revoked(&mut revoked, &list.revoked, REVOKED_SET_MAX);
+    let file = RevokedFile {
+        org_pk: org_pk.clone(),
+        serial: list.serial,
+        revoked,
+        doc: Some(doc),
+    };
+    let bytes = serde_json::to_vec(&file)?;
+    atomic_write(&state_file(data_dir, REVOKED_FILE), &bytes)?;
+    tracing::info!(
+        serial = file.serial,
+        total = file.revoked.len(),
+        "revocations accepted"
+    );
+    Ok(Revocations {
+        serial: file.serial,
+        revoked: file.revoked,
+        doc: file.doc,
+    })
 }
 
 /// Adds new serials; the oldest ones leave a full set.
@@ -351,13 +419,13 @@ pub async fn revocations_put(app: &Arc<App>, args: Value) -> Reply {
     }
     let serial = list.serial;
     let app = app.clone();
-    blocking(move || Ok::<_, String>(accept_revocations(&app, org_pk, doc, &list))).await??;
+    blocking(move || Ok::<_, String>(accept_revocations(&app, &org_pk, doc, &list))).await??;
     data(&SerialData { serial })
 }
 
 fn accept_revocations(
     app: &App,
-    org_pk: Pk,
+    org_pk: &Pk,
     doc: SignedDoc,
     list: &RevocationsDoc,
 ) -> Result<(), CmdError> {
@@ -366,27 +434,9 @@ fn accept_revocations(
     if list.serial <= stored.serial {
         return Err(conflict(stored.serial));
     }
-    let mut revoked = stored.revoked.clone();
-    merge_revoked(&mut revoked, &list.revoked, REVOKED_SET_MAX);
-    let file = RevokedFile {
-        org_pk,
-        serial: list.serial,
-        revoked,
-        doc: Some(doc),
-    };
-    let bytes = serde_json::to_vec(&file).map_err(CmdError::internal)?;
-    atomic_write(&state_file(&app.cfg.data_dir, REVOKED_FILE), &bytes)
-        .map_err(CmdError::internal)?;
-    tracing::info!(
-        serial = file.serial,
-        total = file.revoked.len(),
-        "revocations accepted"
-    );
-    app.revocations.send_replace(Arc::new(Revocations {
-        serial: file.serial,
-        revoked: file.revoked,
-        doc: file.doc,
-    }));
+    let new = store_revocations(&app.cfg.data_dir, org_pk, &stored, doc, list);
+    let new = new.map_err(CmdError::internal)?;
+    app.revocations.send_replace(Arc::new(new));
     app.changed();
     Ok(())
 }

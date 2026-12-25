@@ -8,12 +8,14 @@ use crate::error::{AppError, Result};
 use crate::keys::{load_key, OrgKeyFile};
 use crate::revocations;
 use crate::templates;
-use linor_core::consts::{ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE};
-use linor_core::crypto::{KeyPair, Pk};
+use base64::prelude::{Engine as _, BASE64_STANDARD as BASE64};
+use linor_core::consts::{AAD_BACKUP, ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE};
+use linor_core::crypto::{open, seal, KeyPair, Pk, Zeroizing};
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::state::{atomic_write, read_json_opt};
 use linor_core::time::now_ms;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::Path;
 use uuid::Uuid;
@@ -59,7 +61,18 @@ pub fn room_name(text: &str) -> Result<String> {
     name(text, MAX_ROOM_NAME)
 }
 
-/// `linor-org-backup.lnrkey`
+/// `linor-org-backup.lnrkey`: the key opens with the password, and the rest with the key. So
+/// the names of the children are not readable, and nobody can change the file.
+#[derive(Debug, Serialize, Deserialize)]
+struct SealedBackup {
+    v: u32,
+    org_key: OrgKeyFile,
+    nonce: String,
+    /// Base64 of an encrypted [`Backup`].
+    ct: String,
+}
+
+/// Versions up to 0.9.1 wrote it as it is, with `v` 1.
 #[derive(Debug, Serialize, Deserialize)]
 struct Backup {
     v: u32,
@@ -180,9 +193,55 @@ pub fn create(app: &App, org_name: &str, teacher: &str, password: &str) -> Resul
     Ok(())
 }
 
+/// The seed itself only signs.
+fn backup_key(org: &KeyPair) -> Zeroizing<[u8; 32]> {
+    let seed = org.seed();
+    Zeroizing::new(Sha256::digest([AAD_BACKUP, &*seed].concat()).into())
+}
+
+fn seal_backup(backup: &Backup, org: &KeyPair) -> Result<Vec<u8>> {
+    let text = Zeroizing::new(serde_json::to_vec(backup)?);
+    let (nonce, ct) = seal(&backup_key(org), AAD_BACKUP, &text)?;
+    Ok(serde_json::to_vec_pretty(&SealedBackup {
+        v: 2,
+        org_key: backup.org_key.clone(),
+        nonce: hex::encode(nonce),
+        ct: BASE64.encode(ct),
+    })?)
+}
+
+/// Returns also the key of the organization, and whether the content was protected.
+fn open_backup(app: &App, bytes: &[u8], password: &str) -> Result<(Backup, KeyPair, bool)> {
+    let bad = || AppError::new("bad_backup");
+    let Ok(file) = serde_json::from_slice::<SealedBackup>(bytes) else {
+        let backup: Backup = serde_json::from_slice(bytes).map_err(|_| bad())?;
+        if backup.v != 1 {
+            return Err(bad());
+        }
+        let org = app.admin.open(&backup.org_key, password)?;
+        return Ok((backup, org, false));
+    };
+    if file.v != 2 {
+        return Err(bad());
+    }
+    let org = app.admin.open(&file.org_key, password)?;
+    let nonce = hex::decode(&file.nonce).map_err(|_| bad())?;
+    let nonce = nonce.try_into().map_err(|_| bad())?;
+    let ct = BASE64.decode(&file.ct).map_err(|_| bad())?;
+    let text = open(&backup_key(&org), AAD_BACKUP, &nonce, &ct).map_err(|_| bad())?;
+    let backup = serde_json::from_slice(&Zeroizing::new(text)).map_err(|_| bad())?;
+    Ok((backup, org, true))
+}
+
 pub fn export_backup(app: &App, path: &Path) -> Result<()> {
+    let bytes = seal_backup(&content(app)?, &app.admin.key()?)?;
+    atomic_write(path, &bytes).map_err(AppError::file)?;
+    app.db.mark_backup()
+}
+
+fn content(app: &App) -> Result<Backup> {
     let org_name = app.db.meta(M_ORG_NAME)?;
-    let backup = Backup {
+    Ok(Backup {
         v: 1,
         org_name: org_name.ok_or_else(|| AppError::new("not_configured"))?,
         org_key: read_key_file(app)?,
@@ -201,10 +260,13 @@ pub fn export_backup(app: &App, path: &Path) -> Result<()> {
             })
             .collect(),
         more: backup::collect(app)?,
-    };
-    let bytes = serde_json::to_vec_pretty(&backup)?;
-    atomic_write(path, &bytes).map_err(AppError::file)?;
-    app.db.mark_backup()
+    })
+}
+
+/// The content of a backup as the versions up to 0.9.1 wrote it.
+#[cfg(test)]
+pub fn open_copy(app: &App) -> serde_json::Value {
+    serde_json::to_value(content(app).unwrap()).unwrap()
 }
 
 /// Returns the permit of the application that wrote the file: it is revoked when that computer
@@ -214,11 +276,7 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
     let teacher = my_name(teacher)?;
     let bytes = std::fs::read(path).map_err(AppError::file)?;
     let bad = || AppError::new("bad_backup");
-    let backup: Backup = serde_json::from_slice(&bytes).map_err(|_| bad())?;
-    if backup.v != 1 {
-        return Err(bad());
-    }
-    let org = app.admin.open(&backup.org_key, password)?;
+    let (backup, org, sealed) = open_backup(app, &bytes, password)?;
     let org_pk = org.public();
 
     // Only documents of this organization are accepted.
@@ -271,8 +329,13 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
         agents,
         extra,
     })?;
-    // The file just read is a complete backup.
-    app.db.mark_backup()?;
+    if sealed {
+        // The file just read is a complete backup.
+        app.db.mark_backup()?;
+    } else {
+        // An open file of an earlier version: the application asks for a new one.
+        app.db.mark_changed()?;
+    }
     let pass = owner_pass(&org, &teacher)?;
     app.admin.unlock(Some(org), pass);
     Ok(former)
@@ -490,9 +553,25 @@ mod tests {
         second.admin.lock();
         unlock(&second, "password1").unwrap();
 
-        // A room of another organization is refused.
+        // Nothing but the key file can be read, and no byte can be changed.
+        assert!(!second.db.backup_stale().unwrap());
         let mut json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert!(!json.to_string().contains("PC-1"));
+        json["ct"] = json["ct"].as_str().unwrap().replacen('A', "B", 1).into();
+        std::fs::write(&file, json.to_string()).unwrap();
+        let dir4 = TempDir::new();
+        let refused = restore(&app(&dir4), &file, "password1", "X").unwrap_err();
+        assert_eq!(refused.code, "bad_backup");
+
+        // An open file of an earlier version asks for a new backup.
+        let mut json = open_copy(&first);
+        std::fs::write(&file, json.to_string()).unwrap();
+        let fourth = app(&dir4);
+        restore(&fourth, &file, "password1", "X").unwrap();
+        assert!(fourth.db.backup_stale().unwrap());
+
+        // A room of another organization is refused.
         let foreign = KeyPair::generate().unwrap();
         let mut room = first.db.rooms().unwrap()[0].doc.verified_room().unwrap();
         room.org_pk = foreign.public();

@@ -57,12 +57,13 @@ const fn lan(op: Op) -> Op {
     Op { net: false, ..op }
 }
 
-/// Any application may carry the list: only its signature matters (D.8).
+/// Any application may carry the list: only its signature matters (D.8). It comes before the
+/// approval, so that a revoked administrator cannot approve a new computer.
 const fn revocations(op: &'static str) -> Op {
     Op {
         role: None,
         net: false,
-        ..session(op, false, AgentState::Active)
+        ..session(op, false, AgentState::Pending)
     }
 }
 

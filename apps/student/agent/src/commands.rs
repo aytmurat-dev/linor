@@ -20,7 +20,7 @@ use linor_core::proto::{
     LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
     StatusData, UiMsg,
 };
-use linor_core::state::atomic_write;
+use linor_core::state::{atomic_write, read_json_opt};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -360,8 +360,7 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
 
 // ---- administration ----
 
-/// Replaces the document of this room (6.2.4). It has no serial: only an administrator on the
-/// local network can send one, and only the organization can sign one.
+/// Replaces the document of this room (6.2.4). An application with an older one gets ours back.
 async fn room_put(app: &Arc<App>, args: Value) -> Reply {
     let doc = parse::<DocArgs>(args)?.doc;
     let room = policy::room(app)?;
@@ -384,16 +383,25 @@ async fn room_put(app: &Arc<App>, args: Value) -> Reply {
         return Err(bad("relay_url"));
     }
     let app = app.clone();
-    blocking(move || -> anyhow::Result<()> {
+    let newer = blocking(move || -> anyhow::Result<Option<SignedDoc>> {
         let path = state_file(&app.cfg.data_dir, ROOM_FILE);
         let _write = lock(&app.room_file);
+        if app.room().is_some_and(|now| now.issued_ms > new.issued_ms) {
+            return Ok(read_json_opt::<SignedDoc>(&path)?);
+        }
         atomic_write(&path, &serde_json::to_vec(&doc)?)?;
         tracing::info!(relay = new.relay_url, "new room document");
         app.set_room(new);
-        Ok(())
+        Ok(None)
     })
     .await?;
-    empty()
+    let Some(newer) = newer else {
+        return empty();
+    };
+    let mut err = CmdError::new(ErrCode::Conflict, "a newer document is stored");
+    let newer = serde_json::to_value(newer).map_err(CmdError::internal)?;
+    err.extra.insert("doc".into(), newer);
+    Err(err)
 }
 
 async fn membership_put(app: &Arc<App>, args: Value) -> Reply {

@@ -212,7 +212,7 @@ Ilova o'zi yangilanmaydi. Avval hamma o'qituvchi noutbukini, keyin o'quvchi komp
 
 1. "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash".
 2. Ilovani yoping va yangi o'rnatuvchini ishga tushiring. Ma'lumotlar saqlanib qoladi.
-3. Birinchi ochilishda baza yangilansa, eski holati `%APPDATA%\Linor\Teacher\teacher.old.sqlite` faylida qoladi.
+3. Birinchi ochilishda baza yangilansa, eski holati `%LOCALAPPDATA%\Linor\Teacher\teacher.old.sqlite` faylida qoladi.
 
 Eski versiyaga qaytish: ilovani yoping, o'sha papkadagi `teacher.sqlite`, `teacher.sqlite-wal` va `teacher.sqlite-shm`
 fayllarini boshqa joyga ko'chiring, `teacher.old.sqlite` nomini `teacher.sqlite`ga o'zgartiring va eski o'rnatuvchini ishga

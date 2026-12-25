@@ -38,6 +38,7 @@ fn signed_by_deputy(room: &Room, role: Role, serial: u64) -> SignedDoc {
     let org = room.app.admin.key().unwrap();
     let permit = sign_doc(DocKind::Permit, &permit, &org, None).unwrap();
     let policy = BasePolicy {
+        format: 1,
         serial,
         room_id: room.room_id,
         issued_ms: now_ms(),

@@ -82,8 +82,10 @@ fn lists() {
     // Both permits of the teacher.
     assert_eq!(serial(&app).unwrap(), 0);
     revoke(&app, newest.serial).unwrap();
-    assert_eq!(serial(&app).unwrap(), 1);
-    assert_eq!(list(&app).serial, 1);
+    // By the clock: a number is not used twice, also after a restore from a backup.
+    let first = serial(&app).unwrap();
+    assert!(first.abs_diff(u64::try_from(now_ms() / 1000).unwrap()) < 60);
+    assert_eq!(list(&app).serial, first);
     assert_eq!(list(&app).revoked, [row.serial, newest.serial]);
     assert!(is_revoked(&app, row.serial).unwrap());
     let shown = permits::list(&app).unwrap().pop().unwrap();
@@ -98,7 +100,7 @@ fn lists() {
     revoke(&app, late.serial).unwrap();
     revoke(&app, old.serial).unwrap();
     let now = list(&app);
-    assert_eq!(now.serial, 3);
+    assert!(now.serial >= first + 2);
     assert_eq!(now.revoked, [row.serial, newest.serial, late.serial]);
     assert!(is_revoked(&app, old.serial).unwrap());
 
@@ -135,7 +137,8 @@ async fn applications_hand_the_list_on() {
     revoke(&room.app, row.serial).unwrap();
     assert_eq!(waiting(&room.app).unwrap(), ["PC-01", "PC-02"]);
     sync(&room.app).await.unwrap();
-    assert_eq!((on(&one), on(&two)), (1, 0));
+    let ours = serial(&room.app).unwrap();
+    assert_eq!((on(&one), on(&two)), (ours, 0));
     assert_eq!(waiting(&room.app).unwrap(), ["PC-02"]);
 
     // The connection of the teacher ends at once and does not come back.
@@ -154,15 +157,15 @@ async fn applications_hand_the_list_on() {
     vali.wait_pcs("connected", |p| p.connected).await;
     let one_pk = one.pk.as_str();
     for _ in 0..100 {
-        if vali.app.db.revocations_sync().unwrap().get(one_pk) == Some(&1) {
+        if vali.app.db.revocations_sync().unwrap().get(one_pk) == Some(&ours) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     sync(&vali.app).await.unwrap();
-    assert_eq!(serial(&vali.app).unwrap(), 1);
+    assert_eq!(serial(&vali.app).unwrap(), ours);
     sync(&vali.app).await.unwrap();
-    assert_eq!(on(&two), 1);
+    assert_eq!(on(&two), ours);
     assert!(!vali.app.revocations.is_stale());
 }
 
@@ -177,26 +180,68 @@ async fn lists_from_elsewhere() {
 
     // The computer has a newer one: this application was restored from a backup.
     let unknown = Uuid::new_v4();
-    put(&room, &pc, &org, 5, vec![unknown, theirs.serial]).await;
+    let far = serial(app).unwrap() + 1000;
+    put(&room, &pc, &org, far, vec![unknown, theirs.serial]).await;
     app.db.revocations_seen(&pc.pk, 0).unwrap();
     app.admin.lock();
     // `conflict` tells the serial, the next cycle takes the list.
     for _ in 0..2 {
         sync(app).await.unwrap();
     }
-    assert_eq!((serial(app).unwrap(), on(&pc)), (5, 5));
+    assert_eq!((serial(app).unwrap(), on(&pc)), (far, far));
     assert!(is_revoked(app, theirs.serial).unwrap());
     assert!(app.revocations.is_stale());
     org::unlock(app, "password1").unwrap();
     sync(app).await.unwrap();
     assert!(!app.revocations.is_stale());
     let now = list(app);
-    assert_eq!(now.serial, 6);
+    assert_eq!(now.serial, far + 1);
     for id in [unknown, theirs.serial, ours.serial] {
         assert!(now.revoked.contains(&id));
     }
     sync(app).await.unwrap();
-    assert_eq!(on(&pc), 6);
+    assert_eq!(on(&pc), far + 1);
+
+    // The same with an older one: ours takes its place, and what was in it comes back.
+    let old = Uuid::new_v4();
+    pc.app.revocations.send_replace(std::sync::Arc::default());
+    put(&room, &pc, &org, 5, vec![old]).await;
+    app.db.revocations_seen(&pc.pk, 5).unwrap();
+    for _ in 0..2 {
+        sync(app).await.unwrap();
+    }
+    assert!(list(app).revoked.contains(&old));
+    assert_eq!((on(&pc), serial(app).unwrap()), (far + 2, far + 2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_computer_gets_the_list_before_its_approval() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    let gone = known(app, now_ms() + DAY).serial;
+    revoke(app, gone).unwrap();
+    pc.app.inner().membership = None;
+    app.db.set_agent_state(&pc.pk, crate::db::PENDING).unwrap();
+    crate::agents::approve(app, &pc.pk, "PC-01", None)
+        .await
+        .unwrap();
+    assert!(pc.app.revoked().revoked.contains(&gone));
+
+    // The file for the installer has it too.
+    let dir = TempDir::new();
+    let file = dir.path().join("r.lnrroom");
+    rooms::export(app, room.room_id, &file).unwrap();
+    let state = dir.path().join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::rename(&file, state.join("room.json")).unwrap();
+    let org_pk = app.org_pk().unwrap().unwrap();
+    for _ in 0..2 {
+        let list = linor_agent::policy::load_revocations(dir.path(), &org_pk);
+        assert_eq!(list.revoked, [gone]);
+        // The second time from its own file.
+        let _ = std::fs::remove_file(state.join("room.json"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -229,7 +274,7 @@ async fn wrong_lists_are_not_taken() {
     revoke(app, known(app, now_ms() + DAY).serial).unwrap();
     app.db.revocations_seen(&pc.pk, 0).unwrap();
     sync(app).await.unwrap();
-    assert_eq!(on(&pc), 1);
+    assert_eq!(on(&pc), serial(app).unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

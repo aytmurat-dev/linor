@@ -3,14 +3,15 @@
 use crate::app::App;
 use crate::db::{
     last_class_key, scan_key, Extra, PolicyRow, Published, Seats, StudentRow, TemplateRow,
-    M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_ROSTER_DOC, M_ROSTER_SERIAL,
+    M_DEMO_MBPS, M_LANG, M_NET_MBPS, M_RELAY_URL, M_REVOCATIONS_DOC, M_REVOCATIONS_EXTRA,
+    M_REVOCATIONS_SERIAL, M_ROSTER_DOC, M_ROSTER_SERIAL,
 };
 use crate::error::{AppError, Result};
 use crate::org::{class_name, student_name, template_name};
-use crate::templates;
+use crate::{revocations, templates};
 use linor_core::consts::SERIAL_MAX;
 use linor_core::crypto::Pk;
-use linor_core::doc::{DocKind, PermitDoc, RosterDoc, SignedDoc};
+use linor_core::doc::{DocKind, PermitDoc, RevocationsDoc, RosterDoc, SignedDoc};
 use linor_core::policy::base::PolicySettings;
 use linor_core::policy::{BasePolicy, Layer};
 use linor_core::time::now_ms;
@@ -29,6 +30,8 @@ pub struct More {
     /// Class, then computer, then student.
     seats: Seats,
     roster_doc: Option<SignedDoc>,
+    revocations_doc: Option<SignedDoc>,
+    revocations_extra: Vec<Uuid>,
     settings: BTreeMap<String, String>,
 }
 
@@ -117,6 +120,8 @@ pub fn collect(app: &App) -> Result<More> {
         students: students.collect(),
         seats: db.seats()?,
         roster_doc: roster.map(|t| serde_json::from_str(&t)).transpose()?,
+        revocations_doc: revocations::stored_doc(app)?,
+        revocations_extra: revocations::extra(app)?,
         settings,
     })
 }
@@ -209,6 +214,19 @@ impl More {
             let serial = roster.serial.to_string();
             extra.meta.push((M_ROSTER_SERIAL.into(), serial));
         }
+        if let Some(doc) = self.revocations_doc {
+            let list: RevocationsDoc = doc.payload().map_err(|_| bad())?;
+            let signed = doc.kind == DocKind::Revocations && doc.signer == *org_pk;
+            if !signed || !doc.verify_sig() || list.serial > SERIAL_MAX {
+                return Err(bad());
+            }
+            let text = serde_json::to_string(&doc)?;
+            extra.meta.push((M_REVOCATIONS_DOC.into(), text));
+            let serial = list.serial.to_string();
+            extra.meta.push((M_REVOCATIONS_SERIAL.into(), serial));
+        }
+        let more = serde_json::to_string(&self.revocations_extra)?;
+        extra.meta.push((M_REVOCATIONS_EXTRA.into(), more));
         Ok(extra)
     }
 }
@@ -217,9 +235,8 @@ impl More {
 mod tests {
     use super::*;
     use crate::testing::TempDir;
-    use crate::{org, permits_tests, policy, revocations, rooms, roster, students};
+    use crate::{org, permits_tests, policy, rooms, roster, students};
     use linor_core::crypto::KeyPair;
-    use serde_json::Value;
 
     #[tokio::test]
     async fn everything_moves_to_another_computer() {
@@ -267,7 +284,14 @@ mod tests {
         assert_eq!(new.students().unwrap(), db.students().unwrap());
         assert_eq!(new.seats().unwrap(), seats);
         assert_eq!(new.agent(&pc).unwrap().seat, Some((40, 120)));
-        for key in [M_LANG, M_ROSTER_DOC, M_ROSTER_SERIAL] {
+        for key in [
+            M_LANG,
+            M_ROSTER_DOC,
+            M_ROSTER_SERIAL,
+            M_REVOCATIONS_DOC,
+            M_REVOCATIONS_SERIAL,
+            M_REVOCATIONS_EXTRA,
+        ] {
             assert!(new.meta(key).unwrap().is_some());
             assert_eq!(new.meta(key).unwrap(), db.meta(key).unwrap());
         }
@@ -302,8 +326,7 @@ mod tests {
         org::create(&first, "Maktab", "Ustoz", "password1").unwrap();
         let room = rooms::create(&first, "9-xona").unwrap();
         let file = dir.path().join("b.lnrkey");
-        org::export_backup(&first, &file).unwrap();
-        let full: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let full = org::open_copy(&first);
 
         let mut old = full.clone();
         for name in [

@@ -5,8 +5,8 @@ use crate::commands::{blocking, empty, Reply};
 use crate::state::state_file;
 use anyhow::{Context, Result};
 use linor_core::consts::{
-    LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, ROOM_FILE, ROSTER_FILE,
-    TEMPLATES_DIR, UPSTREAM_DNS_FILE,
+    LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, ROOM_FILE,
+    ROSTER_FILE, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
 };
 use std::io::{ErrorKind, Result as IoResult};
 use std::path::Path;
@@ -53,7 +53,12 @@ pub fn clean(data_dir: &Path, restore_dns: impl FnOnce() -> Result<()>) {
             tracing::error!("{name}: {e}");
         }
     };
-    for name in [POLICY_BASE_FILE, POLICY_LESSON_FILE, ROSTER_FILE] {
+    for name in [
+        POLICY_BASE_FILE,
+        POLICY_PREV_FILE,
+        POLICY_LESSON_FILE,
+        ROSTER_FILE,
+    ] {
         log(name, std::fs::remove_file(file(name)));
     }
     for name in [TEMPLATES_DIR, LISTS_DIR] {

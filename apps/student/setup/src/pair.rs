@@ -90,6 +90,7 @@ mod tests {
             room_name: "9-xona".into(),
             relay_url: None,
             created_ms: 0,
+            issued_ms: 0,
         };
         let doc = sign_doc(DocKind::Room, &room, signer, None).unwrap();
         let mut responder = Responder::new("ABCD2345", &doc).unwrap().unwrap();

@@ -3,8 +3,8 @@
 use crate::fail::{Fail, OrFail, Result, OTHER, ROOM_CONFLICT};
 use linor_core::consts::{
     COUNTERS_FILE, DB_DIR, IDENTITY_FILE, LOGS_DIR, MACHINE_FILE, MEMBERSHIP_FILE,
-    POLICY_BASE_FILE, POLICY_LESSON_FILE, ROOM_FILE, ROSTER_FILE, STATE_DIR, TEMPLATES_DIR,
-    TMP_DIR, UPSTREAM_DNS_FILE,
+    POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, ROOM_FILE, ROSTER_FILE, STATE_DIR,
+    TEMPLATES_DIR, TMP_DIR, UPSTREAM_DNS_FILE,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
@@ -72,6 +72,7 @@ pub fn forget_identity(data: &Path) -> Result<()> {
         IDENTITY_FILE,
         MEMBERSHIP_FILE,
         POLICY_BASE_FILE,
+        POLICY_PREV_FILE,
         POLICY_LESSON_FILE,
         COUNTERS_FILE,
         UPSTREAM_DNS_FILE,
@@ -161,6 +162,7 @@ mod tests {
                 room_name: "Room".into(),
                 relay_url: None,
                 created_ms: 0,
+                issued_ms: 0,
             };
             let doc = sign_doc(DocKind::Room, &room, signer, None).unwrap();
             let path = self.0.join(format!("{}.lnrroom", room.room_id));
@@ -207,6 +209,7 @@ mod tests {
             "state/identity.key",
             "state/membership.json",
             "state/policy_base.json",
+            "state/policy_base.prev.json",
             "state/policy_lesson.json",
             "state/counters.json",
             "state/upstream_dns.json",

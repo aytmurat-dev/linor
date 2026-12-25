@@ -267,6 +267,7 @@ impl TestAgent {
             room_name: "Room".into(),
             relay_url: None,
             created_ms: now_ms(),
+            issued_ms: 0,
         };
         let place = Place {
             org,

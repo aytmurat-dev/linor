@@ -90,10 +90,24 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
-/// `%APPDATA%\Linor\Teacher`
+/// `%LOCALAPPDATA%\Linor\Teacher`
 fn data_dir(app: &tauri::App) -> anyhow::Result<PathBuf> {
-    let parts = TEACHER_DIR.split('\\');
-    Ok(app.path().data_dir()?.join(parts.collect::<PathBuf>()))
+    let parts: PathBuf = TEACHER_DIR.split('\\').collect();
+    let old = app.path().data_dir()?.join(&parts);
+    Ok(moved(old, app.path().local_data_dir()?.join(parts)))
+}
+
+/// Versions up to 0.9.1 kept the data in the roaming profile, which a school may copy between
+/// its computers. The folder moves once; until that succeeds it stays in use.
+fn moved(old: PathBuf, new: PathBuf) -> PathBuf {
+    if new.exists() || !old.exists() {
+        return new;
+    }
+    let parent = new.parent().map_or(Ok(()), std::fs::create_dir_all);
+    match parent.and_then(|()| std::fs::rename(&old, &new)) {
+        Ok(()) => new,
+        Err(_) => old,
+    }
 }
 
 fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {

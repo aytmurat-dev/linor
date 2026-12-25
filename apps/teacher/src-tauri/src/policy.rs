@@ -19,7 +19,7 @@ use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, PermitDoc, SignedDoc};
 use linor_core::lists::parse_rules;
 use linor_core::permit::SignerCheck;
-use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings};
+use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings, POLICY_FORMAT};
 use linor_core::policy::{normalize_rule, valid_exe, BasePolicy, Rule};
 use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
 use linor_core::time::now_ms;
@@ -198,6 +198,7 @@ fn sign_draft(app: &App, room_id: Uuid) -> Result<()> {
     let own = row.published.map_or(0, |p| p.serial);
     let foreign = app.db.foreign_policy(room_id)?.map_or(0, |f| f.serial);
     let policy = BasePolicy {
+        format: POLICY_FORMAT,
         serial: own.max(foreign) + 1,
         room_id,
         issued_ms: now_ms(),

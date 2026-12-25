@@ -268,6 +268,7 @@ fn org_new(out: &Path) -> Result<()> {
         room_name: "Dev Room".into(),
         relay_url: None,
         created_ms: now,
+        issued_ms: 0,
     };
     fs::write(out.join(ORG_KEY), org.seed_hex())?;
     fs::write(out.join(TEACHER_KEY), teacher.seed_hex())?;
@@ -313,6 +314,7 @@ fn print_signed(org: &Path, kind: DocKind, payload: &impl Serialize) -> Result<(
 fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
     let bytes = fs::read(file).with_context(|| file.display().to_string())?;
     let payload = BasePolicy {
+        format: 1,
         lists: Default::default(),
         serial,
         room_id,

@@ -8,6 +8,7 @@ use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
 use crate::org::admin_sign;
+use crate::revocations;
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, RPC_TIMEOUT_MS};
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, MembershipDoc, SignedDoc};
@@ -156,6 +157,7 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     };
     let doc = admin_sign(app, DocKind::Membership, &payload)?;
     let args = MembershipPutArgs { doc };
+    revocations::bring(app, pk).await;
     admin_call(app, pk, "membership.put", &args).await?;
     app.db.approve_agent(pk, &name, &args.doc)?;
     // A computer that refused the policy as `not_paired` gets it now.

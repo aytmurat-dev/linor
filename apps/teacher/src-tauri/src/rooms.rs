@@ -4,8 +4,9 @@ use crate::app::App;
 use crate::db::{M_ORG_NAME, M_ORG_PK};
 use crate::error::{AppError, Result};
 use crate::org::room_name;
+use crate::revocations;
 use linor_core::crypto::Pk;
-use linor_core::doc::{sign_doc, DocKind, RoomDoc};
+use linor_core::doc::{sign_doc, DocKind, RoomDoc, RoomFileDoc};
 use linor_core::state::atomic_write;
 use linor_core::time::now_ms;
 use serde::Serialize;
@@ -34,14 +35,16 @@ pub fn list(app: &App) -> Result<Vec<RoomInfo>> {
 pub fn create(app: &App, name: &str) -> Result<Uuid> {
     let org = app.admin.key()?;
     let not_configured = || AppError::new("not_configured");
-    let room = RoomDoc {
+    let mut room = RoomDoc {
         org_pk: Pk::new(app.db.meta(M_ORG_PK)?.ok_or_else(not_configured)?)?,
         org_name: app.db.meta(M_ORG_NAME)?.ok_or_else(not_configured)?,
         room_id: Uuid::new_v4(),
         room_name: room_name(name)?,
         relay_url: None,
         created_ms: now_ms(),
+        issued_ms: 0,
     };
+    room.renew();
     let doc = sign_doc(DocKind::Room, &room, &org, None)?;
     app.db.insert_room(&room, &doc)?;
     app.db.mark_changed()?;
@@ -52,6 +55,7 @@ pub fn rename(app: &App, room_id: Uuid, name: &str) -> Result<()> {
     let org = app.admin.key()?;
     let mut room = app.db.room(room_id)?.doc.verified_room()?;
     room.room_name = room_name(name)?;
+    room.renew();
     let doc = sign_doc(DocKind::Room, &room, &org, None)?;
     app.db.update_room(&room, &doc)?;
     app.db.mark_changed()
@@ -65,7 +69,11 @@ pub fn delete(app: &App, room_id: Uuid) -> Result<()> {
 
 /// Writes the `.lnrroom` file for the installer.
 pub fn export(app: &App, room_id: Uuid, path: &Path) -> Result<()> {
-    let bytes = serde_json::to_vec_pretty(&app.db.room(room_id)?.doc)?;
+    let file = RoomFileDoc {
+        room: app.db.room(room_id)?.doc,
+        revocations: revocations::stored_doc(app)?,
+    };
+    let bytes = serde_json::to_vec_pretty(&file)?;
     atomic_write(path, &bytes).map_err(AppError::file)
 }
 

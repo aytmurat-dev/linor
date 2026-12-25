@@ -11,7 +11,7 @@ use rand::TryRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
-use zeroize::Zeroizing;
+pub use zeroize::Zeroizing;
 
 /// Fills an array from the operating system's random number generator.
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {

@@ -14,9 +14,10 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-const OWN: [&str; 8] = [
+const OWN: [&str; 9] = [
     "membership.json",
     "policy_base.json",
+    "policy_base.prev.json",
     "policy_lesson.json",
     "room.json",
     "roster.json",

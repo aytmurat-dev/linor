@@ -4,6 +4,7 @@ use crate::consts::{DOC_CONTEXT, SERIAL_FIRST_MAX, SERIAL_JUMP_MAX, SERIAL_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::error::{Error, Result};
 use crate::policy::Layer;
+use crate::time::now_ms;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -138,6 +139,27 @@ pub struct RoomDoc {
     pub relay_url: Option<String>,
     #[ts(type = "number")]
     pub created_ms: i64,
+    /// Time of this version: a computer refuses an older one. 0 in the first versions.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub issued_ms: i64,
+}
+
+impl RoomDoc {
+    /// Always later than the version before, whatever the clock says.
+    pub fn renew(&mut self) {
+        self.issued_ms = now_ms().max(self.issued_ms + 1);
+    }
+}
+
+/// `.lnrroom` and `room.json`: the room and what a new computer has to know before anybody can
+/// approve it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoomFileDoc {
+    #[serde(flatten)]
+    pub room: SignedDoc,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revocations: Option<SignedDoc>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -292,6 +314,7 @@ mod tests {
             room_name: "1-xona".into(),
             relay_url: None,
             created_ms: 1,
+            issued_ms: 0,
         }
     }
 

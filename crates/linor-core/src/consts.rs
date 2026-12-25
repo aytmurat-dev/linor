@@ -76,6 +76,8 @@ pub const IDENTITY_FILE: &str = "identity.key";
 pub const MACHINE_FILE: &str = "identity.machine";
 pub const ROOM_FILE: &str = "room.json";
 pub const MEMBERSHIP_FILE: &str = "membership.json";
+/// The policy before the present one.
+pub const POLICY_PREV_FILE: &str = "policy_base.prev.json";
 pub const POLICY_BASE_FILE: &str = "policy_base.json";
 pub const POLICY_LESSON_FILE: &str = "policy_lesson.json";
 pub const ROSTER_FILE: &str = "roster.json";
@@ -87,7 +89,7 @@ pub const COUNTER_FAIL_MODE: &str = "fail_mode";
 pub const HEARTBEAT_FILE: &str = "heartbeat";
 pub const AGENT_DB_FILE: &str = "linor.sqlite";
 pub const NMH_PIPE_FILE: &str = "nmh-pipe.txt";
-/// Teacher data directory below `%APPDATA%`.
+/// Teacher data directory below `%LOCALAPPDATA%`; versions up to 0.9.1 used `%APPDATA%`.
 pub const TEACHER_DIR: &str = r"Linor\Teacher";
 pub const TEACHER_DB_FILE: &str = "teacher.sqlite";
 pub const TEACHER_KEY_FILE: &str = "teacher_key.bin";
@@ -399,6 +401,7 @@ pub const DOC_CONTEXT: &[u8] = b"linor-doc-v1";
 /// Followed by the nonce of the question.
 pub const AAD_PAIR: &[u8] = b"linor-pair-v1";
 pub const AAD_ORG_KEY: &[u8] = b"linor-org-key-v1";
+pub const AAD_BACKUP: &[u8] = b"linor-backup-v2";
 pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
 /// Public keys of update packages: the usual one, then the spare one that lies offline. A lost or
 /// stolen key is replaced with a package signed by the other. Empty until the owner of the program

@@ -272,7 +272,7 @@ export interface AgentInfo {
 }
 
 /** What an administrator edits: the policy without serial, room and time. */
-export type PolicyDraft = Omit<BasePolicy, "serial" | "room_id" | "issued_ms">;
+export type PolicyDraft = Omit<BasePolicy, "serial" | "room_id" | "issued_ms" | "format">;
 
 export type RuleList = "hard" | "block" | "allow";
 

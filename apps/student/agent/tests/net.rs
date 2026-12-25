@@ -9,6 +9,7 @@ use linor_core::crypto::KeyPair;
 use linor_core::doc::Role::{Admin, Teacher};
 use linor_core::doc::{sign_doc, DocKind, RoomDoc, SignedDoc};
 use linor_core::proto::{AgentState, ErrCode};
+use linor_net::rpc::RpcError;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -50,6 +51,19 @@ async fn room_put_accepts_only_this_room() {
 
     let doc = a.room_doc("http://relay.maktab.uz");
     assert_eq!(reject(&doc).await, ErrCode::BadRequest);
+
+    // An older document gets the newer one back.
+    let mut newer = a.room.clone();
+    newer.renew();
+    let newer = sign_doc(DocKind::Room, &newer, &a.org, None).unwrap();
+    ok(&rpc, "room.put", json!({ "doc": newer })).await;
+    let args = json!({ "doc": a.room_doc(OTHER) });
+    match rpc.call::<Value>("room.put", &args).await.unwrap_err() {
+        RpcError::Remote { code, extra, .. } => {
+            assert_eq!((code, &extra["doc"]), (ErrCode::Conflict, &json!(newer)));
+        }
+        e => panic!("{e}"),
+    }
 
     assert_eq!(a.app.room().unwrap().relay_url, None);
     assert!(a.net.relays.lock().unwrap().is_empty());

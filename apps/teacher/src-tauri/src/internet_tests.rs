@@ -76,9 +76,18 @@ async fn room_documents() {
     assert_eq!(internet::info(app).unwrap().rooms[0].synced, 0);
     internet::sync(app).await.unwrap();
     assert_eq!(relay().as_deref(), Some("https://other.example.org"));
+    let old = app.db.room(room.room_id).unwrap().doc;
     internet::set_room(app, room.room_id, false).unwrap();
     internet::sync(app).await.unwrap();
     assert_eq!(relay(), None);
+
+    // An application with an old copy of the document learns the newer one.
+    let newest = app.db.room(room.room_id).unwrap().doc;
+    let payload = old.verified_room().unwrap();
+    app.db.update_room(&payload, &old).unwrap();
+    internet::sync(app).await.unwrap();
+    assert_eq!(relay(), None);
+    assert_eq!(app.db.room(room.room_id).unwrap().doc, newest);
 
     app.admin.lock();
     let locked = "admin_locked";

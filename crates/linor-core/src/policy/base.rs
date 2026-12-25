@@ -3,6 +3,7 @@
 use super::rule::Rule;
 use super::{ensure, valid_category, valid_exe, InvalidField};
 use crate::consts::{DEFAULT_LANG, MAX_LAUNCHERS, MAX_UPSTREAMS, POLICY_MAX_RULES};
+use crate::doc::SignedDoc;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -20,8 +21,26 @@ pub struct BasePolicy {
     /// SHA-256 of the category lists by name: any teacher may carry these files.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub lists: BTreeMap<String, String>,
+    /// `POLICY_FORMAT` that a computer needs to follow every field; 0 in the first versions.
+    #[serde(default)]
+    pub format: u32,
     #[serde(flatten)]
     pub settings: PolicySettings,
+}
+
+/// Goes up by one with every new value or field that a version before must not pass over in
+/// silence. Such a version answers `unsupported` and keeps the policy it has.
+pub const POLICY_FORMAT: u32 = 1;
+
+/// A policy of a later version.
+pub fn is_newer_policy(doc: &SignedDoc) -> bool {
+    #[derive(Deserialize)]
+    struct Head {
+        #[serde(default)]
+        format: u32,
+    }
+    doc.payload::<Head>()
+        .is_ok_and(|head| head.format > POLICY_FORMAT)
 }
 
 /// Everything an administrator edits: the policy without serial, room and time.
