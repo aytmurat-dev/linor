@@ -15,7 +15,7 @@ use crate::screens::lock;
 use crate::way::{Path, Sight, Way};
 use linor_core::consts::{
     AGENT_OFFLINE_AFTER_MS, APPLOCKER_OK, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS,
-    LOG_SYNC_INTERVAL_MS, PROBLEMS, STATUS_POLL_MS,
+    LESSON_TTL_MS, LOG_SYNC_INTERVAL_MS, PROBLEMS, STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -31,7 +31,7 @@ use linor_core::proto::{
 use linor_core::time::now_ms;
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -47,6 +47,10 @@ const BLOCKED_ROWS: usize = 100;
 const BLOCKED_PER_PC: usize = 30;
 /// Requests kept for one computer.
 const REQUESTS_PER_PC: usize = 10;
+/// Every computer has ended the lesson long ago: the teacher must want it again.
+const LESSON_LOST_MS: i64 = LESSON_TTL_MS as i64 + 10 * 60_000;
+/// A student that the computer does not know yet is told again after this time.
+const SEAT_RETRY: Duration = Duration::from_secs(20);
 /// A status sent before the layer was applied may come after it.
 const STALE_STATUS: Duration = Duration::from_secs(2);
 /// Code of the answer to an administration command for a computer on the internet.
@@ -67,6 +71,8 @@ pub struct Timing {
     pub logs: Duration,
     /// The local network has this time to answer before the internet is tried.
     pub net_wait: Duration,
+    /// New computers of a demonstration wait this long for others (6.6).
+    pub settle: Duration,
 }
 
 impl Default for Timing {
@@ -77,6 +83,7 @@ impl Default for Timing {
             retry: Duration::from_secs(3),
             logs: Duration::from_millis(LOG_SYNC_INTERVAL_MS),
             net_wait: Duration::from_secs(6),
+            settle: Duration::from_secs(15),
         }
     }
 }
@@ -95,7 +102,7 @@ impl Seen {
 }
 
 /// What every computer of the lesson must look like (1.9.8, 2.8.2, 4.5.9).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesiredState {
     pub locked: bool,
     pub lock_text: String,
@@ -107,8 +114,10 @@ pub struct DesiredState {
     pub layer_rev: u64,
     /// Small live pictures.
     pub thumbs: bool,
+    #[serde(skip)]
     pub demo: Option<WantedDemo>,
     /// The microphone is on (6.7).
+    #[serde(skip)]
     pub audio: Option<Uuid>,
     /// The class of the lesson, when the teacher named one (7.2.4).
     pub class: Option<String>,
@@ -131,17 +140,44 @@ impl DesiredState {
     }
 }
 
-#[derive(Debug, Clone)]
+/// `saved` keeps it on the disk.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Lesson {
     pub lesson_id: Uuid,
     pub started_ms: i64,
+    /// A computer confirmed the lesson then.
+    pub alive_ms: i64,
+    /// The application was away for a long time, or it was started again. Nothing is sent
+    /// until the teacher says that the lesson goes on.
+    #[serde(skip)]
+    pub asks: bool,
     pub desired: DesiredState,
     /// Sites that the students ask for, newest first; they end with the lesson.
+    #[serde(skip)]
     pub requests: VecDeque<Request>,
     /// Students who are already in the attendance.
+    #[serde(skip)]
     pub present: HashSet<Uuid>,
     /// Computers that were in the lesson.
     pub joined: HashSet<Pk>,
+}
+
+impl Lesson {
+    /// Yesterday's lesson must not lock today's students when the computer wakes up.
+    pub fn check_lost(&mut self) -> bool {
+        if !self.asks && now_ms() - self.alive_ms > LESSON_LOST_MS {
+            self.ask();
+            return true;
+        }
+        false
+    }
+
+    /// The screen and the voice of the teacher do not come back by themselves.
+    pub fn ask(&mut self) {
+        self.asks = true;
+        self.desired.demo = None;
+        self.desired.audio = None;
+    }
 }
 
 /// A student asks to open a site (E.5).
@@ -185,6 +221,10 @@ pub struct Link {
     /// No attempt over the local network, or over the internet, before this time.
     pub lan_at: Option<Instant>,
     pub net_at: Option<Instant>,
+    /// Attempts in a row that did not reach the computer.
+    pub failed: u32,
+    /// It has answered to the discovery since it was switched on.
+    pub answers: bool,
     /// Older replies to the discovery prove nothing.
     pub lan_failed: Option<Instant>,
     /// Lesson that this computer accepted, and the time of the last renewal.
@@ -197,6 +237,10 @@ pub struct Link {
     pub locked: bool,
     pub active: Option<ActiveApp>,
     pub student: Option<StudentRef>,
+    /// It refused the student of the lesson then.
+    pub seat_refused: Option<Instant>,
+    /// What the computer says about its sound; an older program does not tell.
+    pub muted: Option<bool>,
     /// The hand is up since then.
     pub hand_ms: Option<i64>,
     /// Serial of the base policy; unknown before the first status.
@@ -208,6 +252,8 @@ pub struct Link {
     pub demo: bool,
     /// The demonstration that the computer itself says it shows.
     pub shows: Option<Uuid>,
+    /// It tells also whether somebody is there to see it.
+    pub tells: bool,
     pub clock_bad: bool,
     /// The computer can send pictures.
     pub screen: bool,
@@ -243,12 +289,29 @@ impl Link {
         self.locked = false;
         self.active = None;
         self.student = None;
+        self.seat_refused = None;
+        self.muted = None;
         self.hand_ms = None;
         self.base_serial = None;
         self.layer = LinkLayer::default();
         self.demo = false;
         self.shows = None;
         self.problems.clear();
+    }
+
+    /// The student may be told, or told again.
+    pub fn seat_due(&self) -> bool {
+        self.seat_refused
+            .is_none_or(|at| at.elapsed() >= SEAT_RETRY)
+    }
+
+    /// The pictures of this demonstration are in front of somebody.
+    pub fn sees(&self, demo_id: Uuid) -> bool {
+        if self.tells {
+            self.rpc.is_some() && self.shows == Some(demo_id)
+        } else {
+            self.demo
+        }
     }
 
     pub fn hand(&mut self, on: bool) {
@@ -267,6 +330,8 @@ impl Link {
         self.user = status.user;
         self.locked = status.locked;
         self.shows = status.demo;
+        self.muted = status.muted;
+        self.tells = status.muted.is_some();
         // Only the codes that have a text here.
         self.problems = status.problems;
         self.problems.retain(|p| PROBLEMS.contains(&p.as_str()));
@@ -291,6 +356,10 @@ impl Link {
         }
         let serial = Some(status.guard.base_serial);
         self.base_serial = serial;
+        if self.roster_serial != status.roster_serial {
+            // The new list may have the student.
+            self.seat_refused = None;
+        }
         self.roster_serial = status.roster_serial;
         if self.layer.serial.is_none() {
             self.layer.serial = serial;
@@ -400,6 +469,8 @@ pub struct State {
     pub seen: HashMap<Pk, Seen>,
     pub links: HashMap<Pk, Link>,
     pub lesson: Option<Lesson>,
+    /// Computers that have not confirmed the end of this lesson, and the time of the end.
+    pub owed: HashMap<Pk, (Uuid, Instant)>,
     /// Connections must be opened again when the lesson ends.
     pub reopen: bool,
     /// Refused hosts of the selected room, newest first.
@@ -539,6 +610,8 @@ pub struct LessonInfo {
     /// Unknown for the lesson of another teacher.
     pub started_ms: Option<i64>,
     pub class: Option<String>,
+    /// The teacher must say whether it goes on.
+    pub asks: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -551,8 +624,12 @@ pub struct PcInfo {
     pub connected: bool,
     /// Network of the connection.
     pub path: Option<Path>,
+    /// In the lesson of this application.
+    pub in_lesson: bool,
     pub user: Option<String>,
     pub locked: bool,
+    /// The sound is off there.
+    pub muted: bool,
     /// Program in use and its window title.
     pub active: Option<ActiveApp>,
     /// Why the rules of the lesson are not in force here.
@@ -765,6 +842,8 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 online: connected || seen.is_some_and(Seen::online),
                 connected,
                 path: Some(link.path()).filter(|p| *p != Path::None),
+                in_lesson: link.claimed.is_some(),
+                muted: link.muted == Some(true),
                 user: link.user.clone(),
                 locked: link.locked,
                 busy_owner: link.busy.as_ref().map(|l| l.owner_name.clone()),
@@ -780,7 +859,13 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                     Level::Normal
                 },
                 disk_low: connected && link.disk_low,
-                problems: link.problems.clone(),
+                problems: {
+                    let mut problems = link.problems.clone();
+                    if link.seat_refused.is_some() {
+                        problems.push("no_student".into());
+                    }
+                    problems
+                },
                 picture_old: app.screens.is_old(&row.agent_pk),
                 student: link.student.clone(),
                 hand_ms: link.hand_ms.filter(|_| link.claimed.is_some()),
@@ -799,6 +884,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             owner_name: None,
             started_ms: Some(l.started_ms),
             class: l.desired.class.clone(),
+            asks: l.asks,
         }),
         (None, Some(l)) => Some(LessonInfo {
             lesson_id: l.lesson_id,
@@ -806,6 +892,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             owner_name: Some(l.owner_name.clone()),
             started_ms: None,
             class: None,
+            asks: false,
         }),
         (None, None) => None,
     };
@@ -825,7 +912,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             shown: state
                 .links
                 .iter()
-                .filter(|(pk, l)| l.demo || (l.rpc.is_some() && share.shows(pk, l.shows)))
+                .filter(|(pk, l)| l.sees(demo.demo_id) || share.shows(pk, l.shows))
                 .count(),
             targets: pcs.iter().filter(|p| demo.is_for(&p.agent_pk)).count(),
             level,

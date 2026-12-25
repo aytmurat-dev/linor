@@ -3,6 +3,7 @@ mod common;
 use common::{claim, code, membership, ok, FakePlatform, TestAgent};
 use linor_agent::app::App;
 use linor_agent::events::Event;
+use linor_agent::files::{FromUi, ToUi};
 use linor_agent::run::Agent;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_FAIL_LIMIT, MAX_CONNECTIONS,
@@ -12,6 +13,7 @@ use linor_core::crypto::{org_hash, KeyPair};
 use linor_core::doc::Role::{Admin, Teacher};
 use linor_core::proto::{
     AgentState, ErrCode, HelperMsg, InputMode, PollAnswer, PowerAction, TrayState, UiMsg,
+    NO_PROGRAM,
 };
 use linor_core::time::now_ms;
 use linor_net::discovery::DiscoveryClient;
@@ -293,6 +295,43 @@ async fn control_ends_after_ten_silent_seconds() {
 }
 
 #[tokio::test]
+async fn what_the_lock_would_cover() {
+    let a = TestAgent::start(true, LONG).await;
+    let t = a.teacher("Ali", &[Teacher]).await;
+    let rpc = a.session(&t).await;
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
+    let (mut ui, mut helper) = (a.app.ui.attach(), a.app.helper.attach());
+    ok(&rpc, "lock.set", json!({"on": true, "text": "Jim"})).await;
+
+    let poll = json!({"poll_id": Uuid::new_v4(), "question": "?", "options": ["a", "b"],
+        "duration_s": 30});
+    assert_eq!(code(&rpc, "poll.start", poll).await, ErrCode::Conflict);
+    ok(&rpc, "msg.show", json!({"text": "1", "duration_s": 10})).await;
+    ok(&rpc, "msg.show", json!({"text": "2", "duration_s": 10})).await;
+    ok(&rpc, "power", json!({"action": "shutdown", "delay_s": 30})).await;
+    let mut texts = Vec::new();
+    while let Ok(HelperMsg::Lock { on: true, text, .. }) = helper.try_recv() {
+        texts.push(text);
+    }
+    assert_eq!(texts.len(), 2);
+    assert!(texts[1].starts_with("Jim\n\n") && texts[1].contains("30"));
+
+    // Its time begins when it can be read.
+    let mut shown = Vec::new();
+    let mut messages = || {
+        while let Ok(msg) = ui.try_recv() {
+            if let UiMsg::Msg { text, .. } = msg {
+                shown.push(text);
+            }
+        }
+        shown.clone()
+    };
+    assert_eq!(messages().len(), 1);
+    ok(&rpc, "lock.set", json!({"on": false})).await;
+    assert_eq!(messages()[1..], ["2"]);
+}
+
+#[tokio::test]
 async fn sites_programs_and_the_sound() {
     let a = TestAgent::start(true, LONG).await;
     let id = Uuid::new_v4();
@@ -307,18 +346,38 @@ async fn sites_programs_and_the_sound() {
         code(&rpc, "site.open", site.clone()).await,
         ErrCode::NotFound
     );
-    let (mut ui, mut helper) = (a.app.ui.attach(), a.app.helper.attach());
-    ok(&rpc, "site.open", site).await;
-    let url = "https://a.uz".to_owned();
-    assert_eq!(ui.recv().await, Some(UiMsg::Open { url }));
+    let mut helper = a.app.helper.attach();
+    let (pipe, mut orders) = a.app.files.attach();
+    // The student UI does it and answers.
+    let mut order = async |msg: &str| {
+        let Some(ToUi::Msg(order)) = orders.recv().await else {
+            panic!("an order expected");
+        };
+        let (UiMsg::Open { rid, .. } | UiMsg::Run { rid, .. }) = &order else {
+            panic!("{order:?}");
+        };
+        let (ok, skipped, msg) = (msg.is_empty(), 0, msg.to_owned());
+        pipe.answer(*rid, FromUi::Re { ok, msg, skipped });
+        order
+    };
+    let (_, asked) = tokio::join!(ok(&rpc, "site.open", site), order(""));
+    assert!(matches!(asked, UiMsg::Open { url, .. } if url == "https://a.uz"));
     let bad = json!({"url": r"C:\Windows\System32\calc.exe"});
     assert_eq!(code(&rpc, "site.open", bad).await, ErrCode::BadRequest);
 
     let unknown = json!({"launcher_id": Uuid::new_v4()});
     assert_eq!(code(&rpc, "app.run", unknown).await, ErrCode::NotFound);
-    ok(&rpc, "app.run", json!({ "launcher_id": id })).await;
-    let (path, args) = (r"C:\Windows\mspaint.exe".to_owned(), "/p".to_owned());
-    assert_eq!(ui.recv().await, Some(UiMsg::Run { path, args }));
+    let paint = json!({ "launcher_id": id });
+    let (_, asked) = tokio::join!(ok(&rpc, "app.run", paint.clone()), order(""));
+    let UiMsg::Run { path, args, .. } = asked else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((&*path, &*args), (r"C:\Windows\mspaint.exe", "/p"));
+    // It is not installed there, or Windows refuses to start it.
+    let (refused, _) = tokio::join!(code(&rpc, "app.run", paint.clone()), order(NO_PROGRAM));
+    assert_eq!(refused, ErrCode::NotFound);
+    let (refused, _) = tokio::join!(code(&rpc, "app.run", paint), order("start"));
+    assert_eq!(refused, ErrCode::Internal);
 
     for exe in [r"C:\a.exe", "calc"] {
         let bad = json!({ "exe": exe });

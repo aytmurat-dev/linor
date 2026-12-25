@@ -151,7 +151,7 @@ impl Ui {
 
     async fn asked(&mut self) -> Uuid {
         match self.next().await {
-            UiMsg::FileCollect { rid, folder } if folder == "Topshiriq" => rid,
+            UiMsg::FileCollect { rid, folder, .. } if folder == "Topshiriq" => rid,
             other => panic!("{other:?}"),
         }
     }

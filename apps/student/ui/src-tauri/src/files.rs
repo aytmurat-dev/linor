@@ -7,9 +7,9 @@ use linor_core::consts::{
     COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COMMON_DIR, FILE_WINDOW, LINOR_DATA_DIR, STUDENTS_DIR,
     SUBMIT_DIR, SUBMIT_MAX_BYTES,
 };
-use linor_core::files::{free_path, is_link, valid_name};
+use linor_core::files::{free_path, is_link, valid_name, valid_rel_path};
 use linor_core::i18n::t;
-use linor_core::proto::UiMsg;
+use linor_core::proto::{UiMsg, WorksOf};
 use std::collections::HashMap;
 use std::fs::{symlink_metadata, File};
 use std::io::{ErrorKind, Read, Write};
@@ -148,7 +148,7 @@ impl Files {
     }
 
     /// `file.collect`, in a thread of its own.
-    pub fn collect(&mut self, student: Option<Uuid>, rid: Uuid, name: String) {
+    pub fn collect(&mut self, student: Option<Uuid>, rid: Uuid, name: String, more: Vec<WorksOf>) {
         let (ready, next) = mpsc::channel();
         for _ in 0..FILE_WINDOW {
             let _ = ready.send(());
@@ -159,39 +159,62 @@ impl Files {
             let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
             // The end of the connection ends `next`.
             let mut send = |item| next.recv().is_ok() && out.blocking_send(item).is_ok();
-            let sent = folder(&root, student, &name, false).and_then(|dir| match dir {
-                Some(dir) => send_files(&dir, rid, &mut send),
-                None => Ok((0, 0)),
-            });
-            let (count, skipped) = sent.unwrap_or_default();
+            let mut sums = Sums::default();
+            let mut one = |student, prefix: &str| match folder(&root, student, &name, false)? {
+                Some(dir) => send_files(&dir, prefix, rid, &mut send, &mut sums),
+                None => Ok(()),
+            };
+            let mut sent = one(student, "");
+            let mut lost = 0;
+            for place in more {
+                // The work of the present student matters most; a place that cannot be read is
+                // told as one file that stayed.
+                match sent.and_then(|()| one(place.student, &format!("{}/", place.dir))) {
+                    Err(e) if sent.is_ok() && ["disk", "unsafe_path"].contains(&e) => lost += 1,
+                    result => sent = result,
+                }
+            }
             let _ = out.blocking_send(Out::Msg(UiMsg::Re {
                 rid,
                 ok: sent.is_ok(),
                 msg: sent.err().unwrap_or_default().into(),
-                count,
-                skipped,
+                count: u32::try_from(sums.count).unwrap_or(u32::MAX),
+                skipped: sums.skipped + lost,
             }));
         });
     }
 }
 
-/// Sends the files of the folder and returns how many were sent and how many were not.
-fn send_files(dir: &Path, rid: Uuid, out: &mut dyn FnMut(Out) -> bool) -> Result<(u32, u32)> {
-    let (mut count, mut skipped, mut total) = (0usize, 0u32, 0u64);
-    let mut dirs = vec![(dir.to_owned(), String::new())];
+/// One collection: files that were sent, files that were not, and bytes.
+#[derive(Default)]
+struct Sums {
+    count: usize,
+    skipped: u32,
+    total: u64,
+}
+
+/// Sends the files of the folder; `top` comes before their names.
+fn send_files(
+    dir: &Path,
+    top: &str,
+    rid: Uuid,
+    out: &mut dyn FnMut(Out) -> bool,
+    sums: &mut Sums,
+) -> Result<()> {
+    let mut dirs = vec![(dir.to_owned(), top.to_owned())];
     while let Some((dir, prefix)) = dirs.pop() {
         // Silence would mean that the student has handed in nothing.
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(_) if prefix.is_empty() => return Err("disk"),
+            Err(_) if prefix == top => return Err("disk"),
             Err(_) => {
-                skipped += 1;
+                sums.skipped += 1;
                 continue;
             }
         };
         for entry in entries {
             let Ok(entry) = entry else {
-                skipped += 1;
+                sums.skipped += 1;
                 continue;
             };
             let path = entry.path();
@@ -199,29 +222,33 @@ fn send_files(dir: &Path, rid: Uuid, out: &mut dyn FnMut(Out) -> bool) -> Result
             let name = name.to_str().filter(|n| valid_name(n));
             let meta = symlink_metadata(&path).ok().filter(|m| !is_link(m));
             let (Some(name), Some(meta)) = (name, meta) else {
-                skipped += 1;
+                sums.skipped += 1;
                 continue;
             };
             let rel_path = format!("{prefix}{name}");
+            if !valid_rel_path(&rel_path) {
+                sums.skipped += 1;
+                continue;
+            }
             if meta.is_dir() {
                 dirs.push((path, format!("{rel_path}/")));
                 continue;
             }
             let file = File::open(&path).and_then(|f| f.metadata().map(|m| (f, m.len())));
-            let fits = |size: u64| total.saturating_add(size) <= COLLECT_MAX_BYTES;
+            let fits = |size: u64| sums.total.saturating_add(size) <= COLLECT_MAX_BYTES;
             let (file, size) = match file {
-                Ok((file, size)) if count < COLLECT_MAX_FILES && fits(size) => (file, size),
+                Ok((file, size)) if sums.count < COLLECT_MAX_FILES && fits(size) => (file, size),
                 _ => {
-                    skipped += 1;
+                    sums.skipped += 1;
                     continue;
                 }
             };
-            count += 1;
-            total += size;
+            sums.count += 1;
+            sums.total += size;
             send_file(file, rid, rel_path, size, out)?;
         }
     }
-    Ok((u32::try_from(count).unwrap_or(u32::MAX), skipped))
+    Ok(())
 }
 
 /// Sends exactly `size` bytes: the agent counts them.
@@ -386,7 +413,14 @@ mod tests {
         rx: &mut mpsc::Receiver<Out>,
         name: &str,
     ) -> (Vec<(String, Vec<u8>)>, UiMsg) {
-        files.collect(None, Uuid::nil(), name.into());
+        files.collect(None, Uuid::nil(), name.into(), Vec::new());
+        answered(files, rx)
+    }
+
+    fn answered(
+        files: &mut Files,
+        rx: &mut mpsc::Receiver<Out>,
+    ) -> (Vec<(String, Vec<u8>)>, UiMsg) {
         let mut list: Vec<(String, Vec<u8>)> = Vec::new();
         loop {
             match rx.blocking_recv().unwrap() {
@@ -470,6 +504,45 @@ mod tests {
         let only = vec![("a.txt".to_owned(), b"a".to_vec())];
         assert_eq!(answer, (only, re(true, "", 1, 1)));
         assert_eq!(names(&secret), ["s.txt"]);
+    }
+
+    #[test]
+    fn works_of_everybody_are_collected() {
+        let root = Root::new();
+        let (present, left) = (Uuid::new_v4(), Uuid::new_v4());
+        let put = |parts: &[&str], text: &str| {
+            let dir = parts
+                .iter()
+                .fold(root.0.clone(), |dir, part| dir.join(part));
+            std::fs::create_dir_all(dir.join("Topshiriq")).unwrap();
+            std::fs::write(dir.join("Topshiriq").join("ish.txt"), text).unwrap();
+        };
+        put(&["Students", &present.to_string()], "1");
+        put(&["Students", &left.to_string()], "2");
+        put(&["Umumiy"], "3");
+        // A student without a folder, and one whose folder leads away.
+        let away = Uuid::new_v4();
+        let secret = root.0.join("Students").join(left.to_string());
+        link(&root.0.join("Students").join(away.to_string()), &secret);
+        let more = [
+            (Some(left), "Vali"),
+            (Some(Uuid::new_v4()), "Hech kim"),
+            (Some(away), "Ali"),
+            (None, "Umumiy"),
+        ];
+        let more = more.map(|(student, dir)| WorksOf {
+            student,
+            dir: dir.into(),
+        });
+        let (mut files, mut rx) = root.files();
+        files.collect(Some(present), Uuid::nil(), "Topshiriq".into(), more.into());
+        let list = [
+            ("Umumiy/ish.txt".to_owned(), b"3".to_vec()),
+            ("Vali/ish.txt".to_owned(), b"2".to_vec()),
+            ("ish.txt".to_owned(), b"1".to_vec()),
+        ];
+        let answer = answered(&mut files, &mut rx);
+        assert_eq!(answer, (list.into(), re(true, "", 3, 1)));
     }
 
     #[test]

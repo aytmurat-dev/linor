@@ -104,6 +104,8 @@ pub struct Inner {
     pub lesson: Option<Lesson>,
     pub locked: bool,
     pub lock_text: String,
+    /// A message of the teacher that came during the lock.
+    pub(crate) late_msg: Option<UiMsg>,
     pub muted: bool,
     /// End of the lesson layer by a clock that nobody sets.
     pub(crate) layer_until: Option<Instant>,
@@ -396,6 +398,7 @@ impl App {
             until: self.new_deadline(),
             class: args.class.clone(),
         });
+        inner.login.new_lesson();
         self.remember(inner);
         let detail = json!({"lesson_id": lesson_id, "owner_pk": owner_pk, "owner_name": name});
         self.db.log_event("lesson_start", None, Some(&detail));
@@ -459,6 +462,9 @@ impl App {
         if changed {
             let kind = if on { "lock" } else { "unlock" };
             self.db.log_event(kind, None, Some(&json!({"by": by})));
+            if let Some(msg) = inner.late_msg.take() {
+                self.ui.send(msg);
+            }
             self.changed();
         }
     }
@@ -481,6 +487,7 @@ impl App {
             if self.helper.send(HelperMsg::SoundMute { on }) && !on {
                 let _ = std::fs::remove_file(mark);
             }
+            self.changed();
         }
     }
 

@@ -119,9 +119,10 @@ export function PcCard({ pc, quiz = null, exam = null, selected, picture = false
         </span>
       ))}
       {pc.clock_bad && <span className="mt-1 text-xs text-danger">{t("pc.clock_bad")}</span>}
-      {(pc.frozen || pc.disk_low || pc.overlay !== "normal") && (
+      {(pc.frozen || pc.muted || pc.disk_low || pc.overlay !== "normal") && (
         <span className="mt-1 flex flex-wrap gap-1 text-xs">
           {pc.frozen && <span className={`${BADGE} bg-accent/10 text-accent`}>{t("pc.frozen")}</span>}
+          {pc.muted && <span className={`${BADGE} bg-accent/10 text-accent`}>{t("pc.muted")}</span>}
           {pc.overlay !== "normal" && (
             <span className={`${BADGE} ${WARNING[pc.overlay]}`}>{t(`pc.overlay_${pc.overlay}`)}</span>
           )}

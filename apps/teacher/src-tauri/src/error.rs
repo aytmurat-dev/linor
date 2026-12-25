@@ -1,6 +1,6 @@
 //! Errors shown to the person: a code for `error.<code>` and its parameters (1.8.13).
 
-use linor_core::proto::ErrCode;
+use linor_core::proto::{ErrCode, LOCKED, NO_PROGRAM, NO_UI, NO_USER};
 use linor_net::rpc::RpcError;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -86,6 +86,21 @@ impl From<RpcError> for AppError {
                 msg,
                 ..
             } if msg == "clock" => Self::new("clock"),
+            RpcError::Remote {
+                code: ErrCode::NotFound,
+                msg,
+                ..
+            } if [NO_UI, NO_USER].contains(&msg.as_str()) => Self::new("no_student_ui"),
+            RpcError::Remote {
+                code: ErrCode::NotFound,
+                msg,
+                ..
+            } if msg == NO_PROGRAM => Self::new("program_missing"),
+            RpcError::Remote {
+                code: ErrCode::Conflict,
+                msg,
+                ..
+            } if msg == LOCKED => Self::new("screen_locked"),
             RpcError::Remote { code, msg, extra } => {
                 tracing::info!(code = code.as_str(), "agent: {msg:?}");
                 Self {

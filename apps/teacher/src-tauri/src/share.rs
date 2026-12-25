@@ -11,7 +11,7 @@ use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, GrantDoc};
 use linor_core::proto::{DemoArgs, RelayStartArgs, RelayStartData, StatusData};
 use linor_core::time::now_ms;
-use linor_net::rpc::RpcClient;
+use linor_net::rpc::{RpcClient, RpcError};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,6 +20,11 @@ use uuid::Uuid;
 
 /// The distributor looks for the others and connects to them before it answers.
 const START_LIMIT: Duration = Duration::from_secs(15);
+const STOP_LIMIT: Duration = Duration::from_secs(3);
+/// The streams of their own end in this time before a new choice.
+const END_LIMIT: Duration = Duration::from_secs(10);
+/// So many new computers on the internet are worth a new choice.
+const CROWD: usize = 2;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 enum Way {
@@ -42,6 +47,11 @@ pub struct Share {
     /// Computers that have got a stream of their own. They keep it: `demo.stop` would come
     /// between the messages of a distributor.
     direct: HashSet<Pk>,
+    /// While choosing: these streams end first, because everybody takes part.
+    anew: bool,
+    /// Computers on the internet that took part in the last choice. The ones that it could not
+    /// help, for example at home, must not cause another one.
+    tried: HashSet<Pk>,
 }
 
 impl Share {
@@ -53,8 +63,14 @@ impl Share {
             } else {
                 Way::Direct
             },
-            direct: HashSet::new(),
+            ..Self::default()
         }
+    }
+
+    /// Too many computers have come over the internet after the last choice.
+    fn is_crowded(&self, on_internet: impl Iterator<Item = Pk>) -> bool {
+        let new = on_internet.filter(|pk| !self.tried.contains(pk));
+        self.way != Way::Choosing && new.take(CROWD).count() == CROWD
     }
 
     /// This computer gets its pictures from another one.
@@ -75,6 +91,7 @@ impl Share {
     /// This computer gets a stream from here now.
     pub fn allows(&self, pk: &Pk, path: Path) -> bool {
         match &self.way {
+            Way::Choosing if self.anew => path != Path::Net,
             _ if self.direct.contains(pk) => true,
             Way::Choosing => path != Path::Net,
             _ => !self.covers(pk),
@@ -116,10 +133,59 @@ fn set(app: &App, demo_id: Uuid, way: Way) {
     let mut share = lock(&app.demo.share);
     // A newer demonstration has its own.
     if share.demo_id == demo_id {
+        share.anew = false;
         share.way = way;
     }
     drop(share);
     app.engine.changed.send_replace(());
+}
+
+/// Everybody chooses again.
+fn set_anew(app: &App, demo_id: Uuid) {
+    let mut share = lock(&app.demo.share);
+    if share.demo_id == demo_id {
+        share.anew = true;
+        share.way = Way::Choosing;
+    }
+    drop(share);
+    app.engine.changed.send_replace(());
+}
+
+/// The demonstration that sends too many streams over the internet.
+fn crowded(app: &App) -> Option<Uuid> {
+    let state = app.engine.state();
+    let share = lock(&app.demo.share);
+    let list = on_internet(&state, share.demo_id).into_iter();
+    share
+        .is_crowded(list.map(|(pk, _)| pk))
+        .then_some(share.demo_id)
+}
+
+/// Waits until a demonstration is crowded for some time: computers come one after another.
+async fn crowd(app: &App) -> Uuid {
+    loop {
+        app.engine.until(|| crowded(app).is_some()).await;
+        tokio::time::sleep(app.engine.timing.settle).await;
+        if let Some(demo_id) = crowded(app) {
+            return demo_id;
+        }
+    }
+}
+
+/// Stops an old distributor. It passes the pictures on until it hears this, also when only its
+/// connection to the teacher was lost, and would take the students from the next one.
+pub async fn quiet(app: &App, pk: &Pk, rpc: &RpcClient) {
+    let Some(demo_id) = lock(&app.demo.stale).get(pk).copied() else {
+        return;
+    };
+    let rpc = rpc.clone().with_timeout(STOP_LIMIT);
+    match rpc.call::<Value>("relay.stop", &DemoArgs { demo_id }).await {
+        Ok(_) | Err(RpcError::Remote { .. }) => {
+            lock(&app.demo.stale).remove(pk);
+        }
+        // Asked again when it is connected again.
+        Err(e) => tracing::info!(agent = %pk, "relay.stop: {e}"),
+    }
 }
 
 /// The demonstration that waits for a distributor.
@@ -167,10 +233,18 @@ async fn give(
 
 /// Finds a distributor, the fastest computer first.
 async fn choose(app: &App, demo_id: Uuid) -> Option<(Pk, RpcClient)> {
+    let ended = app.engine.until(|| {
+        let list = on_internet(&app.engine.state(), demo_id);
+        let share = lock(&app.demo.share);
+        !share.anew || list.iter().all(|(pk, _)| !share.direct.contains(pk))
+    });
+    let _ = tokio::time::timeout(END_LIMIT, ended).await;
     let mut list = on_internet(&app.engine.state(), demo_id);
     {
-        let share = lock(&app.demo.share);
-        list.retain(|(pk, _)| !share.direct.contains(pk));
+        let mut share = lock(&app.demo.share);
+        share.tried = list.iter().map(|(pk, _)| pk.clone()).collect();
+        let stale = lock(&app.demo.stale);
+        list.retain(|(pk, _)| !share.direct.contains(pk) && !stale.contains_key(pk));
     }
     let speeds = futures_util::future::join_all(list.iter().map(|(_, rpc)| speed(rpc))).await;
     let mut ready: Vec<_> = speeds
@@ -197,7 +271,14 @@ async fn choose(app: &App, demo_id: Uuid) -> Option<(Pk, RpcClient)> {
                     );
                     return Some((pk.clone(), rpc.clone()));
                 }
-                Err(e) => tracing::info!(agent = %pk, "not a distributor: {e}"),
+                Err(e) => {
+                    tracing::info!(agent = %pk, "not a distributor: {e}");
+                    if e.is_network() {
+                        // It may have started all the same.
+                        lock(&app.demo.stale).insert(pk.clone(), demo_id);
+                        quiet(app, pk, rpc).await;
+                    }
+                }
             }
         }
     }
@@ -208,7 +289,10 @@ async fn choose(app: &App, demo_id: Uuid) -> Option<(Pk, RpcClient)> {
 /// Finds a distributor for every demonstration that needs one, and another one when it is lost.
 pub async fn share_loop(app: Arc<App>) {
     loop {
-        app.engine.until(|| choosing(&app).is_some()).await;
+        tokio::select! {
+            () = app.engine.until(|| choosing(&app).is_some()) => {}
+            demo_id = crowd(&app) => set_anew(&app, demo_id),
+        }
         let Some(demo_id) = choosing(&app) else {
             continue;
         };
@@ -219,22 +303,23 @@ pub async fn share_loop(app: Arc<App>) {
             let list = on_internet(&app.engine.state(), demo_id);
             list.iter().any(|(p, _)| *p == pk)
         };
-        app.engine.until(|| !works()).await;
+        let anew = tokio::select! {
+            () = app.engine.until(|| !works()) => false,
+            _ = crowd(&app) => true,
+        };
         // It may be here still: the demonstration is over, or it is on the local network now.
-        let stopped = rpc.call::<Value>("relay.stop", &DemoArgs { demo_id }).await;
-        if let Err(e) = stopped {
-            tracing::debug!(agent = %pk, "relay.stop: {e}");
-        }
+        lock(&app.demo.stale).insert(pk.clone(), demo_id);
+        quiet(&app, &pk, &rpc).await;
         let over = {
             let state = app.engine.state();
             let demo = state.lesson.as_ref().and_then(|l| l.desired.demo.as_ref());
             demo.is_none_or(|d| d.demo_id != demo_id)
         };
-        set(
-            &app,
-            demo_id,
-            if over { Way::Direct } else { Way::Choosing },
-        );
+        match (over, anew) {
+            (true, _) => set(&app, demo_id, Way::Direct),
+            (false, true) => set_anew(&app, demo_id),
+            (false, false) => set(&app, demo_id, Way::Choosing),
+        }
     }
 }
 
@@ -264,7 +349,24 @@ mod tests {
         share.way = Way::Choosing;
         let allowed = [1, 2, 3].map(|n| share.allows(&pk(n), Path::Net));
         assert_eq!(allowed, [false, false, true]);
+        // Everybody chooses again.
+        share.anew = true;
+        assert!(!share.allows(&pk(3), Path::Net) && share.allows(&pk(3), Path::Lan));
+        share.anew = false;
         share.ended(&pk(3));
         assert!(!share.allows(&pk(3), Path::Net));
+    }
+
+    #[test]
+    fn a_crowd_chooses_again() {
+        let pk = |n| KeyPair::from_seed(&[n; 32]).public();
+        let mut share = Share::new(Uuid::nil(), 1);
+        let crowded = |share: &Share, list: &[u8]| share.is_crowded(list.iter().map(|n| pk(*n)));
+        assert!(!crowded(&share, &[1]) && crowded(&share, &[1, 2]));
+        // These are at home and nobody can help them.
+        share.tried = HashSet::from([pk(1), pk(2)]);
+        assert!(!crowded(&share, &[1, 2, 3]) && crowded(&share, &[1, 2, 3, 4]));
+        share.way = Way::Choosing;
+        assert!(!crowded(&share, &[1, 2, 3, 4]));
     }
 }

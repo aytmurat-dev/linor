@@ -4,7 +4,9 @@ use crate::app::App;
 use crate::engine::{active_rows, Attempt, Lesson, Link, Seen, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::internet::relay_of;
-use crate::lesson::{apply_desired, assign_seat, claim, release, taken_over, Claimed};
+use crate::lesson::{
+    apply_desired, apply_mute, assign_seat, claim, release, release_owed, taken_over, Claimed,
+};
 use crate::way::{Action, Event, Path};
 use crate::{attendance, audio, demo, exam, journal, known, layer, quiz, rooms, screens, way};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
@@ -197,6 +199,15 @@ pub fn manage(app: &Arc<App>) -> Result<()> {
     let now = Instant::now();
     for pk in wanted {
         let seen = state.seen.get(&pk);
+        let answers = seen.is_some_and(Seen::online);
+        if let Some(link) = state.links.get_mut(&pk).filter(|l| l.answers != answers) {
+            link.answers = answers;
+            if answers {
+                // Just switched on: the old failures say nothing.
+                link.failed = 0;
+                (link.lan_at, link.net_at) = (None, None);
+            }
+        }
         if relay.is_none() && !seen.is_some_and(Seen::online) {
             // Switched off: nothing to report when it comes back.
             if let Some(link) = state.links.get_mut(&pk) {
@@ -260,7 +271,11 @@ fn step(app: &App, link: &mut Link, event: Event) -> Option<Path> {
                 app.engine.changed.send_replace(());
             }
             Action::Close(_) => link.stop_attempt(),
-            Action::Wait(path, pause) => {
+            Action::Wait(path, mut pause) => {
+                if event == Event::Failed(path) {
+                    link.failed = link.failed.saturating_add(1);
+                    pause = way::grown(pause, path, link.failed, Uuid::new_v4().as_bytes()[0]);
+                }
                 let at = Some(Instant::now() + pause);
                 if path == Path::Net {
                     link.net_at = at;
@@ -392,12 +407,14 @@ impl LinkTask {
             return Ok(None);
         };
         let mut claimed = None;
-        if let Some((id, _)) = lesson {
-            let class = {
-                let state = self.app.engine.state();
-                let lesson = state.lesson.as_ref().filter(|l| l.lesson_id == id);
-                lesson.and_then(|l| l.desired.class.clone())
-            };
+        let running = lesson.and_then(|(id, _)| {
+            let state = self.app.engine.state();
+            let lesson = state.lesson.as_ref().filter(|l| l.lesson_id == id);
+            lesson
+                .filter(|l| !l.asks)
+                .map(|l| (id, l.desired.class.clone()))
+        });
+        if let Some((id, class)) = running {
             if let Claimed::Yes = claim(&rpc, id, class.as_deref(), None).await? {
                 claimed = Some((id, Instant::now()));
             }
@@ -414,6 +431,7 @@ impl LinkTask {
             link.way = way::next(link.way, Event::Opened(self.path), Duration::ZERO).0;
             link.task = link.attempt.take().map(|a| a.task);
             link.wake = self.wake.clone();
+            link.failed = 0;
             // The lesson may have ended meanwhile.
             link.claimed = claimed.filter(|_| link.claimed.is_some());
             link.demo = false;
@@ -606,14 +624,28 @@ impl LinkTask {
 
     /// Claims this computer for the running lesson, or renews the claim.
     async fn keep_lesson(&self, rpc: &RpcClient) -> Result<()> {
-        let Some(lesson) = self.app.engine.state().lesson.clone() else {
+        let (lost, lesson) = {
+            let mut state = self.app.engine.state();
+            let lost = state.lesson.as_mut().is_some_and(Lesson::check_lost);
+            (lost, state.lesson.clone())
+        };
+        if lost {
+            self.app.demo.end();
+            self.app.engine.changed.send_replace(());
+        }
+        let Some(lesson) = lesson else {
+            release_owed(&self.app, &self.pk, rpc).await;
             return Ok(());
         };
+        if lesson.asks {
+            return Ok(());
+        }
         let id = lesson.lesson_id;
         let claimed = self.with(|link| link.claimed).flatten();
         if let Some((_, at)) = claimed.filter(|(claimed, _)| *claimed == id) {
             layer::keep(&self.app, &self.pk, rpc, id).await?;
             assign_seat(&self.app, &self.pk, rpc, id).await?;
+            self.keep_mute(rpc, &lesson).await?;
             if at.elapsed() < self.app.engine.timing.renew {
                 return Ok(());
             }
@@ -623,6 +655,9 @@ impl LinkTask {
             {
                 Ok(_) => {
                     self.with(|link| link.claimed = Some((id, Instant::now())));
+                    if let Some(lesson) = &mut self.app.engine.state().lesson {
+                        lesson.alive_ms = now_ms();
+                    }
                     return Ok(());
                 }
                 // Restarted, or taken over by an administrator: the claim below tells.
@@ -641,6 +676,26 @@ impl LinkTask {
             return Ok(());
         }
         self.join(rpc, &lesson).await
+    }
+
+    /// The computer says that its sound is not the wanted one: an order was lost.
+    async fn keep_mute(&self, rpc: &RpcClient, lesson: &Lesson) -> Result<()> {
+        let want = Some(lesson.desired.muted(&self.pk));
+        let known = self.with(|link| (link.muted, link.lock_gate.clone()));
+        let Some((_, gate)) = known.filter(|(muted, _)| muted.is_some() && *muted != want) else {
+            return Ok(());
+        };
+        let _sending = gate.lock().await;
+        // The next status tells how it is.
+        self.with(|link| link.muted = want);
+        match apply_mute(&self.app, &self.pk, rpc, lesson.lesson_id).await {
+            Err(e) if e.is_network() => Err(e),
+            Err(e) => {
+                tracing::info!(agent = %self.pk, "sound.mute: {e}");
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
     }
 
     /// This computer was in the lesson and no other one is left in it, for example after the
@@ -688,6 +743,7 @@ impl LinkTask {
                     link.busy = None;
                     if let Some(lesson) = &mut state.lesson {
                         lesson.joined.insert(self.pk.clone());
+                        lesson.alive_ms = now_ms();
                     }
                     true
                 }

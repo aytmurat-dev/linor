@@ -96,6 +96,21 @@ fn pc_name(name: &str) -> Result<String> {
     Ok(name.to_owned())
 }
 
+/// Two cards with one name cannot be told apart.
+fn free_name(app: &App, row: &AgentRow, name: &str) -> Result<()> {
+    let name = name.to_lowercase();
+    let same = |r: &AgentRow| {
+        r.room_id == row.room_id
+            && r.state == ACTIVE
+            && r.agent_pk != row.agent_pk
+            && r.pc_name.to_lowercase() == name
+    };
+    if app.db.agents()?.iter().any(same) {
+        return Err(AppError::new("pc_name_used"));
+    }
+    Ok(())
+}
+
 fn row_in(app: &App, pk: &Pk, state: &str) -> Result<AgentRow> {
     let row = app.db.agent(pk)?;
     if row.state != state {
@@ -150,6 +165,7 @@ pub async fn approve(app: &App, pk: &Pk, name: &str, code_tail: Option<&str>) ->
     app.admin.touch()?;
     let name = pc_name(name)?;
     let row = row_in(app, pk, PENDING)?;
+    free_name(app, &row, &name)?;
     if duplicate_codes(&app.db.agents()?).contains(&pk.pc_code()) {
         let tail = code_tail.ok_or_else(|| AppError::new("code_duplicate"))?;
         if !pk.matches_code_tail(tail) {
@@ -256,7 +272,7 @@ pub fn restore(app: &App, pk: &Pk) -> Result<()> {
 pub async fn rename(app: &App, pk: &Pk, name: &str) -> Result<()> {
     app.admin.touch()?;
     let pc_name = pc_name(name)?;
-    row_in(app, pk, ACTIVE)?;
+    free_name(app, &row_in(app, pk, ACTIVE)?, &pc_name)?;
     let args = AgentRenameArgs { pc_name };
     admin_call(app, pk, "agent.rename", &args).await?;
     app.db.rename_agent(pk, &args.pc_name)?;

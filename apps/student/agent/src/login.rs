@@ -5,12 +5,13 @@ use crate::app::{App, Inner};
 use crate::commands::{empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::lesson::EndReason;
-use linor_core::consts::{PIN_LOCK_MAX_MS, PIN_LOCK_MS, PIN_TRIES, PIN_TRIES_ALL};
+use linor_core::consts::{COMMON_DIR, PIN_LOCK_MAX_MS, PIN_LOCK_MS, PIN_TRIES, PIN_TRIES_ALL};
 use linor_core::crypto::verify_pin;
 use linor_core::doc::RosterStudent;
+use linor_core::files::safe_name;
 use linor_core::policy::base::LoginMode;
 use linor_core::proto::{
-    ErrCode, LoginStudent, StudentAssignArgs, StudentRef, StudentState, UiMsg,
+    ErrCode, LoginStudent, StudentAssignArgs, StudentRef, StudentState, UiMsg, WorksOf,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -48,6 +49,8 @@ pub struct Login {
     student: Option<Student>,
     /// The lesson of this student that ended without a word of its teacher.
     left: Option<Uuid>,
+    /// Everybody who has worked here in this lesson.
+    came: Vec<(Uuid, String)>,
     /// The student UI asks this one: "is it you?"
     asked: Option<StudentState>,
     /// Somebody said "no" in this lesson, so the `seat` mode shows the login window.
@@ -77,6 +80,33 @@ impl Login {
 
     pub fn window(&self) -> bool {
         self.window
+    }
+
+    /// The present student stays; the works of the others are not of this lesson.
+    pub(crate) fn new_lesson(&mut self) {
+        self.came = self.student().map(|s| (s.id, s.name)).into_iter().collect();
+    }
+
+    /// Where works may lie besides the folder of the present student: a student may leave, or
+    /// come after the work was handed in.
+    pub(crate) fn earlier(&self) -> Vec<WorksOf> {
+        let present = self.student.as_ref().map(|s| s.state.id);
+        let mut list: Vec<WorksOf> = Vec::new();
+        for (id, name) in self.came.iter().filter(|(id, _)| Some(*id) != present) {
+            let mut dir = safe_name(name);
+            if list.iter().any(|w| w.dir == dir) {
+                dir = safe_name(&id.to_string());
+            }
+            let student = Some(*id);
+            list.push(WorksOf { student, dir });
+        }
+        if present.is_some() {
+            list.push(WorksOf {
+                student: None,
+                dir: COMMON_DIR.into(),
+            });
+        }
+        list
     }
 
     fn state_msg(&self) -> UiMsg {
@@ -183,6 +213,10 @@ impl App {
             self.db.set_student(id);
             if let Some(new) = &student {
                 self.db.log_event("login", None, Some(&detail(new)));
+                let (id, name) = (new.state.id, new.state.name.clone());
+                if !inner.login.came.iter().any(|(old, _)| *old == id) {
+                    inner.login.came.push((id, name));
+                }
             }
             inner.login.student = student;
             inner.login.left = None;
@@ -241,6 +275,7 @@ impl App {
             });
             // Another lesson is for another class.
             inner.login.left = old.lesson;
+            inner.login.new_lesson();
         }
     }
 
@@ -431,4 +466,39 @@ pub fn logout(app: &App, ctx: &ConnCtx) -> Reply {
     owned_lesson(app, &mut inner, ctx, "student.logout")?;
     app.set_student(&mut inner, None);
     empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn works_of_students_who_left() {
+        let id = |n| Uuid::from_u128(n);
+        let named = |n, name: &str| (id(n), name.to_owned());
+        let mut login = Login {
+            came: vec![named(1, "Ali"), named(2, "Vali"), named(3, "Ali")],
+            ..Login::default()
+        };
+        let places = |login: &Login| {
+            let list = login.earlier().into_iter();
+            list.map(|w| (w.student.map(|id| id.as_u128()), w.dir))
+                .collect::<Vec<_>>()
+        };
+        let own = (Some(3), id(3).to_string());
+        let (ali, vali) = ((Some(1), "Ali".to_owned()), (Some(2), "Vali".to_owned()));
+        // Nobody is here: the common folder is looked into anyway.
+        assert_eq!(places(&login), [ali.clone(), vali, own.clone()]);
+        login.student = Some(Student {
+            state: StudentState {
+                id: id(2),
+                name: "Vali".into(),
+                class: String::new(),
+            },
+            mode: "pin",
+        });
+        assert_eq!(places(&login), [ali, own, (None, COMMON_DIR.to_owned())]);
+        login.new_lesson();
+        assert_eq!(places(&login), [(None, COMMON_DIR.to_owned())]);
+    }
 }

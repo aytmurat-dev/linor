@@ -9,7 +9,9 @@ use linor_core::consts::{
     COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES, FILE_WINDOW,
 };
 use linor_core::files::{valid_name, valid_rel_path};
-use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, UiMsg};
+use linor_core::proto::{
+    CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, UiMsg, NO_PROGRAM, NO_UI,
+};
 use linor_net::frame::{read_bin, write_bin, write_json, FrameError};
 use linor_net::iroh::endpoint::{RecvStream, SendStream};
 use linor_net::rpc::reply_ok;
@@ -18,11 +20,13 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 /// Pieces that wait for the slower side.
 const QUEUE: usize = FILE_WINDOW + 1;
+const ORDER_WAIT: Duration = Duration::from_secs(5);
 
 pub enum ToUi {
     Msg(UiMsg),
@@ -72,9 +76,18 @@ impl Files {
         (pipe, rx)
     }
 
+    /// Something that the student UI starts at once. A browser may need longer than the teacher
+    /// wants to wait, so no answer means that it is on its way.
+    pub(crate) async fn order(&self, msg: impl FnOnce(Uuid) -> UiMsg) -> Result<(), CmdError> {
+        let mut ask = self.ask()?;
+        ask.send(ToUi::Msg(msg(ask.rid))).await?;
+        let done = tokio::time::timeout(ORDER_WAIT, ask.done()).await;
+        done.unwrap_or(Ok(()))
+    }
+
     fn ask(&self) -> Result<Ask, CmdError> {
         let pipe = lock(&self.0).clone().filter(|p| !p.out.is_closed());
-        let missing = || CmdError::new(ErrCode::NotFound, "student UI is not running");
+        let missing = || CmdError::new(ErrCode::NotFound, NO_UI);
         let pipe = pipe.ok_or_else(missing)?;
         let (tx, rx) = mpsc::channel(QUEUE);
         let rid = Uuid::new_v4();
@@ -133,6 +146,9 @@ impl Ask {
 fn refused(msg: &str) -> CmdError {
     if msg == "unsafe_path" {
         return CmdError::new(ErrCode::Forbidden, msg);
+    }
+    if msg == NO_PROGRAM {
+        return CmdError::new(ErrCode::NotFound, msg);
     }
     CmdError::internal(msg)
 }
@@ -227,7 +243,8 @@ pub async fn collect(
     check_name(&folder)?;
     let mut ask = app.files.ask()?;
     let rid = ask.rid;
-    ask.send(ToUi::Msg(UiMsg::FileCollect { rid, folder }))
+    let more = app.inner().login.earlier();
+    ask.send(ToUi::Msg(UiMsg::FileCollect { rid, folder, more }))
         .await?;
     let mut answered = false;
     match pass_files(app, &mut ask, id, send, &mut answered).await {

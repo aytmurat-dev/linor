@@ -18,7 +18,7 @@ use linor_core::permit::SignerCheck;
 use linor_core::proto::{
     valid_pc_name, AgentRenameArgs, DocArgs, ErrCode, GuardStatus, HelloData, LessonClaimArgs,
     LessonIdArgs, LessonRenewData, LockSetArgs, MembershipPutArgs, MsgShowArgs, PowerArgs,
-    StatusData, UiMsg,
+    StatusData, UiMsg, NO_UI,
 };
 use linor_core::state::{atomic_write, read_json_opt};
 use serde::de::DeserializeOwned;
@@ -133,8 +133,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "audio.stop" => audio::stop(app, ctx, args),
         "student.assign" => login::assign(app, ctx, args),
         "student.logout" => login::logout(app, ctx),
-        "site.open" => tools::site_open(app, args),
-        "app.run" => tools::app_run(app, args),
+        "site.open" => tools::site_open(app, args).await,
+        "app.run" => tools::app_run(app, args).await,
         "app.close" => tools::app_close(app, args),
         "sound.mute" => tools::sound_mute(app, ctx, args),
         "poll.start" => poll::start(app, ctx, args),
@@ -199,8 +199,9 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         revocations_serial: app.revoked().serial,
         roster_serial: app.roster.get().map_or(0, |r| r.serial),
         problems: app.problems(),
-        demo: app.demo.id(),
+        demo: app.demo.id().filter(|_| app.ui.is_connected()),
         sealed_demo: true,
+        muted: Some(inner.muted),
     })
 }
 
@@ -321,15 +322,18 @@ fn lock_set(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
 fn msg_show(app: &App, args: Value) -> Reply {
     let args: MsgShowArgs = parse(args)?;
     check(args.check())?;
-    let sent = app.ui.send(UiMsg::Msg {
+    let msg = UiMsg::Msg {
         text: args.text,
         duration_s: args.duration_s,
-    });
-    if !sent {
-        return Err(CmdError::new(
-            ErrCode::NotFound,
-            "student UI is not running",
-        ));
+    };
+    let mut inner = app.inner();
+    if inner.locked && app.ui.is_connected() {
+        // The lock covers it, and its time would run out unseen.
+        inner.late_msg = Some(msg);
+        return empty();
+    }
+    if !app.ui.send(msg) {
+        return Err(CmdError::new(ErrCode::NotFound, NO_UI));
     }
     empty()
 }
@@ -343,12 +347,16 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         let seconds = args.delay_s.to_string();
         let key = format!("power.{}", args.action.as_str());
         let action = t(app.lang(), &key, &[]);
+        let params = [("action", &*action), ("seconds", &*seconds)];
+        let text = t(app.lang(), "power.notice", &params);
+        let mut inner = app.inner();
+        if inner.locked {
+            // A window would open under the lock.
+            let text = format!("{}\n\n{text}", inner.lock_text);
+            app.set_lock(&mut inner, true, text.trim(), &ctx.holder_name);
+        }
         app.ui.send(UiMsg::Msg {
-            text: t(
-                app.lang(),
-                "power.notice",
-                &[("action", &action), ("seconds", &seconds)],
-            ),
+            text,
             duration_s: args.delay_s,
         });
     }

@@ -90,14 +90,13 @@ struct State {
 pub struct Views(Mutex<State>);
 
 impl Views {
-    /// Takes a place for a window.
-    pub fn add_window(&self, pk: &Pk) -> Result<()> {
+    /// Takes a place for a window. `false`: it has one, the window is just being opened.
+    pub fn add_window(&self, pk: &Pk) -> Result<bool> {
         let mut state = lock(&self.0);
         if !state.windows.contains(pk) && state.windows.len() >= MAX_VIEWS {
             return Err(AppError::new("view_limit").with("max", MAX_VIEWS));
         }
-        state.windows.insert(pk.clone());
-        Ok(())
+        Ok(state.windows.insert(pk.clone()))
     }
 
     /// The window has gone, and its stream with it.
@@ -140,7 +139,9 @@ pub fn window(app: &App, handle: &AppHandle, pk: &Pk) -> Result<()> {
     rpc_of(app, pk)?;
     let name = app.db.agents()?.into_iter().find(|r| r.agent_pk == *pk);
     let name = name.ok_or_else(|| AppError::new("not_found"))?.pc_name;
-    app.views.add_window(pk)?;
+    if !app.views.add_window(pk)? {
+        return Ok(());
+    }
     let page = WebviewUrl::App("index.html".into());
     let window = WebviewWindowBuilder::new(handle, label, page)
         .title(name)

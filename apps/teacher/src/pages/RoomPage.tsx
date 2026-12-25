@@ -1,5 +1,5 @@
 import type { PowerAction } from "@linor/proto";
-import { Button, t } from "@linor/ui-kit";
+import { Button, Modal, t } from "@linor/ui-kit";
 import { useEffect, useState, type MouseEvent } from "react";
 import * as api from "../api";
 import { AttendanceModal } from "../components/AttendanceModal";
@@ -18,7 +18,7 @@ import { AssignModal, SeatingModal, StartModal } from "../components/SeatingModa
 import { CloseModal, RunModal, SiteModal } from "../components/ToolModals";
 import { micStart, micStop } from "../mic";
 import { reportResults, useStore } from "../store";
-import { clock, mbps } from "../text";
+import { clock, dateTime, mbps } from "../text";
 import { useVisibleCards } from "../visible";
 
 const POWER: PowerAction[] = ["shutdown", "restart", "logoff"];
@@ -85,26 +85,28 @@ export function RoomPage({ roomId }: { roomId: string }) {
   // An empty list is refused; it must not become the whole room.
   const some = selection.length > 0;
   const targets: api.Targets = some ? selected : "all";
-  const count = some ? selected.length : pcs.filter((pc) => pc.connected).length;
+  const count = some ? selected.length : pcs.filter((pc) => pc.in_lesson).length;
+  const outside = mine && !lesson.asks ? pcs.filter((pc) => pc.online && !pc.in_lesson) : [];
+  const nameOf = (pk: string) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
 
   const act = async (action: () => Promise<api.ActionResult[]>) => {
     setDialog(undefined);
     setMenu(undefined);
     await run(async () => {
       const results = await action();
-      reportResults(results, (pk) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
+      reportResults(results, nameOf);
     });
   };
   // The dialog stays and shows the answers.
   const startQuiz = (test: api.Quiz) =>
     run(async () => {
       const results = await api.quizStart(targets, test);
-      reportResults(results, (pk) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
+      reportResults(results, nameOf);
     });
   // The dialog stays and shows the summary.
   const endExam = async () => {
     const results = await api.examEnd();
-    reportResults(results, (pk) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
+    reportResults(results, nameOf);
   };
   const unlock = () => act(() => api.lockSet(targets, { on: false, text: "" }));
   const show = (next: Dialog) => {
@@ -137,7 +139,12 @@ export function RoomPage({ roomId }: { roomId: string }) {
     setDialog(undefined);
     setWorking(true);
     await run(async () => {
-      if (mine) return api.lessonEnd();
+      if (mine) {
+        const silent = await api.lessonEnd();
+        const list = silent.map(nameOf).join(", ");
+        if (silent.length > 0) notify(t("lesson.not_confirmed", { list }), "error");
+        return;
+      }
       const seating = await api.seatsGet(roomId);
       if (seating.students.length === 0) return api.lessonStart(roomId, null, busy);
       show({ kind: "start", seating, busy });
@@ -244,6 +251,11 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </Button>
           )}
         </div>
+      )}
+      {outside.length > 0 && (
+        <p role="status" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+          {t("room.not_in_lesson", { list: outside.map((pc) => pc.pc_name).join(", ") })}
+        </p>
       )}
       {overInternet && (
         <p role="status" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
@@ -430,6 +442,25 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}
 
       {menu && <Menu {...menu} onClose={() => setMenu(undefined)} />}
+      {lesson?.asks && (
+        // Escape is no answer.
+        <Modal
+          title={t("lesson.asks_title")}
+          onClose={() => undefined}
+          footer={
+            <>
+              <Button kind="secondary" disabled={working} onClick={() => void toggleLesson()}>
+                {t("lesson.end")}
+              </Button>
+              <Button disabled={working} onClick={() => void run(api.lessonGoOn)}>
+                {t("lesson.go_on")}
+              </Button>
+            </>
+          }
+        >
+          <p>{t("lesson.asks", { time: dateTime(lesson.started_ms ?? 0) })}</p>
+        </Modal>
+      )}
       {dialog?.kind === "force" && (
         <ConfirmModal
           title={t("lesson.force")}

@@ -77,6 +77,8 @@ export interface LessonInfo {
   started_ms: number | null;
   /** Chosen at the start of the lesson. */
   class: string | null;
+  /** It was interrupted; nothing is sent until the teacher says whether it goes on. */
+  asks: boolean;
 }
 
 /** Part of the lesson rules that the policy of the room does not let through. */
@@ -90,11 +92,14 @@ export interface PcInfo {
   connected: boolean;
   /** Network of the connection. */
   path: "lan" | "net" | null;
+  /** In the lesson of this application. */
+  in_lesson: boolean;
   user: string | null;
   active: ActiveApp | null;
   layer_error: string | null;
   partial: LayerPart[];
   locked: boolean;
+  muted: boolean;
   agent_ver: string | null;
   busy_owner: string | null;
   clock_bad: boolean;
@@ -104,7 +109,7 @@ export interface PcInfo {
   overlay: "normal" | "warning" | "critical";
   disk_low: boolean;
   /** Codes of what does not work there (`problem.<code>`). */
-  problems: ("lock" | "helper" | "ui" | "dns_closed" | "dns_adapter" | "db" | "proxy_open")[];
+  problems: ("lock" | "helper" | "ui" | "dns_closed" | "dns_adapter" | "db" | "proxy_open" | "no_student")[];
   /** No news of the screen for some time. */
   picture_old: boolean;
   /** The student who works there. */
@@ -707,7 +712,9 @@ export const roomState = () => invoke<RoomSnapshot | null>("room_state");
 export type Busy = "refuse" | "skip" | "force";
 export const lessonStart = (roomId: string, cls: string | null, busy: Busy) =>
   invoke<void>("lesson_start", { roomId, class: cls, busy });
-export const lessonEnd = () => invoke<void>("lesson_end");
+/** Returns the computers that are here and have not confirmed the end. */
+export const lessonEnd = () => invoke<string[]>("lesson_end");
+export const lessonGoOn = () => invoke<void>("lesson_go_on");
 export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
   invoke<ActionResult[]>("lock_set", { targets, on, text });
 export const msgSend = (targets: Targets, text: string, durationS: number) =>

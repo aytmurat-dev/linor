@@ -19,7 +19,7 @@ use std::time::Instant;
 use uuid::Uuid;
 
 /// The layer that every computer of the lesson must have.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WantedLayer {
     #[default]
     None,

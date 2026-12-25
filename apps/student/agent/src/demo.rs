@@ -3,7 +3,7 @@
 use crate::app::{lock, App, Inner};
 use crate::commands::{check_caller, empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
-use linor_core::proto::{DemoArgs, DemoMode, DemoStartArgs, ErrCode, UiMsg};
+use linor_core::proto::{DemoArgs, DemoMode, DemoStartArgs, ErrCode, UiMsg, LOCKED};
 use linor_net::iroh::endpoint::RecvStream;
 use linor_net::tiles::{read_tile_frame, TileFrame, TileSender, TileStore, MAX_SIDE};
 use serde_json::Value;
@@ -181,7 +181,7 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "demo.start")?;
     if inner.locked {
-        return Err(CmdError::new(ErrCode::Conflict, "the screen is locked"));
+        return Err(CmdError::new(ErrCode::Conflict, LOCKED));
     }
     tracing::info!(mode = ?args.mode, "demonstration");
     // Another one is replaced.

@@ -118,6 +118,11 @@ impl Pace {
         }
     }
 
+    /// The computers may come over another network during the demonstration.
+    pub fn set_budget(&mut self, budget: u64) {
+        self.budget = budget;
+    }
+
     pub fn number(&self) -> usize {
         self.level
     }

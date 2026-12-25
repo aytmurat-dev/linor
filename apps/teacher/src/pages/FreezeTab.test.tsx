@@ -172,7 +172,7 @@ test("only the owner of the lesson restarts computers", async () => {
   await open([pcFreeze()]);
   expect(button("Qayta yuklash")).toBeDisabled();
   expect(screen.getByText(/darsni boshlang/)).toBeInTheDocument();
-  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null };
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
   act(() => useStore.setState({ snapshot: snapshot({ room_id: "r2", lesson }) }));
   expect(button("Qayta yuklash")).toBeDisabled();
   act(() => useStore.setState({ snapshot: snapshot({ lesson }) }));

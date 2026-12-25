@@ -74,7 +74,7 @@ impl ExamArgs {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Violation {
     pub ts_ms: i64,
     /// Name of the student, or else of the computer.
@@ -83,7 +83,9 @@ pub struct Violation {
     pub title: String,
 }
 
-struct Run {
+/// `saved` keeps it on the disk while its lesson runs.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Run {
     id: Uuid,
     lesson_id: Uuid,
     started_ms: i64,
@@ -93,6 +95,8 @@ struct Run {
     kept: bool,
     apps: Vec<String>,
     mute: bool,
+    /// The rules and the sound of the lesson before the exam; they come back after it.
+    before: (WantedLayer, bool),
     pc_names: BTreeMap<Pk, String>,
     /// Computers with a forbidden program in front, and that program.
     wrong: BTreeMap<Pk, String>,
@@ -105,6 +109,11 @@ pub struct Exams(Mutex<Option<Run>>);
 impl Exams {
     fn lock(&self) -> MutexGuard<'_, Option<Run>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The exam of this lesson.
+    pub fn of(&self, lesson_id: Uuid) -> Option<Run> {
+        self.lock().clone().filter(|run| run.lesson_id == lesson_id)
     }
 
     /// The rules of an exam are changed only by its end.
@@ -151,16 +160,28 @@ pub fn info(app: &App) -> Option<ExamInfo> {
     })
 }
 
+/// Goes on with the exam of a saved lesson.
+pub fn restore(app: &Arc<App>, run: Run) {
+    let (id, runs) = (run.id, run.ended_ms.is_none());
+    *app.exams.lock() = Some(run);
+    if runs {
+        let app = app.clone();
+        tokio::spawn(async move { drive(&app, id).await });
+    }
+}
+
 pub async fn start(app: &Arc<App>, args: ExamArgs) -> Result<Vec<ActionResult>> {
     let layer = args.layer()?;
     let apps = args.apps.iter().map(|name| program(name));
     let apps = apps.collect::<Result<_>>()?;
-    let (lesson_id, room_id, internet) = {
+    let (lesson_id, room_id, internet, before) = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref().zip(state.selected);
         let (lesson, room_id) = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
         let internet = state.links.values().any(|l| l.path() == Way::Net);
-        (lesson.lesson_id, room_id, internet)
+        let desired = &lesson.desired;
+        let before = (desired.layer.clone(), desired.muted);
+        (lesson.lesson_id, room_id, internet, before)
     };
     if rights(app, room_id)?.is_some_and(|r| !r.may_allowlist) {
         return Err(AppError::new("exam_not_allowed"));
@@ -190,6 +211,7 @@ pub async fn start(app: &Arc<App>, args: ExamArgs) -> Result<Vec<ActionResult>> 
             kept: false,
             apps,
             mute: args.mute,
+            before,
             pc_names,
             wrong: BTreeMap::new(),
             violations: Vec::new(),
@@ -250,19 +272,24 @@ async fn drive(app: &App, id: Uuid) {
 }
 
 pub async fn end(app: &App) -> Result<Vec<ActionResult>> {
-    let mute = {
+    let (mute, (layer, muted)) = {
         let mut run = app.exams.lock();
         let run = run.as_mut().filter(|r| r.ended_ms.is_none());
         let run = run.ok_or_else(|| AppError::new("not_found"))?;
         run.ended_ms = Some(now_ms());
         run.wrong.clear();
-        run.mute
+        (run.mute, run.before.clone())
     };
     app.engine.changed.send_replace(());
     if mute {
-        silence(app, false).await;
+        silence(app, muted).await;
     }
-    layer::change(app, |_| Ok(WantedLayer::None)).await
+    layer::change(app, |_| Ok(layer)).await
+}
+
+#[cfg(test)]
+pub fn forget(app: &App) {
+    *app.exams.lock() = None;
 }
 
 /// Forgets the results.

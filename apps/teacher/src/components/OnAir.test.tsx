@@ -9,7 +9,7 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(()
 const { invoke } = await import("@tauri-apps/api/core");
 
 test("what the class sees and hears can be stopped on every page", async () => {
-  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null };
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
   const demo = { mode: "full" as const, shown: 1, targets: 2, level: 1, kbps: 12_340 };
   useStore.setState({ snapshot: snapshot({ lesson }) });
   const { rerender } = render(<OnAir />);

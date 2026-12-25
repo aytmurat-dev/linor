@@ -49,6 +49,10 @@ export function FilesModal({ collect, targets, pcs, onClose }: {
     });
     setWorking(false);
   };
+  const name = (pk: string) => pcs.find((p) => p.agent_pk === pk)?.pc_name ?? pk;
+  // The whole room was meant, but these computers got nothing.
+  const missed =
+    results && targets === "all" ? pcs.filter((pc) => !results.some((r) => r.agent_pk === pc.agent_pk)) : [];
   const choose = async () => {
     const chosen = await api.chooseFiles();
     if (chosen) setPaths(chosen);
@@ -111,9 +115,17 @@ export function FilesModal({ collect, targets, pcs, onClose }: {
               {results.map((pc) => (
                 <tr key={pc.agent_pk} className="border-t border-line">
                   <th scope="row" className="py-1 pr-3 font-medium">
-                    {pcs.find((p) => p.agent_pk === pc.agent_pk)?.pc_name ?? pc.agent_pk}
+                    {name(pc.agent_pk)}
                   </th>
                   <td className={`py-1 ${pc.error === null ? "" : "text-danger"}`}>{resultText(pc)}</td>
+                </tr>
+              ))}
+              {missed.map((pc) => (
+                <tr key={pc.agent_pk} className="border-t border-line">
+                  <th scope="row" className="py-1 pr-3 font-medium">
+                    {pc.pc_name}
+                  </th>
+                  <td className="py-1 text-warn">{t("files.not_in_lesson")}</td>
                 </tr>
               ))}
             </tbody>

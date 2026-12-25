@@ -131,6 +131,43 @@ async fn an_exam_from_the_start_to_the_file() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_lesson_goes_on_after_the_exam() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    publish(&room, true).await;
+    lesson::start(app, room.room_id, None).await.unwrap();
+    let game = LayerChange::Add {
+        list: layer::LayerList::Block,
+        text: "oyin.uz".into(),
+    };
+    layer::set(app, game).await.unwrap();
+    lesson::sound_mute(app, &crate::lesson_tests::ALL, true)
+        .await
+        .unwrap();
+    let rules = || pc.app.guard.layer().map(|l| l.layer.clone());
+    let before = rules().unwrap();
+    exam::start(app, args()).await.unwrap();
+    assert!(rules().unwrap().sticky);
+
+    // The application falls down in the middle of it.
+    crate::saved::save(app).unwrap();
+    exam::forget(app);
+    assert_eq!(room.snapshot().exam, None);
+    crate::saved::restore(app).unwrap();
+    lesson::go_on(app).unwrap();
+    assert_eq!(room.snapshot().exam.unwrap().ended_ms, None);
+
+    exam::end(app).await.unwrap();
+    wait_pc(&pc, "the rules of the lesson", |_| {
+        rules().as_ref() == Some(&before)
+    })
+    .await;
+    assert!(pc.app.inner().muted);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_rules_outlive_the_lesson() {
     let room = Room::new().await;
     let app = &room.app;

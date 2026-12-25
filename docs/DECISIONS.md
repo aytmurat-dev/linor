@@ -318,6 +318,17 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 3.5.1 | overlay hajmi erkin | 0 yoki 1–64 GB; diskda 5 GB qolmasa yoki xotiraning yarmidan oshsa muzlatilmaydi; yuklangach 10 daqiqada ikki marta ketma-ket to'lsa kompyuter eritiladi | "8" yozilsa xona qayta-qayta yuklanardi (V02C-09, V06C-11) |
 | 3.5.1 | Defender uchun bitta reestr istisnosi | xizmat kalitlari, domen paroli va vaqt zonasi ham | yangilangan Defender ishlamay qolishi mumkin (V02C-10); UWF hali sinalmagan |
 | 1.9 | `shutdown /t N` | agent o'zi kutadi, keyin `shutdown /t 0 /f` | o'quvchi `shutdown /a` bilan bekor qilardi (V06S-03) |
+| 1.9 | ilova o'chsa dars yo'qoladi | dars, qulf, qatlam va imtihon har 2 s da `meta.lesson`ga yoziladi; qayta ochilganda yoki 12 daqiqadan uzoq uyqudan keyin ilova davom ettirishni so'raydi, javobgacha hech narsa yuborilmaydi | imtihon paytida qulagan ilova sinfni nazoratsiz qoldirardi; uyqudan keyin eski dars o'zi qaytmasin (V10C-02, V10C-03) |
+| 6.2 | tarqatuvchi namoyish boshida bir marta tanlanadi | o'z oqimini oladigan kompyuterlar 2 tadan oshsa, tanlov qayta o'tadi; almashgan tarqatuvchi qayta ulanmaydi | hamma LAN'dan internetga o'tsa, har biriga alohida oqim ketardi (V10C-01, V10C-05) |
+| 6.1 | qayta ulanish oralig'i doimiy | LAN: 1, 2, 4, 10 baravar; internet: 1, 2, 4 baravar; ±20 % tasodif; boshlangan internet urinishi kesilmaydi | xona birdan qaytganda hamma bir paytda urinardi (V10C-10, V10C-11) |
+| 6.5 | QUIC yuborish oynasi standart | 256 KiB | sekin yo'lda eskirgan kadrlar navbatda turardi (V10C-07); haqiqiy sekin tarmoqda o'lchanmagan |
+| 1.9 | dars tugashi bir marta yuboriladi | javob bermagan kompyuterga qayta ulanganda yana aytiladi, nomi o'qituvchiga ko'rsatiladi | kompyuter 2 daqiqa qulflangan qolib, o'qituvchi bilmasdi (V10C-08) |
+| 7.3 | o'rin bo'yicha biriktirish bir marta | rad etilsa 20 s dan keyin va yangi ro'yxatdan keyin takrorlanadi, sababi kartochkada | ro'yxat kech kelgan kompyuterda dars o'quvchisiz o'tardi (V10C-06) |
+| 2.5 | ovoz holati faqat buyruq | `status.muted` bor, ilova farq qilsa qayta yuboradi | qayta ulangan kompyuterda ovoz ochiq qolardi (V10C-15) |
+| 4.4 | ishlar hozirgi o'quvchidan yig'iladi | shu darsda kirgan hamma o'quvchining papkasidan | dars o'rtasida almashgan o'quvchining ishi qolib ketardi (H02-03) |
+| 7.6 | qulf ustida so'rovnoma ochiladi | qulf paytida so'rov rad etiladi (`screen_locked`), o'quvchiga xabar va quvvat ogohlantirishi qulf matnida yoki ochilgach ko'rinadi | o'quvchi ko'rmagan savolga "javob bermadi" bo'lardi (H02-04) |
+| 1.10 | sayt/dastur ochish javobsiz | o'quvchi ilovasi natijani qaytaradi (`rid`, 5 s) | "Bajarildi" deyilib, hech narsa ochilmasdi (H02-05) |
+| 2.3 | xonada bir xil PC nomi mumkin | nom xonada yagona | natijalar va jurnalni ajratib bo'lmasdi (H02-10); eskidan bir xil nomlar o'zi o'zgartirilmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

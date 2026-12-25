@@ -13,6 +13,9 @@ use thiserror::Error;
 const RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
 /// The same before `hello`, when nobody knows who is there.
 const FIRST_WINDOW: u32 = 256 * 1024;
+/// Bytes on the way to a slow computer. With the usual megabytes the pictures and the voice
+/// would come many seconds late instead of being left out.
+const SEND_WINDOW: u64 = 256 * 1024;
 
 #[derive(Debug, Error)]
 pub enum EndpointError {
@@ -38,6 +41,7 @@ fn transport() -> Result<QuicTransportConfig, EndpointError> {
         // The protocol has no unidirectional streams (E.3).
         .max_concurrent_uni_streams(VarInt::from_u32(0))
         .receive_window(VarInt::from_u32(FIRST_WINDOW))
+        .send_window(SEND_WINDOW)
         .build())
 }
 

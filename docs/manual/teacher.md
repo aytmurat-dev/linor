@@ -22,7 +22,12 @@ Ruxsatnomaning muddati bor. Tugashidan oldin ilova ogohlantiradi: administratord
 Bir xonada bir vaqtda bitta dars o'tadi. "Xona band" yozuvi chiqsa, dars egasi bilan kelishing. Administrator xonani majburiy
 egallashi mumkin; bunda siz xabar olasiz.
 
-Kompyuteringiz o'chib qolsa yoki aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin o'zi ochiladi.
+Kompyuteringiz o'chib qolsa yoki aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin o'zi ochiladi. Ilovani qayta ochsangiz
+(yoki noutbuk uyqudan uyg'onsa), u "Dars davom etsinmi?" deb so'raydi. "Davom ettirish"ni bossangiz, qulf, sayt qoidalari va
+imtihon kompyuterlarga qayta yuboriladi.
+
+"Darsda emas: ..." yozuvi yoqilgan, lekin buyruqlaringiz bormaydigan kompyuterlarni aytadi: ular boshqa darsda yoki hali
+ulanmagan. Dars tugaganda javob bermagan kompyuterlar nomi ham ko'rsatiladi.
 
 ## Kompyuterlar
 

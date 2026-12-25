@@ -310,7 +310,8 @@ pub async fn start(app: &Arc<App>, targets: Targets, quiz: Quiz) -> Result<Vec<A
 fn online(app: &App) -> BTreeSet<Pk> {
     let state = app.engine.state();
     let links = state.links.iter();
-    let links = links.filter(|(_, l)| l.rpc.is_some() && l.claimed.is_some());
+    // Behind a lock nobody sees a question; it comes after the lock.
+    let links = links.filter(|(_, l)| l.rpc.is_some() && l.claimed.is_some() && !l.locked);
     links.map(|(pk, _)| pk.clone()).collect()
 }
 

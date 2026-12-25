@@ -17,4 +17,8 @@ demo: string | null,
 /**
  * It passes on and checks the seals of tiles (V10S-03).
  */
-sealed_demo: boolean, };
+sealed_demo: boolean, 
+/**
+ * The sound of the lesson is off. With this field `demo` is empty while nobody can see it.
+ */
+muted: boolean | null, };

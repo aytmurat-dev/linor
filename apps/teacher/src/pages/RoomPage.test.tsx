@@ -8,7 +8,7 @@ import { elapsed, RoomPage } from "./RoomPage";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started_ms: Date.now(), class: null };
+const mine: LessonInfo = { lesson_id: "l", mine: true, owner_name: null, started_ms: Date.now(), class: null, asks: false };
 
 function show(lesson: LessonInfo | null) {
   useStore.setState({
@@ -36,7 +36,7 @@ test("tools need a lesson", () => {
 });
 
 test("a busy room cannot be taken", () => {
-  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null });
+  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null, asks: false });
   expect(screen.getByText(/Karimov/)).toBeInTheDocument();
   expect(button("Darsni boshlash")).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Majburiy egallash" })).toBeNull();
@@ -49,7 +49,7 @@ test("a lesson begins without the computers of another teacher", async () => {
   useStore.setState({
     rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
     snapshot: snapshot({
-      lesson: { lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null },
+      lesson: { lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null, asks: false },
       pcs: [pc({ pc_name: "PC-07", busy_owner: "Karimov" }), pc({ agent_pk: "a2" })],
     }),
   });
@@ -324,7 +324,7 @@ test("an administrator takes a busy room after a question", async () => {
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(command === "seats_get" ? { students: [], seats: {}, last_class: null } : []),
   );
-  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null });
+  show({ lesson_id: "x", mine: false, owner_name: "Karimov", started_ms: null, class: null, asks: false });
   fireEvent.click(button("Majburiy egallash"));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveTextContent("Karimov");
@@ -332,4 +332,21 @@ test("an administrator takes a busy room after a question", async () => {
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, busy: "force" }),
   );
+});
+
+test("an interrupted lesson asks, and a computer outside of the lesson is named", async () => {
+  useStore.setState({
+    rooms: [{ room_id: "r1", name: "9-xona", active: 2 }],
+    snapshot: snapshot({ lesson: { ...mine, asks: true }, pcs: [pc({ in_lesson: false })] }),
+  });
+  render(<RoomPage roomId="r1" />);
+  const dialog = screen.getByRole("dialog", { name: "Dars davom etsinmi?" });
+  expect(screen.queryByText(/^Darsda emas/)).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Davom ettirish" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lesson_go_on"));
+  act(() =>
+    useStore.setState({ snapshot: snapshot({ lesson: mine, pcs: [pc({ in_lesson: false })] }) }),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(/^Darsda emas: PC-01/)).toBeInTheDocument();
 });

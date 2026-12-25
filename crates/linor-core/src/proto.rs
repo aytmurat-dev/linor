@@ -241,6 +241,9 @@ pub struct StatusData {
     /// It passes on and checks the seals of tiles (V10S-03).
     #[serde(default)]
     pub sealed_demo: bool,
+    /// The sound of the lesson is off. With this field `demo` is empty while nobody can see it.
+    #[serde(default)]
+    pub muted: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1197,6 +1200,22 @@ pub struct StudentState {
     pub class: String,
 }
 
+/// One more place of works: a student who has left, or the common folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct WorksOf {
+    pub student: Option<Uuid>,
+    /// Folder of these files in the answer.
+    pub dir: String,
+}
+
+/// Nobody can see or do it there: `msg` of `not_found`.
+pub const NO_UI: &str = "student UI is not running";
+pub const NO_USER: &str = "nobody is logged on";
+/// The program of the policy is not on this computer.
+pub const NO_PROGRAM: &str = "no such program";
+/// The student sees only the lock: `msg` of `conflict`.
+pub const LOCKED: &str = "the screen is locked";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
 pub enum UiMsg {
@@ -1267,7 +1286,13 @@ pub enum UiMsg {
     FileEnd { rid: Uuid, commit: bool },
     /// The answers are `file.data` for every file and then `re`.
     #[serde(rename = "file.collect")]
-    FileCollect { rid: Uuid, folder: String },
+    FileCollect {
+        rid: Uuid,
+        folder: String,
+        /// Looked into after the folder of the present student.
+        #[serde(default)]
+        more: Vec<WorksOf>,
+    },
     /// Bytes follow in `file.chunk` until there are `size` of them.
     #[serde(rename = "file.data")]
     FileData {
@@ -1283,9 +1308,9 @@ pub enum UiMsg {
     /// A line for the log of the agent: this program has no file of its own.
     #[serde(rename = "log")]
     Log { text: String },
-    /// An address for the default browser.
+    /// An address for the default browser. The answer is `re`.
     #[serde(rename = "open")]
-    Open { url: String },
+    Open { rid: Uuid, url: String },
     /// Opens the question; `duration_s` is what is left (7.6.1).
     #[serde(rename = "poll.show")]
     PollShow(PollStartArgs),
@@ -1296,9 +1321,13 @@ pub enum UiMsg {
     /// Goes both ways: a wish of the student, and what holds now.
     #[serde(rename = "hand")]
     Hand { on: bool },
-    /// A program of the policy.
+    /// A program of the policy. The answer is `re`; `msg` may be `NO_PROGRAM`.
     #[serde(rename = "run")]
-    Run { path: String, args: String },
+    Run {
+        rid: Uuid,
+        path: String,
+        args: String,
+    },
     #[serde(rename = "re")]
     Re {
         rid: Uuid,

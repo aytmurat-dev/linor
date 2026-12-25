@@ -96,6 +96,8 @@ Hech qaysi sayt ochilmasa:
   o'zi yoqiladi. Maktabda proksi bo'lmasa, uni o'quvchi yozgan: Windows sozlamalaridan o'chiring.
 - **Nashrdan keyin internet umuman yo'q, maktabda proksi bor**: 0.9.1 va undan eski versiya proksini qulflab qo'ygan bo'lishi
   mumkin. Proksini yuqoridagi joyga yozing.
+- **"O'quvchi biriktirilmadi"**: kompyuter o'quvchilar ro'yxatini hali olmagan. Bir daqiqada o'zi tuzalmasa, administrator
+  "O'quvchilar" bo'limida ro'yxatni nashr qilsin.
 - **"Jurnal yozilmayapti"**: diskda bo'sh joy borligini tekshiring.
 
 ## Muzlatilgan kompyuterda fayl yo'qoldi

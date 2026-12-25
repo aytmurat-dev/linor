@@ -137,6 +137,8 @@ pub const M_MY_NAME: &str = "my_name";
 pub const M_LANG: &str = "lang";
 /// Largest speed of the demonstration in Mbit/s; without it the usual one.
 pub const M_DEMO_MBPS: &str = "demo_mbps";
+/// The running lesson, JSON of `saved`; empty without one.
+pub const M_LESSON: &str = "lesson";
 pub const M_BACKUP_MS: &str = "backup_ms";
 pub const M_CHANGED_MS: &str = "changed_ms";
 /// Hashes of the category lists sent to the computers (5.4.8).

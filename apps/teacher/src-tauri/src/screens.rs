@@ -334,6 +334,12 @@ pub async fn speed_loop(app: Arc<App>) {
         };
         let speeds = app.traffic.take(last.elapsed(), &net);
         last = Instant::now();
+        if app.demo.is_on() {
+            match demo_budget(&app) {
+                Ok(budget) => app.demo.set_budget(budget),
+                Err(e) => tracing::error!("speed of the demonstration: {e}"),
+            }
+        }
         app.demo.second(speeds.demo);
         let slower = lock(&app.net_pace).second(speeds.from_net, net_limit(&app));
         if app.screens.hide_old(HIDDEN) || slower {

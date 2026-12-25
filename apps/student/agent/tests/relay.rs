@@ -100,6 +100,9 @@ async fn every_condition_of_the_grant() {
 
     // The pictures must be those of the teacher.
     let status = ok(&owner, "status.get", json!({})).await;
+    assert_eq!(status["demo"], json!(null), "nobody is there to see it");
+    let _ui = a.app.ui.attach();
+    let status = ok(&owner, "status.get", json!({})).await;
     assert_eq!(status["demo"], json!(id));
     let mut store = TileStore::default();
     paint(&mut store, 10);
@@ -220,6 +223,41 @@ async fn three_computers_show_the_same_picture() {
         wait_for("still shown", || picture(pc).is_none()).await;
     }
     assert!(picture(&second).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_distributor_does_not_come_back() {
+    let a = TestAgent::start(true, 60_000).await;
+    let first = a.neighbour(vec![a.discovery]).await;
+    let second = a.neighbour(vec![a.discovery]).await;
+    let t = a.teacher("T", &[Role::Teacher]).await;
+    let _ra = lesson(&a, &t).await;
+    let id = Uuid::new_v4();
+    let demo = json!({"demo_id": id, "mode": "full", "w": 300, "h": 200});
+    let mut open = Vec::new();
+    // The teacher has lost only its own connection to the first one, so nobody stops it.
+    for pc in [&first, &second] {
+        let rpc = lesson(pc, &t).await;
+        let doc = signed(DocKind::Grant, &grant(&a, id, &pc.app.agent_pk()), &t);
+        let args = json!({"demo_id": id, "targets": [a.app.agent_pk()], "grant": doc});
+        let data = ok(&rpc, "relay.start", args).await;
+        assert_eq!(data["connected"].as_array().unwrap().len(), 1);
+        ok(&rpc, "demo.start", demo.clone()).await;
+        open.push(rpc);
+    }
+    let starts = || {
+        let mut output = DemoOutput::default();
+        output.next(&a.app.demo).is_some()
+    };
+    wait_for("not started", starts).await;
+    // Longer than the pause before the next attempt of the first one.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    ok(&open[0], "demo.stop", json!({ "demo_id": id })).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        starts(),
+        "the first one has closed the window of the second"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -39,7 +39,7 @@ impl Inputs {
 
 fn refused(e: RpcError) -> AppError {
     let e = AppError::from(e);
-    if e.code == "not_found" {
+    if ["not_found", "no_student_ui"].contains(&e.code.as_str()) {
         AppError::new("view_no_user")
     } else {
         e

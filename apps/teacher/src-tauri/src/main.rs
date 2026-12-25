@@ -66,6 +66,7 @@ mod revocations_tests;
 mod room_tests;
 mod rooms;
 mod roster;
+mod saved;
 mod scan;
 mod screens;
 #[cfg(test)]
@@ -126,11 +127,13 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
         anyhow::Ok(discovery::Discovery::start(app.clone()).await?)
     })
     .context("network")?;
+    tauri::async_runtime::block_on(async { saved::restore(&app) })?;
     tauri_app.manage(app.clone());
     tauri_app.manage(discovery);
     let handle = tauri_app.handle().clone();
     tauri::async_runtime::spawn(events::run(handle, app.clone()));
     tauri::async_runtime::spawn(link::manage_loop(app.clone()));
+    tauri::async_runtime::spawn(saved::save_loop(app.clone()));
     tauri::async_runtime::spawn(internet::keep_loop(app.clone()));
     tauri::async_runtime::spawn(internet::sync_loop(app.clone()));
     tauri::async_runtime::spawn(roster::sync_loop(app.clone()));
@@ -213,6 +216,7 @@ fn main() -> anyhow::Result<()> {
             commands::room_state,
             commands::lesson_start,
             commands::lesson_end,
+            commands::lesson_go_on,
             commands::lock_set,
             commands::msg_send,
             commands::power_send,

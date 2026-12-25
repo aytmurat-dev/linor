@@ -4,7 +4,7 @@ use crate::app::{App, Inner};
 use crate::commands::{check, check_caller, empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use linor_core::consts::INPUT_SILENCE_MS;
-use linor_core::proto::{ErrCode, HelperMsg, InputEvent, InputMode, InputStartArgs};
+use linor_core::proto::{ErrCode, HelperMsg, InputEvent, InputMode, InputStartArgs, NO_USER};
 use linor_net::frame::read_json;
 use linor_net::iroh::endpoint::{RecvStream, SendStream};
 use linor_net::rpc::reply_ok;
@@ -58,7 +58,7 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "input.start")?;
     if !app.helper.send(HelperMsg::InputMode { mode: args.mode }) {
-        return Err(CmdError::new(ErrCode::NotFound, "nobody is logged on"));
+        return Err(CmdError::new(ErrCode::NotFound, NO_USER));
     }
     inner.control = Some(Control {
         id: Uuid::new_v4(),

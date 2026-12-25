@@ -8,7 +8,7 @@ use anyhow::Result;
 use linor_core::consts::{FILE_WINDOW, LINOR_DATA_DIR};
 use linor_core::i18n::t;
 use linor_core::logging::Lines;
-use linor_core::proto::{TilesHeader, TrayState, UiMsg};
+use linor_core::proto::{TilesHeader, TrayState, UiMsg, NO_PROGRAM};
 use linor_net::frame::{read_bin, read_json, write_bin, write_json};
 use linor_net::tiles::read_tiles;
 use serde_json::Value;
@@ -124,11 +124,22 @@ async fn serve(
 
 /// A browser may need seconds to start; the messages of the agent do not wait for it.
 #[cfg(windows)]
-fn start(work: impl FnOnce() -> linor_win::error::Result<()> + Send + 'static) {
+fn start(
+    app: &AppHandle,
+    rid: Uuid,
+    work: impl FnOnce() -> linor_win::error::Result<()> + Send + 'static,
+) {
+    let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = work() {
+        let done = work().map_err(|e| {
             tracing::warn!("start: {e}");
-        }
+            if e.is_missing() {
+                NO_PROGRAM
+            } else {
+                "start"
+            }
+        });
+        answer(&app, rid, done);
     });
 }
 
@@ -189,8 +200,8 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             }
             return;
         }
-        UiMsg::FileCollect { rid, folder } => {
-            files.collect(student(), rid, folder);
+        UiMsg::FileCollect { rid, folder, more } => {
+            files.collect(student(), rid, folder, more);
             return;
         }
         UiMsg::PollShow(poll) => {
@@ -202,18 +213,20 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             state.lock().poll.take_if(|p| p.poll_id == poll_id);
             windows::update_poll(app);
         }
-        UiMsg::Open { url } => {
+        UiMsg::Open { rid, url } => {
             #[cfg(windows)]
-            start(move || linor_win::shell::open_url(&url));
+            start(app, rid, move || linor_win::shell::open_url(&url));
             #[cfg(not(windows))]
-            drop(url);
+            drop((rid, url));
             return;
         }
-        UiMsg::Run { path, args } => {
+        UiMsg::Run { rid, path, args } => {
             #[cfg(windows)]
-            start(move || linor_win::shell::run(Path::new(&path), &args));
+            start(app, rid, move || {
+                linor_win::shell::run(Path::new(&path), &args)
+            });
             #[cfg(not(windows))]
-            drop((path, args));
+            drop((rid, path, args));
             return;
         }
         UiMsg::Re { rid, ok, msg, .. } => {

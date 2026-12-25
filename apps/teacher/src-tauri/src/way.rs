@@ -6,6 +6,22 @@ use std::time::Duration;
 
 /// After a failed attempt over the internet.
 pub const NET_RETRY: Duration = Duration::from_secs(15);
+/// Growth of the pause after every failure in a row.
+const LAN_GROWTH: [u32; 4] = [1, 2, 4, 10];
+const NET_GROWTH: [u32; 3] = [1, 2, 4];
+
+/// The pause after `failed` failures in a row. `random` spreads the computers of a room, which
+/// all fail together, by a fifth to both sides.
+pub fn grown(pause: Duration, path: Path, failed: u32, random: u8) -> Duration {
+    let steps: &[u32] = if path == Path::Net {
+        &NET_GROWTH
+    } else {
+        &LAN_GROWTH
+    };
+    let at = usize::try_from(failed.max(1) - 1).unwrap_or(usize::MAX);
+    let times = steps[at.min(steps.len() - 1)];
+    pause * times * (80 + u32::from(random) * 40 / 255) / 100
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,9 +89,9 @@ pub fn next(way: Way, event: Event, retry: Duration) -> (Way, Vec<Action>) {
             lan_due,
             net_due,
         } => {
-            // The local network may appear, or the relay be taken away, during an attempt.
-            let left = |path: Path| path == Path::Net && (!relay || sight == Sight::Fresh);
-            if left(way.opening) {
+            // An attempt is not cut because the local network answers: the computer may answer
+            // there and still not open a connection. The local one is tried after it.
+            if way.opening == Path::Net && !relay {
                 actions.push(Action::Close(Path::Net));
                 to.opening = Path::None;
             }
@@ -159,6 +175,17 @@ mod tests {
     }
 
     #[test]
+    fn pauses_grow() {
+        let pause = |path, failed| grown(RETRY, path, failed, 128).as_secs();
+        assert_eq!([1, 2, 3, 4, 90].map(|n| pause(Lan, n)), [3, 6, 12, 30, 30]);
+        assert_eq!([0, 1, 2, 3, 90].map(|n| pause(Net, n)), [3, 3, 6, 12, 12]);
+        let one = Duration::from_secs(10);
+        assert_eq!(grown(one, Lan, 1, 0), Duration::from_secs(8));
+        assert_eq!(grown(one, Lan, 1, 255), Duration::from_secs(12));
+        assert_eq!(grown(Duration::ZERO, Net, 5, 9), Duration::ZERO);
+    }
+
+    #[test]
     fn transitions() {
         use Sight::{Fresh, No, Old};
         let idle = way(None, None, false);
@@ -209,8 +236,8 @@ mod tests {
             (
                 way(None, Net, false),
                 tick(Fresh, true),
-                way(None, Lan, false),
-                vec![Close(Net), Open(Lan)],
+                way(None, Net, false),
+                vec![],
             ),
             (
                 way(None, Net, false),

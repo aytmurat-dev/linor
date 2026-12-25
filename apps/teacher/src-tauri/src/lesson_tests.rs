@@ -8,7 +8,7 @@ use crate::journal::LogFilter;
 use crate::lesson::{AllWord, Targets};
 use crate::permits_tests::enter;
 use crate::testing::TempDir;
-use crate::{agents, lesson, link, org, policy, rooms, roster, seats, share, students};
+use crate::{agents, lesson, link, org, policy, rooms, roster, saved, seats, share, students};
 use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
@@ -253,6 +253,7 @@ impl Room {
             retry: Duration::from_millis(100),
             logs: Duration::from_millis(100),
             net_wait: Duration::from_millis(100),
+            settle: Duration::from_millis(300),
         };
         app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
@@ -730,6 +731,79 @@ async fn unlock_reaches_a_computer_that_was_away() {
     assert!(!pc.app.inner().locked);
 }
 
+/// Everything that a teacher sees of the computer that is or is not in the lesson.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_interrupted_lesson_asks() {
+    let room = Room::new().await;
+    let app = &room.app;
+    let pc = room.add("PC-01").await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    lesson::start(app, room.room_id, None).await.unwrap();
+    lesson::lock_set(app, &ALL, true, "Jim".into())
+        .await
+        .unwrap();
+    lesson::sound_mute(app, &ALL, true).await.unwrap();
+    room.wait_pcs("silent", |p| p.muted && p.in_lesson).await;
+    let id = app.engine.state().lesson.as_ref().unwrap().lesson_id;
+    let asks = |s: &RoomSnapshot| s.lesson.as_ref().is_some_and(|l| l.asks);
+    let away = || {
+        app.engine.state().seen.clear();
+        let rpc = app.engine.state().links[&pc.pk].rpc.clone().unwrap();
+        rpc.close();
+    };
+
+    // The notebook slept for hours: the agent has ended the lesson by itself.
+    away();
+    room.wait_pcs("away", |p| !p.connected).await;
+    {
+        let mut inner = pc.app.inner();
+        pc.app
+            .end_lesson(&mut inner, linor_agent::lesson::EndReason::Expired);
+    }
+    app.engine.state().lesson.as_mut().unwrap().alive_ms -= 13 * 60_000;
+    room.see(&pc);
+    room.wait("the question", asks).await;
+    room.wait_pcs("connected", |p| p.connected).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!pc.app.inner().locked && pc.app.inner().lesson.is_none());
+    assert_eq!(
+        lesson::lock_set(app, &ALL, true, "Jim".into()).await,
+        Ok(vec![])
+    );
+    lesson::go_on(app).unwrap();
+    wait_pc(&pc, "locked again", |a| a.inner().locked && a.inner().muted).await;
+    assert_eq!(lesson::go_on(app).unwrap_err().code, "no_lesson");
+
+    // The application ends without a word and starts again.
+    saved::save(app).unwrap();
+    away();
+    room.wait_pcs("away", |p| !p.connected).await;
+    app.engine.state().lesson = None;
+    app.engine.state().selected = None;
+    saved::restore(app).unwrap();
+    assert!(asks(&room.snapshot()));
+    lesson::go_on(app).unwrap();
+    room.see(&pc);
+    room.wait_pcs("in the lesson", |p| p.in_lesson && p.locked)
+        .await;
+    assert_eq!(app.engine.state().lesson.as_ref().unwrap().lesson_id, id);
+    let text = pc.app.inner().lock_text.clone();
+    assert_eq!(text, "Jim");
+
+    // An ended lesson is forgotten, and a computer that was away hears about the end.
+    away();
+    room.wait_pcs("away", |p| !p.connected).await;
+    assert!(lesson::end(app).await.unwrap().is_empty());
+    assert!(pc.app.inner().locked);
+    room.see(&pc);
+    wait_pc(&pc, "opened", |a| {
+        !a.inner().locked && a.inner().lesson.is_none()
+    })
+    .await;
+    saved::restore(app).unwrap();
+    assert!(app.engine.state().lesson.is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn lock_state_is_never_reversed() {
     let room = Room::new().await;
@@ -795,6 +869,11 @@ async fn new_name_is_used_by_the_next_lesson() {
     let room = Room::new().await;
     let app = &room.app;
     let pc = room.add("PC-01").await;
+    let twin = room.add("PC-02").await;
+    let same = agents::rename(app, &twin.pk, "pc-01").await;
+    assert_eq!(same.unwrap_err().code, "pc_name_used");
+    agents::rename(app, &twin.pk, "pc-02").await.unwrap();
+    assert!(agents::remove(app, &twin.pk).await.unwrap());
     room.wait_pcs("connected", |p| p.connected).await;
     let rename = |name: &'static str| async move {
         org::rename_me(app, name).unwrap();

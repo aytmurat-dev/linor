@@ -12,7 +12,7 @@ use linor_agent::demo::DemoOutput;
 use linor_core::proto::{DemoMode, StatusData};
 use serde_json::json;
 use std::net::{Ipv4Addr, SocketAddrV4, UdpSocket};
-use std::sync::atomic::AtomicU8;
+use std::sync::atomic::{AtomicU16, AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -167,7 +167,8 @@ async fn a_lesson_moves_between_the_networks() {
 /// Addresses of the discovery that every computer of a test knows.
 fn discovery_ports(count: usize) -> Vec<SocketAddrV4> {
     // Below the ports that the system gives to the other tests meanwhile.
-    (20_000..30_000)
+    static NEXT: AtomicU16 = AtomicU16::new(20_000);
+    std::iter::repeat_with(|| NEXT.fetch_add(1, Ordering::Relaxed))
         .map(|port| SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
         .filter(|addr| UdpSocket::bind(addr).is_ok())
         .take(count)
@@ -195,6 +196,7 @@ async fn one_stream_for_the_whole_room() {
     crate::demo::start(app, &ALL, DemoMode::Window)
         .await
         .unwrap();
+    let _uis: Vec<_> = pcs.iter().map(|pc| pc.app.ui.attach()).collect();
     let shows = |pc: &Pc| DemoOutput::default().next(&pc.app.demo).is_some();
     let all_show = |s: &crate::engine::RoomSnapshot| {
         s.demo.as_ref().is_some_and(|d| d.shown == d.targets) && pcs.iter().all(shows)
@@ -220,5 +222,39 @@ async fn one_stream_for_the_whole_room() {
 
     crate::demo::stop(app).await;
     room.wait("the end", |_| pcs.iter().all(|pc| !shows(pc)))
+        .await;
+}
+
+/// The demonstration begins on the local network, and then everybody comes over the internet.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_streams_become_one() {
+    let room = Room::new().await;
+    let app = &room.app;
+    *lock(&app.demo.screen) = fake(Arc::new(AtomicU8::new(90)));
+    let ports = discovery_ports(3);
+    let peers: Vec<_> = ports.iter().map(|p| (*p).into()).collect();
+    let mut pcs = Vec::new();
+    for (n, port) in ports.iter().enumerate() {
+        pcs.push(room.add_near(&format!("PC-{n}"), *port, &peers).await);
+    }
+    let _uis: Vec<_> = pcs.iter().map(|pc| pc.app.ui.attach()).collect();
+    internet_on(&room).await;
+    on_path(&room, Path::Lan).await;
+    lesson::start(app, room.room_id, None).await.unwrap();
+    crate::demo::start(app, &ALL, DemoMode::Window)
+        .await
+        .unwrap();
+    let streams = || {
+        let state = app.engine.state();
+        state.links.values().filter(|l| l.demo).count()
+    };
+    let shown = |s: &crate::engine::RoomSnapshot| s.demo.as_ref().map_or(0, |d| d.shown);
+    room.wait("one stream for everybody", |s| {
+        shown(s) == 3 && streams() == 3
+    })
+    .await;
+    pcs.iter().for_each(|pc| leave(&room, pc));
+    on_path(&room, Path::Net).await;
+    room.wait("one stream", |s| shown(s) == 3 && streams() == 1)
         .await;
 }

@@ -57,7 +57,9 @@ export const useStore = create<Store>()((set, get) => ({
     set({ status, rooms, settings, adminUnlocked: status.admin_unlocked });
     const { selectedRoom, selectRoom } = get();
     if (!rooms.some((r) => r.room_id === selectedRoom)) {
-      const first = rooms[0];
+      // An interrupted lesson has chosen its room already.
+      const chosen = await api.roomState();
+      const first = rooms.find((r) => r.room_id === chosen?.room_id) ?? rooms[0];
       if (first) await selectRoom(first.room_id);
       else set({ selectedRoom: null, snapshot: null });
     }

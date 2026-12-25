@@ -13,7 +13,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => undefined)) }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null };
+const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
 const room = snapshot({ lesson, pcs: [pc()], thumbs: true });
 let refuse: string | undefined;
 

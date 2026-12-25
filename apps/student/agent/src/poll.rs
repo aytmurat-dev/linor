@@ -5,7 +5,7 @@ use crate::app::{App, Inner};
 use crate::commands::{check, empty, owned_lesson, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::events::Event;
-use linor_core::proto::{ErrCode, PollAnswer, PollStartArgs, PollStopArgs, UiMsg};
+use linor_core::proto::{ErrCode, PollAnswer, PollStartArgs, PollStopArgs, UiMsg, LOCKED, NO_UI};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -97,6 +97,9 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
             return empty();
         }
     }
+    if inner.locked {
+        return Err(CmdError::new(ErrCode::Conflict, LOCKED));
+    }
     let poll = Poll {
         until: Instant::now() + Duration::from_secs(args.duration_s.into()),
         args,
@@ -104,8 +107,7 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
         answer: None,
     };
     if !app.ui.send(poll.message()) {
-        let msg = "student UI is not running";
-        return Err(CmdError::new(ErrCode::NotFound, msg));
+        return Err(CmdError::new(ErrCode::NotFound, NO_UI));
     }
     inner.poll = Some(poll);
     empty()

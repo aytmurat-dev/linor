@@ -41,6 +41,7 @@
     "allow-room-state",
     "allow-lesson-start",
     "allow-lesson-end",
+    "allow-lesson-go-on",
     "allow-lock-set",
     "allow-msg-send",
     "allow-power-send",

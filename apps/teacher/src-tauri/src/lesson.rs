@@ -2,12 +2,14 @@
 
 use crate::app::App;
 use crate::db::last_class_key;
-use crate::engine::{DesiredState, Lesson, LinkLayer, State, MAINTENANCE};
+use crate::engine::{DesiredState, Lesson, Link, LinkLayer, Seen, State, MAINTENANCE};
 use crate::error::{AppError, Result};
 use crate::known;
 use crate::layer;
 use crate::org::admin_sign;
+use crate::saved;
 use crate::screens::lock;
+use linor_core::consts::LESSON_TTL_MS;
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, SignedDoc, TakeoverDoc};
 use linor_core::policy::base::LoginMode;
@@ -19,7 +21,7 @@ use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,6 +29,8 @@ use uuid::Uuid;
 
 /// The end of a lesson does not wait long for a computer that just disappeared.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(3);
+/// The start does not either: a computer that is late joins by itself.
+const START_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub enum Claimed {
     Yes,
@@ -69,18 +73,45 @@ pub async fn claim(
     }
 }
 
-pub async fn release(rpc: &RpcClient, lesson_id: Uuid) {
+/// `false`: no answer, so the computer may still be locked.
+pub async fn release(rpc: &RpcClient, lesson_id: Uuid) -> bool {
     let rpc = rpc.clone().with_timeout(RELEASE_TIMEOUT);
     let result: std::result::Result<Value, _> = rpc
         .call("lesson.release", &LessonIdArgs { lesson_id })
         .await;
-    if let Err(e) = result {
-        tracing::info!("release: {e}");
+    match result {
+        Ok(_) => true,
+        Err(e) => {
+            tracing::info!("release: {e}");
+            matches!(e, RpcError::Remote { .. })
+        }
     }
 }
 
-async fn release_all(rpcs: Vec<RpcClient>, lesson_id: Uuid) {
-    futures_util::future::join_all(rpcs.iter().map(|rpc| release(rpc, lesson_id))).await;
+/// The computers that do not answer are asked again by their connections (`owed`).
+async fn release_all(app: &App, pcs: &[(Pk, RpcClient)], lesson_id: Uuid) {
+    let end = (lesson_id, Instant::now());
+    let owed = pcs.iter().map(|(pk, _)| (pk.clone(), end));
+    app.engine.state().owed.extend(owed);
+    let calls = pcs.iter().map(|(_, rpc)| release(rpc, lesson_id));
+    let answered = futures_util::future::join_all(calls).await;
+    let mut state = app.engine.state();
+    for ((pk, _), answered) in pcs.iter().zip(answered) {
+        if answered {
+            state.owed.remove(pk);
+        }
+    }
+}
+
+/// Repeats the end of a lesson for a computer that did not confirm it.
+pub async fn release_owed(app: &App, pk: &Pk, rpc: &RpcClient) {
+    let Some((lesson_id, ended)) = app.engine.state().owed.get(pk).copied() else {
+        return;
+    };
+    // Later the computer has ended it by itself.
+    if ended.elapsed() > Duration::from_millis(LESSON_TTL_MS) || release(rpc, lesson_id).await {
+        app.engine.state().owed.remove(pk);
+    }
 }
 
 /// Sends the lock state to one computer. The caller holds `lock_gate` of the link.
@@ -135,7 +166,7 @@ async fn apply_lock(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Res
 }
 
 /// The sound part of the desired state.
-async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
+pub async fn apply_mute(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
     let want = {
         let state = app.engine.state();
         let lesson = state.lesson.as_ref();
@@ -242,12 +273,14 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
     let seats = seats_of(app, room_id, class.as_deref())?;
     let last = class.as_deref().unwrap_or("");
     app.db.set_meta(&last_class_key(room_id), last)?;
-    let calls = targets
-        .iter()
-        .map(|(_, rpc)| claim_fresh(rpc, lesson_id, class.as_deref(), order.as_ref()));
+    let calls = targets.iter().map(|(_, rpc)| {
+        let rpc = rpc.clone().with_timeout(START_TIMEOUT);
+        let (class, order) = (class.as_deref(), order.as_ref());
+        async move { claim_fresh(&rpc, lesson_id, class, order).await }
+    });
     let claims = futures_util::future::join_all(calls).await;
     let (mut taken, mut busy, mut failed) = (Vec::new(), Vec::new(), None);
-    let mut waiting = Vec::new();
+    let (mut waiting, mut silent) = (Vec::new(), Vec::new());
     for ((pk, rpc), result) in targets.into_iter().zip(claims) {
         match result {
             Ok(Claimed::Yes) => taken.push((pk, rpc)),
@@ -259,12 +292,18 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
             }
             Ok(Claimed::Busy(foreign)) => busy.push((pk, foreign.owner_name)),
             // The connection task finds the reason and tries again.
-            Err(e) => failed = Some(e),
+            Err(e) => {
+                failed = Some(e);
+                silent.push((pk, (lesson_id, Instant::now())));
+            }
         }
     }
-    let rpcs = |taken: Vec<(Pk, RpcClient)>| taken.into_iter().map(|(_, rpc)| rpc).collect();
+    if !busy.is_empty() || taken.is_empty() {
+        // They may have accepted the lesson that does not begin.
+        app.engine.state().owed.extend(silent);
+    }
     if let Some((_, owner)) = busy.first() {
-        release_all(rpcs(taken), lesson_id).await;
+        release_all(app, &taken, lesson_id).await;
         return Err(AppError::new("busy").with("owner_name", owner.as_str()));
     }
     if taken.is_empty() {
@@ -278,22 +317,23 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
         .db
         .lesson_started(lesson_id, room_id, class.as_deref(), started_ms)
     {
-        release_all(rpcs(taken), lesson_id).await;
+        release_all(app, &taken, lesson_id).await;
         return Err(e);
     }
     let mut state = app.engine.state();
+    state.owed.clear();
     state.lesson = Some(Lesson {
         lesson_id,
         started_ms,
+        alive_ms: started_ms,
         desired: DesiredState {
             thumbs: true,
             class,
             seats,
             ..DesiredState::default()
         },
-        requests: VecDeque::new(),
-        present: HashSet::new(),
         joined: taken.iter().map(|(pk, _)| pk.clone()).collect(),
+        ..Lesson::default()
     });
     for (pk, _) in taken {
         if let Some(link) = state.links.get_mut(&pk).filter(|l| l.rpc.is_some()) {
@@ -316,14 +356,31 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
     Ok(())
 }
 
-pub async fn end(app: &App) -> Result<()> {
+/// Returns the computers that are here and have not confirmed the end. They open their screens
+/// when they are reached, or by themselves after `LESSON_TTL_MS`.
+pub async fn end(app: &App) -> Result<Vec<Pk>> {
     finish(app, None).await
+}
+
+/// The teacher wants the lesson that was interrupted.
+pub fn go_on(app: &App) -> Result<()> {
+    let mut state = app.engine.state();
+    let lesson = state.lesson.as_mut().filter(|l| l.asks);
+    let lesson = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
+    lesson.asks = false;
+    lesson.alive_ms = now_ms();
+    for link in state.links.values() {
+        link.wake.notify_one();
+    }
+    drop(state);
+    app.engine.changed.send_replace(());
+    Ok(())
 }
 
 /// An administrator took the room: what is left of the lesson ends here (8.3.2).
 pub async fn taken_over(app: &App, lesson_id: Uuid, owner: String) {
     match finish(app, Some(lesson_id)).await {
-        Ok(()) => *lock(&app.engine.taken_over) = Some(owner),
+        Ok(_) => *lock(&app.engine.taken_over) = Some(owner),
         // Another computer told it first.
         Err(e) if e.code == "no_lesson" => {}
         Err(e) => tracing::error!("lesson: {e}"),
@@ -331,34 +388,45 @@ pub async fn taken_over(app: &App, lesson_id: Uuid, owner: String) {
 }
 
 /// `only`: not a later lesson.
-async fn finish(app: &App, only: Option<Uuid>) -> Result<()> {
+async fn finish(app: &App, only: Option<Uuid>) -> Result<Vec<Pk>> {
     let _gate = app.engine.lesson_gate.lock().await;
-    let (lesson_id, rpcs) = {
+    let (lesson_id, pcs) = {
         let mut state = app.engine.state();
         let wanted = |l: &mut Lesson| only.is_none_or(|id| l.lesson_id == id);
         let Some(lesson) = state.lesson.take_if(wanted) else {
             return Err(AppError::new("no_lesson"));
         };
-        let mut rpcs = Vec::new();
-        for link in state.links.values_mut() {
+        // Also the ones that are away now.
+        let end = (lesson.lesson_id, Instant::now());
+        state.owed = lesson.joined.iter().map(|pk| (pk.clone(), end)).collect();
+        let mut pcs = Vec::new();
+        for (pk, link) in &mut state.links {
             if link.claimed.take().is_some() {
                 link.locked = false;
                 link.layer = LinkLayer::default();
-                rpcs.extend(link.rpc.clone());
+                link.seat_refused = None;
+                pcs.extend(link.rpc.clone().map(|rpc| (pk.clone(), rpc)));
             }
         }
         app.demo.end();
-        (lesson.lesson_id, rpcs)
+        (lesson.lesson_id, pcs)
     };
     app.screens.clear();
     app.engine.changed.send_replace(());
-    release_all(rpcs, lesson_id).await;
+    release_all(app, &pcs, lesson_id).await;
     let mut state = app.engine.state();
+    let here = |pk: &&Pk| {
+        let busy = state.links.get(*pk).is_some_and(|l| l.busy.is_some());
+        !busy && state.seen.get(*pk).is_some_and(Seen::online)
+    };
+    let left = state.owed.keys().filter(here).cloned().collect();
     if state.reopen {
         state.drop_links();
     }
     drop(state);
-    app.db.lesson_ended(lesson_id, now_ms())
+    saved::save(app)?;
+    app.db.lesson_ended(lesson_id, now_ms())?;
+    Ok(left)
 }
 
 // ---- the student at a computer (7.3) ----
@@ -376,6 +444,14 @@ fn seats_of(app: &App, room_id: Uuid, class: Option<&str>) -> Result<BTreeMap<Pk
 
 /// Tells one computer of the lesson its student, once.
 pub async fn assign_seat(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -> Result<()> {
+    let refused = |at: Option<Instant>| {
+        if let Some(link) = app.engine.state().links.get_mut(pk) {
+            link.seat_refused = at;
+        }
+    };
+    if !(app.engine.state().links.get(pk)).is_some_and(Link::seat_due) {
+        return Ok(());
+    }
     let seat = |take: bool| {
         let mut state = app.engine.state();
         let lesson = state.lesson.as_mut().filter(|l| l.lesson_id == lesson_id)?;
@@ -392,13 +468,21 @@ pub async fn assign_seat(app: &App, pk: &Pk, rpc: &RpcClient, lesson_id: Uuid) -
     let args = StudentAssignArgs { student_id };
     match rpc.call::<Value>("student.assign", &args).await {
         Ok(_) => {}
-        // For example, the roster there does not have the student yet.
+        // The list of the students there does not have this one yet.
+        Err(RpcError::Remote {
+            code: ErrCode::NotFound,
+            ..
+        }) => {
+            refused(Some(Instant::now()));
+            return Ok(());
+        }
         Err(RpcError::Remote { code, .. }) => {
             tracing::info!(agent = %pk, code = code.as_str(), "student.assign");
         }
         Err(e) => return Err(e.into()),
     }
     seat(true);
+    refused(None);
     Ok(())
 }
 
@@ -406,6 +490,9 @@ pub async fn student_assign(app: &App, pk: &Pk, student_id: Uuid) -> Result<Vec<
     if let Some(lesson) = &mut app.engine.state().lesson {
         // The choice of the teacher is newer than the seat.
         lesson.desired.seats.remove(pk);
+    }
+    if let Some(link) = app.engine.state().links.get_mut(pk) {
+        link.seat_refused = None;
     }
     let targets = Targets::Some(vec![pk.clone()]);
     send(

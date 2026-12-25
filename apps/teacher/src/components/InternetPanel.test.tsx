@@ -8,7 +8,7 @@ import { InternetPanel } from "./InternetPanel";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null };
+const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
 const layer = (over: Partial<Layer> = {}): Layer => ({
   mode: "inherit",
   allow: [],

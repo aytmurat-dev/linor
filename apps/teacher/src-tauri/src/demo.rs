@@ -5,7 +5,7 @@ use crate::error::{AppError, Result};
 use crate::lesson::{lock_gate, lock_set, ActionResult, AllWord, Targets};
 use crate::pace::Pace;
 use crate::screens::{demo_budget, lock, Stream, RETRY};
-use crate::share::{on_internet, Share};
+use crate::share::{self, on_internet, Share};
 use linor_core::crypto::Pk;
 use linor_core::proto::{DemoArgs, DemoMode, DemoStartArgs, Request};
 use linor_core::screen::{scale_cursor, Frame};
@@ -16,8 +16,12 @@ use linor_net::rpc::RpcClient;
 use linor_net::tiles::{write_tile_frame, TileError, TileFrame, TileSender, TileStore};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::future::{poll_fn, Future};
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWrite;
 use tokio::sync::{oneshot, watch};
@@ -197,6 +201,8 @@ pub struct Demo {
     gate: tokio::sync::Mutex<()>,
     cast: Mutex<Option<(Uuid, Arc<Cast>)>>,
     pub share: Mutex<Share>,
+    /// Computers that may still pass this demonstration on, although nobody wants it.
+    pub stale: Mutex<HashMap<Pk, Uuid>>,
     /// Tests change it.
     pub screen: Mutex<Arc<OpenScreen>>,
 }
@@ -207,6 +213,7 @@ impl Default for Demo {
             gate: tokio::sync::Mutex::default(),
             cast: Mutex::default(),
             share: Mutex::default(),
+            stale: Mutex::default(),
             screen: Mutex::new(Arc::new(Box::new(primary_monitor))),
         }
     }
@@ -222,6 +229,16 @@ impl Demo {
     pub fn end(&self) {
         if let Some((_, cast)) = lock(&self.cast).take() {
             cast.over.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn is_on(&self) -> bool {
+        lock(&self.cast).is_some()
+    }
+
+    pub fn set_budget(&self, budget: u64) {
+        if let Some((_, cast)) = &*lock(&self.cast) {
+            lock(&cast.pace).set_budget(budget);
         }
     }
 
@@ -279,9 +296,13 @@ pub async fn start(app: &App, targets: &Targets, mode: DemoMode) -> Result<Vec<A
         lesson.lesson_id
     };
     let cast = begin(app).await?;
-    let opened = lock_set(app, &Targets::All(AllWord::All), false, String::new()).await;
+    let all = Targets::All(AllWord::All);
+    let mut opening = pin!(lock_set(app, &all, false, String::new()));
+    // After one poll the opening is the next command for every computer, so the pictures come
+    // after it. One computer that does not answer keeps the others waiting no longer.
+    let first = poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx))).await;
     let demo_id = Uuid::new_v4();
-    let started = opened.and_then(|results| {
+    let started = (|| {
         let mut state = app.engine.state();
         let lesson = state.lesson.as_mut().filter(|l| l.lesson_id == lesson_id);
         let lesson = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
@@ -296,13 +317,17 @@ pub async fn start(app: &App, targets: &Targets, mode: DemoMode) -> Result<Vec<A
         // Under the same lock: the end of the lesson finds all of this.
         *lock(&app.demo.share) = Share::new(demo_id, on_internet(&state, demo_id).len());
         *lock(&app.demo.cast) = Some((demo_id, cast.clone()));
-        Ok(results)
-    });
+        Ok(())
+    })();
     if started.is_err() {
         cast.over.store(true, Ordering::Relaxed);
     }
     app.engine.changed.send_replace(());
-    started
+    let opened = match first {
+        Poll::Ready(results) => results,
+        Poll::Pending => opening.await,
+    };
+    started.and(opened)
 }
 
 pub async fn stop(app: &App) {
@@ -359,6 +384,7 @@ async fn show(app: &App, pk: &Pk, rpc: &RpcClient, cast: &Cast, id: Uuid) -> any
 
 /// Runs beside one connection; a computer that comes late gets the running demonstration.
 pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
+    share::quiet(&app, &pk, &rpc).await;
     loop {
         app.engine.until(|| wanted(&app, &pk).is_some()).await;
         let Some(demo) = wanted(&app, &pk) else {
@@ -384,7 +410,7 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
                 let _sending = gate.lock().await;
                 rpc.call::<Value>("demo.start", &args).await
             }
-            Err(_) => return,
+            Err(_) => return lock(&app.demo.share).ended(&pk),
         };
         let result = match started {
             Ok(_) => tokio::select! {
@@ -399,6 +425,8 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
             .call::<Value>("demo.stop", &DemoArgs { demo_id: id })
             .await;
         lock(&app.demo.share).ended(&pk);
+        // A choice of a distributor may wait for this.
+        app.engine.changed.send_replace(());
         if let Err(e) = result {
             tracing::info!(agent = %pk, "demonstration: {e:#}");
             tokio::time::sleep(RETRY).await;

@@ -7,7 +7,7 @@ pub mod service;
 
 use crate::platform::Platform;
 use crate::state::state_file;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     APPLOCKER_BEFORE_FILE, APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR,
@@ -37,8 +37,8 @@ impl Platform for WindowsPlatform {
             PowerAction::Shutdown => "/s",
             PowerAction::Restart => "/r",
             PowerAction::Logoff => {
-                let active = session::active_session().context("nobody is logged on")?;
-                return logoff(active.id, delay_s);
+                // Nobody is logged on: that is what the teacher wants.
+                return session::active_session().map_or(Ok(()), |s| logoff(s.id, delay_s));
             }
         };
         let run = move |args: &[&str]| -> Result<()> {

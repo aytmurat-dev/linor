@@ -15,7 +15,7 @@ use linor_core::proto::{
 };
 use linor_net::discovery::DiscoveryClient;
 use linor_net::endpoint::lan_addr;
-use linor_net::iroh::endpoint::{Connection, SendStream};
+use linor_net::iroh::endpoint::{Connection, ConnectionError, SendStream};
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
 use linor_net::tiles::write_tile_frame;
@@ -35,6 +35,7 @@ const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 /// A computer that does not take a frame for this time is connected again.
 const WRITE_LIMIT: Duration = Duration::from_secs(10);
 const RETRY: Duration = Duration::from_secs(3);
+const REPLACED: &[u8] = b"replaced";
 
 struct Running {
     demo_id: Uuid,
@@ -59,7 +60,7 @@ impl Relay {
     /// when the old one is gone, and its connection may still look open here.
     pub(crate) fn accept(&self, conn: &Connection) {
         if let Some(old) = lock(&self.source).replace(conn.clone()) {
-            old.close(1u32.into(), b"replaced");
+            old.close(1u32.into(), REPLACED);
         }
     }
 
@@ -154,6 +155,12 @@ impl App {
     }
 }
 
+/// The teacher has chosen another distributor for this computer.
+fn is_replaced(rpc: &RpcClient) -> bool {
+    let reason = rpc.connection().close_reason();
+    matches!(reason, Some(ConnectionError::ApplicationClosed(c)) if c.reason == REPLACED)
+}
+
 /// One computer behind this one.
 struct Target {
     app: Arc<App>,
@@ -233,7 +240,11 @@ impl Target {
                     tracing::warn!(target = %self.pk, "distributor: {e}");
                 }
                 if let Some(rpc) = rpc.take() {
+                    let replaced = is_replaced(&rpc);
                     rpc.close();
+                    if replaced {
+                        return;
+                    }
                 }
                 sleep(RETRY).await;
             }

@@ -612,8 +612,13 @@ pub async fn lesson_start(
 }
 
 #[tauri::command]
-pub async fn lesson_end(app: AppState<'_>) -> Result<()> {
+pub async fn lesson_end(app: AppState<'_>) -> Result<Vec<Pk>> {
     lesson::end(&app).await
+}
+
+#[tauri::command(async)]
+pub fn lesson_go_on(app: AppState) -> Result<()> {
+    lesson::go_on(&app)
 }
 
 #[tauri::command]
