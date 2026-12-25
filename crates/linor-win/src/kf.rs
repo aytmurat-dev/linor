@@ -8,6 +8,15 @@ use std::time::Duration;
 const TIMEOUT: Duration = Duration::from_secs(60);
 const QUERY: &str =
     r"Get-WmiObject -Namespace root\standardcimv2\embedded -Class WEKF_PredefinedKey";
+/// Without the Windows feature nothing is on, so there is nothing to turn off. `Get-WmiObject`
+/// does not tell this error from others.
+const LEAVE_IF_ABSENT: &str = r"
+try { Get-CimClass -Namespace root\standardcimv2\embedded -ClassName WEKF_PredefinedKey | Out-Null }
+catch [Microsoft.Management.Infrastructure.CimException] {
+  if ([string]$_.Exception.NativeErrorCode -notin 'InvalidClass', 'InvalidNamespace', 'NotFound') { throw }
+  exit 0
+}
+";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PredefinedKey {
@@ -25,8 +34,9 @@ pub fn list() -> Result<Vec<PredefinedKey>> {
 
 fn set_script(ids: &[&str], enabled: bool) -> String {
     let ids: Vec<String> = ids.iter().map(|id| ps_quote(id)).collect();
+    let start = if enabled { "" } else { LEAVE_IF_ABSENT };
     format!(
-        "$on = ${enabled}\n\
+        "{start}$on = ${enabled}\n\
          $keys = @({QUERY})\n\
          foreach ($id in @({})) {{\n\
            $key = $keys | Where-Object {{ $_.Id -eq $id }} | Select-Object -First 1\n\
@@ -66,5 +76,16 @@ mod tests {
         let s = set_script(&["Win+L", "Alt+Tab"], true);
         assert!(s.contains("$on = $true") && s.contains("@('Win+L', 'Alt+Tab')"));
         assert!(set_script(&["x"], false).contains("$on = $false"));
+    }
+
+    /// The removal of Linor stopped here on such a computer.
+    #[test]
+    fn nothing_to_turn_off_without_the_feature() {
+        if crate::proc::system_exe("wineboot.exe").exists() || list().is_ok() {
+            eprintln!("skipped: no PowerShell, or the feature is on");
+            return;
+        }
+        assert!(set_many(&["Win+L"], false).unwrap().is_empty());
+        assert!(set_many(&["Win+L"], true).is_err());
     }
 }

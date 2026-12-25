@@ -222,11 +222,13 @@ foreach ($round in 1..3) {
     if ($round -eq 3) {
         Start-Sleep 4
         $r = Call 'status.get' '{}'
-        Check 'the lock screen is reported as shown' { $r -notmatch '"lock"' }
+        # The word is also in the list of what the computer can do.
+        $noLock = '"problems":\s*\[[^\]]*"lock"'
+        Check 'the lock screen is reported as shown' { $r -match '"problems"' -and $r -notmatch $noLock }
         $share = [Desk]::Fight(5000)
         Write-Host "      the desktop of the user was open $share % of the time"
         $r = Call 'status.get' '{}'
-        Check 'a program that leaves the lock screen is reported' { $r -match '"lock"' }
+        Check 'a program that leaves the lock screen is reported' { $r -match $noLock }
     }
     $r = Call 'lock.set' '{"on":false}'
     $t = Wait-For { [Desk]::Input() -eq 'Default' } 10
@@ -271,10 +273,14 @@ Check 'browsers know the native messaging host' {
     }
     $true
 }
-# Sends messages like a browser and returns the answers.
+# Sends messages like a browser and returns the answers. The agent accepts only a host that a
+# program with the name of a browser has started, so a renamed command interpreter plays it.
+$browser = Join-Path $work 'chrome.exe'
+Copy-Item "$env:SystemRoot\System32\cmd.exe" $browser
 function Talk-Nmh {
-    param([string]$Exe, [string[]]$Messages, [int]$Answers)
-    $info = New-Object Diagnostics.ProcessStartInfo $Exe
+    param([string]$Exe, [string[]]$Messages, [int]$Answers, [switch]$NoBrowser)
+    $info = if ($NoBrowser) { New-Object Diagnostics.ProcessStartInfo $Exe }
+        else { New-Object Diagnostics.ProcessStartInfo $browser, "/d /c `"$Exe`"" }
     $info.UseShellExecute = $false; $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true
     # With UTF-8 as the encoding of the console .NET would first send a byte order mark.
     $encoding = [Console]::InputEncoding
@@ -309,6 +315,11 @@ Check 'extension gets the rules and a decision' {
     $r = Talk-Nmh $nmh @('{"t":"hello","ext_ver":"1"}', "{`"t`":`"check`",`"rid`":`"$([Guid]::NewGuid())`",`"host`":`"example.com`",`"path`":`"/`"}") 2
     Write-Host ($r -join "`n")
     @($r).Count -eq 2 -and $r[0] -match '"t":"rules"' -and $r[1] -match '"action":"allow"'
+}
+Check 'agent refuses the host that no browser has started' {
+    $r = try { Talk-Nmh $nmh @('{"t":"hello","ext_ver":"1"}') 1 -NoBrowser } catch { "refused: $($_.Exception.Message)" }
+    Write-Host $r
+    $r -match 'refused'
 }
 Check 'a copy of the host outside its directory finds no agent' {
     Copy-Item $nmh "$work\linor-nmh.exe"
