@@ -28,6 +28,8 @@ impl App {
         if inner.control.take().is_some() {
             let mode = InputMode::None;
             self.helper.send(HelperMsg::InputMode { mode });
+            self.send_tray(inner);
+            self.db.log_event("input_off", None, None);
         }
     }
 
@@ -62,6 +64,9 @@ pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
         id: Uuid::new_v4(),
         last: Instant::now(),
     });
+    app.send_tray(&inner);
+    let by = json!({"by": ctx.holder_name, "permit": ctx.serial});
+    app.db.log_event("input_on", None, Some(&by));
     empty()
 }
 

@@ -15,6 +15,7 @@ use linor_net::frame::{write_json, FrameError};
 use linor_net::iroh::endpoint::SendStream;
 use linor_net::rpc::reply_ok;
 use serde_json::{json, Value};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
@@ -133,6 +134,7 @@ pub async fn log_pull(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         Via::Lan => limit,
         Via::Net => limit.min(LOG_PULL_NET_MAX),
     };
+    let told = app.clone();
     let app = app.clone();
     let page = blocking(move || -> anyhow::Result<LogPullData> {
         let events = fitting(app.db.events_after(after_id, limit)?);
@@ -144,7 +146,13 @@ pub async fn log_pull(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
             now_ms: app.clock.now_ms(),
         })
     });
-    data(&page.await?)
+    let page = page.await?;
+    // Once for a connection: every page would make a new row for the next one.
+    if !ctx.log_told.swap(true, Ordering::Relaxed) {
+        let by = json!({"by": ctx.holder_name, "permit": ctx.serial});
+        told.db.log_event("log_pull", None, Some(&by));
+    }
+    data(&page)
 }
 
 #[cfg(test)]

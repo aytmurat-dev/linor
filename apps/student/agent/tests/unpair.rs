@@ -8,6 +8,7 @@ use linor_core::consts::{IDENTITY_FILE, STATE_DIR};
 use linor_core::doc::Role::{Admin, Teacher};
 use linor_core::proto::ErrCode;
 use linor_core::time::now_ms;
+use linor_store::Db;
 use serde_json::json;
 use std::cell::Cell;
 use std::path::Path;
@@ -48,8 +49,9 @@ async fn nothing_of_the_room_stays() {
     fill(&state);
 
     // With its room the computer keeps everything.
-    clean(&a.dir, || panic!("DNS"));
+    clean(&a.dir, &a.app.db, || panic!("DNS"));
     assert!(OWN.iter().all(|name| state.join(name).exists()));
+    assert!(!a.events().is_empty());
 
     let admin = a.admin(&boss).await;
     ok(&admin, "agent.unpair", json!({})).await;
@@ -62,16 +64,17 @@ async fn nothing_of_the_room_stays() {
 
     // The next start. The servers stay known until the setting is restored.
     let dns = state.join("upstream_dns.json");
-    clean(&a.dir, || anyhow::bail!("test failure"));
+    clean(&a.dir, &a.app.db, || anyhow::bail!("test failure"));
     assert!(dns.exists());
     let restored = Cell::new(0);
     for _ in 0..2 {
-        clean(&a.dir, || {
+        clean(&a.dir, &a.app.db, || {
             restored.set(restored.get() + 1);
             Ok(())
         });
     }
     assert_eq!(restored.get(), 1);
+    assert!(a.events().is_empty());
     assert!(!OWN.iter().any(|name| state.join(name).exists()));
     assert!(!state.join("lists").exists() && !state.join("templates").exists());
     let loaded = load(&a.dir, now_ms()).unwrap();
@@ -86,7 +89,9 @@ fn a_damaged_room_file_is_not_an_order() {
     let state = dir.join(STATE_DIR);
     fill(&state);
     std::fs::remove_file(state.join("room.json")).unwrap();
-    clean(&dir, || panic!("DNS"));
+    let db = Db::open(&dir.join("log.sqlite")).unwrap();
+    clean(&dir, &db, || panic!("DNS"));
+    drop(db);
     assert!(state.join("policy_base.json").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -90,7 +90,14 @@ pub async fn read_bin<R>(r: &mut R) -> Result<Vec<u8>, FrameError>
 where
     R: AsyncRead + Unpin + ?Sized,
 {
-    read_frame(r, MAX_BIN_FRAME).await
+    read_bin_up_to(r, MAX_BIN_FRAME).await
+}
+
+pub async fn read_bin_up_to<R>(r: &mut R, max: usize) -> Result<Vec<u8>, FrameError>
+where
+    R: AsyncRead + Unpin + ?Sized,
+{
+    read_frame(r, max).await
 }
 
 #[cfg(test)]

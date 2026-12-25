@@ -9,8 +9,10 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::time::Duration;
 use thiserror::Error;
 
-/// Unread data that one connection may keep in memory, also before `hello`.
+/// Unread data that one connection may keep in memory.
 const RECEIVE_WINDOW: u32 = 16 * 1024 * 1024;
+/// The same before `hello`, when nobody knows who is there.
+const FIRST_WINDOW: u32 = 256 * 1024;
 
 #[derive(Debug, Error)]
 pub enum EndpointError {
@@ -35,7 +37,7 @@ fn transport() -> Result<QuicTransportConfig, EndpointError> {
         .default_path_keep_alive_interval(keep_alive)
         // The protocol has no unidirectional streams (E.3).
         .max_concurrent_uni_streams(VarInt::from_u32(0))
-        .receive_window(VarInt::from_u32(RECEIVE_WINDOW))
+        .receive_window(VarInt::from_u32(FIRST_WINDOW))
         .build())
 }
 
@@ -112,6 +114,11 @@ pub async fn watch_relay(endpoint: &Endpoint, mut report: impl FnMut(bool)) {
             () = endpoint.closed() => return,
         }
     }
+}
+
+/// The other side is known: from now on it may send as much as the work needs.
+pub fn open_window(conn: &iroh::endpoint::Connection) {
+    conn.set_receive_window(VarInt::from_u32(RECEIVE_WINDOW));
 }
 
 /// Public key of the remote side of a connection.

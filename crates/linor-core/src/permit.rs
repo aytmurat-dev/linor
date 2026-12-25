@@ -122,6 +122,11 @@ pub fn verify_permit(
     .run(doc)
 }
 
+/// The end of an open connection. A clock that is certainly wrong ends nothing.
+pub fn ended(not_after_ms: i64, now_ms: i64) -> bool {
+    now_ms >= BUILD_TIME_MS && now_ms.saturating_sub(PERMIT_SKEW_MS) > not_after_ms
+}
+
 /// A clock that is certainly wrong cannot say that a permit has ended, but a signed document of
 /// `seen_ms` can: the time is not before it.
 pub fn outlived(permit: &PermitDoc, now_ms: i64, seen_ms: i64) -> bool {
@@ -448,5 +453,14 @@ mod tests {
         // A permit that belongs to somebody else proves nothing.
         let thief = sign(&KeyPair::generate().unwrap(), Some(permit_doc));
         assert_eq!(admin(&thief), Err(PermitError::HolderMismatch));
+    }
+
+    #[test]
+    fn an_open_connection_ends_with_its_permit() {
+        let end = BUILD_TIME_MS + 10 * DAY;
+        assert!(!ended(end, end + PERMIT_SKEW_MS));
+        assert!(ended(end, end + PERMIT_SKEW_MS + 1));
+        // A computer whose clock went back to 1970 ends nothing.
+        assert!(!ended(-1, 0));
     }
 }

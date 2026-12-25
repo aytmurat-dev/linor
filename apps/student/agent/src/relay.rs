@@ -99,7 +99,9 @@ pub(crate) fn hello(app: &App, req: Request, peer: Pk, via: Via) -> Result<ConnC
         serial,
         via,
         alpn: ALPN_PEER,
+        not_after_ms: grant.not_after_ms,
         demo_id: Some(grant.demo_id),
+        log_told: Arc::default(),
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
     })
 }

@@ -51,6 +51,7 @@ pub struct RpcClient {
 
 impl RpcClient {
     pub fn new(conn: Connection) -> Self {
+        crate::endpoint::open_window(&conn);
         Self {
             conn,
             timeout: Duration::from_millis(RPC_TIMEOUT_MS),

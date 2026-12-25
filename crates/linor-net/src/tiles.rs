@@ -1,6 +1,6 @@
 //! The tile stream: only the changed parts of a screen are sent (E.6).
 
-use crate::frame::{read_bin, read_json, write_bin, write_json, FrameError};
+use crate::frame::{read_bin_up_to, read_json, write_bin, write_json, FrameError};
 use crate::img::{bgra_to_rgb, encode_jpeg, ImgError};
 use linor_core::consts::{FULL_FRAME_EVERY_MS, TILE_SIZE};
 use linor_core::proto::{TilesEv, TilesHeader};
@@ -12,7 +12,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use xxhash_rust::xxh3::Xxh3Default;
 
 /// Largest accepted side of a picture.
-const MAX_SIDE: u32 = 16_384;
+pub const MAX_SIDE: u32 = 8192;
+/// A JPEG of one tile is far smaller, and so is a whole frame.
+const MAX_TILE: usize = 256 * 1024;
+const MAX_FRAME: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum TileError {
@@ -317,8 +320,10 @@ where
         return Err(TileError::Damaged);
     }
     let mut tiles = Vec::new();
+    let mut left = MAX_FRAME;
     for _ in 0..n {
-        let mut body = read_bin(r).await?;
+        let mut body = read_bin_up_to(r, MAX_TILE.min(left)).await?;
+        left -= body.len();
         let [a, b, c, d, _, ..] = body[..] else {
             return Err(TileError::Damaged);
         };
@@ -525,6 +530,15 @@ mod tests {
             let result = read_tiles(&mut wire.as_slice(), bad).await;
             assert!(matches!(result, Err(TileError::Damaged)));
         }
+        let mut huge = frame.clone();
+        huge.tiles[0].jpeg = Arc::new(vec![0; MAX_TILE]);
+        let mut long = Vec::new();
+        write_tile_frame(&mut long, &huge).await.unwrap();
+        let result = read_tile_frame(&mut long.as_slice()).await;
+        assert!(matches!(
+            result,
+            Err(TileError::Frame(FrameError::TooLarge))
+        ));
         let mut outside = frame.clone();
         outside.tiles[0].tx = 3;
         let mut wire = Vec::new();

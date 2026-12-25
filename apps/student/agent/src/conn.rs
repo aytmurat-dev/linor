@@ -13,19 +13,21 @@ use crate::relay;
 use crate::screen;
 use crate::update;
 use linor_core::consts::{
-    ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT, HELLO_FAIL_WINDOW_MS,
-    HELLO_TIMEOUT_MS, MAX_CONNECTIONS,
+    ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT,
+    HELLO_FAIL_WINDOW_MS, HELLO_TIMEOUT_MS, MAX_CONNECTIONS, MAX_CONNECTIONS_NET,
+    MAX_CONNECTIONS_PER_KEY, MAX_WAITING,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::{RevocationsDoc, Role, SignedDoc};
-use linor_core::permit::{outlived, verify_permit};
+use linor_core::permit::{ended, outlived, verify_permit};
 use linor_core::proto::{ErrCode, HelloArgs, Request};
-use linor_net::endpoint::peer_pk;
+use linor_net::endpoint::{open_window, peer_pk};
 use linor_net::iroh::endpoint::{Connection, RecvStream, SendStream};
 use linor_net::iroh::TransportAddr;
 use linor_net::rpc::{finish_and_flush, next_request, reply_err_extra, reply_ok};
 use std::collections::{hash_map, HashMap, VecDeque};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -40,10 +42,14 @@ pub struct ConnCtx {
     pub serial: Uuid,
     pub via: Via,
     pub alpn: &'static [u8],
+    /// End of the permit or of the grant.
+    pub not_after_ms: i64,
     /// A distributor may show only this demonstration (V01S-06).
     pub demo_id: Option<Uuid>,
     /// The newest `screen.thumb` of this connection.
     pub thumbs: Arc<watch::Sender<Uuid>>,
+    /// The log says who has read it, once for a connection.
+    pub log_told: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -78,6 +84,11 @@ impl FailureLog {
         if self.0.len() >= Self::MAX_PEERS {
             self.0.retain(|_, f| !Self::stale(f, now));
         }
+        // shortcut: a flood of new keys is not remembered. A new key costs nothing, so only the
+        // number of waiting connections stops such a flood.
+        if self.0.len() >= Self::MAX_PEERS && !self.0.contains_key(pk) {
+            return;
+        }
         let window = Duration::from_millis(HELLO_FAIL_WINDOW_MS);
         let f = self.0.entry(pk.clone()).or_default();
         while f
@@ -95,14 +106,21 @@ impl FailureLog {
     }
 }
 
-/// Connections of one address that have not finished `hello`. They do not count towards
+/// Where a connection comes from. All connections through the relay would have one address.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Origin {
+    Lan(IpAddr),
+    Relay(Pk),
+}
+
+/// Connections of one origin that have not finished `hello`. They do not count towards
 /// `MAX_CONNECTIONS`, so silent ones cannot keep a teacher out.
-const MAX_WAITING_PER_IP: usize = 4;
+const MAX_WAITING_PER_ORIGIN: usize = 4;
 
 /// Open connections and the failure log.
 #[derive(Default)]
 pub struct Connections {
-    waiting: Mutex<HashMap<IpAddr, usize>>,
+    waiting: Mutex<HashMap<Origin, usize>>,
     /// Connections with a verified permit.
     open: Mutex<HashMap<usize, Entry>>,
     failures: Mutex<FailureLog>,
@@ -110,16 +128,21 @@ pub struct Connections {
 
 struct Entry {
     conn: Connection,
+    /// Key of the other computer, also of a distributor.
+    pk: Pk,
+    since: Instant,
     serial: Uuid,
+    not_after_ms: i64,
+    via: Via,
 }
 
 /// One connection before the end of `hello`.
-struct Waiting<'a>(&'a Connections, IpAddr);
+struct Waiting<'a>(&'a Connections, Origin);
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
         let mut waiting = lock(&self.0.waiting);
-        if let hash_map::Entry::Occupied(mut count) = waiting.entry(self.1) {
+        if let hash_map::Entry::Occupied(mut count) = waiting.entry(self.1.clone()) {
             *count.get_mut() -= 1;
             if *count.get() == 0 {
                 count.remove();
@@ -138,37 +161,74 @@ impl Drop for Slot<'_> {
 }
 
 impl Connections {
-    fn wait_for_hello(&self, ip: IpAddr) -> Option<Waiting<'_>> {
+    fn wait_for_hello(&self, from: Origin) -> Option<Waiting<'_>> {
         let mut waiting = lock(&self.waiting);
-        let count = waiting.entry(ip).or_default();
-        if *count >= MAX_WAITING_PER_IP {
+        let relay = |o: &Origin| matches!(o, Origin::Relay(_));
+        // The relay may be open to everybody: it gets only half of the places.
+        let (taken, most) = match relay(&from) {
+            true => (
+                waiting
+                    .iter()
+                    .filter(|(o, _)| relay(o))
+                    .map(|(_, n)| n)
+                    .sum(),
+                MAX_WAITING / 2,
+            ),
+            false => (waiting.values().sum::<usize>(), MAX_WAITING),
+        };
+        let own = waiting.get(&from).copied().unwrap_or(0);
+        if taken >= most || own >= MAX_WAITING_PER_ORIGIN {
             return None;
         }
-        *count += 1;
-        Some(Waiting(self, ip))
+        waiting.insert(from.clone(), own + 1);
+        Some(Waiting(self, from))
     }
 
-    fn register(&self, conn: &Connection, serial: Uuid) -> Option<Slot<'_>> {
+    fn register(&self, conn: &Connection, ctx: &ConnCtx) -> Option<Slot<'_>> {
         let mut open = lock(&self.open);
-        if open.len() >= MAX_CONNECTIONS {
-            return None;
-        }
         let id = conn.stable_id();
         let entry = Entry {
             conn: conn.clone(),
-            serial,
+            pk: peer_pk(conn),
+            since: Instant::now(),
+            serial: ctx.serial,
+            not_after_ms: ctx.not_after_ms,
+            via: ctx.via,
         };
+        // The oldest one of the same key is perhaps already dead; it gives its place.
+        let own = open.iter().filter(|(_, e)| e.pk == entry.pk);
+        if own.clone().count() >= MAX_CONNECTIONS_PER_KEY {
+            if let Some(oldest) = own.min_by_key(|(_, e)| e.since).map(|(id, _)| *id) {
+                if let Some(old) = open.remove(&oldest) {
+                    tracing::info!(peer = %old.pk, "too many connections of one key");
+                    close(&old.conn, "replaced");
+                }
+            }
+        }
+        let most = match ctx.roles.contains(&Role::Admin) {
+            true => MAX_CONNECTIONS,
+            false => MAX_CONNECTIONS - CONNECTIONS_FOR_ADMIN,
+        };
+        let net = open.values().filter(|e| e.via == Via::Net).count();
+        if open.len() >= most || (ctx.via == Via::Net && net >= MAX_CONNECTIONS_NET) {
+            return None;
+        }
         open.insert(id, entry);
         Some(Slot(self, id))
     }
 
-    /// Closes connections whose permit has been revoked.
-    pub fn close_revoked(&self, revoked: &[Uuid]) {
+    /// Closes connections whose permit has been revoked or is over.
+    pub fn close_ended(&self, revoked: &[Uuid], now_ms: i64) {
         for e in lock(&self.open).values() {
-            if revoked.contains(&e.serial) {
-                tracing::info!("closing a connection with a revoked permit");
-                close(&e.conn, "revoked");
-            }
+            let reason = if revoked.contains(&e.serial) {
+                "revoked"
+            } else if ended(e.not_after_ms, now_ms) {
+                "expired"
+            } else {
+                continue;
+            };
+            tracing::info!(peer = %e.pk, reason, "closing a connection");
+            close(&e.conn, reason);
         }
     }
 }
@@ -181,17 +241,16 @@ pub async fn revoked_loop(app: Arc<App>, conns: Arc<Connections>) {
             _ = changes.changed() => {}
             () = tokio::time::sleep(app.cfg.revoked_check) => {}
         }
-        conns.close_revoked(&app.revoked().revoked);
+        conns.close_ended(&app.revoked().revoked, app.clock.now_ms());
     }
 }
 
-/// Address of the peer. Connections whose address is not known share one entry.
-fn remote_ip(conn: &Connection) -> IpAddr {
+fn origin(conn: &Connection) -> Origin {
     let ip = conn.paths().iter().find_map(|p| match p.remote_addr() {
         TransportAddr::Ip(addr) => Some(addr.ip()),
         _ => None,
     });
-    ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+    ip.map_or_else(|| Origin::Relay(peer_pk(conn)), Origin::Lan)
 }
 
 fn close(conn: &Connection, reason: &str) {
@@ -217,7 +276,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         a if a == ALPN_PEER => ALPN_PEER,
         _ => return close(&conn, "alpn"),
     };
-    let Some(waiting) = conns.wait_for_hello(remote_ip(&conn)) else {
+    let Some(waiting) = conns.wait_for_hello(origin(&conn)) else {
         return close(&conn, "too many connections without hello");
     };
 
@@ -232,7 +291,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         _ => hello(&app, &conns, req, peer, via, alpn),
     };
     let result = caller.and_then(|ctx| {
-        let slot = conns.register(&conn, ctx.serial);
+        let slot = conns.register(&conn, &ctx);
         slot.map(|slot| (ctx, slot))
             .ok_or_else(|| CmdError::new(ErrCode::Busy, "too many connections"))
     });
@@ -246,6 +305,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         }
     };
     drop(waiting);
+    open_window(&conn);
     if reply_ok(&mut send, id, &hello_data(&app)).await.is_err() {
         return close(&conn, "reply");
     }
@@ -427,8 +487,10 @@ fn hello(
         serial: permit.serial,
         via,
         alpn,
+        not_after_ms: permit.not_after_ms,
         demo_id: None,
         thumbs: Arc::new(watch::Sender::new(Uuid::nil())),
+        log_told: Arc::default(),
     })
 }
 
@@ -455,16 +517,31 @@ mod tests {
     #[test]
     fn waiting_connections_are_limited_per_address() {
         let conns = Connections::default();
-        let (a, b) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
-        let mut held: Vec<_> = (0..MAX_WAITING_PER_IP)
-            .map(|_| conns.wait_for_hello(a).unwrap())
+        let lan = |n| Origin::Lan(IpAddr::from([10, 0, 0, n]));
+        let mut held: Vec<_> = (0..MAX_WAITING_PER_ORIGIN)
+            .map(|_| conns.wait_for_hello(lan(1)).unwrap())
             .collect();
-        assert!(conns.wait_for_hello(a).is_none());
-        assert!(conns.wait_for_hello(b).is_some());
+        assert!(conns.wait_for_hello(lan(1)).is_none());
+        assert!(conns.wait_for_hello(lan(2)).is_some());
         held.pop();
-        assert!(conns.wait_for_hello(a).is_some());
+        assert!(conns.wait_for_hello(lan(1)).is_some());
         held.clear();
         assert!(lock(&conns.waiting).is_empty());
+    }
+
+    #[test]
+    fn strangers_of_the_relay_leave_places_for_the_room() {
+        let conns = Connections::default();
+        let key = || Origin::Relay(KeyPair::generate().unwrap().public());
+        let relay: Vec<_> = (0..MAX_WAITING / 2)
+            .map(|_| conns.wait_for_hello(key()).unwrap())
+            .collect();
+        assert!(conns.wait_for_hello(key()).is_none());
+        let lan = |n| Origin::Lan(IpAddr::from([10, 0, 0, n]));
+        let own: Vec<_> = (0..100)
+            .filter_map(|n| conns.wait_for_hello(lan(n)))
+            .collect();
+        assert_eq!(own.len() + relay.len(), MAX_WAITING);
     }
 
     #[test]

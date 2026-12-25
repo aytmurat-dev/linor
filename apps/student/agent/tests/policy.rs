@@ -294,7 +294,9 @@ async fn revocations_also_over_the_internet() {
         serial: serial_of(&t),
         via: Via::Net,
         alpn: ALPN_SESSION,
+        not_after_ms: i64::MAX,
         demo_id: None,
+        log_told: Default::default(),
         thumbs: std::sync::Arc::default(),
     };
     // The list is what cuts off a stolen application, wherever its owner is (H01-05).

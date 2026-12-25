@@ -47,7 +47,7 @@ pub fn run(console: bool, stop_event: &str) -> Result<i32> {
 fn start(stop_event: &str) -> Result<i32> {
     let data = ensure_data_dirs().context("data directories")?;
     let db = Db::open(&data.join(DB_DIR).join(AGENT_DB_FILE)).context("database")?;
-    unpair::clean(&data, || Ok(guard_dns_restore(&data)?));
+    unpair::clean(&data, &db, || Ok(guard_dns_restore(&data)?));
     match linor_win::sysinfo::machine_id() {
         Ok(Some(id)) => {
             if let Err(e) = state::forget_copied_identity(&data, &id) {

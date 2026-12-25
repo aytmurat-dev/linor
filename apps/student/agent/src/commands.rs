@@ -3,7 +3,7 @@
 use crate::app::{lock, App, Inner, VERSION};
 use crate::conn::ConnCtx;
 use crate::lesson::{decide_claim, Claim, EndReason, Lesson};
-use crate::ops::{authorize, Caller, OpError};
+use crate::ops::{authorize, owner_only, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
@@ -99,7 +99,7 @@ pub fn check_caller(app: &App, ctx: &ConnCtx, op: &str) -> Result<(), CmdError> 
         via: ctx.via,
     };
     let entry = authorize(&caller, op, app.state())?;
-    if entry.owner {
+    if owner_only(entry, ctx.via) {
         // Handlers that act on the lesson check again under the lock they act with.
         owned_lesson(app, &mut app.inner(), ctx, op)?;
     }

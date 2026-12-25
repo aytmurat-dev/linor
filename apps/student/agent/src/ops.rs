@@ -151,6 +151,12 @@ pub struct Caller<'a> {
     pub via: Via,
 }
 
+/// Over the internet these tell about the students only to the owner of the lesson, not to
+/// every permit of the room (V05S-11).
+pub fn owner_only(op: &Op, via: Via) -> bool {
+    op.owner || (via == Via::Net && matches!(op.op, "log.pull" | "guard.now"))
+}
+
 pub type OpError = (ErrCode, &'static str);
 
 /// Checks 1–4 of 1.4.4. Ownership and arguments are checked by the dispatcher.

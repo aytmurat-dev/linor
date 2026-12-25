@@ -15,7 +15,7 @@ use futures_util::StreamExt;
 use linor_core::consts::{ALPN_SESSION, REVOKED_DOC_MAX, SERIAL_MAX};
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, RevocationsDoc, SignedDoc};
-use linor_core::proto::{DocArgs, ErrCode, RevocationsGetArgs, RevocationsGetData};
+use linor_core::proto::{DocArgs, RevocationsGetArgs, RevocationsGetData};
 use linor_core::time::now_ms;
 use linor_net::rpc::RpcClient;
 use serde_json::Value;
@@ -327,7 +327,6 @@ pub async fn sync(app: &App) -> Result<()> {
             let e = match sync_one(app, &pk, theirs).await {
                 Ok(now) => app.db.revocations_seen(&pk, now).err(),
                 Err(e) if e.is_network() || e.code == LAN_ONLY => None,
-                Err(e) if e.code == ErrCode::Busy.as_str() => None,
                 Err(e) => {
                     app.revocations.refused.add(&pk, ours, &e);
                     Some(e)

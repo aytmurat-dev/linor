@@ -313,6 +313,32 @@ impl Db {
         })
     }
 
+    /// Deletes every event so that nothing of them stays on the disk. The log gets a new name.
+    pub fn clear_events(&self) -> Result<()> {
+        self.flush()?;
+        for part in ["", "-wal", "-shm"] {
+            let mut bad = self.conn.path.as_os_str().to_owned();
+            bad.push(part);
+            bad.push(".bad");
+            match std::fs::remove_file(PathBuf::from(bad)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    tracing::error!("old database: {e}");
+                }
+                _ => {}
+            }
+        }
+        self.conn.run(|conn| {
+            if conn.execute("DELETE FROM events", [])? == 0 {
+                return Ok(());
+            }
+            conn.execute(
+                "UPDATE meta SET value = hex(randomblob(8)) WHERE key = ?1",
+                [META_EPOCH],
+            )?;
+            conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+        })
+    }
+
     pub fn meta_get(&self, key: &str) -> Result<Option<String>> {
         self.conn.run(|conn| meta(conn, key))
     }
@@ -488,6 +514,26 @@ mod tests {
         db.log_event("late", None, None);
         drop(db);
         assert_eq!(tmp.db().events_after(0, 10).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_cleared_log_leaves_nothing_on_the_disk() {
+        let tmp = Tmp::new();
+        std::fs::write(tmp.0.join("t.sqlite.bad"), "Halima").unwrap();
+        let db = tmp.db();
+        db.meta_set("pc_name", "PC-1").unwrap();
+        db.log_event("login", None, Some(&json!({"name": "Halima"})));
+        db.flush().unwrap();
+        let epoch = db.log_epoch().unwrap();
+        db.clear_events().unwrap();
+        assert_eq!(db.events_after(0, 10).unwrap(), []);
+        assert_ne!(db.log_epoch().unwrap(), epoch);
+        assert_eq!(db.meta_get("pc_name").unwrap().as_deref(), Some("PC-1"));
+        drop(db);
+        for file in std::fs::read_dir(&tmp.0).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(!bytes.windows(6).any(|w| w == b"Halima"));
+        }
     }
 
     #[test]

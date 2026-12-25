@@ -5,7 +5,7 @@ use crate::commands::{check_caller, empty, owned_lesson, parse, CmdError, Reply}
 use crate::conn::ConnCtx;
 use linor_core::proto::{DemoArgs, DemoMode, DemoStartArgs, ErrCode, UiMsg};
 use linor_net::iroh::endpoint::RecvStream;
-use linor_net::tiles::{read_tile_frame, TileFrame, TileSender, TileStore};
+use linor_net::tiles::{read_tile_frame, TileFrame, TileSender, TileStore, MAX_SIDE};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -170,6 +170,9 @@ fn check_grant(ctx: &ConnCtx, demo_id: Uuid) -> Result<(), CmdError> {
 pub fn start(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: DemoStartArgs = parse(args)?;
     check_grant(ctx, args.demo_id)?;
+    if !(1..=MAX_SIDE).contains(&args.w) || !(1..=MAX_SIDE).contains(&args.h) {
+        return Err(CmdError::new(ErrCode::BadRequest, "size"));
+    }
     let mut inner = app.inner();
     owned_lesson(app, &mut inner, ctx, "demo.start")?;
     if inner.locked {

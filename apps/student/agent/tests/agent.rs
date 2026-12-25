@@ -5,7 +5,8 @@ use linor_agent::app::App;
 use linor_agent::events::Event;
 use linor_agent::run::Agent;
 use linor_core::consts::{
-    ALPN_ADMIN, ALPN_SESSION, HELLO_FAIL_LIMIT, MAX_CONNECTIONS, MEMBERSHIP_FILE,
+    ALPN_ADMIN, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_FAIL_LIMIT, MAX_CONNECTIONS,
+    MAX_CONNECTIONS_PER_KEY, MEMBERSHIP_FILE,
 };
 use linor_core::crypto::{org_hash, KeyPair};
 use linor_core::doc::Role::{Admin, Teacher};
@@ -274,13 +275,21 @@ async fn control_ends_after_ten_silent_seconds() {
     let rpc = a.session(&t).await;
     ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
     let mut helper = a.app.helper.attach();
+    let mut ui = a.app.ui.attach();
     let began = std::time::Instant::now();
     ok(&rpc, "input.start", json!({"mode": "exclusive"})).await;
+    // The student sees it even when nobody watches the screen.
+    let state = TrayState::Viewing;
+    assert_eq!(ui.recv().await, Some(UiMsg::Tray { state }));
     let mode = |mode| Some(HelperMsg::InputMode { mode });
     assert_eq!(helper.recv().await, mode(InputMode::Exclusive));
     let end = tokio::time::timeout(Duration::from_secs(15), helper.recv());
     assert_eq!(end.await.unwrap(), mode(InputMode::None));
     assert!(began.elapsed() >= Duration::from_secs(10));
+    let state = TrayState::Lesson;
+    assert_eq!(ui.recv().await, Some(UiMsg::Tray { state }));
+    let kinds: Vec<String> = a.events().into_iter().map(|(k, _)| k).collect();
+    assert_eq!(kinds, ["lesson_start", "input_on", "input_off"]);
 }
 
 #[tokio::test]
@@ -525,34 +534,48 @@ async fn ten_bad_hellos_block_the_peer() {
 }
 
 #[tokio::test]
-async fn seventeenth_connection_is_busy() {
+async fn full_computer_has_a_place_for_an_administrator() {
+    let a = TestAgent::start(true, LONG).await;
+    let mut open = Vec::new();
+    for i in 0..MAX_CONNECTIONS - CONNECTIONS_FOR_ADMIN {
+        let t = a.teacher(&format!("T{i}"), &[Teacher]).await;
+        open.push((a.session(&t).await, t));
+    }
+    let t = a.teacher("A", &[Teacher]).await;
+    let e = a.hello(&t, ALPN_SESSION).await.unwrap_err();
+    assert_eq!(e.remote_code(), Some(ErrCode::Busy));
+    let boss = a.teacher("Boss", &[Admin]).await;
+    a.session(&boss).await.close();
+    open.pop().unwrap().0.close();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.session(&t).await;
+}
+
+#[tokio::test]
+async fn one_key_gives_up_its_oldest_connection() {
     let a = TestAgent::start(true, LONG).await;
     let t = a.teacher("A", &[Teacher]).await;
     let mut open = Vec::new();
-    for _ in 0..MAX_CONNECTIONS {
+    for _ in 0..=MAX_CONNECTIONS_PER_KEY {
         open.push(a.session(&t).await);
     }
-    let e = a.hello(&t, ALPN_SESSION).await.unwrap_err();
-    assert_eq!(e.remote_code(), Some(ErrCode::Busy));
-    open.pop().unwrap().close();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    a.session(&t).await;
+    tokio::time::timeout(Duration::from_secs(2), open[0].connection().closed())
+        .await
+        .expect("the oldest one ends");
+    ok(&open[1], "status.get", json!({})).await;
+    ok(open.last().unwrap(), "status.get", json!({})).await;
 }
 
 #[tokio::test]
 async fn silent_connections_do_not_keep_a_teacher_out() {
     let a = TestAgent::start(true, LONG).await;
     let t = a.teacher("A", &[Teacher]).await;
-    let mut sessions = Vec::new();
-    for _ in 1..MAX_CONNECTIONS {
-        sessions.push(a.session(&t).await);
-    }
     let mut silent = Vec::new();
     for _ in 0..3 {
         silent.push(a.connect(&t, ALPN_SESSION).await.unwrap());
     }
-    // Three silent ones are open, and the sixteenth verified one is still accepted.
-    sessions.push(a.session(&t).await);
+    // Three silent ones are open, and a verified one is still accepted.
+    let _session = a.session(&t).await;
     // One address may not hold more than a few of them.
     silent.push(a.connect(&t, ALPN_SESSION).await.unwrap());
     let fifth = a.connect(&t, ALPN_SESSION).await.unwrap();

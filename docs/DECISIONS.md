@@ -289,6 +289,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | D.7 | DPAPI ochmasa ilova ochilmaydi | Eski kalit `.bad` bo'lib chetga suriladi, yangisi yaratiladi, ilova yangi ruxsatnoma so'raydi | Windows paroli tiklanganda ilovaga umuman kirib bo'lmasdi (V09C-07) |
 | 5.4 | Administrator istalgan ro'yxatni yubora oladi | Siyosat xeshini yozgan ro'yxat faqat o'sha xesh bilan olinadi | Ro'yxatni siyosatsiz bo'shatish mumkin edi (H01-09) |
 | 1.8 | Hamma oynada hamma buyruq ochiq | Buyruqlar Tauri ruxsatlari bilan bo'lingan: `view-*` oynasiga 9 tasi beriladi; ro'yxat `build.rs`da `main.rs`dan olinadi | O'quvchi ekrani oynasi boshqaruv buyruqlarini chaqira olmasin (V09S-09) |
+| V05S-02 | 16 ta joy hammaga umumiy | Bitta kalitga 6 ta (ortiqchasida o'zining eng eskisi uziladi), internetga 8 ta, administratorga 2 ta zaxira. Audit 4 ta degan edi | Bitta ilova shu kompyuterga bir vaqtda sessiya, boshqaruv, ro'yxat va yangilanish ulanishini ochadi; 4 ta kam bo'lib, asosiy ulanish uzilardi |
+| V05S-08 | Xato ulanishlar IP bo'yicha bloklansin | Blok kalit bo'yicha qoldi; kutayotganlarga umumiy chegara, ruxsatnomagacha kichik bufer va xatolar ro'yxatiga qattiq chegara qo'yildi | Maktabda sinf boshqa tarmoqda bo'lsa, hamma o'qituvchi bitta manzildan keladi: begona hammani bloklatib qo'yardi |
+| V05S-04 | PLAN 8.5.1: xonadan chiqarilganda jurnal qoladi | Jurnal o'chiriladi va diskdan ham tozalanadi | Keyingi xona oldingi o'quvchilarning ismi va saytlarini o'qirdi |
+| V05S-10, V05S-11 | Boshqarish va jurnalni o'qish yozilmaydi | `input_on`, `input_off`, `log_pull` hodisalari (`log_pull` har ulanishda bir marta); boshqaruv ham "ko'rilmoqda" belgisini yoqadi | O'quvchi va administrator kim nima qilganini ko'rishi kerak |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

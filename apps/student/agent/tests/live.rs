@@ -224,9 +224,17 @@ async fn log_is_read_in_pages() {
         serial: Uuid::nil(),
         via: Via::Net,
         alpn: ALPN_SESSION,
+        not_after_ms: i64::MAX,
         demo_id: None,
+        log_told: Default::default(),
         thumbs: std::sync::Arc::default(),
     };
+    // Over the internet only for the owner of the lesson.
+    for op in ["log.pull", "guard.now"] {
+        let refused = dispatch(&a.app, &net, op, pull(0, 5000)).await;
+        assert_eq!(refused.unwrap_err().code, ErrCode::NotOwner);
+    }
+    ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
     let page = dispatch(&a.app, &net, "log.pull", pull(0, 5000)).await;
     let page = page.unwrap()["events"].as_array().unwrap().len();
     assert_eq!(page, LOG_PULL_NET_MAX as usize);

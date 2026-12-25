@@ -476,7 +476,10 @@ impl App {
         self.screen_lost();
         let mut inner = self.inner();
         // The mouse and the keyboard were given back with the old connection.
-        inner.control = None;
+        if inner.control.take().is_some() {
+            self.send_tray(&inner);
+            self.db.log_event("input_off", None, None);
+        }
         inner.helper.lock_shown = false;
         self.send_lock(&inner);
         // Also `false`: the helper may remember the state of an agent that was restarted.
@@ -490,7 +493,7 @@ impl App {
     // ---- student UI ----
 
     pub(crate) fn send_tray(&self, inner: &Inner) {
-        let state = if inner.lesson.is_some() && inner.watchers > 0 {
+        let state = if inner.lesson.is_some() && (inner.watchers > 0 || inner.control.is_some()) {
             TrayState::Viewing
         } else if inner.lesson.is_some() {
             TrayState::Lesson

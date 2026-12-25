@@ -82,6 +82,13 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   va uni Windows parolisiz ham cheksiz terib ko'rish mumkin. Parol zaif yoki boshqalarga ma'lum bo'lsa, ruxsatnomani
   bekor qilish yetmaydi: o'g'ri o'ziga yangisini chiqara oladi. Yangi tashkilot yarating va har kompyuterda `uninstall`,
   keyin `install` bajaring. Kalitni almashtiradigan hujjat hozircha yo'q.
+- **Joylarni egallab olish:** kompyuterda 16 ta ulanish joyi bor. Bitta kalit ulardan 6 tasini, internet orqali
+  kelganlar jami 8 tasini oladi, 2 tasi administrator uchun bo'sh turadi. Shuning uchun o'g'irlangan bitta ruxsatnoma
+  bekor qilish ro'yxatining yo'lini to'sa olmaydi. Muddati tugagan yoki bekor qilingan ruxsatnoma ochiq ulanishni ham uzadi.
+- **O'quvchilar jurnali:** xonaga ruxsatnomasi bor har bir o'qituvchi maktab tarmog'ida shu kompyuter jurnalini (ismlar,
+  saytlar, dasturlar) o'qiy oladi: hisobotlar shunga tayanadi. Internet orqali buni faqat boshlangan dars egasi qila
+  oladi. Kompyuter jurnali kim o'qiganini yozadi. Kompyuter holati (kirgan o'quvchi ismi, bloklangan sayt) esa
+  internet orqali ham shu xonaning hamma o'qituvchisiga ko'rinadi.
 - **Ochiq qoladi:** bekor qilinguncha yoki ruxsatnoma muddati tugaguncha sessiya amallari ishlaydi. Shuning uchun
   o'qituvchi noutbukida Windows paroli va BitLocker yoqilgan bo'lishi kerak.
 
@@ -131,6 +138,7 @@ Yordamchi adminlar ruxsatnomadagi rol bilan beriladi (tayyor); agentdagi chegara
   javobi kompyuter kaliti bilan imzolanadi va faqat o'z manzilidan qabul qilinadi. "Tasdiqlangan" degan javobga
   ishonilmaydi: ilova kompyuterdan administrator imzolagan tasdiq hujjatini so'raydi va o'quvchilar ro'yxatini faqat
   shundan keyin yuboradi. Agent topish so'rovlariga soniyasiga ko'pi bilan 5 ta javob beradi.
+  Ruxsatnoma ko'rsatmagan ulanishlar jami 32 ta (bitta manzildan 4 ta, rele orqali 16 ta), har biri 256 KiB xotira oladi.
 - **Ochiq qoladi:** adashib tasdiqlangan qurilma xona siyosatini, ro'yxatlarni va andozalarni oladi va o'zi haqida yolg'on
   holat yubora oladi. Boshqa kompyuterlarga ta'sir qilmaydi. Uni xonadan chiqarish kerak.
 

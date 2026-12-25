@@ -272,6 +272,13 @@ pub const HELLO_FAIL_WINDOW_MS: u64 = 60_000;
 pub const HELLO_BLOCK_MS: u64 = 300_000;
 pub const REVOKED_CHECK_MS: u64 = 60_000;
 pub const MAX_CONNECTIONS: usize = 16;
+/// Of them, so that one permit cannot take every place (V05S-02).
+pub const MAX_CONNECTIONS_PER_KEY: usize = 6;
+pub const MAX_CONNECTIONS_NET: usize = 8;
+/// Of them only for administrators, who bring the list of revoked permits.
+pub const CONNECTIONS_FOR_ADMIN: usize = 2;
+/// Connections of everybody that have not finished `hello`.
+pub const MAX_WAITING: usize = 32;
 pub const IDLE_TIMEOUT_MS: u64 = 10_000;
 pub const KEEP_ALIVE_MS: u64 = 3_000;
 pub const MAX_DATAGRAM: usize = 1200;

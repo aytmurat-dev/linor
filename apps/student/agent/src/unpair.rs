@@ -9,6 +9,7 @@ use linor_core::consts::{
     LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, ROOM_FILE,
     ROSTER_FILE, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
 };
+use linor_store::Db;
 use std::io::{ErrorKind, Result as IoResult};
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -43,7 +44,7 @@ pub async fn unpair(app: &Arc<App>, ctx: &ConnCtx) -> Reply {
 
 /// Called at the start, before the files are read. Without a room and an approval nothing of
 /// the old room may stay. The firewall and the browsers follow from the missing policy.
-pub fn clean(data_dir: &Path, restore_dns: impl FnOnce() -> Result<()>) {
+pub fn clean(data_dir: &Path, db: &Db, restore_dns: impl FnOnce() -> Result<()>) {
     let file = |name| state_file(data_dir, name);
     // A damaged `room.json` is not an order to forget the room: its approval is still there.
     if file(ROOM_FILE).exists() || file(MEMBERSHIP_FILE).exists() {
@@ -64,6 +65,10 @@ pub fn clean(data_dir: &Path, restore_dns: impl FnOnce() -> Result<()>) {
     }
     for name in [TEMPLATES_DIR, LISTS_DIR] {
         log(name, std::fs::remove_dir_all(file(name)));
+    }
+    // Names and sites of the students are not for the next room.
+    if let Err(e) = db.clear_events() {
+        tracing::error!("log of the old room: {e}");
     }
     let dns = file(UPSTREAM_DNS_FILE);
     if dns.exists() {
