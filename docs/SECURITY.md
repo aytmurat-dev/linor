@@ -29,8 +29,9 @@ ekran tasviri boshqacha ishonchli bo'lmaydi.
   tekshiradi, tarmoqdan ulanish rad etiladi.
 - **Qulfni chetlab o'tish:** qulf paytida o'quvchining dasturlari ishlab turadi va ekranni `Default` desktopiga qaytarishga
   urinishi mumkin. Helper har 20 ms da qulfni tiklaydi, klaviatura va sichqonchani bloklaydi. Bunday dastur bo'lsa yoki
-  qulf ko'rinmasa, o'qituvchi kartochkada "Qulf ekrani ko'rinmayapti" yozuvini ko'radi. Ekran qancha vaqt miltillashi
-  haqiqiy kompyuterda hali o'lchanmagan (`scripts/windows-smoke.ps1`dagi `Fight`).
+  qulf ko'rinmasa, o'qituvchi kartochkada "Qulf ekrani ko'rinmayapti" yozuvini ko'radi. CI mashinasida har 5 ms da
+  qaytaradigan sinov dasturi ish stolini vaqtning 37–48 foizida ko'rsatib turdi (`scripts/windows-smoke.ps1`dagi `Fight`):
+  bunday o'quvchi ekranni ko'ra oladi. Sinf kompyuterida va kiritish bloklanishi bunda qanchalik ushlashi o'lchanmagan.
 - **Boshqa ish stoli:** o'quvchining dasturi alohida ish stoli (desktop) ochib, unga o'tsa, u yerdan rasm olib bo'lmaydi.
   Helper har soniyada tekshiradi, o'quvchini `Default`ga qaytaradi va kartochkada ogohlantiradi. O'z ish stolini
   ochadigan imtihon dasturlari (masalan, Safe Exam Browser'ning shu rejimi) bunda ishlamaydi.
