@@ -31,6 +31,10 @@ pub trait Platform: Send + Sync + 'static {
     fn free_space(&self, dir: &Path) -> Result<u64>;
     /// Version of the installed launcher; an unknown one is older than any other.
     fn launcher_version(&self) -> String;
+    /// Edition and build number, for the support.
+    fn windows_version(&self) -> String {
+        "-".into()
+    }
     /// Milliseconds since the start of Windows.
     fn uptime_ms(&self) -> i64;
     /// Different after every start of Windows, whatever the clock shows.

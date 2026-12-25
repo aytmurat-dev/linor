@@ -85,7 +85,14 @@ async fn computers_are_changed_only_by_the_administrator() {
         app.db.conn().query_row(sql, [], row).unwrap()
     };
     let before = stored();
+    let file = room.dir.path().join("diag.zip");
+    let told = agents::diag(app).await.unwrap();
+    assert!(told.len() == 1 && told[0].0.starts_with("pcs/PC-01-"));
+    assert!(told[0].1.contains("disk_free_mb: "), "{told:?}");
+    app.save_diag(&file, &told).unwrap();
     app.admin.lock();
+    // The own logs may be saved by everybody, those of the computers not.
+    assert_eq!(agents::diag(app).await.unwrap(), []);
     let results = [
         agents::list(app).map(drop),
         agents::approve(app, pk, "X", None).await,

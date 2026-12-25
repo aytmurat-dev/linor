@@ -1,5 +1,6 @@
 //! Log files shared by all programs: one file per day, 14 days kept.
 
+use crate::consts::{BUILD, BUILD_TIME_MS, LOG_LEVEL_FILE};
 use crate::diag::log_files;
 use crate::error::Result;
 use crate::time::now_ms;
@@ -26,6 +27,15 @@ const MAX_LINES: usize = 50;
 const FILTER: &str = "warn,linor_core=info,linor_net=info,linor_win=info,linor_store=info,\
      linor_agent=info,linor_launcher=info,linor_helper=info,linor_student_ui=info,\
      linor_student_setup=info,linor_teacher=info";
+
+/// Only the own programs may tell more: see `FILTER`.
+fn filter(dir: &Path) -> EnvFilter {
+    let level = std::fs::read_to_string(dir.join(LOG_LEVEL_FILE)).unwrap_or_default();
+    match level.trim() {
+        "debug" => EnvFilter::new(FILTER.replace("=info", "=debug")),
+        _ => EnvFilter::new(FILTER),
+    }
+}
 
 /// Text of another computer for a log or an answer: one short line.
 pub fn short_text(text: &str) -> String {
@@ -165,14 +175,15 @@ pub fn init(dir: &Path, name: &str, console: bool) -> Result<WorkerGuard> {
         written: written_on(dir, name, day),
     };
     let (writer, guard) = tracing_appender::non_blocking(file);
-    let filter = EnvFilter::new(FILTER);
     // A second call (tests) keeps the first subscriber.
     let _ = tracing_subscriber::registry()
-        .with(filter)
+        .with(filter(dir))
         .with(fmt::layer().with_ansi(false).with_writer(writer))
         .with(console.then(fmt::layer))
         .try_init();
     log_panics();
+    let version = env!("CARGO_PKG_VERSION");
+    tracing::info!("{name}: version {version}, build {BUILD}, made {BUILD_TIME_MS}");
     Ok(guard)
 }
 
@@ -206,6 +217,17 @@ mod tests {
         let taken = lines.take();
         assert_eq!((taken.len(), taken[0].as_str()), (MAX_LINES, "line 0"));
         assert!(lines.take().is_empty());
+    }
+
+    #[test]
+    fn details_only_when_asked_and_only_of_the_own_programs() {
+        let dir = std::env::temp_dir().join(format!("linor-level-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!filter(&dir).to_string().contains("debug"));
+        std::fs::write(dir.join(LOG_LEVEL_FILE), "debug\r\n").unwrap();
+        let text = filter(&dir).to_string();
+        assert!(text.contains("linor_agent=debug") && text.contains("warn"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

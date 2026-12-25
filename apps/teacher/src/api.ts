@@ -47,6 +47,8 @@ export interface Status {
   /** The installer of the students shows the same code. */
   org_code: string | null;
   version: string;
+  /** Empty until the owner of the program gives it. */
+  contact: string;
   admin_unlocked: boolean;
   backup_stale: boolean;
   /** The computers refuse this application until it gets a new permit. */

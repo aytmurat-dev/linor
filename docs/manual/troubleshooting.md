@@ -2,13 +2,21 @@
 
 Har bo'limdagi qadamlarni tartib bilan bajaring: birinchilari eng ko'p uchraydigan sabablar.
 
-Ko'p joyda "holat buyrug'i" so'raladi. U o'quvchi kompyuterida, administrator nomidan ochilgan buyruq oynasida bajariladi:
+Shoshilinch holatlar: [butun sinf internetsiz](#butun-sinf-internetsiz-qoldi),
+[noutbuk o'g'irlandi](#oqituvchi-noutbuki-ogirlandi-yoki-yoqoldi).
+
+Ko'p joyda "holat buyrug'i" so'raladi. U o'quvchi kompyuterida bajariladi: `Admin` hisobida "Buyruqlar satri"ni (cmd)
+administrator nomidan oching va yozing (qo'shtirnoqlari bilan):
 
 ```
-linor-student-setup.exe status
+"C:\Program Files\Linor\Student\linor-student-setup.exe" status
 ```
 
-U versiya, xona, service holati va kompyuter kodini chiqaradi.
+U versiya, xona, service holati va kompyuter kodini chiqaradi. Bu yo'riqnomada `linor-student-setup.exe` deb boshlangan
+hamma buyruq shu to'liq yo'l bilan yoziladi. Linor o'rnatilmagan kompyuterda fayl faqat o'rnatish fleshkasida bo'ladi.
+
+Loglar: `C:\ProgramData\Linor\Student\logs` (`agent.log.<sana>`, `launcher.log.<sana>`), o'rnatuvchiniki
+`C:\ProgramData\Linor\setup.log`, o'qituvchi ilovasiniki `%LOCALAPPDATA%\Linor\Teacher\logs`.
 
 ## Bitta kompyuter oflayn
 
@@ -76,6 +84,82 @@ Hech qaysi sayt ochilmasa:
    ataylab to'xtatadi: holat buyrug'ini bajaring, keyin o'rnatuvchini qayta ishga tushiring.
 3. Hamma kompyuterda bo'lsa, "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni tekshiring. Bo'sh qoldirib, qayta nashr qiling.
 
+## Butun sinf internetsiz qoldi
+
+1. O'qituvchi kompyuterida internet bormi? Unga Linor qoidalari ta'sir qilmaydi. Yo'q bo'lsa, muammo maktab internetida.
+2. Kartochkalar "Onlayn" bo'lsa, agentlar ishlayapti. Darsni tugating: dars qoidalari ("Faqat shu saytlar") olib
+   tashlanadi. Yordam bermasa, administrator "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni bo'sh qoldirib, qayta nashr
+   qiladi. Bular internetsiz ham, maktab tarmog'ida ishlaydi.
+3. Kartochkalar oflayn bo'lsa, bitta kompyuterda holat buyrug'ini bajaring va
+   [keyingi bo'limga](#agent-ishga-tushmayapti) qarang.
+4. **Tez tiklash.** Dars kutib turmasa, Linor'ni har kompyuterda vaqtincha oling:
+
+   ```
+   linor-student-setup.exe uninstall --keep-data
+   ```
+
+   DNS serverlar, firewall va brauzer sozlamalari avvalgi holiga qaytadi. Kompyuter kodi va xonasi saqlanadi: sabab
+   topilgach o'rnatuvchini ishga tushirish yetarli. Ungacha kompyuterda **hech qanday cheklov yo'q**.
+5. Muzlatilgan kompyuterda o'chirib bo'lmaydi: avval [muzlatishni yeching](#muzlatib-yoki-eritib-bolmayapti).
+6. O'chirilgandan keyin ham internet bo'lmasa, PowerShell'da (administrator) DNS'ni tarmoqning o'ziga qaytaring:
+
+   ```
+   Get-NetAdapter | Set-DnsClientServerAddress -ResetServerAddresses
+   ```
+
+   Maktabda DNS serverlar qo'lda yoziladigan bo'lsa, keyin ularni qayta yozing.
+
+Bu xavf maktabga to'g'ri kelmasa, "Xona siyosati" → "Qo'shimcha"da "Agent ishlamay qolsa" sozlamasini "Internet ochiladi" qiling:
+nosoz agent internetni to'xtatmaydi, lekin uni ishdan chiqargan o'quvchi qoidalardan qutuladi.
+
+## Agent ishga tushmayapti
+
+Belgisi: kompyuter yoqilgan, tarmoqda, lekin ilovada oflayn; holat buyrug'ida service `running` emas.
+
+1. Kompyuterni qayta yoqing. Yangilanishdan keyin boshlangan bo'lsa, u eski versiyaga o'zi qaytadi: 15 daqiqa kuting.
+2. `launcher.log`ning oxirini o'qing. `crash_loop` yoki `agent is not running` takrorlansa, agent yiqilyapti; sababi o'sha
+   vaqtdagi `agent.log`da `ERROR` qatorida.
+3. Antivirus `C:\ProgramData\Linor\Student\bin` ichidagi faylni o'chirmaganini tekshiring. O'chirgan bo'lsa, istisno qo'shing.
+4. Diagnostika faylini oling (`linor-student-setup.exe diag`), keyin fleshkadagi o'rnatuvchini ishga tushiring: dasturlar qayta
+   yoziladi, xona va kod saqlanadi.
+5. Yordam bermasa, `uninstall` (ma'lumotlari bilan), keyin xona fayli bilan `install`. Kompyuter yangi kod bilan chiqadi va qayta
+   tasdiqlanadi; eski yozuvini ro'yxatdan olib tashlang.
+
+Jurnal bazasi buzilgan bo'lsa, agent o'zi yangisini ochadi, eskisi yonida `.bad` nomi bilan qoladi: hech narsa qilish shart emas.
+
+## Rele ishlamayapti
+
+Belgisi: maktab tarmog'ida hammasi ishlaydi, uydan yoki boshqa tarmoqdan hech qaysi kompyuterga ulanib bo'lmaydi.
+
+1. Maktabdagi darsga bu ta'sir qilmaydi. Internet orqali ketayotgan darsda qulflangan ekranlar 2 daqiqadan keyin ochiladi.
+2. Brauzerda `https://<rele manzili>/ping`ni oching. Javob bo'lsa, rele ishlayapti: o'qituvchining o'z internetini tekshiring.
+3. Sertifikat xatosi chiqsa yoki javob bo'lmasa, server egasiga xabar bering. U `systemctl status linor-relay`,
+   `journalctl -u linor-relay -n 50` va diskdagi bo'sh joyni ko'radi; yangilanishdan keyin buzilgan bo'lsa, oldingi versiyaga
+   qaytadi (`deploy/relay/README.md`, "Yangilash").
+4. Manzil o'zgarsa, uni "Boshqaruv" → "Internet orqali ulanish"da saqlang. Kompyuterlar yangisini faqat maktab tarmog'ida oladi.
+
+## O'qituvchi noutbuki o'g'irlandi yoki yo'qoldi
+
+Shu kunning o'zida, shu tartibda:
+
+1. **Ruxsatnomani bekor qiling:** "Boshqaruv" → "O'qituvchilar" → o'sha odam → "Ruxsatnomani bekor qilish".
+2. **Ro'yxatni kompyuterlarga yetkazing:** maktab tarmog'ida o'sha odam dars o'tgan har xonani ilovada oching, kompyuterlar yoqilgan
+   bo'lsin. O'chiq turgani ro'yxatni keyingi yoqilganda, istalgan o'qituvchi ilovasidan oladi.
+3. **Internet yo'lini yoping:** xonada internet yoqilgan va rele o'zingizniki bo'lsa, uni ro'yxat yetib borguncha to'xtating
+   (`sudo systemctl stop linor-relay`). Rele begonaniki bo'lsa, "Internet orqali ulanish"da xonalarni o'chiring.
+4. Wi-Fi parolini almashtiring: o'g'irlangan noutbuk maktab tarmog'iga kira olmasin.
+5. O'quvchilar PIN bilan kirsa, yangi PIN'lar yarating. Noutbukda BitLocker bo'lmagan bo'lsa, undagi ismlar, davomat va saytlar
+   tarixi begona qo'lda: maktab rahbariga ayting.
+6. O'qituvchiga yangi noutbukda yangi ruxsatnoma bering.
+
+**Tashkilot egasining noutbuki bo'lsa,** qo'shimcha:
+
+1. Boshqa kompyuterda Linor Teacher'ni o'rnatib, "Zaxiradan tiklash"ni tanlang va eski kompyuter yo'qolgani haqidagi savolga "ha"
+   deb javob bering. Yuqoridagi 2–4-qadamlarni bajaring.
+2. Boshqaruv paroli uzun va hech kimga ma'lum bo'lmasa, shu yetadi. Parol oson, noutbukka yopishtirilgan yoki `.lnrkey` bilan birga
+   yozilgan bo'lsa, o'g'ri tashkilot kalitini ochib, o'ziga ruxsatnoma chiqara oladi. Parolni almashtirish bunga **yordam bermaydi**:
+   yangi tashkilot yarating va har kompyuterda `uninstall`, keyin yangi xona fayli bilan `install` bajaring.
+
 ## Kartochkada qizil yozuv chiqdi
 
 - **"Qulf ekrani ko'rinmayapti"**: o'quvchi qulfni chetlab o'tayotgan bo'lishi mumkin. Kompyuter oldiga boring va
@@ -114,6 +198,15 @@ Hech qaysi sayt ochilmasa:
 1. O'zgarish faqat qayta yuklangandan keyin kuchga kiradi.
 2. "Muzlatib bo'lmaydi" yozuvi: Windows nashri mos emas (Enterprise, Education yoki IoT Enterprise kerak) yoki o'rnatishdan
    keyin kompyuter qayta yuklanmagan.
+3. **Ilovadan eritib bo'lmasa** (Boshqaruv paroli yo'qolgan, agent ishlamayapti), o'sha kompyuterning `Admin` hisobida:
+
+   ```
+   linor-student-setup.exe thaw
+   ```
+
+   Keyin kompyuterni qayta yuklang: u eriydi va o'zi qayta muzlamaydi. Faqat 0.9.1 dan keyingi versiyada bor; eskisida shu ishni
+   Windows'ning `uwfmgr filter disable` buyrug'i qiladi, undan keyin ham qayta yuklanadi. Bu yo'l haqiqiy muzlatilgan
+   kompyuterda hali sinalmagan: avval bittasida bajaring.
 
 ## Disk to'lib qoldi
 
@@ -149,6 +242,12 @@ so'rov faylini saqlab, administratorga beradi. Eski kalit fayli o'chirilmaydi, p
 Parolni tiklab bo'lmaydi va u zaxira faylini ham ochadi. Parolni eslaydigan ikkinchi odam bo'lmasa, yangi tashkilot yaratib,
 hamma kompyuterlarni qayta ulash kerak: har kompyuterda `uninstall`, keyin yangi xona fayli bilan `install`.
 
+Kompyuterlar muzlatilgan bo'lsa, `uninstall` rad etadi. Avval har birida [`thaw`](#muzlatib-yoki-eritib-bolmayapti) bajarib, qayta
+yuklang.
+
+Bunga tushib qolmaslik uchun: parolni muhrlangan konvertda direktor seyfida saqlang va kamida bitta yordamchi admin tayinlang. U
+o'z paroli bilan siyosatni o'zgartiradi, kompyuterlarni eritadi va band xonani egallaydi.
+
 ## Ilova ishga tushmayapti
 
 Linor Teacher o'rniga xato oynasi chiqadi.
@@ -171,5 +270,12 @@ Disk nosozligidan keyin ilovaning bazasi qisman o'qilmay qolgan: jurnal yoki dav
 
 Diagnostika faylini oling va muammo qachon, qaysi kompyuterda chiqqanini yozing:
 
-- o'quvchi kompyuteri: `linor-student-setup.exe diag`;
-- o'qituvchi ilovasi: "Sozlamalar" → "Diagnostika faylini saqlash".
+- **o'qituvchi ilovasi:** "Boshqaruv"ni parol bilan oching, keyin "Sozlamalar" → "Diagnostika faylini saqlash". Faylga yoqilgan
+  o'quvchi kompyuterlarining holati va loglari ham tushadi, ularning oldiga borish shart emas;
+- **ilovada ko'rinmayotgan kompyuter:** o'sha yerda `linor-student-setup.exe diag`;
+- **"brauzer kengaytmasi agentni topmayapti":** o'quvchi hisobidagi `%LOCALAPPDATA%\Linor\nmh-error.txt` oxirgi sababni aytadi.
+
+Fayl yuboriladigan manzil: Linor Teacher'da chap pastdagi versiya raqamini bosing ("Dastur haqida").
+
+Yordamchi batafsil log so'rasa: o'sha kompyuterning loglar papkasida `log-level` nomli (kengaytmasiz) fayl yarating, ichiga `debug` deb
+yozing va kompyuterni qayta yoqing. Muammo takrorlangach diagnostika faylini oling va `log-level`ni o'chiring.

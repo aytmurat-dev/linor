@@ -142,6 +142,14 @@ async fn pending_agent_is_approved_without_restart() {
     let bad = code(&admin, "agent.rename", json!({"pc_name": "bad name"})).await;
     assert_eq!(bad, ErrCode::BadRequest);
     ok(&admin, "agent.rename", json!({"pc_name": "PC-8"})).await;
+    // What the support needs, with the last lines of the log (H10-02).
+    let logs = a.app.cfg.data_dir.join("logs");
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("agent.log.2026-01-01"), "the last line").unwrap();
+    let told = ok(&admin, "diag.get", json!({})).await;
+    let summary = told["summary"].as_str().unwrap();
+    assert!(summary.contains("build ") && summary.contains("disk_free_mb: "));
+    assert!(told["log"].as_str().unwrap().ends_with("the last line"));
     assert_eq!(
         a.app.db.meta_get("pc_name").unwrap().as_deref(),
         Some("PC-8")

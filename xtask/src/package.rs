@@ -1,6 +1,6 @@
 //! `cargo xtask package-student` and `package-teacher`.
 
-use crate::release::{record, require_release};
+use crate::release::{commit, record, require_release};
 use crate::sign::{certificate, sign_package, tauri_config, verify};
 use crate::version;
 use anyhow::{bail, ensure, Context, Result};
@@ -69,6 +69,7 @@ pub fn run(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> 
     let status = command
         .args(args)
         .envs(env.iter().copied())
+        .env("LINOR_COMMIT", commit(root)?)
         .current_dir(root)
         .status()
         .with_context(|| program.to_owned())?;

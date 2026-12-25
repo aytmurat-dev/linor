@@ -11,6 +11,10 @@ Sizga kerak bo'ladi:
 - ikkita fayl: `linor-student-setup.exe` va Linor Teacher o'rnatuvchisi;
 - ikkita flesh-disk: biri o'rnatish uchun, ikkinchisi zaxira uchun.
 
+O'quvchi kompyuteridagi buyruqlar administrator nomidan ochilgan "Buyruqlar satri"da (cmd) bajariladi. Birinchi o'rnatishda
+`linor-student-setup.exe` fleshkada turadi, keyin esa to'liq yo'li bilan yoziladi:
+`"C:\Program Files\Linor\Student\linor-student-setup.exe" status`.
+
 ## 1. O'quvchi kompyuterlarini tayyorlash
 
 Har kompyuterda:
@@ -155,6 +159,9 @@ Har o'qituvchi o'z kompyuteridan ishlaydi.
    solishtiring.
 3. Rol, xonalar va muddatni belgilab, ruxsatnomani (`.lnrpermit`) saqlang va o'qituvchiga bering.
 
+Kamida bitta yordamchi admin tayinlang: parol unutilsa yoki noutbukingiz buzilsa, xonalarni u boshqarib turadi va muzlatilgan
+kompyuterlarni erita oladi.
+
 Rollar:
 
 - "O'qituvchi": faqat dars o'tkazadi;
@@ -237,6 +244,10 @@ keyin qayta muzlating.
 
 ## 10. Linor'ni yangilash
 
+> **0.9 versiyalarida `.lnrpkg` paketi ishlamaydi:** reliz kaliti hali yaratilmagan, kompyuterlar har paketni rad etadi.
+> Hozir yangilash uchun yangi `linor-student-setup.exe`ni har kompyuterda ishga tushiring. Quyidagi tartib reliz kaliti bor
+> versiyadan boshlab ishlaydi.
+
 1. "Boshqaruv" → "Yangilash" → "Paketni tanlash": yangi `.lnrpkg` faylini tanlang.
 2. "Avval bitta kompyuterda sinash" bilan bitta kompyuterga yuboring.
 3. U yangi versiyada 11 daqiqa onlayn tursa, "Hammasiga" tugmasi yoqiladi.
@@ -294,7 +305,8 @@ o'zgarish kompyuterlarga faqat mahalliy tarmoqda yetib boradi.
 
 [Nosozliklar yo'riqnomasi](troubleshooting.md)ga qarang. Yordam so'raganda diagnostika faylini qo'shing:
 
-- o'quvchi kompyuterida: administrator nomidan `linor-student-setup.exe diag`;
-- o'qituvchi ilovasida: "Sozlamalar" → "Diagnostika faylini saqlash".
+- o'qituvchi ilovasida: Boshqaruvni oching, keyin "Sozlamalar" → "Diagnostika faylini saqlash". Yoqilgan o'quvchi
+  kompyuterlarining loglari ham qo'shiladi;
+- ilovada ko'rinmayotgan o'quvchi kompyuterida: administrator nomidan `linor-student-setup.exe diag`.
 
-Faylda kalitlar, parollar va jurnal bazasi yo'q.
+Faylda kalitlar, parollar va jurnal bazasi yo'q. Kompyuter nomlari va tarmoq manzillari bor.

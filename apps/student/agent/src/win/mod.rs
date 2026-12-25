@@ -96,6 +96,10 @@ impl Platform for WindowsPlatform {
         Ok(fs::free_space(dir)?)
     }
 
+    fn windows_version(&self) -> String {
+        registry::windows_version()
+    }
+
     fn launcher_version(&self) -> String {
         match registry::get_string(REG_KEY, REG_LAUNCHER_VERSION) {
             Ok(Some(version)) => return version,

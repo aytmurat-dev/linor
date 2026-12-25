@@ -20,6 +20,9 @@ const PARALLEL: usize = 16;
 /// So long the server that has answered is asked before the better ones that were silent.
 const KEEP_SERVER: Duration = Duration::from_secs(300);
 
+/// Pause between two lines in the log about the same trouble.
+const TELL_EVERY: Duration = Duration::from_secs(60);
+
 /// Sends a query and returns the answer, or `None` when no server answered.
 pub trait Resolver: Send + Sync + 'static {
     fn query(&self, packet: &[u8], tcp: bool) -> impl Future<Output = Option<Vec<u8>>> + Send;
@@ -31,6 +34,8 @@ pub struct Upstream {
     good: Mutex<Option<(SocketAddr, Instant)>>,
     udp: Semaphore,
     tcp: Semaphore,
+    /// The last line in the log about silent servers.
+    told: Mutex<Option<Instant>>,
 }
 
 impl Default for Upstream {
@@ -47,6 +52,7 @@ impl Upstream {
             good: Mutex::default(),
             udp: Semaphore::new(PARALLEL),
             tcp: Semaphore::new(PARALLEL),
+            told: Mutex::default(),
         }
     }
 
@@ -104,7 +110,19 @@ impl Upstream {
                 Err(_) => tracing::debug!("upstream {server}: no answer"),
             }
         }
+        if refusal.is_none() {
+            self.tell_silence();
+        }
         refusal
+    }
+
+    /// The reason of "the internet does not work" is otherwise nowhere.
+    fn tell_silence(&self) {
+        let mut told = lock(&self.told);
+        if told.is_none_or(|at| at.elapsed() >= TELL_EVERY) {
+            *told = Some(Instant::now());
+            tracing::warn!(servers = ?self.servers(), "no DNS server answers");
+        }
     }
 }
 

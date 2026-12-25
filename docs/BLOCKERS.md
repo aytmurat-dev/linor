@@ -90,3 +90,14 @@
   kaliti), B-8 (sertifikat), B-6 (kengaytma), kerak bo'lsa B-7 (rele); keyin `docs/RELEASE.md` bo'yicha paketlar,
   Phase 1-7 dars sinovlari va ikki haftalik tajriba. Natijalar `docs/TESTLOG.md`ga yoziladi.
 - **Oxirida:** 8.10 jadvalidagi hamma talab bajarilsa, `cargo xtask set-version 1.0.0` va `v1.0.0` tegi.
+
+## B-11. Aloqa manzili, foydalanish shartlari va huquqshunos xulosasi yo'q
+
+- **Sabab:** ularni faqat dastur egasi hal qiladi. Manzil hammaga ko'rinadi, shartlar esa yuridik hujjat.
+- **Kerak:**
+  1. Yordam va zaiflik xabarlari uchun haqiqiy manzil (email yoki sahifa): `consts.rs`dagi `SUPPORT_CONTACT` va
+     `docs/extension-privacy.md`dagi "Aloqa" qatorlari (o'zbekcha va inglizcha).
+  2. Repozitoriy ildizida `LICENSE`: maktab dasturni qanday shartda oladi, nusxalash va kafolat.
+  3. Huquqshunos `docs/privacy/notice.md`ni, ilovadagi `about.privacy` matnini va `THIRD_PARTY.md`ni ko'radi. Beshta Rust paketi
+     va `lightningcss` MPL-2.0 ostida; ular o'zgartirilmagan holda ishlatiladi.
+- **Ungacha:** `cargo xtask package-*` `--unsigned`siz to'xtaydi. Litsenziya matnlari `THIRD_PARTY.md`da to'liq.

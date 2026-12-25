@@ -9,10 +9,13 @@ use crate::lesson::ActionResult;
 use crate::link::open;
 use crate::org::admin_sign;
 use crate::revocations;
+use futures_util::future::join_all;
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION, RPC_TIMEOUT_MS};
 use linor_core::crypto::Pk;
 use linor_core::doc::{DocKind, MembershipDoc, SignedDoc};
-use linor_core::proto::{valid_pc_name, AgentRenameArgs, DocArgs, MembershipPutArgs, PC_NAME_MAX};
+use linor_core::proto::{
+    valid_pc_name, AgentRenameArgs, DiagData, DocArgs, MembershipPutArgs, PC_NAME_MAX,
+};
 use linor_core::time::now_ms;
 use linor_core::update::is_newer;
 use serde::de::DeserializeOwned;
@@ -130,6 +133,31 @@ pub async fn admin_ask<T: DeserializeOwned>(
     // The section may close itself before the answer.
     let _pass = app.admin.pass()?;
     ask(app, pk, (ALPN_ADMIN, op), args, wait).await
+}
+
+/// Files with the state and the last log lines of the computers that are switched on. Only an
+/// administrator may read them, so there are none while the section is closed (H10-02).
+pub async fn diag(app: &App) -> Result<Vec<(String, String)>> {
+    if app.admin.check().is_err() {
+        return Ok(Vec::new());
+    }
+    let mut rows = app.db.agents()?;
+    rows.retain(|r| r.state == ACTIVE && last_seen(app, &r.agent_pk));
+    let wait = Duration::from_millis(RPC_TIMEOUT_MS);
+    let args = &json!({});
+    let texts = join_all(rows.iter().map(|row| async move {
+        let answer = admin_ask::<DiagData>(app, &row.agent_pk, "diag.get", args, wait).await;
+        let text = match answer {
+            Ok(data) => format!("{}\n{}", data.summary, data.log),
+            Err(e) => format!("error: {e}\n"),
+        };
+        // Two rooms may have the same names.
+        let name = format!("pcs/{}-{}.txt", row.pc_name, row.agent_pk.pc_code());
+        (name, text)
+    }))
+    .await;
+    app.db.audit("diag_save", None, None)?;
+    Ok(texts)
 }
 
 /// Brings a document that is signed already: works also while the administration section is

@@ -236,4 +236,6 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 
 ## Zaiflik topilsa
 
-Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering.
+Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering. Manzil: `crates/linor-core/src/consts.rs`dagi
+`SUPPORT_CONTACT`, u Linor Teacher'ning "Dastur haqida" oynasida ham ko'rinadi. Hozircha bo'sh (`docs/BLOCKERS.md`, B-11):
+ungacha reliz chiqarilmaydi.

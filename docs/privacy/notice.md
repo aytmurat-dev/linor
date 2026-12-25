@@ -14,10 +14,18 @@ shaxsiy telefon va uydagi kompyuterga aloqasi yo'q.
 
 ## Nima yig'iladi
 
+Saytlar va dasturlar ro'yxati faqat dars paytida emas, kompyuter yoqilgan **butun vaqt** davomida yoziladi. Ekranni ko'rish va
+boshqarish faqat dars paytida bo'ladi.
+
 - **Saytlar:** ochilgan va bloklangan saytlarning nomi, sahifa manzili va sarlavhasi, vaqti.
 - **Dasturlar:** ishlatilgan dasturlarning nomi, oyna sarlavhasi va vaqti.
-- **Kompyuter hodisalari:** yoqilishi, qulflanishi, dars boshlanishi va tugashi, topshirilgan fayllar nomi.
-- **O'quvchi ismi va sinfi,** agar xonada o'quvchi kirishi yoqilgan bo'lsa; davomat va so'rovnoma javoblari.
+- **Kompyuter hodisalari:** yoqilishi, qulflanishi, dars boshlanishi va tugashi, topshirilgan fayllar nomi,
+  taqiqlangan dasturni ochishga urinish. O'quvchi yopiq saytga ruxsat so'rasa, bu o'qituvchiga ko'rinadi, lekin yozilmaydi.
+- **Topshirilgan ishlar:** o'qituvchi ishlarni yig'sa, topshirish papkasidagi fayllarning o'zi uning kompyuteriga ko'chiriladi va
+  u o'chirmaguncha o'sha yerda turadi.
+- **Test va imtihon:** javoblar va ball. Imtihon paytida boshqa dasturga o'tilsa, dastur nomi va oyna sarlavhasi o'qituvchiga
+  ko'rinadi; u bu ro'yxatni faylga saqlashi mumkin.
+- **O'quvchi ismi va sinfi,** agar xonada o'quvchi kirishi yoqilgan bo'lsa; davomat.
   Maktab o'quvchilarining ismi va sinfi xonadagi har kompyuterda ham saqlanadi.
 - **Ekran tasviri:** dars paytida o'qituvchi ekranni jonli ko'rishi va unga yordam berish uchun boshqarishi mumkin. Tasvirlar
   yozib olinmaydi va saqlanmaydi. Kimdir ekranni katta oynada ko'rayotganda Linor belgisi to'q sariq bo'ladi.
@@ -33,7 +41,7 @@ shaxsiy telefon va uydagi kompyuterga aloqasi yo'q.
 ## Qancha saqlanadi va kim ko'radi
 
 - Saytlar, dasturlar va kompyuter hodisalari [30] kun saqlanadi, keyin o'chiriladi.
-- Davomat, darslar va so'rovnoma natijalari bir o'quv yili (400 kun) saqlanadi, keyin o'chiriladi.
+- Davomat, darslar va test natijalari bir o'quv yili (400 kun) saqlanadi, keyin o'chiriladi.
 - Ularni faqat shu xonada dars o'tadigan o'qituvchilar va maktab administratori ko'radi. O'qituvchi
   yozuvlarni ko'rsa, bu uning kompyuterida qayd etiladi; o'quvchi kompyuterining jurnalida uni kim o'qigani yoziladi.
 - Yozuvlar maktab kompyuterlarida turadi. Ular dastur ishlab chiqaruvchisiga yoki reklama kompaniyalariga yuborilmaydi.

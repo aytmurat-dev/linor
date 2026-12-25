@@ -177,7 +177,8 @@ impl App {
         {
             return false;
         }
-        tracing::info!(host, "access_request");
+        // The name of the site is only in the journal, where the policy decides about it (H10-06).
+        tracing::info!("access_request");
         self.send_event(Event::Access(AccessRequest { host }));
         true
     }

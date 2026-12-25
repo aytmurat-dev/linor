@@ -2,6 +2,12 @@
 
 include!(concat!(env!("OUT_DIR"), "/build_time.rs"));
 
+/// Commit of a package; `+` marks changes that are not in it. Two builds may have one version.
+pub const BUILD: &str = match option_env!("LINOR_COMMIT") {
+    Some(commit) => commit,
+    None => "dev",
+};
+
 // B.2 names
 pub const PRODUCT: &str = "Linor";
 pub const TEACHER_NAME: &str = "Linor Teacher";
@@ -77,6 +83,8 @@ pub const TEMPLATES_DIR: &str = "templates";
 pub const LISTS_DIR: &str = "lists";
 pub const DB_DIR: &str = "db";
 pub const LOGS_DIR: &str = "logs";
+/// Next to the logs; the word `debug` in it asks for detailed ones after the next start.
+pub const LOG_LEVEL_FILE: &str = "log-level";
 pub const UPDATES_DIR: &str = "updates";
 pub const TMP_DIR: &str = "tmp";
 pub const CURRENT_FILE: &str = "current.txt";
@@ -427,6 +435,9 @@ pub const AAD_PAIR: &[u8] = b"linor-pair-v1";
 pub const AAD_ORG_KEY: &[u8] = b"linor-org-key-v1";
 pub const AAD_BACKUP: &[u8] = b"linor-backup-v2";
 pub const TEACHER_KEY_ENTROPY: &[u8] = b"linor-teacher-key-v1";
+/// Where schools ask for help and tell about a hole in the program: an address or a page. Only the
+/// owner of the program can give it (B-11); without it no release is made.
+pub const SUPPORT_CONTACT: &str = "";
 /// Public keys of update packages: the usual one, then the spare one that lies offline. A lost or
 /// stolen key is replaced with a package signed by the other. Empty until the owner of the program
 /// has made them (`docs/RELEASE.md`): then every package is refused.

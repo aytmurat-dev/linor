@@ -2,12 +2,19 @@
 
 use crate::sign::certificate;
 use anyhow::{ensure, Context, Result};
-use linor_core::consts::RELEASE_PKS;
+use linor_core::consts::{RELEASE_PKS, SUPPORT_CONTACT};
 use linor_core::update::describe;
 use std::path::Path;
 use std::process::Command;
 
 const SUMS: &str = "SHA256SUMS";
+
+/// Short name of the commit for the logs; `+`: with changes that are not in it.
+pub fn commit(root: &Path) -> Result<String> {
+    let commit = git(root, &["rev-parse", "--short=10", "HEAD"])?;
+    let clean = git(root, &["status", "--porcelain"])?.is_empty();
+    Ok(format!("{commit}{}", if clean { "" } else { "+" }))
+}
 
 fn git(root: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git").args(args).current_dir(root).output();
@@ -31,6 +38,10 @@ pub fn require_release(root: &Path, unsigned: bool) -> Result<()> {
         !RELEASE_PKS.is_empty(),
         "RELEASE_PKS is empty: computers with this build could never be updated \
          (docs/RELEASE.md; --unsigned for tests)"
+    );
+    ensure!(
+        !SUPPORT_CONTACT.is_empty(),
+        "SUPPORT_CONTACT is empty: schools could not reach anybody (docs/BLOCKERS.md, B-11)"
     );
     ensure!(
         certificate()?.is_some(),

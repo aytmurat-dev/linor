@@ -12,6 +12,7 @@ export const status = (over: Partial<Status> = {}): Status => ({
   org_name: "Maktab",
   org_code: "ABCD-EF01",
   version: "0.8.0",
+  contact: "",
   admin_unlocked: false,
   backup_stale: false,
   key_lost: false,

@@ -99,6 +99,81 @@ fn npm(licenses: &Value) -> Rows {
     rows
 }
 
+/// Text of a license without line breaks, and how it looks with them.
+type Texts = BTreeMap<String, (String, BTreeSet<String>)>;
+
+/// The license files of a package. Many packages have the same text: it is written once, with all
+/// their names. Returns whether there was one.
+fn add_texts(texts: &mut Texts, name: &str, dir: &Path) -> bool {
+    const NAMES: [&str; 5] = ["LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"];
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let files = files.filter(|f| {
+        let file = f.file_name().to_string_lossy().to_uppercase();
+        NAMES.iter().any(|n| file.starts_with(n))
+    });
+    let mut found = false;
+    for file in files {
+        // A directory, or a text in another encoding, is not a license for people.
+        let Ok(text) = std::fs::read_to_string(file.path()) else {
+            continue;
+        };
+        let words: Vec<_> = text.split_whitespace().collect();
+        if words.is_empty() {
+            continue;
+        }
+        let entry = texts.entry(words.join(" "));
+        let (_, names) = entry.or_insert_with(|| (text.replace("\r\n", "\n"), BTreeSet::new()));
+        names.insert(name.to_owned());
+        found = true;
+    }
+    found
+}
+
+fn texts(metadata: &Value, licenses: &Value, rust: &Rows, js: &Rows) -> (Texts, Vec<String>) {
+    let (mut texts, mut without) = (Texts::new(), Vec::new());
+    let mut add = |name: &str, version: &str, dirs: &[&Path]| {
+        let name = format!("{name} {version}");
+        let found = dirs.iter().filter(|d| add_texts(&mut texts, &name, d));
+        if found.count() == 0 {
+            without.push(name);
+        }
+    };
+    for package in list(&metadata["packages"]) {
+        let (name, version) = (text(&package["name"]), text(&package["version"]));
+        if rust.iter().any(|r| (&r[0], &r[1]) == (&name, &version)) {
+            let manifest = text(&package["manifest_path"]);
+            add(
+                &name,
+                &version,
+                &[Path::new(&manifest).parent().unwrap_or(Path::new(""))],
+            );
+        }
+    }
+    let packages = licenses.as_object().into_iter().flatten();
+    for package in packages.flat_map(|(_, packages)| list(packages)) {
+        let name = text(&package["name"]);
+        let dirs = list(&package["paths"]).iter().filter_map(Value::as_str);
+        let dirs: Vec<_> = dirs.map(Path::new).collect();
+        for row in js.iter().filter(|r| r[0] == name) {
+            add(&name, &row[1], &dirs);
+        }
+    }
+    (texts, without)
+}
+
+fn sections(texts: &Texts) -> String {
+    let mut out = String::new();
+    for (text, names) in texts.values() {
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        out += &format!(
+            "### {}\n\n~~~~text\n{}\n~~~~\n\n",
+            names.join(", "),
+            text.trim_end()
+        );
+    }
+    out
+}
+
 fn table(rows: &Rows) -> String {
     let mut out =
         String::from("| Nomi | Versiya | Litsenziya | Manzil |\n| --- | --- | --- | --- |\n");
@@ -127,12 +202,15 @@ pub fn run(root: &Path) -> Result<()> {
     let licenses = json(pnpm.args(args).current_dir(root))?;
     let (rust, js) = (crates(&metadata)?, npm(&licenses));
     ensure!(!js.is_empty(), "no packages from pnpm");
-    // shortcut: names and addresses only, add the full license texts when a lawyer asks for them.
+    let (texts, without) = texts(&metadata, &licenses, &rust, &js);
     let page = format!(
         "# Uchinchi tomon dasturlari\n\nLinor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl \
-         `cargo xtask licenses` buyrug'i bilan yaratiladi.\n\n## Rust\n\n{}\n## JavaScript\n\n{}",
+         `cargo xtask licenses` buyrug'i bilan yaratiladi.\n\n## Rust\n\n{}\n## JavaScript\n\n{}\n\
+         ## Litsenziya matnlari\n\nPaketida matn fayli yo'q (litsenziyasi jadvalda): {}.\n\n{}",
         table(&rust),
-        table(&js)
+        table(&js),
+        without.join(", "),
+        sections(&texts)
     );
     let path = root.join("THIRD_PARTY.md");
     std::fs::write(&path, page)?;
@@ -144,6 +222,27 @@ pub fn run(root: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_text_is_written_once() {
+        let root = std::env::temp_dir().join(format!("linor-licenses-{}", std::process::id()));
+        let mut texts = Texts::new();
+        for (name, file, text) in [
+            ("a", "LICENSE-MIT", "the same\r\ntext\n"),
+            ("b", "license.md", "the  same text"),
+            ("c", "readme", "x"),
+        ] {
+            let dir = root.join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(file), text).unwrap();
+            assert_eq!(add_texts(&mut texts, name, &dir), name != "c");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(
+            sections(&texts),
+            "### a, b\n\n~~~~text\nthe same\ntext\n~~~~\n\n"
+        );
+    }
 
     #[test]
     fn only_what_is_given_to_schools() {

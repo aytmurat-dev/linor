@@ -307,7 +307,7 @@ pub async fn handle(app: Arc<App>, conns: Arc<Connections>, conn: Connection, vi
         return close(&conn, "reply");
     }
     let _ = send.finish();
-    tracing::info!(peer = %ctx.peer_pk, name = ctx.holder_name, "connected");
+    tracing::info!(peer = %ctx.peer_pk, "connected");
 
     if alpn == ALPN_PEER {
         app.relay.accept(&conn);

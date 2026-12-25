@@ -188,6 +188,13 @@ pub fn user_dword(sid: &str, path: &str, name: &str) -> Result<Option<u32>> {
         .map(u32::from_le_bytes))
 }
 
+/// Edition and build number of Windows.
+pub fn windows_version() -> String {
+    let read = |name| get_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", name);
+    let text = |name| read(name).ok().flatten().unwrap_or_else(|| "-".into());
+    format!("{} {}", text("EditionID"), text("CurrentBuildNumber"))
+}
+
 /// Missing value reads as an empty list.
 pub fn get_multi_string(path: &str, name: &str) -> Result<Vec<String>> {
     let bytes = get(path, name, RRF_RT_REG_MULTI_SZ)?.unwrap_or_default();

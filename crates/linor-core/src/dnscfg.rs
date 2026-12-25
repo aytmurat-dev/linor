@@ -24,6 +24,17 @@ pub struct Adapter {
     pub static_v6: Vec<Ipv6Addr>,
 }
 
+impl Adapter {
+    /// One line for the support.
+    pub fn dns_text(&self) -> String {
+        let Self { index, up, .. } = self;
+        let now = (&self.dns_v4, &self.dns_v6);
+        let by_hand = (&self.static_v4, &self.static_v6);
+        let (gateway, dhcp) = (&self.gateway_v4, &self.dhcp_dns);
+        format!("{index}, up {up}, gateway {gateway:?}, dns {now:?}, by hand {by_hand:?}, dhcp {dhcp:?}")
+    }
+}
+
 /// Original setting of one adapter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SavedAdapter {

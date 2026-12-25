@@ -8,16 +8,17 @@ use crate::fail::{
 use crate::room::{self, RoomFile};
 use crate::{pair, payload, Cmd, InstallArgs};
 use linor_core::consts::{
-    AGENT_EXE, APPLOCKER_BEFORE_FILE, BIN_DIR, COUNTERS_FILE, COUNTER_BAD_VERSIONS, CURRENT_FILE,
-    DATA_PARENT_DIR, DIAG_FILE, FROZEN_PROFILE_FILE, FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY,
-    FW_LAN, FW_NET, HEARTBEAT_FILE, HELPER_EXE, KF_FOCUS, KF_STATIC, LANGS, LAUNCHER_EXE, LOGS_DIR,
-    NMH_EXE, PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT, REG_CLIPBOARD_HISTORY, REG_DATA_DIR,
-    REG_DENY_REMOTE, REG_DISABLE_LOCK, REG_HIBERBOOT_BEFORE, REG_INSTALL_DIR, REG_KEY,
-    REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS, REG_POLICY_SYSTEM, REG_TERMINAL_SERVER,
-    SETUP_EXE, SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME, STUDENT_UI_EXE, TASK_MAINTENANCE,
-    TASK_WATCHDOG, TMP_DIR, UPSTREAM_DNS_FILE,
+    AGENT_EXE, APPLOCKER_BEFORE_FILE, BIN_DIR, BUILD, COUNTERS_FILE, COUNTER_BAD_VERSIONS,
+    COUNTER_THAW_BOOTS, CURRENT_FILE, DATA_PARENT_DIR, DIAG_FILE, FROZEN_PROFILE_FILE,
+    FW_BLOCK_DNS, FW_BLOCK_DOT, FW_DISCOVERY, FW_LAN, FW_NET, HEARTBEAT_FILE, HELPER_EXE, KF_FOCUS,
+    KF_STATIC, LANGS, LAUNCHER_EXE, LOGS_DIR, NMH_EXE, PORT_DISCOVERY, PREVIOUS_FILE, PRODUCT,
+    REG_CLIPBOARD_HISTORY, REG_DATA_DIR, REG_DENY_REMOTE, REG_DISABLE_LOCK, REG_HIBERBOOT_BEFORE,
+    REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS,
+    REG_POLICY_SYSTEM, REG_TERMINAL_SERVER, SETUP_EXE, SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME,
+    STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG, TMP_DIR, UPSTREAM_DNS_FILE,
 };
 use linor_core::diag::{self, log_files};
+use linor_core::freeze::UwfCmd;
 use linor_core::logging;
 use linor_core::net::valid_cidr;
 use linor_core::proto::AgentState;
@@ -25,8 +26,8 @@ use linor_core::state::{atomic_write, read_json_opt, set_json_field};
 use linor_core::time::now_ms;
 use linor_core::updaters::Updaters;
 use linor_win::error::WinError;
-use linor_win::fs::{delete_on_reboot, dir_owner_is_admin, is_plain_dir};
-use linor_win::netcfg::guard_dns_restore;
+use linor_win::fs::{delete_on_reboot, dir_owner_is_admin, free_space, is_plain_dir};
+use linor_win::netcfg::{adapters, guard_dns_restore};
 use linor_win::paths::{
     create_inner_dir, create_private_dir, data_dir, ensure_dirs_in, install_dir, restrict_dir,
 };
@@ -137,6 +138,7 @@ pub fn run(cmd: Option<Cmd>) -> Result<i32> {
         }) => uninstall(keep_data, from_temp),
         Some(Cmd::Status) => status(),
         Some(Cmd::ImportRoom { file, org }) => import_room(&file, org.as_deref()),
+        Some(Cmd::Thaw) => return thaw(),
         Some(Cmd::PrepareImage) => prepare_image(),
         Some(Cmd::Pair) => pair_room(),
         Some(Cmd::SetLanRanges { ranges }) => set_lan_ranges(&ranges),
@@ -630,8 +632,12 @@ fn diag(file: Option<PathBuf>) -> Result<()> {
     let file = file.unwrap_or_else(|| Path::new(DATA_PARENT_DIR).join(DIAG_FILE));
     let read = |key: &str, name: &str| registry::get_string(key, name).ok().flatten();
     let state_dir = data.join(STATE_DIR);
+    let counters = std::fs::read_to_string(state_dir.join(COUNTERS_FILE));
     let lines = [
-        ("setup", Some(env!("CARGO_PKG_VERSION").to_owned())),
+        (
+            "setup",
+            Some(format!("{}, build {BUILD}", env!("CARGO_PKG_VERSION"))),
+        ),
         ("installed", current_version(&data)),
         ("launcher", read(REG_KEY, REG_LAUNCHER_VERSION)),
         ("windows", read(WINDOWS_KEY, "EditionID")),
@@ -646,14 +652,23 @@ fn diag(file: Option<PathBuf>) -> Result<()> {
         ),
         ("code", room::agent_pk(&state_dir).map(|pk| pk.pc_code())),
         ("uwf", uwf::status().ok().map(|s| format!("{s:?}"))),
+        // Also `fail_mode` and `bad_versions`.
+        ("counters", counters.ok().map(|c| c.replace('\n', " "))),
+        (
+            "disk_free_mb",
+            free_space(&data).ok().map(|b| (b >> 20).to_string()),
+        ),
     ];
+    let adapters = adapters().unwrap_or_default();
+    let adapters = adapters.iter().map(|a| ("adapter", Some(a.dns_text())));
     let summary: String = lines
-        .iter()
+        .into_iter()
+        .chain(adapters)
         .map(|(name, value)| format!("{name}: {}\n", value.as_deref().unwrap_or("-")))
         .collect();
     let mut logs = log_files(&data.join(LOGS_DIR));
     logs.push(Path::new(DATA_PARENT_DIR).join(SETUP_LOG_FILE));
-    diag::write(&file, &summary, &logs).or_fail("zip")?;
+    diag::write(&file, &summary, &logs, &[]).or_fail("zip")?;
     say("setup.diag_saved", &[("path", &file.display().to_string())]);
     Ok(())
 }
@@ -758,6 +773,27 @@ fn need_thawed() -> Result<()> {
         return Err(Fail::new(FROZEN, "setup.frozen", &[]));
     }
     Ok(())
+}
+
+/// The way out when nobody knows the password of the organization any more (H11-02). An
+/// administrator of Windows could do the same with `uwfmgr`.
+fn thaw() -> Result<i32> {
+    let uwf = uwf::status().or_fail("UWF")?;
+    if !uwf.current_enabled && !uwf.next_enabled {
+        say("setup.not_frozen", &[]);
+        return Ok(0);
+    }
+    if uwf.next_enabled {
+        uwf::run(&UwfCmd::FilterDisable).or_fail("uwfmgr.exe")?;
+    }
+    // Otherwise the agent freezes the computer again after the counted starts. The file lies in a
+    // folder that the filter leaves alone.
+    let counters = data_dir().join(STATE_DIR).join(COUNTERS_FILE);
+    if counters.exists() {
+        set_json_field(&counters, COUNTER_THAW_BOOTS, 0.into()).or_fail(COUNTERS_FILE)?;
+    }
+    say("setup.thawed", &[]);
+    Ok(REBOOT)
 }
 
 /// Every computer made from the image creates its own key and waits for approval (8.5.4).

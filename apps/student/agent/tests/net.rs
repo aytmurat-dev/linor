@@ -205,6 +205,7 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "room.put",
     "update.put",
     "lists.put",
+    "diag.get",
     "freeze.get",
     "freeze.set",
     "roster.put",

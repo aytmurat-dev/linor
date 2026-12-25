@@ -138,6 +138,8 @@ pub static OPS: &[Op] = &[
     admin("room.put", AgentState::Active),
     admin("update.put", AgentState::Active),
     admin("lists.put", AgentState::Active),
+    // Also of a computer that waits for its approval: something may be wrong with it.
+    admin("diag.get", AgentState::Pending),
     admin("freeze.get", AgentState::Active),
     admin("freeze.set", AgentState::Active),
     admin("roster.put", AgentState::Active),

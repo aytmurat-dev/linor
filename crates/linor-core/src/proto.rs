@@ -179,6 +179,14 @@ pub struct FreezeGetData {
     pub disk_free_mb: u64,
 }
 
+/// Reply of `diag.get`: texts for the support.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagData {
+    pub summary: String,
+    /// The last lines.
+    pub log: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum FreezeMode {

@@ -32,6 +32,8 @@ enum Cmd {
         #[arg(long, hide = true)]
         from_temp: bool,
     },
+    /// Take the write filter off without the application of the teacher.
+    Thaw,
     /// Print every command and exit code.
     Help,
     /// Save the logs and a summary into one zip file.

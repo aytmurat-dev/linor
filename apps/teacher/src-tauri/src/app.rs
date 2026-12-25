@@ -20,7 +20,7 @@ use crate::revocations::Revocations;
 use crate::screens::{Screens, Traffic};
 use crate::update::Update;
 use crate::view::Views;
-use linor_core::consts::{LOGS_DIR, RELEASE_PKS, TEACHER_DB_FILE, UWF_OK};
+use linor_core::consts::{BUILD, LOGS_DIR, RELEASE_PKS, TEACHER_DB_FILE, UWF_OK};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::diag;
 use std::path::{Path, PathBuf};
@@ -69,11 +69,12 @@ pub struct App {
 
 impl App {
     /// Logs, versions and the state of the computers for the support (8.6.6).
-    pub fn save_diag(&self, path: &Path) -> Result<()> {
+    pub fn save_diag(&self, path: &Path, texts: &[(String, String)]) -> Result<()> {
         let agents = self.db.agents()?;
         let mut summary = format!(
-            "app: {}\nrooms: {}\ncomputers: {}\n",
+            "app: {}, build {BUILD}\nwindows: {}\nrooms: {}\ncomputers: {}\n",
             env!("CARGO_PKG_VERSION"),
+            linor_win::registry::windows_version(),
             self.db.rooms()?.len(),
             agents.len()
         );
@@ -81,17 +82,30 @@ impl App {
         for agent in &agents {
             let link = state.links.get(&agent.agent_pk);
             summary += &format!(
-                "{}: {}, version {}, connected {}, error {}\n",
+                "{}: {}, version {}, connected {}, error {}",
                 agent.pc_name,
                 agent.state,
                 agent.agent_ver.as_deref().unwrap_or("-"),
                 link.is_some_and(|l| l.rpc.is_some()),
                 link.and_then(|l| l.error.as_deref()).unwrap_or("-")
             );
+            if let Some(l) = link {
+                summary += &format!(
+                    ", policy {:?}, frozen {}, disk_low {}, problems {:?}, lesson rules {:?}, \
+                     not reached {:?}",
+                    l.base_serial,
+                    l.frozen,
+                    l.disk_low,
+                    l.problems,
+                    l.layer.error,
+                    l.unreachable.as_ref().map(|(_, e)| e)
+                );
+            }
+            summary.push('\n');
         }
         drop(state);
         let logs = diag::log_files(&self.dir.join(LOGS_DIR));
-        diag::write(path, &summary, &logs).map_err(AppError::file)
+        diag::write(path, &summary, &logs, texts).map_err(AppError::file)
     }
 
     pub fn open(dir: &Path) -> Result<Self> {

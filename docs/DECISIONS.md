@@ -358,6 +358,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | H06-01 | ekran va ovoz testlari | faqat `GITHUB_ACTIONS` bor joyda yuradi | ular ishlab chiquvchining ekranini qulflaydi va ovozini o'zgartiradi |
 | V14SC-04 | vaqt chegarasi | `CI` o'zgaruvchisi bor joyda tekshirilmaydi, u yerda faqat javoblar tekshiriladi | band server tezlik haqida hech narsa aytmaydi |
 | H09-09 | rele yangilanishi | oldingi dastur `iroh-relay.prev`, almashtirilgan sozlama `relay.toml.bak` bo'lib qoladi | qaytarish internetdan qayta yuklashsiz bajariladi |
+| H10-02 | diagnostika | administrator buyrug'i `diag.get` (faqat LAN): holat va oxirgi 128 KB `agent.log`; zip'ga faqat Boshqaruv ochiq bo'lsa tushadi | loglarda tarmoq manzillari bor, ularni har o'qituvchi olmasligi kerak |
+| H10-03 | batafsil log | loglar papkasidagi `log-level` faylida `debug` so'zi; faqat Linor'ning o'z modullari | begona kutubxonalar xabari maxfiy ma'lumotga tekshirilmagan |
+| H10-04 | build belgisi | `LINOR_COMMIT`ni `xtask` beradi, dasturchi yig'ishida `dev` | `build.rs`da git o'qilsa, har commitdan keyin hamma narsa qayta yig'ilar edi |
+| H10-05 | `linor-nmh` | oxirgi sabab `%LOCALAPPDATA%\Linor\nmh-error.txt`da bitta kichik fayl | agent bilan aloqa yo'q paytda unga ayta olmaydi; umumiy log papkasiga o'quvchi yoza olmaydi |
+| H11-02 | paroli yo'qolgan muzlatilgan xona | `linor-student-setup thaw` | Windows administratori buni `uwfmgr` bilan ham qila oladi, yangi huquq berilmaydi; hisoblagich ham nolga tushadi |
+| H11-09 | litsenziya matnlari | `THIRD_PARTY.md`da to'liq, bir xil matn bir marta | fayl 870 KB, dasturda siqilganda 71 KB |
+| H11-10 | aloqa manzili | `SUPPORT_CONTACT` bo'sh bo'lsa reliz to'xtaydi; manzil faqat o'qituvchi ilovasida ko'rinadi | o'quvchi savol bilan maktabiga murojaat qiladi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

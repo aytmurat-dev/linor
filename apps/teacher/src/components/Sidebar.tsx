@@ -69,6 +69,9 @@ export function Sidebar() {
       {about && (
         <Modal title={t("about.title")} onClose={() => setAbout(false)}>
           <p>Linor Teacher. {version}</p>
+          {status?.contact && (
+            <p className="mt-2 select-text">{t("about.contact", { contact: status.contact })}</p>
+          )}
           <Licenses load={() => import("../../../../THIRD_PARTY.md?raw")} />
         </Modal>
       )}

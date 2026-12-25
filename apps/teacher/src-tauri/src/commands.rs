@@ -22,7 +22,7 @@ use crate::{
     permits, policy, reports, revocations, rooms, roster, scan, screens, seats, students,
     templates, update, view,
 };
-use linor_core::consts::{DEFAULT_LANG, LANGS};
+use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
 use linor_core::proto::{
@@ -66,6 +66,8 @@ pub struct Status {
     /// The installer of the students shows the same code.
     org_code: Option<String>,
     version: &'static str,
+    /// Empty until the owner of the program gives it.
+    contact: &'static str,
     admin_unlocked: bool,
     backup_stale: bool,
     /// The computers refuse this application until it gets a new permit.
@@ -97,6 +99,7 @@ pub fn app_status(app: AppState) -> Result<Status> {
         org_name: app.db.meta(M_ORG_NAME)?,
         org_code: app.org_pk()?.map(|pk| pk.pc_code()),
         version: env!("CARGO_PKG_VERSION"),
+        contact: SUPPORT_CONTACT,
         admin_unlocked: app.admin.is_unlocked(),
         // Only the owner of the key makes backups.
         backup_stale: access == org::Access::Owner && app.db.backup_stale()?,
@@ -131,7 +134,8 @@ pub async fn org_restore(
 
 #[tauri::command]
 pub async fn diag_save(app: AppState<'_>, path: PathBuf) -> Result<()> {
-    blocking(&app, move |app| app.save_diag(&path)).await
+    let texts = agents::diag(&app).await?;
+    blocking(&app, move |app| app.save_diag(&path, &texts)).await
 }
 
 #[tauri::command(async)]

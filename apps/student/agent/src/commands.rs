@@ -7,7 +7,8 @@ use crate::ops::{authorize, owner_only, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
-    audio, demo, events, freeze, input, layer, login, policy, poll, relay, roster, templates, tools,
+    audio, demo, diag, events, freeze, input, layer, login, policy, poll, relay, roster, templates,
+    tools,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
@@ -146,6 +147,7 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "agent.rename" => agent_rename(app, ctx, args).await,
         "agent.unpair" => unpair(app, ctx).await,
         "policy.put" => policy::policy_put(app, ctx, args).await,
+        "diag.get" => diag::get(app).await,
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,
         "policy.get" => data(&policy::policy_get(app)),
