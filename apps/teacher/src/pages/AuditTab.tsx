@@ -1,6 +1,8 @@
-import { Button, Card, t, type TextKey } from "@linor/ui-kit";
+import { Button, t, type TextKey } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
+import { PageHead } from "../components/PageHead";
+import { TD, TH } from "../components/table";
 import { useStore } from "../store";
 import { dateText, dateTime } from "../text";
 
@@ -54,37 +56,37 @@ export function AuditTab() {
   useEffect(() => void load(null), [load]);
   if (!rows) return null;
   return (
-    <Card>
-      <p className="mb-3 text-muted">{t("audit.help")}</p>
+    <>
+      <PageHead title={t("admin.tab_audit")} help={t("audit.help")} />
       {rows.length === 0 ? (
         <p className="text-muted">{t("journal.empty")}</p>
       ) : (
-        <table className="w-full table-fixed text-left">
-          <thead className="text-xs text-muted">
+        <table className="w-full table-fixed">
+          <thead>
             <tr>
-              <th className="w-40 py-1 pr-3 font-normal">{t("journal.time")}</th>
-              <th className="w-72 py-1 pr-3 font-normal">{t("journal.event")}</th>
-              <th className="py-1 pr-3 font-normal">{t("audit.target")}</th>
-              <th className="py-1 font-normal">{t("journal.detail")}</th>
+              <th className={`${TH} w-44`}>{t("journal.time")}</th>
+              <th className={`${TH} w-72 max-lg:w-52`}>{t("journal.event")}</th>
+              <th className={TH}>{t("audit.target")}</th>
+              <th className={TH}>{t("journal.detail")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className="border-t border-line align-top select-text">
-                <td className="py-1.5 pr-3 tabular-nums">{dateTime(row.ts_ms)}</td>
-                <td className="py-1.5 pr-3">{known("audit", row.action)}</td>
-                <td className="py-1.5 pr-3 break-words">{row.target}</td>
-                <td className="py-1.5 break-words">{auditDetail(row.detail)}</td>
+              <tr key={row.id} className="select-text">
+                <td className={`${TD} text-muted`}>{dateTime(row.ts_ms)}</td>
+                <td className={`${TD} font-semibold`}>{known("audit", row.action)}</td>
+                <td className={`${TD} break-words`}>{row.target}</td>
+                <td className={`${TD} break-words`}>{auditDetail(row.detail)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       {more && (
-        <Button kind="secondary" className="mt-3" onClick={() => void load(rows.at(-1)?.id ?? null)}>
+        <Button kind="secondary" className="mt-5" onClick={() => void load(rows.at(-1)?.id ?? null)}>
           {t("journal.older")}
         </Button>
       )}
-    </Card>
+    </>
   );
 }

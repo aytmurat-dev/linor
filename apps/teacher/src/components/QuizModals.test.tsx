@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { QuizInfo } from "../api";
 import { pc } from "../testing";
@@ -15,6 +15,8 @@ beforeEach(() => {
 });
 
 const button = (name: string) => screen.getByRole("button", { name });
+/** The question stands over the page. */
+const answer = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 const question = { text: "2 + 2?", options: ["3", "4"], correct: 1, duration_s: 30 };
@@ -76,9 +78,9 @@ test("questions that are not saved are lost only after an answer", async () => {
   const { rerender } = render(<QuizModal onStart={vi.fn()} onClose={close} />);
   await act(async () => undefined);
   type("Savol", "2 + 2?");
-  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  expect(close).not.toHaveBeenCalled();
   fireEvent.click(button("Bekor qilish"));
+  expect(close).not.toHaveBeenCalled();
+  answer("Bekor qilish");
   expect(screen.getByLabelText("Savol")).toHaveValue("2 + 2?");
   fireEvent.click(button("Bekor qilish"));
   fireEvent.click(button("Saqlamasdan chiqish"));
@@ -100,7 +102,7 @@ test("answers while they come", () => {
   expect(button("Keyingi savol")).toBeEnabled();
   fireEvent.click(button("Tugatish"));
   expect(invoke).not.toHaveBeenCalledWith("quiz_stop");
-  fireEvent.click(button("Bekor qilish"));
+  answer("Bekor qilish");
   rerender(<QuizProgress quiz={quiz({ at: 1 })} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "Keyingi savol" })).not.toBeInTheDocument();
 });
@@ -129,19 +131,19 @@ test("an earlier test is opened and deleted only after a question", async () => 
   expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: "q1" });
   fireEvent.click(button("Natijalarni o'chirish"));
   expect(invoke).not.toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
-  await act(() => fireEvent.click(button("Natijalarni o'chirish")));
+  await act(() => answer("Natijalarni o'chirish"));
   expect(invoke).toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
   expect(button("Boshlash")).toBeInTheDocument();
 });
 
 test("the answer is on the card", () => {
   const card = (info: QuizInfo) => (
-    <PcCard pc={pc()} quiz={info} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />
+    <PcCard pc={pc()} quiz={info} selected={false} onClick={vi.fn()} />
   );
   const { rerender } = render(card(quiz()));
-  expect(screen.getByText("Javob: B ✓")).toHaveClass("text-ok");
+  expect(screen.getByText("Javob: B ✓").parentElement).toHaveClass("bg-green");
   rerender(card(quiz({ answers: { a1: 0 } })));
-  expect(screen.getByText("Javob: A ✗")).toHaveClass("text-danger");
+  expect(screen.getByText("Javob: A ✗").parentElement).toHaveClass("bg-pink");
   rerender(card(quiz({ answers: {} })));
   expect(screen.queryByText(/Javob/)).not.toBeInTheDocument();
 });

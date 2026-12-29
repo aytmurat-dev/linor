@@ -4,7 +4,7 @@ import { micStop, useLevel } from "../mic";
 import { useStore } from "../store";
 import { mbps } from "../text";
 
-const BAR = "flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line bg-accent px-6 py-2 text-white";
+const BAR = "dark flex flex-wrap items-center gap-x-4 gap-y-1 bg-link px-5 py-2 text-white";
 
 function MicLevel() {
   const level = useLevel((s) => s.level);
@@ -21,20 +21,20 @@ export function OnAir() {
     <>
       {demo && (
         <div role="status" className={BAR}>
-          <span className="font-medium">{t("demo.running", { shown: demo.shown, total: demo.targets })}</span>
+          <span className="font-bold">{t("demo.running", { shown: demo.shown, total: demo.targets })}</span>
           <span className="tabular-nums">
             {t("demo.speed", { level: demo.level, speed: mbps(demo.kbps) })}
           </span>
-          <Button kind="secondary" className="ml-auto text-ink" onClick={() => void run(api.demoStop)}>
+          <Button kind="on" small className="ml-auto" onClick={() => void run(api.demoStop)}>
             {t("demo.stop")}
           </Button>
         </div>
       )}
       {voice && (
         <div role="status" className={BAR}>
-          <span className="font-medium">{t("audio.running")}</span>
+          <span className="font-bold">{t("audio.running")}</span>
           <MicLevel />
-          <Button kind="secondary" className="ml-auto text-ink" onClick={() => void run(micStop)}>
+          <Button kind="on" small className="ml-auto" onClick={() => void run(micStop)}>
             {t("audio.stop")}
           </Button>
         </div>

@@ -168,6 +168,6 @@ test("publishes the roster and shows its way", async () => {
   await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/№3/));
   expect(await screen.findByText("Ro'yxat №3: 0/3 kompyuterga yetkazildi.")).toBeInTheDocument();
   expect(screen.queryByText("Nashr qilinmagan o'zgarishlar bor")).not.toBeInTheDocument();
-  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  expect(screen.getByRole("note")).not.toHaveTextContent("yangiroq ro'yxat bor");
   expect(screen.getByRole("button", { name: "Ro'yxatni nashr qilish" })).toBeInTheDocument();
 });

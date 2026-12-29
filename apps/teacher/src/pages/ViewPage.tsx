@@ -1,4 +1,4 @@
-import { Button, errorText, setLang, t, TileCanvas, Toasts, type TileSource } from "@linor/ui-kit";
+import { Button, errorText, Icon, setLang, t, TileCanvas, Toasts, type TileSource } from "@linor/ui-kit";
 import type { InputMode } from "@linor/proto";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
@@ -98,71 +98,84 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
   return (
     <div className="flex h-full flex-col">
       <OnAir />
-      <div role="toolbar" className="flex flex-wrap items-center gap-2 border-b border-line bg-white px-3 py-2">
-        <h1 className="mr-2 min-w-0 truncate text-base font-semibold">{pc?.pc_name}</h1>
-        <div role="group" aria-label={t("view.quality")} className="flex">
-          {PRESETS.map((name) => (
+      <div role="toolbar" className="dark flex flex-wrap items-center gap-x-4 gap-y-2 bg-ink px-5 py-3 text-white">
+        <h1 className="min-w-0 truncate text-lg leading-tight font-extrabold">
+          {pc?.student?.name ?? pc?.pc_name}
+          {pc?.student && <span className="block text-sm font-normal opacity-75">{pc.pc_name}</span>}
+        </h1>
+        <div role="group" aria-label={t("view.control")} className="flex flex-wrap rounded-md bg-white/15 p-0.5">
+          {(["none", ...MODES] as const).map((mode) => (
             <button
-              key={name}
+              key={mode}
               type="button"
-              aria-pressed={preset === name}
-              // Two streams at once would overtake each other.
-              disabled={state === "opening"}
-              onClick={() => preset !== name && reopen(name)}
-              className="border border-line bg-white px-3 py-1.5 -ml-px first:ml-0 first:rounded-l-md last:rounded-r-md hover:bg-ground aria-pressed:bg-accent/10 aria-pressed:font-medium"
+              aria-pressed={control === mode}
+              title={mode === "none" ? undefined : t(`control.${mode}_help`)}
+              disabled={!mine || starting || state !== "open"}
+              onClick={() => control !== mode && steer(mode)}
+              className="flex min-h-10 items-center gap-2 rounded-lg px-3.5 text-[0.9375rem] font-bold hover:bg-white/15 disabled:pointer-events-none disabled:opacity-45 aria-pressed:bg-white aria-pressed:text-ink"
             >
-              {t(`view.${name}`)}
+              <Icon name={mode === "none" ? "eye" : mode === "shared" ? "cursor" : "lock"} className="size-4.5" />
+              {t(mode === "none" ? "control.watch" : `control.${mode}`)}
             </button>
           ))}
         </div>
-        <Button kind="secondary" disabled={state !== "open"} onClick={refresh}>
-          {t("view.refresh")}
-        </Button>
-        {pc?.locked === true ? (
-          <Button
-            kind="secondary"
-            disabled={!mine}
-            onClick={() => act(() => api.lockSet([agentPk], { on: false, text: "" }))}
-          >
-            {t("room.unlock")}
+        <span role="status" className={`min-w-0 flex-1 basis-60 text-sm ${control === "none" ? "opacity-80" : "font-bold text-sun"}`}>
+          {t(control === "none" ? "control.watching" : "control.on")}
+          {pc?.locked === true && `. ${t("pc.locked")}`}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={t("view.quality")} className="flex rounded-md bg-white/15 p-0.5">
+            {PRESETS.map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={preset === name}
+                // Two streams at once would overtake each other.
+                disabled={state === "opening"}
+                onClick={() => preset !== name && reopen(name)}
+                className="min-h-9 rounded-lg px-3 text-sm font-bold hover:bg-white/15 disabled:pointer-events-none disabled:opacity-45 aria-pressed:bg-white aria-pressed:text-ink"
+              >
+                {t(`view.${name}`)}
+              </button>
+            ))}
+          </div>
+          <Button kind="on" small icon="refresh" disabled={state !== "open"} onClick={refresh}>
+            {t("view.refresh")}
           </Button>
-        ) : (
-          <Button kind="secondary" disabled={!mine} onClick={() => setDialog("lock")}>
-            {t("room.lock")}
+          <Button kind="on" small icon="message" disabled={!mine} onClick={() => setDialog("message")}>
+            {t("room.message")}
           </Button>
-        )}
-        <Button kind="secondary" disabled={!mine} onClick={() => setDialog("message")}>
-          {t("room.message")}
-        </Button>
-        <div role="group" className="flex gap-2">
-          {MODES.map((mode) => (
+          {pc?.locked === true ? (
             <Button
-              key={mode}
-              kind={control === mode ? "danger" : "secondary"}
-              aria-pressed={control === mode}
-              title={t(`control.${mode}_help`)}
-              disabled={!mine || starting || state !== "open"}
-              onClick={() => steer(control === mode ? "none" : mode)}
+              kind="on"
+              small
+              icon="unlock"
+              disabled={!mine}
+              onClick={() => act(() => api.lockSet([agentPk], { on: false, text: "" }))}
             >
-              {t(`control.${mode}`)}
+              {t("room.unlock")}
             </Button>
-          ))}
+          ) : (
+            <Button kind="on" small icon="lock" disabled={!mine} onClick={() => setDialog("lock")}>
+              {t("room.lock")}
+            </Button>
+          )}
         </div>
-        {control !== "none" && <span role="status" className="text-danger">{t("control.on")}</span>}
-        {pc?.locked === true && <span className="text-accent">{t("pc.locked")}</span>}
       </div>
       <main className="min-h-0 flex-1 bg-black">
         {error === undefined ? (
           <TileCanvas source={source} onNeedRefresh={refresh} onInput={control === "none" ? undefined : send} />
         ) : (
-          <div role="alert" className="flex h-full flex-col items-center justify-center gap-4 text-white">
+          <div role="alert" className="dark flex h-full flex-col items-center justify-center gap-4 text-center text-lg text-white">
+            <Icon name="wifi" className="size-10" />
             <p>{errorText(error)}</p>
-            <Button onClick={() => reopen(preset)}>{t("view.retry")}</Button>
+            <Button kind="on" icon="refresh" onClick={() => reopen(preset)}>{t("view.retry")}</Button>
           </div>
         )}
       </main>
       {dialog === "lock" && (
         <LockModal
+          text={null}
           onSend={(text) => act(() => api.lockSet([agentPk], { on: true, text }))}
           onClose={() => setDialog(undefined)}
         />

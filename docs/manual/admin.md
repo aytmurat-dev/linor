@@ -35,7 +35,7 @@ Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay o
 ## 2. O'qituvchi ilovasini o'rnatish
 
 1. O'z kompyuteringizda Linor Teacher o'rnatuvchisini ishga tushiring. U firewall ruxsatini ham qo'shadi.
-2. Ilovani oching va "Yangi tashkilot yaratish"ni tanlang.
+2. Ilovani oching va "Men administratorman"ni tanlang.
 3. Tashkilot nomi, ismingiz va boshqaruv parolini kiriting. Parol kamida 8 belgi. "Boshqaruv" bo'limi shu parol bilan ochiladi.
 4. **Zaxira faylini** (`.lnrkey`) flesh-diskka saqlang. Uni shu kompyuterda qoldirmang.
 
@@ -112,7 +112,7 @@ Sinov kompyuterida `Student` hisobida:
 
 - [ ] bloklangan sayt ochilmaydi, oddiy sayt ochiladi;
 - [ ] ilovada kompyuter "Onlayn";
-- [ ] darsni boshlab, "Hammasini qulflash" va "Hammasini ochish" ishlaydi;
+- [ ] xonani ochganda "Ekranlar qulf" va "Erkin ish" ishlaydi;
 - [ ] kompyuter ekrani kartochkada ko'rinadi;
 - [ ] qayta yuklangandan keyin ham hammasi shunday qoladi.
 
@@ -155,7 +155,7 @@ Ona platasi almashtirilgan kompyuter ham yangi kompyuter hisoblanadi va qayta ta
 
 Har o'qituvchi o'z kompyuteridan ishlaydi.
 
-1. O'qituvchi Linor Teacher'ni o'rnatadi, "Ruxsatnoma bilan qo'shilish"ni tanlaydi va so'rov faylini (`.lnrteacher`) sizga beradi.
+1. O'qituvchi Linor Teacher'ni o'rnatadi, "Men o'qituvchiman"ni tanlaydi va so'rov faylini (`.lnrteacher`) sizga beradi.
 2. Siz "Boshqaruv" → "O'qituvchilar" → "O'qituvchi qo'shish"da shu faylni tanlaysiz. Ekrandagi kodni o'qituvchi bilan **og'zaki**
    solishtiring.
 3. Rol, xonalar va muddatni belgilab, ruxsatnomani (`.lnrpermit`) saqlang va o'qituvchiga bering.
@@ -208,7 +208,7 @@ diskda shifrlanmagan holda turadi.
 Sinflarni yuqorisidan boshlab ko'chiring, aks holda "faol o'quvchilar bor" xatosi chiqadi:
 
 1. Bitiruvchi sinfni tanlang, hammasini belgilab "Faolsiz qilish"ni bosing. Ularning PIN'lari darhol o'chadi.
-2. 10-A ni tanlab "Sinfni ko'chirish" → `11-A`, keyin 9-A → `10-A` va hokazo. PIN, o'rin va davomat tarixi saqlanadi.
+2. 10-A ni tanlab "Sinfni ko'chirish" → `11-A`, keyin 9-A → `10-A` va hokazo. PIN va o'rin saqlanadi.
 3. Yangi kelganlarni CSV fayldan yuklang. Oldin faolsiz qilingan bola qaytgan bo'lsa, oyna uni faollashtirishni taklif qiladi.
 4. "Xonalar" → "Sinflar"dagi belgilarni yangilang: belgilanmagan yangi sinf o'quvchilari o'sha xonada kira olmaydi.
 5. Ro'yxatni nashr qiling.
@@ -222,7 +222,8 @@ natijalari va jurnaldagi izi shu ilovadan o'chadi. Bundan tashqari:
 - boshqa o'qituvchilarning ilovasida ism ro'yxatdan chiqadi, lekin ular o'tgan darslar davomati 400 kungacha qoladi;
 - o'quvchi kompyuterlarining jurnalida yozuvlar "Jurnal" bo'limida tanlangan kun o'tgach o'chadi.
 
-Davomat, darslar, test natijalari va amallar tarixi 400 kundan keyin o'zi o'chadi.
+Test natijalari va amallar tarixi 400 kundan keyin o'zi o'chadi. Davomat endi yuritilmaydi: eski versiyada yozilgani ham shu
+muddatda o'chadi.
 
 ## 9. Muzlatish
 
@@ -287,7 +288,7 @@ eskilarini o'chiring.
 
 Kompyuteringiz almashganda:
 
-1. Yangi kompyuterda Linor Teacher'ni o'rnating va "Zaxiradan tiklash"ni tanlang.
+1. Yangi kompyuterda Linor Teacher'ni o'rnating va "Zaxiram bor"ni tanlang.
 2. Zaxira fayli va boshqaruv parolini kiriting.
 3. Eski kompyuter yo'qolgan yoki o'g'irlangan bo'lsa, so'ralganda "ha" deb javob bering: uning ruxsatnomasi bekor qilinadi.
    Parolni boshqa birov bilishi mumkin bo'lsa, tashkilot kalitini ham almashtiring (pastda).
@@ -332,7 +333,7 @@ Tiklash kaliti bitta bo'ladi: fayl yoki paroli yo'qolsa, o'rniga boshqasini yara
 ## 13. Internet orqali dars (ixtiyoriy)
 
 O'qituvchi maktabdan tashqarida bo'lsa, unga Linor Relay serveri kerak. Uni o'rnatish texnik mutaxassis ishi:
-`deploy/relay/README.md`. Keyin "Boshqaruv" → "Internet orqali ulanish"da manzilni saqlang va xonalarni yoqing. Bu
+`deploy/relay/README.md`. Keyin "Boshqaruv" → "Internet orqali"da manzilni saqlang va xonalarni yoqing. Bu
 o'zgarish kompyuterlarga faqat mahalliy tarmoqda yetib boradi.
 
 ## Muammo chiqsa

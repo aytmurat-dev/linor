@@ -20,7 +20,7 @@ test("a card is dragged, clicked and moved with the keys", () => {
     <RoomLayout
       pcs={pcs}
       width={180}
-      picture={false}
+
       onMove={onMove}
       card={(p) => <button onClick={onClick}>{p.pc_name}</button>}
     />,

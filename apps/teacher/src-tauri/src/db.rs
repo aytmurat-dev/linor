@@ -1972,22 +1972,15 @@ impl Db {
         class: Option<&str>,
         at_ms: i64,
     ) -> Result<()> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        tx.execute(
+        self.conn().execute(
             "INSERT INTO lessons (lesson_id, room_id, class, started_ms) VALUES (?1, ?2, ?3, ?4)",
             params![lesson_id.to_string(), room_id.to_string(), class, at_ms],
         )?;
-        // Absent until they come.
-        tx.execute(
-            "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
-             SELECT ?1, student_id, '', ?3, 0 FROM students WHERE active AND class = ?2",
-            params![lesson_id.to_string(), class, at_ms],
-        )?;
-        Ok(tx.commit()?)
+        Ok(())
     }
 
-    /// Lessons with a class and their attendance, for the backup.
+    /// Lessons with a class and their attendance, for the backup. Attendance is not taken any
+    /// more; what earlier versions wrote stays until it is old.
     pub fn kept_lessons(&self) -> Result<Vec<KeptLesson>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(

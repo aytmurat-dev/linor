@@ -30,7 +30,7 @@ await build({
   format: "iife",
   target: "chrome116",
 });
-cpSync(join(extension, "src", "blocked.html"), join(out, "blocked.html"));
+for (const file of ["blocked.html", "blocked.svg"]) cpSync(join(extension, "src", file), join(out, file));
 for (const file of readdirSync(join(root, "locales")).filter((name) => /^(?!translit-).*\.json$/.test(name))) {
   const texts = Object.entries(readJson(join(root, "locales", file)));
   const own = texts.filter(([key]) => key.startsWith("blocked."));

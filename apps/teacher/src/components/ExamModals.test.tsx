@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ExamInfo } from "../api";
 import { pc, snapshot } from "../testing";
@@ -16,6 +16,8 @@ beforeEach(() => {
   );
 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The question stands over the page. */
+const answer = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 const exam = (over: Partial<ExamInfo> = {}): ExamInfo => ({
@@ -82,16 +84,16 @@ test("violations and the end", async () => {
   expect(screen.getByRole("list", { name: "Qoidabuzarliklar" })).toHaveTextContent(/Ali.*telegram.exe Chat/);
   expect(screen.getByRole("list", { name: "Uzilishlar" })).toHaveTextContent(/Vali.*hozirgacha/);
   fireEvent.click(button("Imtihonni tugatish"));
-  fireEvent.click(button("Bekor qilish"));
+  answer("Bekor qilish");
   expect(end).not.toHaveBeenCalled();
   fireEvent.click(button("Imtihonni tugatish"));
-  fireEvent.click(button("Imtihonni tugatish"));
+  answer("Imtihonni tugatish");
   expect(end).toHaveBeenCalledOnce();
   rerender(<ExamResults exam={{ ...info, ended_ms: 30 * 60_000 }} onEnd={end} onClose={close} />);
   expect(screen.getByText("Imtihon 30 daqiqa davom etdi.")).toBeInTheDocument();
   fireEvent.click(button("Natijani o'chirish"));
   expect(invoke).not.toHaveBeenCalledWith("exam_close");
-  fireEvent.click(button("Natijani o'chirish"));
+  answer("Natijani o'chirish");
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(invoke).toHaveBeenCalledWith("exam_close");
 });
@@ -110,11 +112,11 @@ test("the lesson ends during an exam", () => {
 
 test("the card of a computer that breaks the rules is red", () => {
   const card = (info: ExamInfo | null, over = {}) => (
-    <PcCard pc={pc(over)} exam={info} selected={false} onClick={vi.fn()} onMenu={vi.fn()} />
+    <PcCard pc={pc(over)} exam={info} selected={false} onClick={vi.fn()} />
   );
   const { rerender } = render(card(exam()));
   const text = () => screen.getByRole("button").textContent;
-  const red = () => screen.getByRole("button").className.includes("bg-danger/10");
+  const red = () => screen.getByRole("button").querySelector(".bg-danger") !== null;
   expect(red()).toBe(false);
   rerender(card(exam({ wrong: [pc().agent_pk] })));
   expect(red()).toBe(true);

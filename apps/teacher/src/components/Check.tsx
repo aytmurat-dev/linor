@@ -6,9 +6,10 @@ export function Check({ label, on, disabled, title, onChange }: {
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2" title={title}>
+    <label className="flex items-start gap-2.5" title={title}>
       <input
         type="checkbox"
+        className="mt-px shrink-0"
         checked={on}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}

@@ -10,8 +10,8 @@ const students = [
   { id: "a", name: "Ali", class: "5-A" },
   { id: "v", name: "Vali", class: "5-B" },
 ];
-const choose = (label: string, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const pin = (value: string) => fireEvent.change(screen.getByLabelText("PIN", { selector: "input" }), { target: { value } });
 const enter = () => screen.getByRole("button", { name: "Kirish" });
 
 beforeEach(() => void vi.mocked(invoke).mockReset().mockResolvedValue(undefined));
@@ -19,30 +19,34 @@ afterEach(() => void vi.useRealTimers());
 
 test("class, name and PIN; the reason of a refusal", async () => {
   render(<LoginView classes={["5-A", "5-B"]} students={students} />);
-  expect(screen.getByLabelText("Ism")).toBeDisabled();
-  choose("Sinf", "5-A");
-  expect(screen.queryByRole("option", { name: "Vali" })).not.toBeInTheDocument();
-  choose("Ism", "a");
-  choose("PIN", "12x3");
+  expect(screen.getByRole("button", { name: "5-A" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByRole("button", { name: "Vali" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Kirish" })).toBeNull();
+  press("Ali");
+  pin("12x3");
   expect(enter()).toBeDisabled();
-  choose("PIN", "1234");
+  // The keys of the window add to what is typed.
+  for (const key of ["4", "5", "6", "7"]) press(key);
+  expect(screen.getByLabelText("PIN", { selector: "input" })).toHaveValue("123456");
+  press("Oxirgi raqamni o'chirish");
+  press("Oxirgi raqamni o'chirish");
   vi.mocked(invoke).mockRejectedValueOnce("wrong_pin");
   fireEvent.click(enter());
   expect(await screen.findByText("PIN noto'g'ri.")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("login_try", { studentId: "a", pin: "1234" });
-  expect(screen.getByLabelText("PIN")).toHaveValue("");
+  expect(screen.getByLabelText("PIN", { selector: "input" })).toHaveValue("");
   vi.mocked(invoke).mockRejectedValueOnce("offline");
-  choose("PIN", "1234");
+  pin("1234");
   fireEvent.click(enter());
   expect(await screen.findByText("Kirib bo'lmadi. Qayta urinib ko'ring.")).toBeInTheDocument();
 });
 
 test("a student without a PIN", async () => {
   render(<LoginView classes={["5-A", "5-B"]} students={students} />);
-  choose("Sinf", "5-B");
-  choose("Ism", "v");
+  press("5-B");
+  press("Vali");
   // The window does not tell who has none.
-  expect(screen.getByLabelText("PIN")).toHaveAccessibleDescription("PIN berilmagan bo'lsa, bo'sh qoldiring.");
+  expect(screen.getByLabelText("PIN", { selector: "input" })).toHaveAccessibleDescription("PIN berilmagan bo'lsa, bo'sh qoldiring.");
   vi.mocked(invoke).mockRejectedValueOnce("need_pin");
   await act(() => fireEvent.click(enter()));
   expect(screen.getByText("PIN kiriting.")).toBeInTheDocument();

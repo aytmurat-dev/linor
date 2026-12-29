@@ -46,11 +46,11 @@ export function FreezeModal({ count, first, onSend, onClose }: Props & { first: 
       onConfirm={() => onSend({ mode: "frozen", thaw_boots: 0, reboot })}
       onClose={onClose}
     >
-      <p className="mb-2 font-medium">{t("freeze.count", { count })}</p>
+      <p className="mb-2 font-bold">{t("freeze.count", { count })}</p>
       <p>{t("freeze.freeze_text")}</p>
       {first && (
         <fieldset className="mt-4 rounded-md border border-line p-3">
-          <legend className="px-1 font-medium">{t("freeze.checklist.title")}</legend>
+          <legend className="px-1 font-bold">{t("freeze.checklist.title")}</legend>
           {CHECKLIST.map((item) => (
             <Check
               key={item}
@@ -81,7 +81,7 @@ export function ThawModal({ count, onSend, onClose }: Props) {
       onConfirm={() => onSend({ mode: "thawed", thaw_boots: Number(boots), reboot })}
       onClose={onClose}
     >
-      <p className="mb-2 font-medium">{t("freeze.count", { count })}</p>
+      <p className="mb-2 font-bold">{t("freeze.count", { count })}</p>
       <p className="mb-4">{t("freeze.thaw_text")}</p>
       <SelectField
         label={t("freeze.boots_label")}
@@ -90,7 +90,7 @@ export function ThawModal({ count, onSend, onClose }: Props) {
         options={[...counted, { value: "0", text: t("freeze.boots_forever") }]}
       />
       <RebootCheck on={reboot} onChange={setReboot} />
-      <p className="mt-4 rounded-md bg-ground p-3 text-xs">{t("freeze.update_hint")}</p>
+      <p className="mt-4 rounded-md bg-ground p-3 text-sm">{t("freeze.update_hint")}</p>
     </ConfirmModal>
   );
 }
@@ -108,7 +108,7 @@ export function RestartModal({ count, onSend, onClose }: {
       onConfirm={onSend}
       onClose={onClose}
     >
-      <p className="mb-2 font-medium">{t("freeze.count", { count })}</p>
+      <p className="mb-2 font-bold">{t("freeze.count", { count })}</p>
       <p>{t("freeze.restart_text")}</p>
     </ConfirmModal>
   );

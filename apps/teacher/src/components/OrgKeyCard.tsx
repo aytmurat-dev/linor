@@ -1,4 +1,4 @@
-import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, Note, t, TextField } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import { LoadError, useLoad } from "../load";
@@ -103,20 +103,15 @@ export function OrgKeyCard() {
   };
 
   return (
-    <Card className="mt-6 max-w-2xl">
-      <h2 className="mb-3 text-lg font-semibold">{t("org_key.title")}</h2>
+    <Card title={t("org_key.title")}>
       <LoadError text={failed} onRetry={() => void load()} />
       {info && (
         <>
-          <p className={`mb-4 ${rotate ? "" : "text-warn"}`}>
-            {t(rotate ? "org_key.help" : "org_key.missing")}
-          </p>
+          {rotate ? <p className="mb-4 max-w-prose">{t("org_key.help")}</p> : <Note className="mb-4">{t("org_key.missing")}</Note>}
           {info.left.length > 0 && (
-            <p role="status" className="mb-4 text-warn">
-              {t("org_key.left", { count: info.left.length, names: info.left.join(", ") })}
-            </p>
+            <Note className="mb-4">{t("org_key.left", { count: info.left.length, names: info.left.join(", ") })}</Note>
           )}
-          <Button kind={rotate ? "danger" : "primary"} onClick={() => setOpen(true)}>
+          <Button kind={rotate ? "dangerLine" : "primary"} icon="key" onClick={() => setOpen(true)}>
             {t(rotate ? "org_key.rotate" : "org_key.create")}
           </Button>
         </>

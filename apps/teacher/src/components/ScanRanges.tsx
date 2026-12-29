@@ -37,8 +37,8 @@ export function ScanRanges({ roomId }: { roomId: string }) {
   };
   const changed = text !== saved;
   return (
-    <div className="mt-4 max-w-xl border-t border-line pt-3">
-      <label htmlFor={id} className="mb-1 block font-medium">
+    <div className="mt-7 max-w-xl">
+      <label htmlFor={id} className="mb-1.5 block font-bold">
         {t("pcs.addresses")}
       </label>
       <textarea
@@ -46,15 +46,17 @@ export function ScanRanges({ roomId }: { roomId: string }) {
         rows={2}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        className="w-full rounded-md border border-field bg-white px-2.5 py-1.5 font-mono"
+        className="w-full rounded-md border-[1.5px] border-field bg-white px-3 py-2 font-mono"
       />
       <p className="mb-2 text-xs text-muted">{t("pcs.addresses_hint")}</p>
       <div className="flex gap-2">
-        <Button kind="secondary" disabled={!changed} onClick={() => void save()}>
+        <Button kind="secondary" small disabled={!changed} onClick={() => void save()}>
           {t("common.save")}
         </Button>
         <Button
           kind="secondary"
+          small
+          icon="search"
           disabled={changed || saved === "" || working}
           onClick={() => void scan()}
         >

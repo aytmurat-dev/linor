@@ -1,7 +1,10 @@
-import { Button, SelectField, t, TextField } from "@linor/ui-kit";
+import { Button, Note, Segments, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { BarList } from "../components/BarList";
+import { HistoryHead } from "../components/HistoryHead";
+import { PAGE } from "../components/PageHead";
+import { TD, TH } from "../components/table";
 import { useStore } from "../store";
 import { dateTime } from "../text";
 import { dayStart } from "./JournalPage";
@@ -30,11 +33,11 @@ async function fetchReport(name: Name, filter: api.ReportFilter): Promise<Shown>
 
 function Table({ head, rows }: { head: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
   return (
-    <table className="w-full border-collapse text-left">
-      <thead className="text-xs text-muted">
+    <table className="w-full">
+      <thead>
         <tr>
           {head.map((text) => (
-            <th key={text} className="py-1 pr-6 font-normal">
+            <th key={text} className={TH}>
               {text}
             </th>
           ))}
@@ -42,9 +45,9 @@ function Table({ head, rows }: { head: string[]; rows: { key: string; cells: Rea
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.key} className="border-t border-line align-top select-text">
+          <tr key={row.key} className="select-text">
             {row.cells.map((cell, i) => (
-              <td key={head[i]} className="py-1.5 pr-6 break-all tabular-nums">
+              <td key={head[i]} className={`${TD} break-all first:font-bold`}>
                 {cell}
               </td>
             ))}
@@ -197,89 +200,89 @@ export function ReportsPage() {
 
   const view = shown && parts(shown);
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <header className="border-b border-line bg-white px-6 pt-3">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold">{t("report.title")}</h1>
-            <p className="text-xs text-muted">{t("report.note")}</p>
+    <main className={PAGE}>
+      <HistoryHead>
+        <Button icon="collect" disabled={form.room === ""} onClick={() => void exportFile()}>
+          {t("report.export")}
+        </Button>
+      </HistoryHead>
+      <div className="flex items-start gap-8 max-lg:gap-5">
+        <div className="w-52 shrink-0 max-lg:w-40">
+          <div role="tablist" aria-label={t("report.title")} aria-orientation="vertical">
+            {NAMES.map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="tab"
+                aria-selected={n === name}
+                onClick={() => open(n)}
+                className="flex min-h-11 w-full items-center border-b border-line px-3 py-2 text-left leading-tight font-bold hover:bg-ground aria-selected:bg-accent aria-selected:text-white"
+              >
+                {t(`report.${n}`)}
+              </button>
+            ))}
           </div>
-          <Button kind="secondary" disabled={form.room === ""} onClick={() => void exportFile()}>
-            {t("report.export")}
-          </Button>
+          <p className="mt-3 text-xs text-muted">{t("report.note")}</p>
         </div>
-        <form onSubmit={submit} className="mt-3 grid grid-cols-6 items-end gap-3">
-          <SelectField
-            label={t("policy.room")}
-            value={form.room}
-            options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
-            onChange={(r) => change({ room: r, pc: "" })}
-          />
-          <SelectField
-            label={t("report.pc")}
-            value={form.pc}
-            options={[
-              { value: "", text: t("journal.all_pcs") },
-              ...pcs.map((p) => ({ value: p.agent_pk, text: p.pc_name })),
-            ]}
-            onChange={(pc) => change({ pc })}
-          />
-          <SelectField
-            label={t("report.period")}
-            value={form.period}
-            options={(["today", "week", "month", "own_period"] as const).map((p) => ({
-              value: p,
-              text: t(`report.${p}`),
-            }))}
-            onChange={(period) => change({ period: period as Period })}
-          />
-          {form.period === "own_period" && (
-            <>
-              <TextField
-                type="date"
-                label={t("journal.from")}
-                value={form.from}
-                onChange={(from) => change({ from })}
-              />
-              <TextField
-                type="date"
-                label={t("journal.to")}
-                value={form.to}
-                onChange={(to) => change({ to })}
-              />
-              <Button type="submit" disabled={working || form.room === ""}>
-                {t("journal.show")}
-              </Button>
-            </>
-          )}
-        </form>
-        <div role="tablist" className="mt-3 flex gap-1">
-          {NAMES.map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="tab"
-              aria-selected={n === name}
-              onClick={() => open(n)}
-              className={`border-b-2 px-3 py-2 ${n === name ? "border-accent font-medium text-accent-strong" : "border-transparent text-muted hover:text-ink"}`}
-            >
-              {t(`report.${n}`)}
-            </button>
-          ))}
+        <div className="min-w-0 flex-1">
+          <form onSubmit={submit} className="mb-7 flex flex-wrap items-end gap-3">
+            <SelectField
+              className="w-44"
+              label={t("policy.room")}
+              value={form.room}
+              options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
+              onChange={(r) => change({ room: r, pc: "" })}
+            />
+            <SelectField
+              className="w-52"
+              label={t("report.pc")}
+              value={form.pc}
+              options={[
+                { value: "", text: t("journal.all_pcs") },
+                ...pcs.map((p) => ({ value: p.agent_pk, text: p.pc_name })),
+              ]}
+              onChange={(pc) => change({ pc })}
+            />
+            <Segments
+              label={t("report.period")}
+              value={form.period}
+              options={(["today", "week", "month", "own_period"] as const).map((p) => ({
+                value: p,
+                text: t(`report.${p}`),
+              }))}
+              onChange={(period) => change({ period })}
+            />
+            {form.period === "own_period" && (
+              <>
+                <TextField
+                  type="date"
+                  label={t("journal.from")}
+                  value={form.from}
+                  onChange={(from) => change({ from })}
+                />
+                <TextField type="date" label={t("journal.to")} value={form.to} onChange={(to) => change({ to })} />
+                <Button type="submit" disabled={working || form.room === ""}>
+                  {t("journal.show")}
+                </Button>
+              </>
+            )}
+          </form>
+          <div role="tabpanel" aria-busy={working}>
+            {shown?.name === "top_sites" && !shown.data.pages && shown.data.rows.length > 0 && (
+              <Note role="note" className="mb-5">
+                {t("report.from_dns")}
+              </Note>
+            )}
+            {view?.rows.length === 0 && <p className="text-muted">{t("journal.empty")}</p>}
+            {view && view.bars.length > 1 && (
+              <BarList title={t(`report.${name}`)} unit={view.unit} rows={view.bars} />
+            )}
+            {view && view.rows.length > 0 && <Table head={view.head} rows={view.rows} />}
+            {view?.rows.length === MAX_ROWS && (
+              <p className="mt-3 text-muted">{t("report.first_rows", { count: MAX_ROWS })}</p>
+            )}
+          </div>
         </div>
-      </header>
-      <div role="tabpanel" aria-busy={working} className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        {shown?.name === "top_sites" && !shown.data.pages && shown.data.rows.length > 0 && (
-          <p className="mb-3 max-w-3xl text-muted">{t("report.from_dns")}</p>
-        )}
-        {view?.rows.length === 0 && <p className="text-muted">{t("journal.empty")}</p>}
-        {view && view.bars.length > 1 && (
-          <BarList title={t(`report.${name}`)} unit={view.unit} rows={view.bars} />
-        )}
-        {view && view.rows.length > 0 && <Table head={view.head} rows={view.rows} />}
-        {view?.rows.length === MAX_ROWS && (
-          <p className="mt-3 text-muted">{t("report.first_rows", { count: MAX_ROWS })}</p>
-        )}
       </div>
     </main>
   );

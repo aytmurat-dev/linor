@@ -41,6 +41,7 @@ export async function show(): Promise<void> {
     const open: unknown = await chrome.runtime.sendMessage({ t: "retry" });
     requested.textContent = open ? "" : (texts["blocked.still"] ?? "");
     requested.hidden = Boolean(open);
+    requested.className = "";
     retry.disabled = false;
   };
   button.onclick = async () => {
@@ -48,6 +49,7 @@ export async function show(): Promise<void> {
     const sent: unknown = await chrome.runtime.sendMessage({ t: "request_access", host });
     requested.textContent = texts[sent ? "blocked.requested" : "blocked.offline"] ?? "";
     requested.hidden = false;
+    requested.className = sent ? "sent" : "";
     button.hidden = Boolean(sent);
     button.disabled = false;
   };

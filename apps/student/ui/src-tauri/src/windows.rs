@@ -28,8 +28,8 @@ pub enum Kind {
     Audio,
 }
 
-const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(320.0, 130.0);
-const ASSIGN_SIZE: LogicalSize<f64> = LogicalSize::new(340.0, 150.0);
+const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 230.0);
+const ASSIGN_SIZE: LogicalSize<f64> = LogicalSize::new(380.0, 230.0);
 const MARGIN: f64 = 12.0;
 
 impl Kind {
@@ -74,13 +74,13 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
     match kind {
         About => {
             base.title(t(&lang, "tray.about", &[]))
-                .inner_size(420.0, 300.0)
+                .inner_size(440.0, 560.0)
                 .center()
                 .build()?;
         }
         Msg => {
             base.title(t(&lang, "msg.title", &[]))
-                .inner_size(420.0, 220.0)
+                .inner_size(440.0, 270.0)
                 .center()
                 .always_on_top(true)
                 .skip_taskbar(true)
@@ -114,7 +114,7 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
         }
         Poll => {
             base.title(t(&lang, "poll.title", &[]))
-                .inner_size(480.0, 360.0)
+                .inner_size(500.0, 500.0)
                 .center()
                 .always_on_top(true)
                 .skip_taskbar(true)

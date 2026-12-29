@@ -1,14 +1,17 @@
-import { Button, Card, SelectField, t, TextField } from "@linor/ui-kit";
+import { Button, Note, SelectField, t, Tag, TextField } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
+import { PageHead } from "../components/PageHead";
+import { TD, TH } from "../components/table";
 import { useStore } from "../store";
 import { dateText } from "../text";
 import { dayStart } from "./JournalPage";
 
 const VALID_DAYS = 365;
 const REFRESH_MS = 5_000;
+const TONES = { active: "green", future: "blue", expired: "grey", revoked: "red" } as const;
 
 /** `YYYY-MM-DD` of the local day that is `plus` days away. */
 function dayText(plus: number): string {
@@ -55,17 +58,17 @@ function IssueModal({ teacher, onIssue, onClose }: {
       onClose={onClose}
     >
       <div className="space-y-3">
-        <p className="font-medium">{teacher.name}</p>
-        <p role="note" className="rounded-md bg-warn/10 p-3 text-warn">
+        <p className="font-bold">{teacher.name}</p>
+        <Note role="note">
           {t("teachers.compare")} <strong className="font-mono text-base select-text">{teacher.code}</strong>
-        </p>
+        </Note>
         {teacher.known && (
-          <p role="note" className="rounded-md bg-warn/10 p-3 text-warn">
+          <Note role="note">
             {t("teachers.replaces", { name: teacher.name })}
-          </p>
+          </Note>
         )}
         <fieldset>
-          <legend className="mb-1 font-medium">{t("teachers.rooms")}</legend>
+          <legend className="mb-1 font-bold">{t("teachers.rooms")}</legend>
           <Check label={t("teachers.all_rooms")} on={all} onChange={setAll} />
           {rooms.map((room) => (
             <Check
@@ -152,70 +155,69 @@ export function TeachersTab() {
 
   return (
     <>
-      <div className="flex gap-3">
-        <Button onClick={() => void choose()}>{t("teachers.add")}</Button>
-        <Button kind="secondary" onClick={() => setDialog("mine")}>
+      <PageHead title={t("admin.tab_teachers")}>
+        <Button kind="secondary" icon="key" onClick={() => setDialog("mine")}>
           {t("teachers.renew_mine")}
         </Button>
-      </div>
+        <Button icon="plus" onClick={() => void choose()}>
+          {t("teachers.add")}
+        </Button>
+      </PageHead>
       {waiting.length > 0 && (
-        <div role="note" className="mt-4 rounded-md bg-warn/10 p-3 text-warn">
-          <p className="font-medium">
-            {t("revocations.waiting", { count: waiting.length, list: waiting.join(", ") })}
-          </p>
-          <p className="mt-1">{t("revocations.lan_note")}</p>
-        </div>
+        <Note role="note" className="mb-6">
+          <p>{t("revocations.waiting", { count: waiting.length, list: waiting.join(", ") })}</p>
+          <p className="mt-1 font-normal">{t("revocations.lan_note")}</p>
+        </Note>
       )}
-      <Card className="mt-4">
-        <table className="w-full">
-          <thead>
-            <tr className="text-left text-xs text-muted">
-              <th className="py-1 pr-3 font-normal">{t("teachers.name")}</th>
-              <th className="py-1 pr-3 font-normal">{t("teachers.role")}</th>
-              <th className="py-1 pr-3 font-normal">{t("teachers.rooms")}</th>
-              <th className="py-1 pr-3 font-normal">{t("teachers.period")}</th>
-              <th className="py-1 pr-3 font-normal">{t("teachers.state")}</th>
-              <th />
+      <table className="w-full">
+        <thead>
+          <tr>
+            <th className={TH}>{t("teachers.name")}</th>
+            <th className={TH}>{t("teachers.role")}</th>
+            <th className={TH}>{t("teachers.rooms")}</th>
+            <th className={TH}>{t("teachers.period")}</th>
+            <th className={TH}>{t("teachers.state")}</th>
+            <th className={TH} />
+          </tr>
+        </thead>
+        <tbody>
+          {permits.map((p) => (
+            <tr key={p.serial}>
+              <td className={TD}>
+                <strong>{p.mine ? t("teachers.me", { name: p.name }) : p.name}</strong>
+                <span className="block font-mono text-xs text-muted">{p.code}</span>
+              </td>
+              <td className={TD}>
+                {t(p.admin ? "teachers.role_admin" : "teachers.role_teacher")}
+                {!p.net && <span className="block text-xs text-muted">{t("teachers.lan_only")}</span>}
+              </td>
+              <td className={TD}>{p.rooms === null ? t("teachers.all_rooms") : p.rooms.join(", ")}</td>
+              <td className={`${TD} lg:whitespace-nowrap`}>
+                {dateText(p.not_before_ms)} - {dateText(p.not_after_ms)}
+              </td>
+              <td className={TD}>
+                <Tag tone={TONES[p.state]}>{t(`teachers.state_${p.state}`)}</Tag>
+              </td>
+              <td className={`${TD} pr-0`}>
+                {!p.mine && p.state !== "revoked" && (
+                  <div className="flex justify-end gap-2 max-lg:flex-col">
+                    <Button
+                      kind="secondary"
+                      small
+                      onClick={() => void give(p.name, (path) => api.permitExtend(p.serial, path))}
+                    >
+                      {t("teachers.extend")}
+                    </Button>
+                    <Button kind="dangerLine" small onClick={() => setDialog(p)}>
+                      {t("teachers.revoke")}
+                    </Button>
+                  </div>
+                )}
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {permits.map((p) => (
-              <tr key={p.serial}>
-                <td className="py-2 pr-3">
-                  {p.mine ? t("teachers.me", { name: p.name }) : p.name}
-                  <span className="ml-2 font-mono text-xs text-muted">{p.code}</span>
-                </td>
-                <td className="py-2 pr-3">
-                  {t(p.admin ? "teachers.role_admin" : "teachers.role_teacher")}
-                  {!p.net && <div className="text-xs text-muted">{t("teachers.lan_only")}</div>}
-                </td>
-                <td className="py-2 pr-3">{p.rooms === null ? t("teachers.all_rooms") : p.rooms.join(", ")}</td>
-                <td className="py-2 pr-3 whitespace-nowrap">
-                  {dateText(p.not_before_ms)} - {dateText(p.not_after_ms)}
-                </td>
-                <td className={`py-2 pr-3 ${p.state === "active" ? "text-ok" : "text-warn"}`}>
-                  {t(`teachers.state_${p.state}`)}
-                </td>
-                <td className="py-2 text-right">
-                  {!p.mine && p.state !== "revoked" && (
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        kind="secondary"
-                        onClick={() => void give(p.name, (path) => api.permitExtend(p.serial, path))}
-                      >
-                        {t("teachers.extend")}
-                      </Button>
-                      <Button kind="secondary" onClick={() => setDialog(p)}>
-                        {t("teachers.revoke")}
-                      </Button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+          ))}
+        </tbody>
+      </table>
       {dialog === "mine" && (
         <ConfirmModal
           title={t("teachers.renew_mine")}

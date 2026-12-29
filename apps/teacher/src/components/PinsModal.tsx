@@ -50,7 +50,7 @@ export function PinsModal({ cards, onClose }: { cards: PinCard[]; onClose: () =>
           </>
         }
       >
-        <p role={closing ? "alert" : "note"} className="mb-3 rounded-md bg-warn/10 p-3 text-warn">
+        <p role={closing ? "alert" : "note"} className="mb-3 rounded-md bg-sun-soft p-3 text-warn">
           {t(closing ? "students.pins_ask" : "students.pins_once")}
         </p>
         <PinTable cards={cards} />

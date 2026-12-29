@@ -4,6 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { ActionResult, BlockedInfo, RoomSnapshot } from "../api";
 import { pc, rights, snapshot } from "../testing";
 import { InternetPanel } from "./InternetPanel";
+import { Programs } from "./LessonParts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
@@ -29,9 +30,16 @@ const blocked = (over: Partial<BlockedInfo>): BlockedInfo => ({
 });
 
 const act = async (action: () => Promise<ActionResult[]>) => void (await action());
+const Panels = ({ snapshot }: { snapshot: RoomSnapshot }) => (
+  <>
+    <InternetPanel snapshot={snapshot} act={act} />
+    <Programs snapshot={snapshot} act={act} />
+  </>
+);
 const show = (over: Partial<RoomSnapshot>) =>
-  render(<InternetPanel snapshot={snapshot({ lesson, ...over })} act={act} />);
+  render(<Panels snapshot={snapshot({ lesson, ...over })} />);
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const box = (name: string) => screen.getByRole("checkbox", { name });
 const called = (change: object) =>
   waitFor(() => expect(invoke).toHaveBeenCalledWith("layer_set", { change }));
 
@@ -127,15 +135,15 @@ test("requests of the students", async () => {
   const list = within(screen.getByRole("region", { name: "Ruxsat so'rovlari" }));
   expect(list.getByRole("heading")).toHaveTextContent("Ruxsat so'rovlari (2)");
   expect(list.getByText("Qat'iy bloklangan sayt")).toBeInTheDocument();
-  expect(button("Ruxsat berish: PC-01, h.uz")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Ruxsat berish: PC-01, h.uz" })).toBeNull();
   fireEvent.click(button("Ruxsat berish: PC-01, a.uz"));
   await called({ t: "add", list: "allow", text: "a.uz" });
 
   const closed = snapshot({ lesson, requests, rights: rights({ may_allow: "none" }) });
-  rerender(<InternetPanel snapshot={closed} act={act} />);
-  expect(button("Ruxsat berish: PC-01, a.uz")).toBeDisabled();
+  rerender(<Panels snapshot={closed} />);
+  expect(screen.queryByRole("button", { name: "Ruxsat berish: PC-01, a.uz" })).toBeNull();
   expect(list.getByText(/saytlarni ochish mumkin emas/)).toBeInTheDocument();
-  rerender(<InternetPanel snapshot={snapshot({ lesson })} act={act} />);
+  rerender(<Panels snapshot={snapshot({ lesson })} />);
   expect(screen.queryByRole("region", { name: "Ruxsat so'rovlari" })).toBeNull();
 });
 
@@ -144,9 +152,9 @@ test("categories are opened and closed", async () => {
     rights: rights({ may_open_categories: ["ai", "games"] }),
     layer: { layer: layer({ open_categories: ["games"] }), template_id: null },
   });
-  fireEvent.click(button("ai: Bloklangan"));
+  fireEvent.click(box("ai"));
   await called({ t: "category", name: "ai", open: true });
-  fireEvent.click(button("games: Ochiq"));
+  fireEvent.click(box("games"));
   await called({ t: "category", name: "games", open: false });
 });
 
@@ -155,7 +163,7 @@ test("programs of the lesson", async () => {
     programs: ["chrome.exe", "game.exe", "word.exe"],
     layer: { layer: layer({ block_exe: ["word.exe"] }), template_id: null },
   });
-  const choice = screen.getByLabelText("Dasturni bloklash");
+  const choice = screen.getByRole("combobox", { name: "Dastur" });
   expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["chrome.exe", "game.exe"]);
   fireEvent.change(choice, { target: { value: "game.exe" } });
   fireEvent.click(button("Dasturni bloklash"));
@@ -163,16 +171,16 @@ test("programs of the lesson", async () => {
   fireEvent.click(button("Ro'yxatdan olish: word.exe"));
   await called({ t: "exe", name: "word.exe", block: false });
   expect(screen.getByText(/saqlanadigan papkadagi istalgan dastur ishlaydi/)).toBeInTheDocument();
-  fireEvent.click(button("Dasturlash rejimi"));
+  fireEvent.click(box("Dasturlash rejimi"));
   await called({ t: "dev_mode", on: true });
 });
 
 test("the programming mode needs a permission and a lesson", () => {
   const { rerender } = show({ rights: rights({ may_dev_mode: false }), programs: ["a.exe"] });
-  expect(button("Dasturlash rejimi")).toBeDisabled();
+  expect(box("Dasturlash rejimi")).toBeDisabled();
   expect(screen.getByText(/rejimini yoqish mumkin emas/)).toBeInTheDocument();
-  rerender(<InternetPanel snapshot={snapshot({ programs: ["a.exe"] })} act={act} />);
-  expect(button("Dasturlash rejimi")).toBeDisabled();
+  rerender(<Panels snapshot={snapshot({ programs: ["a.exe"] })} />);
+  expect(box("Dasturlash rejimi")).toBeDisabled();
   expect(button("Dasturni bloklash")).toBeDisabled();
 });
 
@@ -185,13 +193,7 @@ test("over the internet only templates work", async () => {
     requests: [{ agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "y.uz", hard: null }],
   });
   expect(screen.getAllByText(/faqat saqlangan andozalarni/)).toHaveLength(2);
-  for (const name of [
-    "Ro'yxatdan olish: x.uz",
-    "games: Bloklangan",
-    "Dasturni bloklash",
-    "Dasturlash rejimi",
-    /y\.uz/,
-  ]) {
-    expect(button(name)).toBeDisabled();
-  }
+  for (const name of ["Ro'yxatdan olish: x.uz", "Dasturni bloklash"]) expect(button(name)).toBeDisabled();
+  for (const name of ["games", "Dasturlash rejimi"]) expect(box(name)).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /y\.uz/ })).toBeNull();
 });

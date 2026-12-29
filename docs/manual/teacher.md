@@ -5,54 +5,62 @@ Bu yo'riqnoma dars o'tadigan o'qituvchi uchun. Kompyuterlarni o'rnatish va qoida
 
 ## Birinchi marta
 
-1. Linor Teacher'ni oching, "Ruxsatnoma bilan qo'shilish"ni tanlang va ismingizni kiriting.
+1. Linor Teacher'ni oching, "Men o'qituvchiman"ni tanlang va ismingizni kiriting.
 2. "So'rov faylini saqlash"ni bosing. Faylni administratorga bering va ekrandagi kodni unga og'zaki o'qing.
 3. Administrator qaytargan `.lnrpermit` faylini "Ruxsatnomani yuklash" bilan oching.
 
 Ruxsatnomaning muddati bor. Tugashidan oldin ilova ogohlantiradi: administratordan yangisini olib, "Sozlamalar" →
 "Ruxsatnomani yangilash"da yuklang.
 
-## Darsni boshlash va tugatish
+## Xonaga kirish va chiqish
 
-1. Chap tomondan xonani tanlang.
-2. "Darsni boshlash"ni bosing. Davomat kerak bo'lsa, sinfni ham tanlang.
-3. Oxirida "Darsni tugatish"ni bosing: ekranlar ochiladi, dars qoidalari olib tashlanadi, kirgan
-   o'quvchilar tizimdan chiqariladi.
+1. Birinchi sahifada xonani tanlang. Xona bo'sh bo'lsa, u darhol sizniki bo'ladi: alohida "boshlash" tugmasi yo'q. Bitta xonangiz
+   bo'lsa, u ilova ochilganda o'zi ochiladi.
+2. O'quvchilar o'z o'rniga qarab kiradigan xonada sinfni ham tanlaysiz.
+3. Oxirida "Xonadan chiqish"ni bosing yoki ilovani yoping. Boshqa xonaga o'tsangiz ham oldingisidan chiqasiz.
 
-Bir xonada bir vaqtda bitta dars o'tadi. "Xona band" yozuvi chiqsa, dars egasi bilan kelishing. Administrator xonani majburiy
-egallashi mumkin; bunda siz xabar olasiz.
+Xonadan chiqqaningizda ekranlar ochiladi, siz qo'ygan vaqtinchalik sozlamalar o'chadi, kirgan o'quvchilar tizimdan
+chiqariladi va administrator belgilagan doimiy qoidalar qaytadi. Imtihon ketayotganda ilova avval sizdan so'raydi.
+
+Xonani bir vaqtda bitta o'qituvchi boshqaradi. "Xona band" yozuvi chiqsa, xonadagi o'qituvchi bilan kelishing: u chiqqach, xona
+sizga o'tadi. Administrator xonani majburiy egallashi mumkin; bunda siz xabar olasiz.
 
 Kompyuteringiz o'chib qolsa yoki aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin o'zi ochiladi. Ilovani qayta ochsangiz
-(yoki noutbuk uyqudan uyg'onsa), u "Dars davom etsinmi?" deb so'raydi. "Davom ettirish"ni bossangiz, qulf, sayt qoidalari va
-imtihon kompyuterlarga qayta yuboriladi.
+(yoki noutbuk uyqudan uyg'onsa), u "Oldingi sozlamalar tiklansinmi?" deb so'raydi. "Tiklash"ni bossangiz, qulf, sayt qoidalari
+va imtihon kompyuterlarga qayta yuboriladi. "Yangidan boshlash" ularni o'chiradi.
 
-"Darsda emas: ..." yozuvi yoqilgan, lekin buyruqlaringiz bormaydigan kompyuterlarni aytadi: ular boshqa darsda yoki hali
-ulanmagan. Dars tugaganda javob bermagan kompyuterlar nomi ham ko'rsatiladi.
+"Boshqarilmayapti: ..." yozuvi yoqilgan, lekin buyruqlaringiz bormaydigan kompyuterlarni aytadi: ularni boshqa o'qituvchi
+boshqaryapti yoki ular hali ulanmagan. Xonadan chiqqaningizda javob bermagan kompyuterlar nomi ham ko'rsatiladi.
 
 ## Kompyuterlar
 
-Har kompyuter kartochkada ko'rinadi: nomi, holati, o'quvchi, faol dastur va kichik ekran tasviri. Bir nechtasini tanlasangiz,
-tugmalar faqat o'shalarga ta'sir qiladi. "Ko'rinish" → "Joylashuv"da kartochkalarni sinfdagi joyiga surib qo'ying.
+Tepadagi rangli lenta xona holatini aytadi va uni almashtiradi: "Erkin ish", "Ekranlar qulf" yoki "Ekranimni ko'rsatish".
+
+Har kompyuter kartochkada ko'rinadi: ekran tasviri, o'quvchi, nomi va faol dastur. Kartochkani bossangiz, u tanlanadi, yana
+bossangiz, tanlov olinadi. Pastdagi qatorning chap tomonida amal kimga borishi yozilgan: hech kim tanlanmasa, "Hammaga".
+"Xarita"da kartochkalarni sinfdagi joyiga surib qo'ying.
+
+Bitta kompyuter tanlansa, o'ng tomonda u haqida hammasi chiqadi. Qo'l ko'targanlar va sayt so'raganlar ham o'ng tomonda turadi.
 
 | Kerak | Tugma |
 | --- | --- |
-| Hammaning diqqatini olish | "Hammasini qulflash", keyin "Hammasini ochish" |
+| Hammaning diqqatini olish | Lentada "Ekranlar qulf", keyin "Erkin ish" |
 | Matn yuborish | "Xabar" |
-| Bitta saytni hammada ochish | "Asboblar" → "Saytni ochish" |
-| Dastur ochish yoki yopish | "Asboblar" → "Dasturni ishga tushirish" / "Dasturni yopish" |
-| Ovozni o'chirish | "Asboblar" → "Ovozni o'chirish" |
+| Bitta saytni hammada ochish | "Sayt ochish" |
+| Dastur ochish yoki yopish | "Dastur" |
+| Ovozni o'chirish | "Ovoz" → "Ovozni o'chirish" |
 | O'chirish, qayta yuklash | "Quvvat". O'quvchi oldindan ogohlantirish ko'radi |
 
 ## Ekranni ko'rish va boshqarish
 
-Kartochkadagi "Ekranni ko'rish" bitta kompyuter ekranini katta ochadi. "Boshqarish"da o'quvchi ham sichqonchani ishlata oladi;
+Kompyuterni tanlab, o'ngdagi "Ekranni ko'rish"ni bossangiz, uning ekrani katta ochiladi. "Birga boshqarish"da o'quvchi ham sichqonchani ishlata oladi;
 "To'liq boshqarish"da uning sichqoncha va klaviaturasi vaqtincha o'chadi.
 
-O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi to'q sariq bo'ladi.
+O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi sariq bo'ladi.
 
 ## O'z ekraningizni ko'rsatish
 
-1. "Ekranni ko'rsatish"ni bosing, kimga va qanday (butun ekranda yoki oynada) ko'rsatishni tanlang.
+1. Lentadagi "Ekranimni ko'rsatish"ni bosing, kimga va qanday (butun ekranda yoki oynada) ko'rsatishni tanlang.
 2. "Ko'rsatishni boshlash". Qulflangan ekranlar avval ochiladi.
 3. Tugatish: "To'xtatish".
 
@@ -62,13 +70,13 @@ Ko'rsatish oldidan shaxsiy oynalar va bildirishnomalarni yoping: o'quvchilar ekr
 
 1. "Mikrofon"ni bosing. Birinchi marta Windows oynasi ruxsat so'raydi: ruxsat bering.
 2. Gapiring: yonidagi chiziq ovozingiz balandligini ko'rsatadi. Sizni xonadagi hamma ulangan kompyuter eshitadi.
-3. Tugatish: "Mikrofon"ni yana bosing. Dars tugasa, mikrofon o'zi o'chadi.
+3. Tugatish: "Mikrofon"ni yana bosing. Xonadan chiqsangiz, mikrofon o'zi o'chadi.
 
 O'quvchilarning mikrofoni hech qachon yoqilmaydi. "Ovozni o'chirish" qilingan kompyuterda sizning ovozingiz ham eshitilmaydi.
 
 ## Internet
 
-"Internet" paneli faqat dars paytida ishlaydi. Dars tugasa, xonaning doimiy qoidalari qaytadi.
+"Saytlar" sahifasi xona sizda bo'lganda ishlaydi. Xonadan chiqsangiz, administratorning doimiy qoidalari qaytadi.
 
 - "Saytni bloklash" va "Saytga ruxsat berish": darhol kuchga kiradi.
 - "Faqat shu saytlar": ro'yxatdagidan boshqa hamma sayt yopiladi. Nazorat ishi uchun qulay. Google Classroom, YouTube kabi
@@ -85,7 +93,7 @@ O'quvchi yopiq sahifada ruxsat so'rasa, "Ruxsat so'rovlari"da ko'rinadi. "Qat'iy
 - "Fayl tarqatish": fayllarni va papka nomini tanlang. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
   gacha.
 - "Ishlarni yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi: `Hujjatlar\Linor\xona\sana\sinf`
-  papkasida har o'quvchi uchun alohida. Sinf tanlanmagan bo'lsa, sinf o'rnida dars boshlangan vaqt turadi.
+  papkasida har o'quvchi uchun alohida. Sinf tanlanmagan bo'lsa, sinf o'rnida xonaga kirgan vaqtingiz turadi.
   Papka nomi "Ism (kompyuter)" ko'rinishida: PIN qo'yilmagan bo'lsa, o'quvchi boshqa ism bilan kirgan bo'lishi mumkin,
   kompyuter nomi buni bilishga yordam beradi.
 - Uzatish oynani yopsangiz ham davom etadi: oynani qayta ochsangiz, borishi ko'rinadi. "To'xtatish" uni to'xtatadi, yetib borgan
@@ -106,7 +114,7 @@ Natijalar o'zi saqlanadi: keyin "So'rovnoma" oynasidagi "O'tgan testlar natijala
 
 ## Imtihon rejimi
 
-1. "Imtihon rejimi" → "Yangi imtihon".
+1. "Imtihon" → "Yangi imtihon".
 2. Davomiyligi, ruxsat etilgan dasturlar (brauzerni ham yozing) va ruxsat etilgan saytlarni kiriting. Saytlar bo'sh qolsa,
    hamma sayt yopiq bo'ladi. Windows'ning o'z dasturlari ham yoziladi, masalan kalkulyator: `calculatorapp.exe`.
 3. "Imtihonni boshlash". Boshqa dastur ochilsa, "Qoidabuzarliklar"ga yoziladi.
@@ -117,13 +125,9 @@ ruxsat etilmagan dasturlar saqlangan faylga qo'shiladi, shuning uchun faylni ham
 
 Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 
-## Davomat va hisobotlar
+## Hisobotlar va jurnal
 
-"Davomat" dars sinfi bo'yicha kim borligini ko'rsatadi. "Boshqa sinfdan" yozuvi bo'lsa, o'quvchi sizning darsingizdami yoki
-oldingi darsdan qolganmi, o'zingiz belgilang. "Shu kompyuterdan boshqa o'quvchi ham kirgan" yozuvi bo'lsa,
-ikkalasi haqiqatan darsda ekanini tekshiring. "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar
-bor. "Davomat"da sinf va sanani tanlab, bir necha darsni bitta Excel fayliga saqlash mumkin. Bu bo'limlarni har ko'rish
-qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
+"Tarix"dagi "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar bor. Bu bo'limlarni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
 
 ## Internet orqali dars
 

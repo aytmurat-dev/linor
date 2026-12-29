@@ -18,11 +18,10 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, DeleteObject, DrawTextW, EndPaint, FillRect, GetStockObject,
-    InvalidateRect, SelectObject, SetBkMode, SetTextColor, BLACK_BRUSH, CLEARTYPE_QUALITY,
-    CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_BOTTOM, DT_CALCRECT, DT_CENTER,
-    DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, FW_NORMAL, FW_SEMIBOLD, HBRUSH, HDC,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
+    InvalidateRect, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
+    DT_WORDBREAK, FW_BOLD, HDC, OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::StationsAndDesktops::{
@@ -50,8 +49,13 @@ const FIGHT: (u32, Duration) = (10, Duration::from_secs(10));
 const RETRY: Duration = Duration::from_secs(1);
 const GENERIC_ALL: u32 = 0x1000_0000;
 const CLASS: PCWSTR = w!("LinorLockWindow");
-const WHITE: COLORREF = COLORREF(0x00FF_FFFF);
-const GRAY: COLORREF = COLORREF(0x00A0_A0A0);
+// 0x00BBGGRR: the colours of the other windows.
+const SUN: COLORREF = COLORREF(0x001A_C2FF);
+const INK: COLORREF = COLORREF(0x001C_1717);
+const PAPER: COLORREF = COLORREF(0x00FF_FFFF);
+/// Narrow and heavy as the headings of the other windows; it comes with Windows.
+const TALL: PCWSTR = w!("Bahnschrift Condensed");
+const PLAIN: PCWSTR = w!("Segoe UI");
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LockText {
@@ -544,24 +548,22 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
     }
 }
 
-/// Draws one block of text and returns its height.
+/// Draws one block of text, or only measures it, and returns its height.
 ///
 /// # Safety
 /// `dc` must be a valid device context.
 unsafe fn draw(
     dc: HDC,
     text: &str,
-    area: RECT,
+    mut area: RECT,
     px: i32,
-    bold: bool,
-    color: COLORREF,
+    face: PCWSTR,
     flags: DRAW_TEXT_FORMAT,
 ) -> i32 {
     let mut chars: Vec<u16> = text.encode_utf16().collect();
     if chars.is_empty() {
         return 0;
     }
-    let weight = if bold { FW_SEMIBOLD } else { FW_NORMAL };
     // SAFETY: the caller guarantees `dc`; the font is selected out before it is deleted.
     unsafe {
         let font = CreateFontW(
@@ -569,7 +571,7 @@ unsafe fn draw(
             0,
             0,
             0,
-            i32::try_from(weight.0).unwrap_or(400),
+            i32::try_from(FW_BOLD.0).unwrap_or(700),
             0,
             0,
             0,
@@ -578,49 +580,105 @@ unsafe fn draw(
             CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY,
             0,
-            w!("Segoe UI"),
+            face,
         );
         let old = SelectObject(dc, font.into());
-        SetTextColor(dc, color);
-        let mut size = area;
-        let height = DrawTextW(dc, &mut chars, &mut size, flags | DT_CALCRECT);
-        let mut target = area;
-        DrawTextW(dc, &mut chars, &mut target, flags);
+        let height = DrawTextW(dc, &mut chars, &mut area, flags | DT_NOPREFIX);
         SelectObject(dc, old);
         let _ = DeleteObject(font.into());
         height
     }
 }
 
+/// One computer of the pattern with a lock on its screen, in parts of its width of 92.
+const CASE: [[i32; 4]; 3] = [[39, 64, 14, 7], [30, 71, 32, 5], [8, 8, 76, 56]];
+const FACE: [i32; 4] = [12, 12, 68, 48];
+const LOCK: [[i32; 4]; 4] = [
+    [34, 34, 24, 17],
+    [37, 25, 4, 10],
+    [51, 25, 4, 10],
+    [37, 23, 18, 4],
+];
+
 /// # Safety
 /// `dc` must be the device context of the lock window.
 unsafe fn paint(dc: HDC, text: &LockText) {
     let [vx, vy, vcx, vcy] = metrics();
-    // SAFETY: the caller guarantees `dc`; the stock brush needs no deletion.
+    // SAFETY: the caller guarantees `dc`; the brushes are deleted after their last use.
     unsafe {
         let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+        let [sun, ink, paper] = [SUN, INK, PAPER].map(|color| CreateSolidBrush(color));
         let all = RECT {
             left: 0,
             top: 0,
             right: vcx,
             bottom: vcy,
         };
-        FillRect(dc, &all, HBRUSH(GetStockObject(BLACK_BRUSH).0));
-        SetBkMode(dc, TRANSPARENT);
+        FillRect(dc, &all, sun);
         // The primary monitor starts at (0, 0) of the screen, which is (-vx, -vy) here.
-        let area = |top: i32| RECT {
-            left: cx / 10 - vx,
+        let area = |left: i32, top: i32, right: i32, bottom: i32| RECT {
+            left: left - vx,
             top: top - vy,
-            right: cx - cx / 10 - vx,
-            bottom: cy - cy / 20 - vy,
+            right: right - vx,
+            bottom: bottom - vy,
         };
-        let block = DT_CENTER | DT_WORDBREAK | DT_NOPREFIX;
-        let title = area(cy / 3);
-        let used = draw(dc, &text.title, title, cy / 16, true, WHITE, block);
-        let body = area(cy / 3 + used + cy / 30);
-        draw(dc, &text.text, body, cy / 30, false, WHITE, block);
-        let line = DT_CENTER | DT_SINGLELINE | DT_BOTTOM | DT_NOPREFIX;
-        draw(dc, &text.pc_name, area(0), cy / 54, false, GRAY, line);
+
+        // A room of locked computers stands on the lower part.
+        let unit = (cx / 15).max(1);
+        let rows = cy * 46 / 100 / unit;
+        for row in 0..rows {
+            for column in 0..=cx / unit {
+                let (x, y) = (column * unit, cy - (rows - row) * unit);
+                let fill = |[left, top, width, height]: [i32; 4], brush| {
+                    let at = |part: i32| part * unit / 92;
+                    let part = area(
+                        x + at(left),
+                        y + at(top),
+                        (x + at(left + width)).min(cx),
+                        y + at(top + height),
+                    );
+                    FillRect(dc, &part, brush);
+                };
+                CASE.iter().for_each(|part| fill(*part, ink));
+                let (face, lock) = match (column * 5 + row * 3) % 7 {
+                    0 | 3 => (paper, ink),
+                    1 | 5 => (ink, sun),
+                    _ => (ink, paper),
+                };
+                fill(FACE, face);
+                LOCK.iter().for_each(|part| fill(*part, lock));
+            }
+        }
+
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, INK);
+        let edge = cx / 16;
+        let name = area(edge, cy / 28, cx - cx / 42, cy / 9);
+        draw(
+            dc,
+            &text.pc_name,
+            name,
+            cy / 42,
+            PLAIN,
+            DT_RIGHT | DT_SINGLELINE,
+        );
+        // What the teacher says is as large as it fits above the computers.
+        let words = if text.text.is_empty() {
+            &text.title
+        } else {
+            &text.text
+        };
+        let (top, bottom) = (cy / 9, cy - rows * unit - cy / 30);
+        let space = area(edge, top, cx - edge, bottom);
+        let block = DT_LEFT | DT_WORDBREAK;
+        let mut px = cy / 6;
+        while px > cy / 40 && draw(dc, words, space, px, TALL, block | DT_CALCRECT) > bottom - top {
+            px = px * 9 / 10;
+        }
+        draw(dc, words, space, px, TALL, block);
+        for brush in [sun, ink, paper] {
+            let _ = DeleteObject(brush.into());
+        }
     }
 }
 

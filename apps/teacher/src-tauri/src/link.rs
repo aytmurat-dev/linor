@@ -9,7 +9,7 @@ use crate::lesson::{
 };
 use crate::rotation;
 use crate::way::{Action, Event, Path};
-use crate::{attendance, audio, demo, exam, journal, known, layer, quiz, rooms, screens, way};
+use crate::{audio, demo, exam, journal, known, layer, quiz, rooms, screens, way};
 use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -539,7 +539,6 @@ impl LinkTask {
             tracing::error!("revocations: {e}");
         }
         self.with(|link| link.status(status, &me));
-        attendance::seen(&self.app, &self.pk);
         exam::watch(&self.app, &self.pk);
         self.wake.notify_one();
     }

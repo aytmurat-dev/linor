@@ -13,5 +13,5 @@ export function BackupButton({ onSaved }: { onSaved?: () => void }) {
       onSaved?.();
       await refresh();
     });
-  return <Button onClick={() => void save()}>{t("backup.export")}</Button>;
+  return <Button icon="usb" onClick={() => void save()}>{t("backup.export")}</Button>;
 }

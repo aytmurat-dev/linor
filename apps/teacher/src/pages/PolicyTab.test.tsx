@@ -245,16 +245,16 @@ test("levels of the categories", async () => {
   expect(section.getByRole("row", { name: /^foreign Bu ro'yxat ushbu dasturda yo'q/ })).toBeVisible();
   const mark = section.getByLabelText("O'qituvchi ocha oladi: games");
   const level = (value: string) =>
-    fireEvent.change(section.getByLabelText("Daraja: games"), { target: { value } });
+    fireEvent.click(within(section.getByRole("group", { name: "Daraja: games" })).getByRole("button", { name: value }));
   expect(mark).toBeDisabled();
-  level("block");
+  level("Bloklangan");
   fireEvent.click(mark);
   expect(mark).toBeChecked();
   await wait(1_000);
   expect(saved.guard.categories).toEqual({ foreign: "hard", games: "block" });
   expect(saved.lesson.may_open_categories).toEqual(["games"]);
   // A category that a lesson cannot open loses the mark.
-  level("hard");
+  level("Qat'iy bloklangan");
   await wait(1_000);
   expect(saved.lesson.may_open_categories).toEqual([]);
 });
@@ -286,7 +286,8 @@ test("importing a list", async () => {
   expect(calls("list_import").at(-1)?.[1]).toEqual({ path: "C:\\list.txt", name: "adult" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(useStore.getState().notice?.text).toMatch(/Domenlar: 100000, xato qatorlar: 2/);
-  expect(screen.getByLabelText("Daraja: adult")).toHaveValue("off");
+  const adult = within(screen.getByRole("group", { name: "Daraja: adult" }));
+  expect(adult.getByRole("button", { pressed: true })).toHaveTextContent("O'chiq");
 });
 
 test("settings of the browsers", async () => {
@@ -314,8 +315,8 @@ test("a published extension can be required", async () => {
 test("programs", async () => {
   await open();
   const section = within(card(/^Dasturlar$/));
-  expect(screen.getByRole("note")).toHaveTextContent("AppLocker o'chiq");
-  expect(section.getByLabelText("AppLocker rejimi")).toBeDisabled();
+  expect(screen.getByText(/AppLocker o'chiq/)).toBeVisible();
+  for (const mode of within(section.getByRole("radiogroup", { name: "AppLocker rejimi" })).getAllByRole("radio")) expect(mode).toBeDisabled();
   expect(section.getByText(/hali o'quvchi kompyuterlarida sinovdan o'tmagan/)).toBeInTheDocument();
   expect(section.getByText(/cmd.exe yoki powershell.exe kerak/)).toBeInTheDocument();
 
@@ -345,9 +346,8 @@ test("programs", async () => {
 test("AppLocker is switched on when the computers apply it", async () => {
   options = policyOptions({ applocker_ok: true });
   await open();
-  const mode = screen.getByLabelText("AppLocker rejimi");
-  fireEvent.change(mode, { target: { value: "audit" } });
-  expect(screen.queryByRole("note")).toBeNull();
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "AppLocker rejimi" })).getAllByRole("radio")[1]!);
+  expect(screen.queryByText(/AppLocker o'chiq/)).toBeNull();
   await wait(1_000);
   expect(saved.apps.applocker).toBe("audit");
 });
@@ -369,7 +369,7 @@ test("parsers", () => {
 
 test("login of the students and the programs of the teacher", async () => {
   await open();
-  fireEvent.change(screen.getByLabelText("Kirish usuli"), { target: { value: "pin" } });
+  fireEvent.click(screen.getByRole("radio", { name: /^PIN/ }));
   const minutes = screen.getByLabelText("Harakatsizlikdan keyin chiqarish, daqiqa");
   fireEvent.change(minutes, { target: { value: "241" } });
   expect(screen.getByText("0 dan 240 gacha butun son kiriting.")).toBeInTheDocument();

@@ -1,7 +1,7 @@
 import { Bar, BarChart, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 const ROWS = 10;
-const ROW_PX = 28;
+const ROW_PX = 32;
 const NAME_MAX = 30;
 
 const short = (name: string) => (name.length > NAME_MAX ? `${name.slice(0, NAME_MAX - 1)}…` : name);
@@ -17,7 +17,7 @@ export function BarList({ title, unit, rows }: {
   const data = rows.slice(0, ROWS).map((r, i) => ({ ...r, key: String(i) }));
   const name = (key: unknown) => data[Number(key)]?.name ?? "";
   return (
-    <figure className="mb-6 rounded-md border border-line bg-white p-4" aria-label={title}>
+    <figure className="mb-8" aria-label={title}>
       <figcaption className="mb-2 text-xs text-muted">{unit}</figcaption>
       <ResponsiveContainer width="100%" height={data.length * ROW_PX}>
         <BarChart
@@ -34,7 +34,7 @@ export function BarList({ title, unit, rows }: {
             interval={0}
             tickLine={false}
             axisLine={{ stroke: "var(--color-line)" }}
-            tick={{ fill: "var(--color-ink)", fontSize: 13 }}
+            tick={{ fill: "var(--color-ink)", fontSize: 15 }}
             tickFormatter={(key) => short(name(key))}
           />
           <Tooltip
@@ -47,12 +47,11 @@ export function BarList({ title, unit, rows }: {
           <Bar
             dataKey="value"
             name={unit}
-            fill="var(--color-accent)"
-            barSize={16}
-            radius={[0, 4, 4, 0]}
-            isAnimationActive={false}
+            fill="var(--color-link)"
+            barSize={20}
+                        isAnimationActive={false}
           >
-            <LabelList dataKey="value" position="right" fill="var(--color-ink)" fontSize={13} />
+            <LabelList dataKey="value" position="right" fill="var(--color-ink)" fontSize={15} fontWeight={700} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>

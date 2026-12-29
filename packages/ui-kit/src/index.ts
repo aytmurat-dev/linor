@@ -1,9 +1,14 @@
-export { Button, type ButtonProps } from "./components/Button";
+export { Button, IconButton, type ButtonProps } from "./components/Button";
 export { Card } from "./components/Card";
 export { ErrorBoundary } from "./components/ErrorBoundary";
+export { Icon, type IconName } from "./components/Icon";
 export { Licenses } from "./components/Licenses";
-export { Modal } from "./components/Modal";
+export { Desks, Mark } from "./components/Mark";
+export { Modal, ModalPlace } from "./components/Modal";
+export { Screens } from "./components/Screens";
+export { Segments } from "./components/Segments";
 export { SelectField } from "./components/SelectField";
+export { Note, Tag, type Tone } from "./components/Tag";
 export { TextField, type TextFieldProps } from "./components/TextField";
 export { Toasts, type ToastItem } from "./components/Toast";
 export { TileCanvas, type TileSource } from "./components/TileCanvas";

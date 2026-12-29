@@ -63,15 +63,15 @@ Loglar: `C:\ProgramData\Linor\Student\logs` (`agent.log.<sana>`, `launcher.log.<
 
 ## Xona band
 
-1. Yozuvda dars egasining ismi turadi. U bilan gaplashing: dars tugatilmay qolgan bo'lishi mumkin.
+1. Yozuvda xonadagi o'qituvchining ismi turadi. U bilan gaplashing: xonadan chiqishni unutgan bo'lishi mumkin.
 2. Uning kompyuteri o'chgan yoki tarmoqdan uzilgan bo'lsa, 2 daqiqa kuting: xona o'zi bo'shaydi.
-3. Javob bo'lmasa, administrator yoki yordamchi admin "Majburiy egallash"ni bosadi. Avvalgi dars to'xtaydi.
+3. Javob bo'lmasa, administrator yoki yordamchi admin "Majburiy egallash"ni bosadi. Avvalgi o'qituvchi xonadan chiqariladi.
 
 ## Saytlar ochilmayapti
 
 Bitta sayt yopiq bo'lsa:
 
-1. Sahifada "yopiq" degan Linor yozuvi bormi yoki "Internet" → "Bloklangan urinishlar"da sabab ko'rinadimi? Sabab dars
+1. Sahifada "yopiq" degan Linor yozuvi bormi yoki "Saytlar" → "Bloklangan urinishlar"da sabab ko'rinadimi? Sabab dars
    qoidasi bo'lsa, uni panelda olib tashlang. Xona qoidasi bo'lsa, administrator "Xona siyosati"da ruxsat beradi.
 2. Sahifaning bir qismi (rasm, video) yuklanmasa, u boshqa domenda turadi. "Bloklangan urinishlar"dan o'sha nomni toping.
 3. "Faqat shu saytlar" rejimi yoqilib qolmaganmi?
@@ -87,7 +87,7 @@ Hech qaysi sayt ochilmasa:
 ## Butun sinf internetsiz qoldi
 
 1. O'qituvchi kompyuterida internet bormi? Unga Linor qoidalari ta'sir qilmaydi. Yo'q bo'lsa, muammo maktab internetida.
-2. Kartochkalar "Onlayn" bo'lsa, agentlar ishlayapti. Darsni tugating: dars qoidalari ("Faqat shu saytlar") olib
+2. Kartochkalar "Onlayn" bo'lsa, agentlar ishlayapti. Xonadan chiqing: vaqtinchalik qoidalar ("Faqat shu saytlar") olib
    tashlanadi. Yordam bermasa, administrator "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni bo'sh qoldirib, qayta nashr
    qiladi. Bular internetsiz ham, maktab tarmog'ida ishlaydi.
 3. Kartochkalar oflayn bo'lsa, bitta kompyuterda holat buyrug'ini bajaring va
@@ -136,7 +136,7 @@ Belgisi: maktab tarmog'ida hammasi ishlaydi, uydan yoki boshqa tarmoqdan hech qa
 3. Sertifikat xatosi chiqsa yoki javob bo'lmasa, server egasiga xabar bering. U `systemctl status linor-relay`,
    `journalctl -u linor-relay -n 50` va diskdagi bo'sh joyni ko'radi; yangilanishdan keyin buzilgan bo'lsa, oldingi versiyaga
    qaytadi (`deploy/relay/README.md`, "Yangilash").
-4. Manzil o'zgarsa, uni "Boshqaruv" → "Internet orqali ulanish"da saqlang. Kompyuterlar yangisini faqat maktab tarmog'ida oladi.
+4. Manzil o'zgarsa, uni "Boshqaruv" → "Internet orqali"da saqlang. Kompyuterlar yangisini faqat maktab tarmog'ida oladi.
 
 ## O'qituvchi noutbuki o'g'irlandi yoki yo'qoldi
 
@@ -146,7 +146,7 @@ Shu kunning o'zida, shu tartibda:
 2. **Ro'yxatni kompyuterlarga yetkazing:** maktab tarmog'ida o'sha odam dars o'tgan har xonani ilovada oching, kompyuterlar yoqilgan
    bo'lsin. O'chiq turgani ro'yxatni keyingi yoqilganda, istalgan o'qituvchi ilovasidan oladi.
 3. **Internet yo'lini yoping:** xonada internet yoqilgan va rele o'zingizniki bo'lsa, uni ro'yxat yetib borguncha to'xtating
-   (`sudo systemctl stop linor-relay`). Rele begonaniki bo'lsa, "Internet orqali ulanish"da xonalarni o'chiring.
+   (`sudo systemctl stop linor-relay`). Rele begonaniki bo'lsa, "Internet orqali"da xonalarni o'chiring.
 4. Wi-Fi parolini almashtiring: o'g'irlangan noutbuk maktab tarmog'iga kira olmasin.
 5. O'quvchilar PIN bilan kirsa, yangi PIN'lar yarating. Noutbukda BitLocker bo'lmagan bo'lsa, undagi ismlar, davomat va saytlar
    tarixi begona qo'lda: maktab rahbariga ayting.
@@ -154,7 +154,7 @@ Shu kunning o'zida, shu tartibda:
 
 **Tashkilot egasining noutbuki bo'lsa,** qo'shimcha:
 
-1. Boshqa kompyuterda Linor Teacher'ni o'rnatib, "Zaxiradan tiklash"ni tanlang va eski kompyuter yo'qolgani haqidagi savolga "ha"
+1. Boshqa kompyuterda Linor Teacher'ni o'rnatib, "Zaxiram bor"ni tanlang va eski kompyuter yo'qolgani haqidagi savolga "ha"
    deb javob bering. Yuqoridagi 2–4-qadamlarni bajaring.
 2. Boshqaruv paroli uzun va hech kimga ma'lum bo'lmasa, shu yetadi. Parol oson, noutbukka yopishtirilgan yoki `.lnrkey` bilan birga
    yozilgan bo'lsa, o'g'ri tashkilot kalitini ochib, o'ziga ruxsatnoma chiqara oladi. Parolni almashtirish bunga **yordam bermaydi**:
@@ -266,7 +266,7 @@ Disk nosozligidan keyin ilovaning bazasi qisman o'qilmay qolgan: jurnal yoki dav
 
 1. Tashkilot egasi bo'lsangiz, "Boshqaruv" → "Zaxira"da yangi zaxira saqlashga urinib ko'ring. Saqlanmasa, oxirgisini oling.
 2. Ilovani yoping va `%LOCALAPPDATA%\Linor\Teacher` papkasining nomini o'zgartiring (o'chirmang).
-3. Ilovani oching va "Zaxiradan tiklash"ni tanlang. Oddiy o'qituvchi administratordan yangi ruxsatnoma so'raydi.
+3. Ilovani oching va "Zaxiram bor"ni tanlang. Oddiy o'qituvchi administratordan yangi ruxsatnoma so'raydi.
 4. Diskni tekshiring: `chkdsk` xato topsa, diskni almashtiring.
 
 ## Yordam so'rash

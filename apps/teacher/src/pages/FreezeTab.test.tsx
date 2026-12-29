@@ -46,7 +46,7 @@ const open = async (list: PcFreeze[]) => {
 const cells = (name: string) =>
   within(screen.getByRole("row", { name: new RegExp(name) }))
     .getAllByRole("cell")
-    .slice(2)
+    .slice(1)
     .map((cell) => cell.textContent);
 
 test("freezing that was never tried is off, thawing is not", async () => {
@@ -75,7 +75,7 @@ test("states of the table", async () => {
   expect(cells("PC-03")).toEqual(["Eritilgan", "Eritilgan", "doimiy", "-", "4.9 GB"]);
   expect(cells("PC-04").slice(1, 3)).toEqual(["Muzlatilgan", "0"]);
   expect(cells("PC-05").slice(0, 3)).toEqual(["Muzlatib bo'lmaydi", "Muzlatib bo'lmaydi", "-"]);
-  expect(cells("PC-06")).toEqual(["Oflayn"]);
+  expect(cells("PC-06")).toEqual(["O'chiq"]);
   expect(cells("PC-07")[0]).toMatch(/^Xato: /);
   expect(screen.getByText("4.9 GB")).toHaveClass("text-danger");
   expect(screen.getByText("5.0 GB")).not.toHaveClass("text-danger");
@@ -171,12 +171,12 @@ test("thawing", async () => {
 test("only the owner of the lesson restarts computers", async () => {
   await open([pcFreeze()]);
   expect(button("Qayta yuklash")).toBeDisabled();
-  expect(screen.getByText(/darsni boshlang/)).toBeInTheDocument();
+  expect(screen.getByText(/shu xonaga kiring/)).toBeInTheDocument();
   const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
   act(() => useStore.setState({ snapshot: snapshot({ room_id: "r2", lesson }) }));
   expect(button("Qayta yuklash")).toBeDisabled();
   act(() => useStore.setState({ snapshot: snapshot({ lesson }) }));
-  expect(screen.queryByText(/darsni boshlang/)).toBeNull();
+  expect(screen.queryByText(/shu xonaga kiring/)).toBeNull();
   await click(button("Qayta yuklash"));
   await click(dialog().getByRole("button", { name: "Qayta yuklash" }));
   expect(calls("power_send")[0]?.[1]).toEqual({ targets: "all", action: "restart", delayS: 30 });

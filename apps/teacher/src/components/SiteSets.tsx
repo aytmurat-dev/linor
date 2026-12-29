@@ -40,7 +40,7 @@ export function SiteSets({ disabled = false, onAdd }: {
             disabled={disabled}
             title={domains.join(", ")}
             onClick={() => onAdd(domains)}
-            className="rounded-full border border-line px-2.5 py-1 text-accent hover:bg-ground disabled:opacity-45"
+            className="rounded-md border-[1.5px] border-field bg-white px-2.5 py-1.5 font-bold text-ink hover:bg-sunk disabled:opacity-45"
           >
             {`+ ${name}`}
           </button>

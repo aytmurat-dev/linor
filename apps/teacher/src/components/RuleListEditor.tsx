@@ -1,4 +1,4 @@
-import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
+import { Button, errorText, IconButton, t, TextField } from "@linor/ui-kit";
 import { useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
@@ -7,6 +7,8 @@ import { SiteSets } from "./SiteSets";
 const MAX_RULES = 5_000;
 /** A longer list is narrowed with the search. */
 const SHOWN = 200;
+
+const LINES = { hard: "border-danger", block: "border-sun", allow: "border-green" };
 
 /** One list of rules (2.7.4). The rules are kept sorted, so their order never matters. */
 export function RuleListEditor({ list, rules, onChange }: {
@@ -55,7 +57,10 @@ export function RuleListEditor({ list, rules, onChange }: {
 
   const found = rules.filter((r) => r.includes(search.trim().toLowerCase()));
   return (
-    <Card title={`${t(`policy.${list}`)} (${rules.length})`} className="flex flex-col">
+    <section>
+      <h3 className={`mb-2 border-b-3 pb-2 text-lg leading-tight font-extrabold ${LINES[list]}`}>
+        {`${t(`policy.${list}`)} (${rules.length})`}
+      </h3>
       <p className="mb-3 text-xs text-muted">{t(`policy.${list}_help`)}</p>
       <form onSubmit={(e) => void add(e)}>
         <TextField
@@ -69,10 +74,10 @@ export function RuleListEditor({ list, rules, onChange }: {
           }}
         />
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button type="submit" disabled={text.trim() === "" || working}>
+          <Button type="submit" small icon="plus" disabled={text.trim() === "" || working}>
             {t("policy.add")}
           </Button>
-          <Button kind="secondary" disabled={working} onClick={() => void importFile()}>
+          <Button kind="secondary" small icon="file" disabled={working} onClick={() => void importFile()}>
             {t("policy.import")}
           </Button>
         </div>
@@ -94,22 +99,19 @@ export function RuleListEditor({ list, rules, onChange }: {
           placeholder={t("policy.search")}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="mt-3 w-full rounded-md border border-field bg-white px-2.5 py-1.5"
+          className="mt-3 h-10 w-full rounded-md border-[1.5px] border-field bg-white px-3"
         />
       )}
       <ul className="mt-2 max-h-64 overflow-y-auto">
         {found.slice(0, SHOWN).map((rule) => (
-          <li key={rule} className="flex items-center gap-2 border-b border-line py-1 last:border-0">
-            <span className="min-w-0 flex-1 break-all select-text">{rule}</span>
-            <button
-              type="button"
-              aria-label={`${t("policy.delete")}: ${rule}`}
-              title={t("policy.delete")}
+          <li key={rule} className="flex items-center gap-2 border-b border-line py-0.5">
+            <span className="min-w-0 flex-1 font-semibold break-all select-text">{rule}</span>
+            <IconButton
+              icon="x"
+              label={`${t("policy.delete")}: ${rule}`}
+              className="text-muted hover:text-danger"
               onClick={() => onChange(rules.filter((r) => r !== rule))}
-              className="rounded px-2 text-lg leading-none text-muted hover:bg-ground hover:text-danger"
-            >
-              &times;
-            </button>
+            />
           </li>
         ))}
       </ul>
@@ -117,6 +119,6 @@ export function RuleListEditor({ list, rules, onChange }: {
       {found.length > SHOWN && (
         <p className="mt-2 text-xs text-muted">{t("policy.more", { count: found.length - SHOWN })}</p>
       )}
-    </Card>
+    </section>
   );
 }

@@ -13,16 +13,16 @@ function TextArea({ label, value, onChange, max }: {
   const id = useId();
   return (
     <div className="mb-3">
-      <label htmlFor={id} className="mb-1 block font-medium">
+      <label htmlFor={id} className="mb-1.5 block text-[0.9375rem] font-semibold">
         {label}
       </label>
       <textarea
         id={id}
-        rows={4}
+        rows={3}
         maxLength={max}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full resize-none rounded-md border border-field bg-white px-2.5 py-1.5"
+        className="w-full resize-none rounded-md border-[1.5px] border-field bg-white px-3 py-2.5"
         autoFocus
       />
       <p className="text-right text-xs text-muted">
@@ -32,8 +32,13 @@ function TextArea({ label, value, onChange, max }: {
   );
 }
 
-export function LockModal({ onSend, onClose }: { onSend: (text: string) => void; onClose: () => void }) {
-  const [text, setText] = useState(() => t("lock.default_text"));
+/** Another text on the locked screens; null: it is not known what they say. */
+export function LockModal({ text: now, onSend, onClose }: {
+  text: string | null;
+  onSend: (text: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(() => now ?? t("lock.default_text"));
   return (
     <ConfirmModal
       title={t("lock.dialog_title")}

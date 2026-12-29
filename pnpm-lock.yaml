@@ -156,6 +156,18 @@ importers:
 
   packages/ui-kit:
     dependencies:
+      '@fontsource-variable/sofia-sans':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/sofia-sans-extra-condensed':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource/fira-sans':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource/fira-sans-extra-condensed':
+        specifier: ^6.0.1
+        version: 6.0.1
       '@linor/proto':
         specifier: workspace:*
         version: link:../proto-ts
@@ -411,6 +423,18 @@ packages:
     peerDependenciesMeta:
       '@noble/hashes':
         optional: true
+
+  '@fontsource-variable/sofia-sans-extra-condensed@6.0.0':
+    resolution: {integrity: sha512-y7pVt2T6WY1rlInl36y84j6AJqLE3q5SBMgb4PfnHIqnYDcvt7HNd7Z0qTFOV9CZSkIbejv10cBqhgcZC0B+DQ==}
+
+  '@fontsource-variable/sofia-sans@6.0.0':
+    resolution: {integrity: sha512-7kKGeGHo5G6UldDBR0lgQ1DQKLRevh4ZfyMJetU85D+COhSg/ioyD6cNLg32lnohe5VHugK1Ib9+OQRsAskJGw==}
+
+  '@fontsource/fira-sans-extra-condensed@6.0.1':
+    resolution: {integrity: sha512-Hv2h2wU77bvOW5mkP4cEoYgA+MQeUNA6xPheyXGUStG68aQ5jMDXyyl+OSuuC+mkN/8QbOIai78i2Ya5MTcTjQ==}
+
+  '@fontsource/fira-sans@6.0.1':
+    resolution: {integrity: sha512-HVo60cF+qqGHPkOq4qKsRaDlg0Glg7YTQVLmZd9s75qZiOQjArf/BdOrt/Er7q1ZPlAGXsTKFXNV4NAzVCGgdQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1923,6 +1947,14 @@ snapshots:
       levn: 0.4.1
 
   '@exodus/bytes@1.16.0': {}
+
+  '@fontsource-variable/sofia-sans-extra-condensed@6.0.0': {}
+
+  '@fontsource-variable/sofia-sans@6.0.0': {}
+
+  '@fontsource/fira-sans-extra-condensed@6.0.1': {}
+
+  '@fontsource/fira-sans@6.0.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

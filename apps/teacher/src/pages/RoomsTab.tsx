@@ -1,9 +1,10 @@
-import { Button, Card, Modal, t } from "@linor/ui-kit";
+import { Button, Desks, IconButton, Modal, t } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
+import { PageHead } from "../components/PageHead";
 import { OrgCode, RoomPackage } from "../components/RoomPackage";
 import { useStore } from "../store";
 
@@ -65,37 +66,43 @@ export function RoomsTab() {
   };
   return (
     <>
-      <Button onClick={() => setDialog({ kind: "create" })}>{t("rooms.create")}</Button>
-      <OrgCode />
-      <Card className="mt-4 max-w-3xl">
-        <ul className="divide-y divide-line">
-          {rooms.map((room) => (
-            <li key={room.room_id} className="flex items-center gap-2 py-2 first:pt-0 last:pb-0">
-              <span className="min-w-0 flex-1 truncate font-medium">{room.name}</span>
-              <span className="mr-3 text-muted">{t("rooms.pcs", { count: room.active })}</span>
-              <Button kind="secondary" onClick={() => setDialog({ kind: "export", room })}>
+      <PageHead title={t("admin.tab_rooms")}>
+        <Button icon="plus" onClick={() => setDialog({ kind: "create" })}>
+          {t("rooms.create")}
+        </Button>
+      </PageHead>
+      <ul className="border-t border-line">
+        {rooms.map((room) => (
+          <li key={room.room_id} className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line py-4">
+            <span className="min-w-0 flex-1 basis-60 truncate font-tall text-4xl leading-none font-extrabold">{room.name}</span>
+            <span className="w-36 text-sm text-muted">
+              {room.active > 0 && (
+                <span aria-hidden className="mb-1.5 block text-ink">
+                  <Desks on={Array<boolean>(room.active).fill(true)} columns={8} label="" className="h-2" />
+                </span>
+              )}
+              {t("rooms.pcs", { count: room.active })}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Button kind="secondary" small icon="usb" onClick={() => setDialog({ kind: "export", room })}>
                 {t("rooms.export")}
               </Button>
-              <Button kind="secondary" onClick={() => setDialog({ kind: "classes", room })}>
-                {room.classes.length > 0
-                  ? t("rooms.classes_count", { count: room.classes.length })
-                  : t("rooms.classes")}
+              <Button kind="secondary" small onClick={() => setDialog({ kind: "classes", room })}>
+                {room.classes.length > 0 ? t("rooms.classes_count", { count: room.classes.length }) : t("rooms.classes")}
               </Button>
-              <Button kind="secondary" onClick={() => setDialog({ kind: "rename", room })}>
-                {t("rooms.rename")}
-              </Button>
-              <Button
-                kind="secondary"
+              <IconButton icon="edit" label={t("rooms.rename")} onClick={() => setDialog({ kind: "rename", room })} />
+              <IconButton
+                icon="trash"
+                label={t("rooms.delete")}
                 disabled={room.active > 0}
                 onClick={() => setDialog({ kind: "delete", room })}
-              >
-                {t("rooms.delete")}
-              </Button>
-            </li>
-          ))}
-        </ul>
-        {rooms.length === 0 && <p className="text-muted">{t("room.none")}</p>}
-      </Card>
+              />
+            </span>
+          </li>
+        ))}
+      </ul>
+      {rooms.length === 0 && <p className="mt-4 text-muted">{t("room.none")}</p>}
+      <OrgCode />
       {dialog?.kind === "create" && (
         <NameModal
           title={t("rooms.create")}

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
+import { Icon } from "./Icon";
 
 const SHOW_MS = 5_000;
 
@@ -23,12 +24,13 @@ function Toast({ item, onDone }: { item: ToastItem; onDone: (id: number) => void
   return (
     <div
       role={error ? "alert" : "status"}
-      className={`flex max-h-60 items-start gap-3 overflow-y-auto rounded-md px-4 py-2.5 text-white shadow-lg ${error ? "bg-danger" : "bg-ink"}`}
+      className={`dark flex max-h-60 animate-pop items-start gap-3 overflow-y-auto rounded-md px-4 py-3 font-semibold text-white shadow-pop ${error ? "bg-danger" : "bg-accent"}`}
     >
+      <Icon name={error ? "warn" : "check"} className="mt-px size-5" />
       <span className="min-w-0 break-words">{text}</span>
       {error && (
-        <button type="button" aria-label={t("common.close")} className="px-1" onClick={() => onDone(id)}>
-          ×
+        <button type="button" aria-label={t("common.close")} className="rounded-sm p-0.5 hover:bg-white/20" onClick={() => onDone(id)}>
+          <Icon name="x" />
         </button>
       )}
     </div>

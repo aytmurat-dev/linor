@@ -1,8 +1,9 @@
 import type { ApplockerMode, AppsPolicy, Launcher } from "@linor/proto";
-import { Button, Card, errorText, SelectField, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, IconButton, Note, t, TextField } from "@linor/ui-kit";
 import { useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "./Check";
+import { Radios } from "./Radios";
 
 /** Ready sets of programs (5.6.9, 5.6.10). */
 export const SETS = {
@@ -51,7 +52,7 @@ function NameList({ title, help, label, placeholder, names, normalize, onChange 
   };
   return (
     <section aria-label={title}>
-      <h3 className="font-semibold">{`${title} (${names.length})`}</h3>
+      <h3 className="font-extrabold">{`${title} (${names.length})`}</h3>
       <p className="mb-2 text-xs text-muted">{help}</p>
       <form onSubmit={(e) => void add(e)} className="flex items-start gap-2">
         <TextField
@@ -65,23 +66,20 @@ function NameList({ title, help, label, placeholder, names, normalize, onChange 
             setError(undefined);
           }}
         />
-        <Button type="submit" className="mt-6.5" disabled={text.trim() === "" || working}>
+        <Button type="submit" className="mt-7" disabled={text.trim() === "" || working}>
           {t("apps.add")}
         </Button>
       </form>
       <ul className="mt-2 max-h-64 overflow-y-auto">
         {names.map((name) => (
-          <li key={name} className="flex items-center gap-2 border-b border-line py-1 last:border-0">
+          <li key={name} className="flex items-center gap-2 border-b border-line py-0.5">
             <span className="min-w-0 flex-1 break-all select-text">{name}</span>
-            <button
-              type="button"
-              aria-label={`${t("apps.remove")}: ${name}`}
-              title={t("apps.remove")}
+            <IconButton
+              icon="x"
+              label={`${t("apps.remove")}: ${name}`}
+              className="text-muted hover:text-danger"
               onClick={() => onChange(names.filter((n) => n !== name))}
-              className="rounded px-2 text-lg leading-none text-muted hover:bg-ground hover:text-danger"
-            >
-              &times;
-            </button>
+            />
           </li>
         ))}
       </ul>
@@ -125,9 +123,9 @@ function LauncherList({ launchers, onChange }: {
   };
   return (
     <section aria-label={t("apps.launchers")}>
-      <h3 className="font-semibold">{`${t("apps.launchers")} (${launchers.length})`}</h3>
+      <h3 className="font-extrabold">{`${t("apps.launchers")} (${launchers.length})`}</h3>
       <p className="mb-2 text-xs text-muted">{t("apps.launchers_help")}</p>
-      <form onSubmit={add} className="grid items-start gap-2 md:grid-cols-[1fr_2fr_1fr_auto]">
+      <form onSubmit={add} className="grid items-start gap-2 xl:grid-cols-[1fr_2fr_1fr_auto]">
         <TextField label={t("apps.launcher_name")} value={name} maxLength={40} onChange={setName} />
         <TextField
           label={t("apps.launcher_path")}
@@ -143,7 +141,7 @@ function LauncherList({ launchers, onChange }: {
         <TextField label={t("apps.launcher_args")} value={args} maxLength={260} onChange={setArgs} />
         <Button
           type="submit"
-          className="mt-6.5"
+          className="mt-7"
           disabled={name.trim() === "" || path.trim() === "" || full}
         >
           {t("apps.add")}
@@ -151,20 +149,17 @@ function LauncherList({ launchers, onChange }: {
       </form>
       <ul className="mt-2 max-h-64 overflow-y-auto">
         {launchers.map((l) => (
-          <li key={l.id} className="flex items-center gap-2 border-b border-line py-1 last:border-0">
-            <span className="w-40 shrink-0 truncate font-medium">{l.name}</span>
+          <li key={l.id} className="flex items-center gap-2 border-b border-line py-0.5">
+            <span className="w-40 shrink-0 truncate font-bold">{l.name}</span>
             <span className="min-w-0 flex-1 break-all text-muted select-text">
               {l.args === "" ? l.path : `${l.path} ${l.args}`}
             </span>
-            <button
-              type="button"
-              aria-label={`${t("apps.remove")}: ${l.name}`}
-              title={t("apps.remove")}
+            <IconButton
+              icon="x"
+              label={`${t("apps.remove")}: ${l.name}`}
+              className="text-muted hover:text-danger"
               onClick={() => onChange(launchers.filter((x) => x.id !== l.id))}
-              className="rounded px-2 text-lg leading-none text-muted hover:bg-ground hover:text-danger"
-            >
-              &times;
-            </button>
+            />
           </li>
         ))}
       </ul>
@@ -186,7 +181,7 @@ export function ProgramsCard({ apps, applockerOk, onChange }: {
   };
   return (
     <Card title={t("apps.title")}>
-      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-5 xl:grid-cols-2">
         <div className="space-y-4">
           <NameList
             title={t("apps.deny")}
@@ -198,7 +193,7 @@ export function ProgramsCard({ apps, applockerOk, onChange }: {
             onChange={(deny_exe) => onChange({ deny_exe })}
           />
           <section aria-label={t("apps.sets")} className="space-y-2">
-            <h3 className="font-semibold">{t("apps.sets")}</h3>
+            <h3 className="font-extrabold">{t("apps.sets")}</h3>
             {SET_NAMES.map((set) => (
               <div key={set}>
                 <Check
@@ -206,9 +201,9 @@ export function ProgramsCard({ apps, applockerOk, onChange }: {
                   on={SETS[set].every((name) => denied.has(name))}
                   onChange={(on) => setAll(SETS[set], on)}
                 />
-                <p className="ml-6 text-xs text-muted">{SETS[set].join(", ")}</p>
+                <p className="ml-7.5 text-xs text-muted">{SETS[set].join(", ")}</p>
                 {set === "system" && (
-                  <p className="ml-6 text-xs text-warn">{t("apps.set_system_help")}</p>
+                  <p className="ml-7.5 text-xs text-warn">{t("apps.set_system_help")}</p>
                 )}
               </div>
             ))}
@@ -216,7 +211,8 @@ export function ProgramsCard({ apps, applockerOk, onChange }: {
         </div>
         <div className="space-y-4">
           <div>
-            <SelectField
+            <h3 className="mb-2.5 font-extrabold">{t("apps.applocker")}</h3>
+            <Radios
               label={t("apps.applocker")}
               value={apps.applocker}
               disabled={!applockerOk && apps.applocker === "off"}
@@ -227,8 +223,12 @@ export function ProgramsCard({ apps, applockerOk, onChange }: {
                 { value: "enforce", text: t("apps.applocker_enforce") },
               ]}
             />
-            {!applockerOk && <p className="mt-1 text-warn">{t("apps.applocker_not_ready")}</p>}
-            <p className="mt-1 text-xs text-muted">{t("apps.applocker_help")}</p>
+            {!applockerOk && (
+              <Note role="note" className="mt-3">
+                {t("apps.applocker_not_ready")}
+              </Note>
+            )}
+            <p className="mt-2 text-xs text-muted">{t("apps.applocker_help")}</p>
           </div>
           <NameList
             title={t("apps.allow_paths")}

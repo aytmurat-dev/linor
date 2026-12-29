@@ -591,7 +591,10 @@ async fn old_events_are_deleted_by_the_policy_of_the_room() {
         app.db
             .lesson_started(id, room.room_id, Some("5-A"), now_ms() - days * day)
             .unwrap();
-        crate::attendance::set(app, id, ali, true).unwrap();
+        // Written by an earlier version.
+        let row = "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms) VALUES (?1, ?2, '', 1)";
+        let ids = [id.to_string(), ali.to_string()];
+        app.db.conn().execute(row, ids).unwrap();
     }
     prune(app).unwrap();
     let lessons = app.db.kept_lessons().unwrap();

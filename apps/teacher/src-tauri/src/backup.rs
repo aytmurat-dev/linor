@@ -301,8 +301,12 @@ mod tests {
         let seats = Seats::from([("5-A".into(), BTreeMap::from([(pc.clone(), ali)]))]);
         db.set_seats(&HashSet::from([pc.clone()]), &seats).unwrap();
         roster::publish(&first).unwrap();
-        db.lesson_started(Uuid::new_v4(), room, Some("5-A"), 1_000)
-            .unwrap();
+        let lesson = Uuid::new_v4();
+        db.lesson_started(lesson, room, Some("5-A"), 1_000).unwrap();
+        // Written by an earlier version.
+        let row = "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms) VALUES (?1, ?2, '', 1)";
+        let ids = [lesson.to_string(), ali.to_string()];
+        db.conn().execute(row, ids).unwrap();
         db.set_meta(M_LANG, "ru").unwrap();
         db.set_scan_ranges(room, &["10.1.0.0/24".into()]).unwrap();
 

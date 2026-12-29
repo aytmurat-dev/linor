@@ -63,3 +63,31 @@ test("a hand is told once", () => {
   showRoom(room(null, 2));
   expect(notice()).toBeUndefined();
 });
+
+test("only the one room opens by itself, and another room gives the first one back", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const list = [{ room_id: "r1", name: "1", active: 1, classes: [] }, { room_id: "r2", name: "2", active: 1, classes: [] }];
+  let rooms = list;
+  let state = snapshot({ room_id: "r1", lesson: null });
+  const calls: unknown[] = [];
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === "room_select" || command === "lesson_end") calls.push(args ?? command);
+    const answers: Record<string, unknown> = {
+      room_list: rooms, settings_get: { lang: "uz-Latn", my_name: "" }, app_status: { admin_unlocked: false }, lesson_end: [],
+    };
+    if (command === "room_state") return Promise.resolve(calls.length === 0 ? null : state);
+    return Promise.resolve(answers[command]);
+  });
+  useStore.setState({ selectedRoom: null, leftRoom: false, snapshot: null });
+  await useStore.getState().refresh();
+  expect(calls).toEqual([]);
+  rooms = list.slice(0, 1);
+  await useStore.getState().refresh();
+  expect(calls).toEqual([{ roomId: "r1" }]);
+
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 1, class: null, asks: false };
+  state = snapshot({ room_id: "r1", lesson });
+  await useStore.getState().selectRoom("r1");
+  await useStore.getState().selectRoom("r2");
+  expect(calls.slice(2)).toEqual(["lesson_end", { roomId: null }, { roomId: "r2" }]);
+});

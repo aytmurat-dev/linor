@@ -17,14 +17,14 @@ export function useRoomExport(onSaved?: () => void) {
 
 export function OrgCode() {
   const code = useStore().status?.org_code;
-  return code ? <p className="mt-4 select-text">{t("rooms.org_code", { code })}</p> : null;
+  return code ? <p className="mt-6 max-w-prose rounded-lg bg-ground px-5 py-4 select-text">{t("rooms.org_code", { code })}</p> : null;
 }
 
 export function RoomPackage({ roomId, name }: { roomId: string; name: string }) {
   const save = useRoomExport();
   return (
     <>
-      <Button onClick={() => void save(roomId, name)}>{t("rooms.save_package")}</Button>
+      <Button icon="usb" onClick={() => void save(roomId, name)}>{t("rooms.save_package")}</Button>
       <p className="mt-4 whitespace-pre-line select-text">
         {t("wizard.install_help", { file: api.packageName(name) })}
       </p>

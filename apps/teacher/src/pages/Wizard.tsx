@@ -1,4 +1,4 @@
-import { Button, Card, t, TextField } from "@linor/ui-kit";
+import { Button, Icon, Mark, Note, Screens, t, TextField, type IconName } from "@linor/ui-kit";
 import { useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
@@ -7,6 +7,16 @@ import { RoomPackage } from "../components/RoomPackage";
 import { useStore } from "../store";
 
 type Step = "choose" | "create" | "ask" | "join" | "restore" | "former" | "backup" | "room" | "package";
+
+/** One step: its name in tall letters and what is asked. */
+function Sheet({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="max-w-lg animate-in">
+      <h1 className="mb-6 font-tall text-6xl leading-[0.95] font-extrabold text-balance">{title}</h1>
+      {children}
+    </section>
+  );
+}
 
 function Form({ title, action, disabled, onSubmit, onBack, children }: {
   title: string;
@@ -24,21 +34,21 @@ function Form({ title, action, disabled, onSubmit, onBack, children }: {
     setWorking(false);
   };
   return (
-    <Card title={title}>
+    <Sheet title={title}>
       <form onSubmit={(e) => void submit(e)}>
-        <div className="space-y-3">{children}</div>
-        <div className="mt-5 flex justify-end gap-2">
-          {onBack && (
-            <Button kind="secondary" onClick={onBack}>
-              {t("common.back")}
-            </Button>
-          )}
+        <div className="space-y-4">{children}</div>
+        <div className="mt-7 flex gap-2">
           <Button type="submit" disabled={disabled || working}>
             {working ? t("common.wait") : action}
           </Button>
+          {onBack && (
+            <Button kind="bare" icon="back" onClick={onBack}>
+              {t("common.back")}
+            </Button>
+          )}
         </div>
       </form>
-    </Card>
+    </Sheet>
   );
 }
 
@@ -123,17 +133,17 @@ function FormerStep({ permit, onDone }: { permit: string; onDone: () => void }) 
     setWorking(false);
   };
   return (
-    <Card title={t("wizard.former_title")}>
+    <Sheet title={t("wizard.former_title")}>
       <p>{t("wizard.former_text")}</p>
-      <div className="mt-5 flex justify-end gap-2">
-        <Button kind="secondary" disabled={working} onClick={() => void act(api.formerKeep)}>
-          {t("wizard.former_no")}
-        </Button>
+      <div className="mt-7 flex gap-2">
         <Button disabled={working} onClick={() => void act(() => api.permitRevoke(permit))}>
           {t("wizard.former_yes")}
         </Button>
+        <Button kind="secondary" disabled={working} onClick={() => void act(api.formerKeep)}>
+          {t("wizard.former_no")}
+        </Button>
       </div>
-    </Card>
+    </Sheet>
   );
 }
 
@@ -181,18 +191,20 @@ function JoinForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }
 function BackupStep({ onDone }: { onDone: () => void }) {
   const [saved, setSaved] = useState(false);
   return (
-    <Card title={t("wizard.backup_title")}>
-      <p className="mb-4 rounded-md bg-warn/10 p-3">{t("wizard.backup_warning")}</p>
+    <Sheet title={t("wizard.backup_title")}>
+      <Note role="note" className="mb-5">
+        {t("wizard.backup_warning")}
+      </Note>
       <div className="flex items-center gap-3">
         <BackupButton onSaved={() => setSaved(true)} />
         {saved && <span className="text-ok">{t("wizard.backup_done")}</span>}
       </div>
-      <div className="mt-5 flex justify-end">
+      <div className="mt-7 flex">
         <Button disabled={!saved} onClick={onDone}>
           {t("common.next")}
         </Button>
       </div>
-    </Card>
+    </Sheet>
   );
 }
 
@@ -211,15 +223,19 @@ function RoomStep({ onDone }: { onDone: (room: { id: string; name: string }) => 
   );
 }
 
-function Choice({ title, help, onClick }: { title: string; help: string; onClick: () => void }) {
+function Choice({ icon, title, help, onClick }: { icon: IconName; title: string; help: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="w-full rounded-lg border border-line bg-white p-4 text-left hover:border-accent"
+      className="flex w-full items-center gap-5 border-t border-line px-2 py-5 text-left hover:bg-ground"
     >
-      <span className="block text-base font-semibold">{title}</span>
-      <span className="mt-1 block text-muted">{help}</span>
+      <Icon name={icon} className="size-8" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-xl font-extrabold">{title}</span>
+        <span className="mt-0.5 block text-muted">{help}</span>
+      </span>
+      <Icon name="right" />
     </button>
   );
 }
@@ -234,15 +250,24 @@ export function Wizard({ onDone }: { onDone: () => void }) {
   // An error stays until it is closed, but the one of a finished step is not true any more.
   useEffect(() => () => useStore.setState({ notice: null, failure: null }), [step]);
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-xl px-6 py-12">
-        <h1 className="mb-6 text-2xl font-semibold">{t("wizard.title")}</h1>
+    <main className="flex h-full">
+      <div aria-hidden className="w-2/5 shrink-0 overflow-hidden max-lg:w-1/4">
+        <Screens tone="blue" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col overflow-y-auto px-16 py-10 max-lg:px-8">
+        <p className="mb-14 flex items-center gap-2.5 text-xl font-extrabold max-lg:mb-8">
+          <Mark /> Linor
+        </p>
         {step === "choose" && (
-          <div className="space-y-3">
-            <Choice title={t("wizard.create")} help={t("wizard.create_help")} onClick={() => setStep("create")} />
-            <Choice title={t("wizard.restore")} help={t("wizard.restore_help")} onClick={() => setStep("restore")} />
-            <Choice title={t("wizard.join")} help={t("wizard.join_choice")} onClick={() => setStep("ask")} />
-          </div>
+          <section className="max-w-xl">
+            <h1 className="font-tall text-6xl leading-[0.95] font-extrabold">{t("wizard.title")}</h1>
+            <p className="mt-3 mb-7 text-lg text-muted">{t("wizard.who")}</p>
+            <div className="border-b border-line">
+              <Choice icon="person" title={t("wizard.teacher")} help={t("wizard.teacher_help")} onClick={() => setStep("ask")} />
+              <Choice icon="admin" title={t("wizard.admin")} help={t("wizard.admin_help")} onClick={() => setStep("create")} />
+              <Choice icon="restore" title={t("wizard.backup")} help={t("wizard.backup_help")} onClick={() => setStep("restore")} />
+            </div>
+          </section>
         )}
         {step === "create" && <CreateForm onDone={() => setStep("backup")} onBack={back} />}
         {step === "restore" && (
@@ -268,14 +293,14 @@ export function Wizard({ onDone }: { onDone: () => void }) {
           />
         )}
         {step === "package" && room && (
-          <Card title={t("wizard.package_title")}>
+          <Sheet title={t("wizard.package_title")}>
             <RoomPackage roomId={room.id} name={room.name} />
-            <div className="mt-5 flex justify-end">
+            <div className="mt-7 flex">
               <Button onClick={onDone}>{t("wizard.finish")}</Button>
             </div>
-          </Card>
+          </Sheet>
         )}
       </div>
-    </div>
+    </main>
   );
 }

@@ -29,7 +29,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 
 test("the address first, then the rooms", async () => {
   render(<InternetTab />);
-  const field = await screen.findByLabelText("Linor Relay manzili");
+  const field = await screen.findByLabelText(/Linor Relay manzili/);
   const choice = () => screen.getByRole("checkbox", { name: "9-xona" });
   expect(choice()).toBeDisabled();
   expect(button("Tekshirish")).toBeDisabled();
@@ -46,7 +46,7 @@ test("the address first, then the rooms", async () => {
 
 test("checks the relay", async () => {
   render(<InternetTab />);
-  const field = await screen.findByLabelText("Linor Relay manzili");
+  const field = await screen.findByLabelText(/Linor Relay manzili/);
   fireEvent.change(field, { target: { value: "https://x.uz" } });
   fireEvent.click(button("Tekshirish"));
   await waitFor(() => expect(useStore.getState().notice?.text).toBe("Server javob berdi"));

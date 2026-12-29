@@ -1,10 +1,13 @@
-import { Button, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
+import { Button, Icon, Segments, SelectField, t, TextField, type TextKey } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
+import { HistoryHead } from "../components/HistoryHead";
+import { PAGE } from "../components/PageHead";
+import { TD, TH } from "../components/table";
 import { useStore } from "../store";
 import { dateTime, reasonText } from "../text";
 
-const PAGE = 200;
+const PAGE_ROWS = 200;
 const GROUPS: api.EventGroup[] = ["sites", "blocks", "apps", "system"];
 
 /** Local midnight of a `YYYY-MM-DD` date, `plus` days later. */
@@ -104,112 +107,113 @@ export function JournalPage() {
   const pcs = shown?.filter.room_id === form.room ? shown.page.pcs : [];
   const turn = (to: number) => shown && void load({ ...shown.filter, offset: to, max_id: shown.page.max_id });
   return (
-    <main className="flex min-w-0 flex-1 flex-col">
-      <header className="border-b border-line bg-white px-6 py-3">
-        <h1 className="text-xl font-semibold">{t("journal.title")}</h1>
-        <p className="text-xs text-muted">{t("journal.note")}</p>
-        <form onSubmit={submit} className="mt-3 grid grid-cols-4 items-end gap-3 xl:grid-cols-7">
-          <SelectField
-            label={t("policy.room")}
-            value={form.room}
-            options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
-            onChange={(room) => {
-              // The computers of the other room come with its first page.
-              const next = { ...form, room, pc: "" };
-              setForm(next);
-              setShown(undefined);
-              void query(next);
-            }}
-          />
-          <SelectField
-            label={t("journal.pc")}
-            value={form.pc}
-            options={[
-              { value: "", text: t("journal.all_pcs") },
-              ...pcs.map((p) => ({ value: p.agent_pk, text: p.pc_name })),
-            ]}
-            onChange={(pc) => set({ pc })}
-          />
-          <TextField
-            type="date"
-            label={t("journal.from")}
-            value={form.from}
-            onChange={(from) => set({ from })}
-          />
-          <TextField
-            type="date"
-            label={t("journal.to")}
-            value={form.to}
-            onChange={(to) => set({ to })}
-          />
-          <SelectField
-            label={t("journal.kind")}
-            value={form.group}
-            options={[
-              { value: "", text: t("journal.all_kinds") },
-              ...GROUPS.map((g) => ({ value: g, text: t(`journal.${g}`) })),
-            ]}
-            onChange={(group) => set({ group })}
-          />
-          <TextField
-            label={t("journal.host")}
-            value={form.host}
-            placeholder="example.com"
-            onChange={(host) => set({ host })}
-          />
-          <Button type="submit" disabled={working || form.room === ""}>
-            {t("journal.show")}
-          </Button>
-        </form>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-        {page?.rows.length === 0 && <p className="text-muted">{t("journal.empty")}</p>}
-        {page !== undefined && page.rows.length > 0 && (
-          <table className="w-full table-fixed border-collapse text-left">
-            <thead className="text-xs text-muted">
-              <tr>
-                <th className="w-40 py-1 pr-3 font-normal max-lg:w-28">{t("journal.time")}</th>
-                <th className="w-28 py-1 pr-3 font-normal max-lg:w-20">{t("journal.pc")}</th>
-                <th className="w-36 py-1 pr-3 font-normal max-lg:w-28">{t("journal.student")}</th>
-                <th className="w-44 py-1 pr-3 font-normal max-lg:w-32">{t("journal.event")}</th>
-                <th className="py-1 pr-3 font-normal">{t("policy.rule")}</th>
-                <th className="py-1 font-normal">{t("journal.detail")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.rows.map((row) => (
-                <tr key={row.id} className="border-t border-line align-top select-text">
-                  <td className="py-1.5 pr-3 tabular-nums">{dateTime(row.ts_ms)}</td>
-                  <td className="truncate py-1.5 pr-3">{row.pc_name}</td>
-                  <td className="truncate py-1.5 pr-3">{row.student}</td>
-                  <td className="py-1.5 pr-3">{eventText(row.kind)}</td>
-                  <td className="py-1.5 pr-3 break-all">{row.host}</td>
-                  <td className="py-1.5 break-words">{detailText(row)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+    <main className={PAGE}>
+      <HistoryHead>
+        <span className="text-sm text-muted">{t("journal.note")}</span>
+      </HistoryHead>
+      <form onSubmit={submit} className="grid grid-cols-3 items-end gap-3 xl:grid-cols-6">
+        <SelectField
+          label={t("policy.room")}
+          value={form.room}
+          options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
+          onChange={(room) => {
+            // The computers of the other room come with its first page.
+            const next = { ...form, room, pc: "" };
+            setForm(next);
+            setShown(undefined);
+            void query(next);
+          }}
+        />
+        <SelectField
+          label={t("journal.pc")}
+          value={form.pc}
+          options={[
+            { value: "", text: t("journal.all_pcs") },
+            ...pcs.map((p) => ({ value: p.agent_pk, text: p.pc_name })),
+          ]}
+          onChange={(pc) => set({ pc })}
+        />
+        <TextField
+          type="date"
+          label={t("journal.from")}
+          value={form.from}
+          onChange={(from) => set({ from })}
+        />
+        <TextField
+          type="date"
+          label={t("journal.to")}
+          value={form.to}
+          onChange={(to) => set({ to })}
+        />
+        <TextField
+          label={t("journal.host")}
+          value={form.host}
+          placeholder="example.com"
+          onChange={(host) => set({ host })}
+        />
+        <Button type="submit" disabled={working || form.room === ""}>
+          {t("journal.show")}
+        </Button>
+      </form>
+      <div className="mt-4 mb-5">
+        <Segments
+          label={t("journal.kind")}
+          value={form.group}
+          options={[
+            { value: "", text: t("journal.all_kinds") },
+            ...GROUPS.map((g) => ({ value: g, text: t(`journal.${g}`) })),
+          ]}
+          onChange={(group) => {
+            const next = { ...form, group };
+            setForm(next);
+            void query(next);
+          }}
+        />
       </div>
+      {page?.rows.length === 0 && <p className="text-muted">{t("journal.empty")}</p>}
+      {page !== undefined && page.rows.length > 0 && (
+        <table className="w-full table-fixed">
+          <thead>
+            <tr>
+              <th className={`${TH} w-44 max-lg:w-28`}>{t("journal.time")}</th>
+              <th className={`${TH} w-24 max-lg:w-20`}>{t("journal.pc")}</th>
+              <th className={`${TH} w-44 max-lg:w-32`}>{t("journal.student")}</th>
+              <th className={`${TH} w-44 max-lg:w-32`}>{t("journal.event")}</th>
+              <th className={TH}>{t("policy.rule")}</th>
+              <th className={TH}>{t("journal.detail")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.rows.map((row) => (
+              <tr key={row.id} className="select-text">
+                <td className={`${TD} text-muted`}>{dateTime(row.ts_ms)}</td>
+                <td className={`${TD} truncate`}>{row.pc_name}</td>
+                <td className={`${TD} truncate font-bold`}>{row.student}</td>
+                <td className={`${TD} ${row.kind.includes("block") ? "font-semibold text-danger" : ""}`}>{eventText(row.kind)}</td>
+                <td className={`${TD} break-all`}>{row.host}</td>
+                <td className={`${TD} break-words`}>{detailText(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {page !== undefined && (offset > 0 || page.more) && (
-        <footer className="flex items-center gap-3 border-t border-line bg-white px-6 py-2">
+        <footer className="mt-4 flex items-center gap-2">
+          <span className="mr-auto text-muted">
+            {t("journal.range", { from: offset + 1, to: offset + page.rows.length })}
+          </span>
           <Button
             kind="secondary"
+            icon="left"
             disabled={working || offset === 0}
-            onClick={() => turn(Math.max(0, offset - PAGE))}
+            onClick={() => turn(Math.max(0, offset - PAGE_ROWS))}
           >
             {t("journal.newer")}
           </Button>
-          <Button
-            kind="secondary"
-            disabled={working || !page.more}
-            onClick={() => turn(offset + PAGE)}
-          >
+          <Button kind="secondary" disabled={working || !page.more} onClick={() => turn(offset + PAGE_ROWS)}>
             {t("journal.older")}
+            <Icon name="right" />
           </Button>
-          <span className="text-muted">
-            {t("journal.range", { from: offset + 1, to: offset + page.rows.length })}
-          </span>
         </footer>
       )}
     </main>

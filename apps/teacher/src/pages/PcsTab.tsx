@@ -1,17 +1,17 @@
-import { Button, Card, t } from "@linor/ui-kit";
+import { Button, IconButton, Note, t, Tag } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import { ApproveAllModal, DuplicateModal } from "../components/ApproveModals";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { NameModal } from "../components/NameModal";
 import { PairModal } from "../components/PairModal";
+import { PageHead } from "../components/PageHead";
 import { ScanRanges } from "../components/ScanRanges";
+import { TD as CELL, TH as HEAD } from "../components/table";
 import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
 
 const REFRESH_MS = 2_000;
-const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
-const CELL = "py-1.5 pr-3 align-middle";
 
 type Dialog =
   | { kind: "pair" }
@@ -36,11 +36,11 @@ export function PendingRow({ agent, onApprove, onReject }: {
     setWorking(false);
   };
   return (
-    <tr className={agent.code_duplicate ? "bg-danger/10 text-danger" : ""}>
-      <td className={`${CELL} pl-2 font-mono text-base select-text`}>{agent.code}</td>
+    <tr className={agent.code_duplicate ? "bg-danger-soft text-danger-strong" : ""}>
+      <td className={`${CELL} pl-2 font-mono text-xl font-bold whitespace-nowrap select-text`}>{agent.code}</td>
       <td className={CELL}>{agent.pc_name}</td>
       <td className={`${CELL} select-text`}>{agent.last_ip}</td>
-      <td className={CELL}>{when(agent.first_seen_ms)}</td>
+      <td className={`${CELL} max-lg:hidden`}>{when(agent.first_seen_ms)}</td>
       <td className={CELL}>
         <input
           aria-label={t("pcs.name")}
@@ -48,14 +48,14 @@ export function PendingRow({ agent, onApprove, onReject }: {
           maxLength={32}
           placeholder="PC-01"
           onChange={(e) => setName(e.target.value)}
-          className="w-32 rounded-md border border-field bg-white px-2 py-1 text-ink"
+          className="h-10 w-28 rounded-md border-[1.5px] border-field bg-white px-2.5 text-ink"
         />
       </td>
-      <td className={`${CELL} whitespace-nowrap`}>
-        <Button disabled={name.trim() === "" || working} onClick={() => void approve()}>
+      <td className={`${CELL} lg:whitespace-nowrap`}>
+        <Button small icon="check" disabled={name.trim() === "" || working} onClick={() => void approve()}>
           {t("pcs.approve")}
         </Button>{" "}
-        <Button kind="secondary" onClick={onReject}>
+        <Button kind="secondary" small onClick={onReject}>
           {t("pcs.reject")}
         </Button>
       </td>
@@ -97,18 +97,17 @@ export function PcsTab() {
     });
 
   return (
-    <div className="space-y-4">
-      <LoadError text={failed} onRetry={() => void load()} />
-      <div className="flex items-start gap-4">
-        <p className="flex-1 text-muted">{t("pcs.code_note")}</p>
-        <Button disabled={rooms.length === 0} onClick={() => setDialog({ kind: "pair" })}>
+    <>
+      <PageHead title={t("admin.tab_pcs")} help={t("pcs.code_note")}>
+        <Button icon="plus" disabled={rooms.length === 0} onClick={() => setDialog({ kind: "pair" })}>
           {t("pair.title")}
         </Button>
-      </div>
+      </PageHead>
+      <LoadError text={failed} onRetry={() => void load()} />
       {agents.some((a) => a.code_duplicate) && (
-        <p role="alert" className="rounded-md bg-danger/10 p-3 font-medium text-danger">
+        <Note tone="red" role="alert" className="mb-6">
           {t("pcs.code_duplicate")}
-        </p>
+        </Note>
       )}
       {rooms.map(({ room_id, name: roomName }) => {
         const own = agents.filter((a) => a.room_id === room_id);
@@ -117,14 +116,16 @@ export function PcsTab() {
         const ignored = own.filter((a) => a.state === "ignored");
         const unique = pending.filter((a) => !a.code_duplicate);
         return (
-          <Card key={room_id} title={roomName}>
+          <section key={room_id} className="mb-10">
+            <h2 className="mb-4 font-tall text-4xl leading-none font-extrabold">{roomName}</h2>
             {pending.length + active.length === 0 && <p className="text-muted">{t("pcs.empty")}</p>}
             {pending.length > 0 && (
-              <section className="mb-4">
-                <div className="mb-1 flex items-center gap-3">
-                  <h3 className="font-semibold">{t("pcs.pending")}</h3>
+              <section className="mb-7 rounded-lg bg-sun-soft px-5 pt-4 pb-2">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="text-lg font-extrabold">{`${t("pcs.pending")}: ${pending.length}`}</h3>
                   <Button
                     kind="secondary"
+                    small
                     disabled={unique.length === 0}
                     onClick={() => setDialog({ kind: "all", roomId: room_id, agents: unique })}
                   >
@@ -137,9 +138,9 @@ export function PcsTab() {
                       <th className={`${HEAD} pl-2`}>{t("pcs.code")}</th>
                       <th className={HEAD}>{t("pcs.windows_name")}</th>
                       <th className={HEAD}>{t("pcs.ip")}</th>
-                      <th className={HEAD}>{t("pcs.first_seen")}</th>
+                      <th className={`${HEAD} max-lg:hidden`}>{t("pcs.first_seen")}</th>
                       <th className={HEAD}>{t("pcs.name")}</th>
-                      <th />
+                      <th className={HEAD} />
                     </tr>
                   </thead>
                   <tbody>
@@ -157,7 +158,7 @@ export function PcsTab() {
             )}
             {active.length > 0 && (
               <section>
-                <h3 className="mb-1 font-semibold">{t("pcs.active")}</h3>
+                <h3 className="mb-3 text-lg font-extrabold">{`${t("pcs.active")}: ${active.length}`}</h3>
                 <table className="w-full">
                   <thead>
                     <tr>
@@ -166,14 +167,16 @@ export function PcsTab() {
                       <th className={HEAD}>{t("pcs.ip")}</th>
                       <th className={HEAD}>{t("pcs.version")}</th>
                       <th className={HEAD}>{t("pcs.code")}</th>
-                      <th />
+                      <th className={HEAD} />
                     </tr>
                   </thead>
                   <tbody>
                     {active.map((agent) => (
-                      <tr key={agent.agent_pk} className={agent.code_duplicate ? "bg-danger/10 text-danger" : ""}>
-                        <td className={`${CELL} pl-2 font-medium`}>{agent.pc_name}</td>
-                        <td className={CELL}>{agent.online ? t("pc.online") : t("pc.offline")}</td>
+                      <tr key={agent.agent_pk} className={agent.code_duplicate ? "bg-danger-soft text-danger-strong" : ""}>
+                        <td className={`${CELL} pl-2 font-bold`}>{agent.pc_name}</td>
+                        <td className={CELL}>
+                          <Tag tone={agent.online ? "green" : "grey"}>{t(agent.online ? "pc.online" : "pc.offline")}</Tag>
+                        </td>
                         <td className={`${CELL} select-text`}>{agent.last_ip}</td>
                         <td className={CELL}>
                           {agent.agent_ver}
@@ -181,16 +184,17 @@ export function PcsTab() {
                         </td>
                         <td className={`${CELL} font-mono`}>{agent.code}</td>
                         <td className={`${CELL} text-right whitespace-nowrap`}>
-                          <Button
-                            kind="secondary"
+                          <IconButton
+                            icon="edit"
+                            label={t("pcs.rename")}
                             disabled={!agent.online}
                             onClick={() => setDialog({ kind: "rename", agent })}
-                          >
-                            {t("pcs.rename")}
-                          </Button>{" "}
-                          <Button kind="secondary" onClick={() => setDialog({ kind: "remove", agent })}>
-                            {t("pcs.remove")}
-                          </Button>
+                          />
+                          <IconButton
+                            icon="trash"
+                            label={t("pcs.remove")}
+                            onClick={() => setDialog({ kind: "remove", agent })}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -201,7 +205,7 @@ export function PcsTab() {
             <ScanRanges roomId={room_id} />
             {ignored.length > 0 && (
               <details className="mt-4 border-t border-line pt-3">
-                <summary className="cursor-pointer font-medium">
+                <summary className="cursor-pointer font-bold">
                   {t("pcs.ignored")} ({ignored.length})
                 </summary>
                 <ul>
@@ -212,6 +216,7 @@ export function PcsTab() {
                       <span className="text-muted">{a.last_ip}</span>
                       <Button
                         kind="secondary"
+                        small
                         onClick={() => void change(() => api.agentRestore(a.agent_pk))}
                       >
                         {t("pcs.restore")}
@@ -221,7 +226,7 @@ export function PcsTab() {
                 </ul>
               </details>
             )}
-          </Card>
+          </section>
         );
       })}
 
@@ -268,6 +273,6 @@ export function PcsTab() {
           <p>{t("pcs.remove_confirm", { name: dialog.agent.pc_name })}</p>
         </ConfirmModal>
       )}
-    </div>
+    </>
   );
 }

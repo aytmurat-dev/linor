@@ -41,11 +41,13 @@ test("filters and pages", async () => {
   fill("Kompyuter", "a1");
   fill("Sanadan", "2026-03-01");
   fill("Sanagacha", "2026-03-01");
-  fill("Turi", "blocks");
   fill("Sayt nomi", " a.uz ");
   // Every question is audited, so typing asks nothing.
   expect(invoke).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole("button", { name: "Ko'rsatish" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+  // A kind of the events is one press.
+  fireEvent.click(screen.getByRole("button", { name: "Bloklar" }));
   const from = new Date(2026, 2, 1).getTime();
   const to = new Date(2026, 2, 2).getTime();
   await waitFor(() =>

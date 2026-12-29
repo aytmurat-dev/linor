@@ -1,4 +1,4 @@
-//! Tray icon: a filled circle whose color shows the state.
+//! Tray icon: the sign of Linor on a tile whose color shows the state.
 
 use crate::state::UiState;
 use crate::{files, windows};
@@ -17,11 +17,13 @@ const LOGOUT: &str = "logout";
 const SUBMIT: &str = "submit";
 const SIZE: u32 = 32;
 
-fn color(state: TrayState) -> [u8; 3] {
+/// The tile and the sign on it.
+fn colors(state: TrayState) -> [[u8; 3]; 2] {
+    const WHITE: [u8; 3] = [0xFF; 3];
     match state {
-        TrayState::Normal => [0x5B, 0x6B, 0x7A],
-        TrayState::Lesson => [0x2E, 0x9E, 0x5B],
-        TrayState::Viewing => [0xE0, 0x7B, 0x00],
+        TrayState::Normal => [[0x80, 0x81, 0x8A], WHITE],
+        TrayState::Lesson => [[0x00, 0x70, 0x4A], WHITE],
+        TrayState::Viewing => [[0xFF, 0xC2, 0x1A], [0x17, 0x17, 0x1C]],
     }
 }
 
@@ -33,25 +35,26 @@ fn text_key(state: TrayState) -> &'static str {
     }
 }
 
-/// RGBA pixels of a circle with a softened edge.
-fn circle([r, g, b]: [u8; 3]) -> Vec<u8> {
-    let center = (f64::from(SIZE) - 1.0) / 2.0;
-    let radius = f64::from(SIZE) / 2.0 - 1.0;
+/// The sign of Linor on a coloured tile, in RGBA: the board and two rows of desks.
+fn tile([ground, sign]: [[u8; 3]; 2]) -> Vec<u8> {
+    // Everything is drawn on a grid of 16 cells, so the edges are sharp at every size of the tray.
+    let cell = SIZE / 16;
     let mut out = Vec::with_capacity((SIZE * SIZE * 4) as usize);
     for y in 0..SIZE {
         for x in 0..SIZE {
-            let distance = (f64::from(x) - center).hypot(f64::from(y) - center);
-            let cover = (radius + 0.5 - distance).clamp(0.0, 1.0);
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let alpha = (cover * 255.0).round() as u8;
-            out.extend_from_slice(&[r, g, b, alpha]);
+            let (cx, cy) = (x / cell, y / cell);
+            let desk = matches!(cx, 3 | 4 | 7 | 8 | 11 | 12) && matches!(cy, 7 | 8 | 11 | 12);
+            let board = (3..13).contains(&cx) && matches!(cy, 3 | 4);
+            let [r, g, b] = if desk || board { sign } else { ground };
+            let corner = matches!(cx, 0 | 15) && matches!(cy, 0 | 15);
+            out.extend_from_slice(&[r, g, b, if corner { 0 } else { 255 }]);
         }
     }
     out
 }
 
 fn image(state: TrayState) -> Image<'static> {
-    Image::new_owned(circle(color(state)), SIZE, SIZE)
+    Image::new_owned(tile(colors(state)), SIZE, SIZE)
 }
 
 /// `demo`: a demonstration in a window is running, so the student can open it again.
@@ -144,11 +147,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn circle_is_filled_and_corners_are_clear() {
-        let px = circle([1, 2, 3]);
+    fn the_sign_is_on_the_tile_and_corners_are_clear() {
+        let px = tile([[1, 2, 3], [4, 5, 6]]);
         let at = |x: usize, y: usize| &px[(y * 32 + x) * 4..][..4];
         assert_eq!(px.len(), 32 * 32 * 4);
-        assert_eq!(at(16, 16), [1, 2, 3, 255]);
+        assert_eq!(at(2, 16), [1, 2, 3, 255]);
+        assert_eq!(at(16, 7), [4, 5, 6, 255]);
+        assert_eq!(at(6, 14), [4, 5, 6, 255]);
         assert_eq!(at(0, 0)[3], 0);
         assert_eq!(at(31, 31)[3], 0);
     }

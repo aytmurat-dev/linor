@@ -1,8 +1,10 @@
 import type { FreezeGetData, FreezeState } from "@linor/proto";
-import { Button, Card, errorText, SelectField, t } from "@linor/ui-kit";
+import { Button, errorText, Note, SelectField, t, Tag, type Tone } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { FreezeModal, RestartModal, ThawModal } from "../components/FreezeModals";
+import { PageHead } from "../components/PageHead";
+import { TD as CELL, TH as HEAD } from "../components/table";
 import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
 
@@ -11,13 +13,13 @@ const REFRESH_MS = 30_000;
 const DISK_LOW_MB = 5 * 1024;
 /** Time for students to save their work after the notice on their screen. */
 const RESTART_DELAY_S = 30;
-const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
-const CELL = "py-1.5 pr-3 align-middle";
 
-const COLORS: Record<FreezeState, string> = {
-  frozen: "text-ok",
-  thawed: "text-warn",
-  unavailable: "text-muted",
+/** Blue is frozen, yellow is open to changes. */
+const TONES = { frozen: "blue", thawed: "yellow", unavailable: "red" } as const satisfies Record<FreezeState, Tone>;
+const TILES: Record<FreezeState, string> = {
+  frozen: "bg-link-soft",
+  thawed: "bg-sun-soft",
+  unavailable: "bg-danger-soft",
 };
 
 const gb = (mb: number) => (mb / 1024).toFixed(1);
@@ -39,8 +41,10 @@ function Cells({ pc }: { pc: api.PcFreeze }) {
   const { current, next, overlay } = data;
   return (
     <>
-      <td className={`${CELL} ${COLORS[current]}`}>{t(`freeze.state_${current}`)}</td>
-      <td className={`${CELL} ${COLORS[next]}`}>{t(`freeze.state_${next}`)}</td>
+      <td className={CELL}>
+        <Tag tone={TONES[current]}>{t(`freeze.state_${current}`)}</Tag>
+      </td>
+      <td className={CELL}>{t(`freeze.state_${next}`)}</td>
       <td className={CELL}>{bootsText(data)}</td>
       <td className={CELL}>
         {current === "frozen" && overlay.max_mb > 0 ? (
@@ -55,7 +59,7 @@ function Cells({ pc }: { pc: api.PcFreeze }) {
         )}
       </td>
       <td
-        className={`${CELL} whitespace-nowrap ${data.disk_free_mb < DISK_LOW_MB ? "font-medium text-danger" : ""}`}
+        className={`${CELL} whitespace-nowrap ${data.disk_free_mb < DISK_LOW_MB ? "font-bold text-danger" : ""}`}
       >
         {t("freeze.size_gb", { size: gb(data.disk_free_mb) })}
       </td>
@@ -127,72 +131,85 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
   const idle = !working && affected.length > 0;
 
   return (
-    <Card>
+    <>
       <LoadError text={failed} onRetry={() => void load()} />
-      <div className="flex flex-wrap items-center gap-3">
-        <Button disabled={!idle || !freezeOk} onClick={() => setDialog("freeze")}>
+      {rows?.length === 0 && <p className="text-muted">{t("pcs.empty")}</p>}
+      {rows !== undefined && rows.length > 0 && (
+        <div className="mb-5 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-1.5">
+          {rows.map((pc) => (
+            <label
+              key={pc.agent_pk}
+              className={`flex min-h-24 flex-col justify-between rounded-lg p-3 has-checked:outline-3 has-checked:outline-ink ${pc.data ? TILES[pc.data.current] : "bg-sunk text-muted"}`}
+            >
+              <span className="flex items-start justify-between gap-2">
+                <span className="truncate font-tall text-3xl leading-none font-extrabold">{pc.pc_name}</span>
+                <input
+                  type="checkbox"
+                  aria-label={t("freeze.pick", { name: pc.pc_name })}
+                  checked={selection.includes(pc.agent_pk)}
+                  disabled={!pc.online && !selection.includes(pc.agent_pk)}
+                  onChange={(e) => toggle(pc.agent_pk, e.target.checked)}
+                />
+              </span>
+              <span aria-hidden className="text-sm leading-tight font-semibold">
+                {pc.data === null
+                  ? t(pc.error === null ? "pc.offline" : "pc.error")
+                  : t(`freeze.state_${pc.data.current}`)}
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="mr-2 flex items-center gap-2.5 font-semibold">
+          <input
+            type="checkbox"
+            aria-label={t("freeze.pick_all")}
+            checked={chosen.length > 0 && chosen.length === online.length}
+            disabled={online.length === 0 && !some}
+            onChange={(e) => setSelection(e.target.checked ? online.map((pc) => pc.agent_pk) : [])}
+          />
+          {some ? t("freeze.selected", { count: chosen.length }) : t("freeze.pick_all")}
+        </label>
+        <Button icon="snow" disabled={!idle || !freezeOk} onClick={() => setDialog("freeze")}>
           {t("freeze.freeze")}
         </Button>
         <Button kind="secondary" disabled={!idle} onClick={() => setDialog("thaw")}>
           {t("freeze.thaw")}
         </Button>
-        <Button kind="secondary" disabled={!idle || !mine} onClick={() => setDialog("restart")}>
+        <Button kind="secondary" icon="restore" disabled={!idle || !mine} onClick={() => setDialog("restart")}>
           {t("freeze.restart")}
         </Button>
-        {some && <span className="text-muted">{t("freeze.selected", { count: chosen.length })}</span>}
         {working && <span role="status">{t("common.wait")}</span>}
-        <Button
-          kind="secondary"
-          className="ml-auto"
-          disabled={asking || working}
-          onClick={() => void load()}
-        >
+        <Button kind="bare" icon="refresh" className="ml-auto" disabled={asking || working} onClick={() => void load()}>
           {asking ? t("common.wait") : t("freeze.ask")}
         </Button>
       </div>
       {!mine && <p className="mt-2 text-xs text-muted">{t("freeze.need_lesson")}</p>}
-      {rows?.length === 0 && <p className="mt-4 text-muted">{t("pcs.empty")}</p>}
       {rows !== undefined && rows.length > 0 && (
-        <table className="mt-4 w-full">
-          <thead>
-            <tr>
-              <th className="w-8 text-left">
-                <input
-                  type="checkbox"
-                  aria-label={t("freeze.pick_all")}
-                  checked={chosen.length > 0 && chosen.length === online.length}
-                  disabled={online.length === 0 && !some}
-                  onChange={(e) =>
-                    setSelection(e.target.checked ? online.map((pc) => pc.agent_pk) : [])
-                  }
-                />
-              </th>
-              <th className={HEAD}>{t("pcs.name")}</th>
-              <th className={HEAD}>{t("freeze.current")}</th>
-              <th className={HEAD}>{t("freeze.next")}</th>
-              <th className={HEAD}>{t("freeze.boots_left")}</th>
-              <th className={HEAD}>{t("freeze.overlay")}</th>
-              <th className={HEAD}>{t("freeze.disk_free")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((pc) => (
-              <tr key={pc.agent_pk} className="border-t border-line">
-                <td className={CELL}>
-                  <input
-                    type="checkbox"
-                    aria-label={t("freeze.pick", { name: pc.pc_name })}
-                    checked={selection.includes(pc.agent_pk)}
-                    disabled={!pc.online && !selection.includes(pc.agent_pk)}
-                    onChange={(e) => toggle(pc.agent_pk, e.target.checked)}
-                  />
-                </td>
-                <td className={`${CELL} font-medium whitespace-nowrap`}>{pc.pc_name}</td>
-                <Cells pc={pc} />
+        <section className="mt-9">
+          <h2 className="mb-3 text-xl font-extrabold">{t("freeze.details")}</h2>
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className={HEAD}>{t("pcs.name")}</th>
+                <th className={HEAD}>{t("freeze.current")}</th>
+                <th className={HEAD}>{t("freeze.next")}</th>
+                <th className={HEAD}>{t("freeze.boots_left")}</th>
+                <th className={HEAD}>{t("freeze.overlay")}</th>
+                <th className={HEAD}>{t("freeze.disk_free")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rows.map((pc) => (
+                <tr key={pc.agent_pk}>
+                  <td className={`${CELL} font-bold whitespace-nowrap`}>{pc.pc_name}</td>
+                  <Cells pc={pc} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       )}
       {dialog === "freeze" && (
         <FreezeModal {...dialogProps} first={affected.some((pc) => pc.first)} />
@@ -204,7 +221,7 @@ function FreezeSheet({ roomId, freezeOk }: { roomId: string; freezeOk: boolean }
           onSend={() => void act(() => api.powerSend(targets, "restart", RESTART_DELAY_S))}
         />
       )}
-    </Card>
+    </>
   );
 }
 
@@ -218,19 +235,20 @@ export function FreezeTab() {
   const room = rooms.find((r) => r.room_id === chosen) ?? rooms[0];
   if (room === undefined) return <p className="text-muted">{t("policy.no_rooms")}</p>;
   return (
-    <div className="space-y-4">
-      <p role="note" className="rounded-md bg-accent/10 p-3">
-        {t(options?.freeze_ok === false ? "error.freeze_off" : "freeze.update_hint")}
-      </p>
-      <div className="max-w-xl">
+    <>
+      <PageHead title={t("admin.tab_freeze")} help={t("freeze.help")}>
         <SelectField
+          className="w-60"
           label={t("policy.room")}
           value={room.room_id}
           onChange={setChosen}
           options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
         />
-      </div>
+      </PageHead>
       <FreezeSheet key={room.room_id} roomId={room.room_id} freezeOk={options?.freeze_ok === true} />
-    </div>
+      <Note tone={options?.freeze_ok === false ? "yellow" : "grey"} icon="refresh" role="note" className="mt-9">
+        {t(options?.freeze_ok === false ? "error.freeze_off" : "freeze.update_hint")}
+      </Note>
+    </>
   );
 }

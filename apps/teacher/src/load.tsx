@@ -22,7 +22,7 @@ export function useLoad(ask: () => Promise<void>) {
 export function LoadError({ text, onRetry }: { text?: string; onRetry: () => void }) {
   if (text === undefined) return null;
   return (
-    <div role="alert" className="mb-4 flex items-center gap-4 rounded-md bg-danger/10 p-3 text-danger">
+    <div role="alert" className="mb-4 flex items-center gap-4 rounded-md bg-danger-soft p-3 text-danger">
       <p className="flex-1">{`${t("common.load_failed")} ${text}`}</p>
       <Button kind="secondary" onClick={onRetry}>
         {t("common.retry")}

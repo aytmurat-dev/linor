@@ -1,8 +1,8 @@
 // Parts of the lesson panel: requests of the students, categories and programs.
-import { Button, t } from "@linor/ui-kit";
+import { Button, errorText, Icon, IconButton, SelectField, t } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
-import { clock, personText, reasonText } from "../text";
+import { clock, reasonText } from "../text";
 
 export type Act = (action: () => Promise<api.ActionResult[]>) => Promise<void>;
 
@@ -10,63 +10,172 @@ export type Act = (action: () => Promise<api.ActionResult[]>) => Promise<void>;
 export const overInternet = (snapshot: api.RoomSnapshot): boolean =>
   snapshot.pcs.some((pc) => pc.path === "net");
 
-const SECTION = "mt-5 border-t border-line pt-4";
+/** The name of a part of a page. */
+export const HEAD = "mb-3 text-xl leading-tight font-extrabold";
 
-/** Sites that the students ask for (E.5). */
+const ROW = "flex gap-3 border-t border-line py-3.5 first:border-t-[1.5px] first:border-ink";
+
+/** Sites that the students ask for (E.5): rows of a list. */
 export function Requests({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
-  const { requests, rights } = snapshot;
+  const { pcs, requests, rights } = snapshot;
   const noAllow = rights?.may_allow === "none";
   const templatesOnly = overInternet(snapshot);
-  if (requests.length === 0) return null;
   return (
-    <section aria-label={t("access.title")} className="mb-4 rounded-md border border-accent bg-accent/5 p-3">
-      <h2 className="font-semibold">{`${t("access.title")} (${requests.length})`}</h2>
-      {noAllow && <p className="mt-1 text-xs text-muted">{t("layer.no_allow")}</p>}
-      {templatesOnly && <p className="mt-1 text-xs text-muted">{t("net.templates_only")}</p>}
-      <ul className="max-h-64 overflow-y-auto">
-        {requests.map((r) => (
-          <li key={`${r.agent_pk} ${r.host}`} className="border-b border-line py-2 last:border-0">
-            <span className="flex justify-between gap-2 text-xs text-muted">
-              <span className="truncate">{r.pc_name}</span>
-              <span className="tabular-nums">{clock(r.ts_ms)}</span>
-            </span>
-            <span className="flex items-start justify-between gap-2">
-              <span className="min-w-0 break-all select-text">{r.host}</span>
-              <button
-                type="button"
+    <>
+      {requests.map((r) => (
+        <li key={`${r.agent_pk} ${r.host}`} className={`${ROW} animate-in`}>
+          <Icon name="web" className="size-5.5" />
+          <div className="min-w-0 flex-1">
+            <p>
+              <strong>{pcs.find((pc) => pc.agent_pk === r.agent_pk)?.student?.name ?? r.pc_name}</strong> {t("waiting.site")}
+            </p>
+            <p className="mt-0.5 text-lg font-bold break-all select-text">{r.host}</p>
+            {r.hard !== null ? (
+              <p className="text-xs text-muted">{reasonText(r.hard)}</p>
+            ) : noAllow || templatesOnly ? (
+              <p className="text-xs text-muted">{t(noAllow ? "layer.no_allow" : "net.templates_only")}</p>
+            ) : (
+              <Button
+                small
+                className="mt-2.5"
                 aria-label={`${t("layer.add_allow")}: ${r.pc_name}, ${r.host}`}
-                disabled={noAllow || templatesOnly || r.hard !== null}
                 onClick={() => void act(() => api.layerSet({ t: "add", list: "allow", text: r.host }))}
-                className="shrink-0 text-accent hover:underline disabled:no-underline disabled:opacity-45"
               >
                 {t("layer.add_allow")}
+              </Button>
+            )}
+          </div>
+        </li>
+      ))}
+    </>
+  );
+}
+
+/** What the computers did not take of the rules: rows of a list. */
+export function LayerProblems({ pcs }: { pcs: api.PcInfo[] }) {
+  // Without a policy published here the answers of the computers tell what works.
+  const parts = [...new Set(pcs.flatMap((pc) => pc.partial))];
+  const failed = pcs.filter((pc) => pc.layer_error !== null);
+  return (
+    <>
+      {parts.length > 0 && (
+        <li role="alert" className={ROW}>
+          <Icon name="warn" className="size-5.5 text-warn" />
+          <div className="min-w-0 flex-1">
+            <p>{t("layer.partial")}</p>
+            {parts.map((part) => (
+              <p key={part} className="mt-1 text-[0.9375rem]">
+                <strong>{t(`layer.part_${part}`)}:</strong>{" "}
+                {pcs.filter((pc) => pc.partial.includes(part)).map((pc) => pc.pc_name).join(", ")}
+              </p>
+            ))}
+          </div>
+        </li>
+      )}
+      {failed.length > 0 && (
+        <li role="alert" className={ROW}>
+          <Icon name="warn" className="size-5.5 text-danger" />
+          <p className="min-w-0 flex-1">
+            {t("layer.failed", {
+              list: failed.map((pc) => `${pc.pc_name} (${errorText(pc.layer_error ?? "")})`).join(", "),
+            })}
+          </p>
+        </li>
+      )}
+    </>
+  );
+}
+
+/**
+ * Whoever and whatever waits for the teacher: raised hands, the first one on top (7.7.4), sites
+ * that the students ask for (E.5), and what does not work.
+ */
+export function Waiting({ snapshot, act, onPick }: {
+  snapshot: api.RoomSnapshot;
+  act: Act;
+  onPick: (pk: string) => void;
+}) {
+  const { pcs, requests } = snapshot;
+  const hands = pcs.filter((pc) => pc.hand_ms !== null).sort((a, b) => (a.hand_ms ?? 0) - (b.hand_ms ?? 0));
+  const broken = pcs.filter((pc) => pc.online && pc.problems.length > 0);
+  const refused = pcs.some((pc) => pc.partial.length > 0 || pc.layer_error !== null);
+  const nobody = hands.length + requests.length + broken.length === 0 && !refused;
+  return (
+    <section aria-label={t("waiting.title")}>
+      <h2 className="mb-2 text-xl leading-tight font-extrabold">{t("waiting.title")}</h2>
+      {nobody && <p className="border-t-[1.5px] border-ink pt-3.5 text-muted">{t("waiting.nobody")}</p>}
+      <ul>
+        {hands.map((pc) => (
+          <li key={pc.agent_pk} className={`${ROW} animate-in`}>
+            <Icon name="hand" className="size-5.5" />
+            <div className="min-w-0 flex-1">
+              <p>
+                <strong>{pc.student?.name ?? pc.pc_name}</strong> {t("waiting.hand")}
+              </p>
+              <p className="text-xs text-muted tabular-nums">
+                {pc.student && `${pc.pc_name}, `}
+                {clock(pc.hand_ms ?? 0).slice(0, 5)}
+              </p>
+              <button
+                type="button"
+                onClick={() => onPick(pc.agent_pk)}
+                className="mt-1.5 rounded-sm text-[0.9375rem] font-bold text-link underline underline-offset-3"
+              >
+                {t("waiting.pick")}
               </button>
-            </span>
-            {r.hard !== null && <span className="text-xs text-muted">{reasonText(r.hard)}</span>}
+            </div>
           </li>
         ))}
+        <Requests snapshot={snapshot} act={act} />
+        {broken.map((pc) => (
+          <li key={pc.agent_pk} className={ROW}>
+            <Icon name="warn" className="size-5.5 text-danger" />
+            <p className="min-w-0 flex-1">
+              <strong>{pc.pc_name}:</strong> {pc.problems.map((code) => t(`problem.${code}`)).join(", ")}
+            </p>
+          </li>
+        ))}
+        <LayerProblems pcs={pcs} />
       </ul>
     </section>
   );
 }
 
-/** Students who call the teacher, the first one on top (7.7.4). */
-export function Hands({ pcs }: { pcs: api.PcInfo[] }) {
-  const up = pcs.filter((pc) => pc.hand_ms !== null).sort((a, b) => (a.hand_ms ?? 0) - (b.hand_ms ?? 0));
-  if (up.length === 0) return null;
+/** Everything that ends when the teacher goes out of the room. */
+export function Changes({ snapshot }: { snapshot: api.RoomSnapshot }) {
+  const { pcs } = snapshot;
+  const layer = snapshot.layer?.layer;
+  const locked = pcs.filter((pc) => pc.locked).length;
+  const muted = pcs.filter((pc) => pc.muted).length;
+  const closed = [...(layer?.block ?? []), ...(layer?.block_exe ?? [])];
+  const opened = [...(layer?.allow ?? []), ...(layer?.open_categories ?? [])];
+  const only = layer?.mode === "allowlist";
+  const all: (string | false)[] = [
+    only && `${t("layer.only")}: ${layer.allow.join(", ") || "0"}`,
+    closed.length > 0 && t("temp.blocked", { list: closed.join(", ") }),
+    !only && opened.length > 0 && t("temp.opened", { list: opened.join(", ") }),
+    layer?.dev_mode === true && t("layer.dev_mode"),
+    locked > 0 && t("temp.locked", { count: locked }),
+    muted > 0 && t("temp.muted", { count: muted }),
+  ];
+  const list = all.filter((text) => text !== false);
+  if (list.length === 0) return null;
   return (
-    <section aria-label={t("hand.title")} className="mb-4 rounded-md border border-warn bg-warn/5 p-3">
-      <h2 className="font-semibold">{`${t("hand.title")} (${up.length})`}</h2>
-      <ol className="mt-1 max-h-48 list-decimal overflow-y-auto pl-5">
-        {up.map((pc) => (
-          <li key={pc.agent_pk}>
-            {personText(pc)} <span className="text-xs text-muted tabular-nums">{clock(pc.hand_ms ?? 0)}</span>
+    <section aria-label={t("temp.title")}>
+      <h2 className="mb-1.5 text-xl leading-tight font-extrabold">{t("temp.title")}</h2>
+      <ul>
+        {list.map((text) => (
+          <li key={text} className="line-clamp-3 animate-in border-t border-line py-2 break-words">
+            {text}
           </li>
         ))}
-      </ol>
+      </ul>
+      <p className="mt-1 text-xs text-muted">{t("temp.help")}</p>
     </section>
   );
 }
+
+const X = "text-muted hover:text-danger";
 
 /** Blocked categories that the teacher may open (5.4.9). */
 export function Categories({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
@@ -75,23 +184,22 @@ export function Categories({ snapshot, act }: { snapshot: api.RoomSnapshot; act:
   const names = snapshot.rights?.may_open_categories ?? [];
   if (names.length === 0) return null;
   return (
-    <section aria-label={t("layer.categories")} className={SECTION}>
-      <h2 className="mb-2 font-semibold">{t("layer.categories")}</h2>
-      <div className="flex flex-wrap gap-2">
-        {names.map((name) => {
-          const open = opened.includes(name);
-          return (
-            <Button
-              key={name}
-              kind={open ? "primary" : "secondary"}
-              aria-pressed={open}
+    <section aria-label={t("layer.categories")}>
+      <h2 className={HEAD}>{t("layer.categories")}</h2>
+      <div className="border-t border-line">
+        {names.map((name) => (
+          <label key={name} className="flex min-h-12 items-center gap-3 border-b border-line">
+            <span className="flex-1 font-semibold">{name}</span>
+            <span className="text-xs text-muted">{t(opened.includes(name) ? "layer.category_open" : "layer.category_closed")}</span>
+            <input
+              type="checkbox"
+              aria-label={name}
+              checked={opened.includes(name)}
               disabled={!mine}
-              onClick={() => void act(() => api.layerSet({ t: "category", name, open: !open }))}
-            >
-              {`${name}: ${t(open ? "layer.category_open" : "layer.category_closed")}`}
-            </Button>
-          );
-        })}
+              onChange={(e) => void act(() => api.layerSet({ t: "category", name, open: e.target.checked }))}
+            />
+          </label>
+        ))}
       </div>
     </section>
   );
@@ -108,63 +216,60 @@ export function Programs({ snapshot, act }: { snapshot: api.RoomSnapshot; act: A
   const [chosen, setChosen] = useState("");
   const name = choices.includes(chosen) ? chosen : (choices[0] ?? "");
   return (
-    <section aria-label={t("layer.programs")} className={SECTION}>
-      <h2 className="mb-2 font-semibold">{t("layer.programs")}</h2>
-      <div className="flex gap-2">
-        <select
-          aria-label={t("layer.block_exe")}
-          value={name}
-          disabled={!mine || choices.length === 0}
-          onChange={(e) => setChosen(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-field bg-white px-2 py-1.5 disabled:bg-ground"
-        >
-          {choices.map((choice) => (
-            <option key={choice}>{choice}</option>
-          ))}
-        </select>
-        <Button
-          kind="secondary"
-          disabled={!mine || name === ""}
-          onClick={() => void act(() => api.layerSet({ t: "exe", name, block: true }))}
-        >
-          {t("layer.block_exe")}
-        </Button>
-      </div>
-      <p className="mt-1 text-xs text-muted">
-        {t(choices.length === 0 ? "layer.no_programs" : "layer.exe_help")}
-      </p>
-      {denied.length > 0 && (
-        <ul aria-label={t("layer.blocked_programs")} className="mt-2 max-h-48 overflow-y-auto">
-          {denied.map((exe) => (
-            <li key={exe} className="flex items-center gap-2 border-b border-line py-1 last:border-0">
-              <span className="min-w-0 flex-1 break-all select-text">{exe}</span>
-              <button
-                type="button"
-                disabled={!mine}
-                aria-label={`${t("layer.remove")}: ${exe}`}
-                title={t("layer.remove")}
-                onClick={() => void act(() => api.layerSet({ t: "exe", name: exe, block: false }))}
-                className="rounded px-2 text-lg leading-none text-muted hover:bg-ground hover:text-danger disabled:opacity-45"
-              >
-                &times;
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <Button
-        kind={devMode ? "primary" : "secondary"}
-        aria-pressed={devMode}
-        className="mt-3 w-full"
-        disabled={!mine || (noDevMode && !devMode)}
-        onClick={() => void act(() => api.layerSet({ t: "dev_mode", on: !devMode }))}
-      >
-        {t("layer.dev_mode")}
-      </Button>
-      <p className="mt-1 text-xs text-muted">
-        {t(noDevMode ? "layer.no_dev_mode" : "layer.dev_mode_help")}
-        {!noDevMode && rights?.applocker === false && ` ${t("layer.dev_mode_idle")}`}
-      </p>
-    </section>
+    <>
+      <section aria-label={t("layer.block_exe")}>
+        <h2 className={HEAD}>{t("layer.block_exe")}</h2>
+        {denied.length > 0 && (
+          <ul aria-label={t("layer.blocked_programs")} className="mb-4 border-t border-line">
+            {denied.map((exe) => (
+              <li key={exe} className="flex items-center gap-2 border-b border-line py-0.5">
+                <span className="min-w-0 flex-1 font-semibold break-all select-text">{exe}</span>
+                <IconButton
+                  icon="x"
+                  label={`${t("layer.remove")}: ${exe}`}
+                  className={X}
+                  disabled={!mine}
+                  onClick={() => void act(() => api.layerSet({ t: "exe", name: exe, block: false }))}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex items-end gap-2">
+          <SelectField
+            className="min-w-0 flex-1"
+            label={t("tools.program")}
+            value={name}
+            disabled={!mine || choices.length === 0}
+            options={choices.map((choice) => ({ value: choice, text: choice }))}
+            onChange={setChosen}
+          />
+          <Button
+            kind="secondary"
+            icon="ban"
+            disabled={!mine || name === ""}
+            onClick={() => void act(() => api.layerSet({ t: "exe", name, block: true }))}
+          >
+            {t("layer.block_exe")}
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-muted">{t(choices.length === 0 ? "layer.no_programs" : "layer.exe_help")}</p>
+      </section>
+      <section aria-label={t("layer.dev_mode")}>
+        <label className="flex items-center gap-3 text-xl leading-tight font-extrabold">
+          <input
+            type="checkbox"
+            checked={devMode}
+            disabled={!mine || (noDevMode && !devMode)}
+            onChange={() => void act(() => api.layerSet({ t: "dev_mode", on: !devMode }))}
+          />
+          {t("layer.dev_mode")}
+        </label>
+        <p className="mt-2 text-xs text-muted">
+          {t(noDevMode ? "layer.no_dev_mode" : "layer.dev_mode_help")}
+          {!noDevMode && rights?.applocker === false && ` ${t("layer.dev_mode_idle")}`}
+        </p>
+      </section>
+    </>
   );
 }

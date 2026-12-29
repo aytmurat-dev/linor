@@ -1,14 +1,13 @@
 import type { CategoryLevel } from "@linor/proto";
-import { Button, Card, errorText, t, TextField } from "@linor/ui-kit";
+import { Button, Card, errorText, Segments, t, TextField } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ConfirmModal } from "./ConfirmModal";
+import { TD as CELL, TH as HEAD } from "./table";
 
 const MAX_NAME = 32;
 const LEVELS: CategoryLevel[] = ["off", "block", "hard"];
-const HEAD = "py-1.5 pr-3 text-left text-xs font-normal text-muted";
-const CELL = "py-1.5 pr-3 align-middle";
 
 /** A text file becomes a category (5.4.7). */
 function ImportModal({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
@@ -81,9 +80,8 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
   const names = [...new Set([...lists.map((l) => l.name), ...Object.keys(categories)])].sort();
   const without = (name: string) => mayOpen.filter((n) => n !== name);
   return (
-    <Card title={t("lists.title")}>
-      <p className="mb-2 text-xs text-muted">{t("lists.help")}</p>
-      <table className="w-full max-w-3xl">
+    <Card title={t("lists.title")} help={t("lists.help")}>
+      <table className="w-full">
         <thead>
           <tr>
             <th className={HEAD}>{t("lists.name")}</th>
@@ -97,8 +95,8 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
             const list = lists.find((l) => l.name === name);
             const level = categories[name] ?? "off";
             return (
-              <tr key={name} className="border-t border-line">
-                <td className={`${CELL} font-medium`}>
+              <tr key={name}>
+                <td className={`${CELL} font-bold`}>
                   {`${name} `}
                   {list?.builtin && (
                     <span className="font-normal text-muted">({t("lists.builtin")})</span>
@@ -108,23 +106,15 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
                   {list ? list.domains : <span className="text-warn">{t("lists.missing")}</span>}
                 </td>
                 <td className={CELL}>
-                  <select
-                    aria-label={`${t("lists.level")}: ${name}`}
+                  <Segments
+                    label={`${t("lists.level")}: ${name}`}
                     value={level}
-                    onChange={(e) => {
-                      const next = e.target.value as CategoryLevel;
+                    options={LEVELS.map((l) => ({ value: l, text: t(`lists.level_${l}`) }))}
+                    onChange={(next) =>
                       // Only a blocked category can be opened in a lesson (F.4).
-                      const open = next === "block" ? mayOpen : without(name);
-                      onChange({ ...categories, [name]: next }, open);
-                    }}
-                    className="rounded-md border border-field bg-white px-2 py-1"
-                  >
-                    {LEVELS.map((l) => (
-                      <option key={l} value={l}>
-                        {t(`lists.level_${l}`)}
-                      </option>
-                    ))}
-                  </select>
+                      onChange({ ...categories, [name]: next }, next === "block" ? mayOpen : without(name))
+                    }
+                  />
                 </td>
                 <td className={CELL}>
                   <input
@@ -143,7 +133,7 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
         </tbody>
       </table>
       {lists.every((l) => l.builtin) && <p className="mt-3 text-sm text-warn">{t("lists.no_adult")}</p>}
-      <Button kind="secondary" className="mt-3" onClick={() => setImporting(true)}>
+      <Button kind="secondary" small icon="plus" className="mt-4" onClick={() => setImporting(true)}>
         {t("lists.import")}
       </Button>
       {importing && (

@@ -70,7 +70,7 @@ test("an ended or refused stream can be opened again", async () => {
   fireEvent.click(button("Qayta ulanish"));
   await waitFor(() => expect(button("Yangilash")).toBeEnabled());
   act(() => opened()[1]!.ended.onmessage("no_lesson"));
-  expect(screen.getByRole("alert")).toHaveTextContent("Dars boshlanmagan.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Siz xonada emassiz.");
 });
 
 test("over the internet the economical preset comes first", async () => {
@@ -89,7 +89,7 @@ test("over the internet the economical preset comes first", async () => {
 
 test("the mouse and the keyboard go to the student", async () => {
   render(<ViewPage agentPk="a1" />);
-  await waitFor(() => expect(button("Boshqarish")).toBeEnabled());
+  await waitFor(() => expect(button("Birga boshqarish")).toBeEnabled());
   fireEvent.click(button("To'liq boshqarish"));
   await waitFor(() => expect(button("To'liq boshqarish")).toHaveAttribute("aria-pressed", "true"));
   const [, args] = vi.mocked(invoke).mock.calls.find(([c]) => c === "input_start")!;

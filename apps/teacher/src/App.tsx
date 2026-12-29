@@ -1,19 +1,20 @@
-import { Button, t, Toasts } from "@linor/ui-kit";
+import { Button, Note, t, Toasts } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
-import { ConfirmModal } from "./components/ConfirmModal";
+import { Band } from "./components/Band";
 import { EndExamModal } from "./components/ExamModals";
-import { OnAir } from "./components/OnAir";
 import { PasswordModal } from "./components/PasswordModal";
 import { PinsModal } from "./components/PinsModal";
-import { Sidebar } from "./components/Sidebar";
+import { Topbar } from "./components/Topbar";
 import { AdminPage } from "./pages/AdminPage";
 import { JournalPage } from "./pages/JournalPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { RoomChooser } from "./pages/RoomChooser";
 import { RoomPage } from "./pages/RoomPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
-import { hideNotice, showRoom, useNotices, useStore } from "./store";
+import { examRuns, hideNotice, showRoom, useNotices, useStore, type Page } from "./store";
 import { dateText } from "./text";
 
 function reissueRevocations() {
@@ -36,6 +37,9 @@ function askAgain() {
   });
 }
 
+/** A message over the whole window. */
+const STRIP = "rounded-none border-b border-line px-6";
+
 /** The backup was restored, and nobody has said what became of the old computer (V17SC-04). */
 function Former({ permit }: { permit: string }) {
   const { run, refresh } = useStore();
@@ -45,88 +49,89 @@ function Former({ permit }: { permit: string }) {
       await refresh();
     });
   return (
-    <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
-      <p className="flex-1">
-        <strong className="font-medium">{t("wizard.former_title")}</strong> {t("wizard.former_text")}
-      </p>
-      <Button kind="secondary" onClick={() => act(api.formerKeep)}>
-        {t("wizard.former_no")}
-      </Button>
-      <Button onClick={() => act(() => api.permitRevoke(permit))}>{t("wizard.former_yes")}</Button>
-    </div>
+    <Note
+      role="alert"
+      className={STRIP}
+      action={
+        <>
+          <Button small onClick={() => act(() => api.permitRevoke(permit))}>{t("wizard.former_yes")}</Button>
+          <Button small kind="secondary" onClick={() => act(api.formerKeep)}>
+            {t("wizard.former_no")}
+          </Button>
+        </>
+      }
+    >
+      <strong>{t("wizard.former_title")}</strong> <span className="font-normal">{t("wizard.former_text")}</span>
+    </Note>
   );
 }
 
+/** Pages that need no room. */
+const REST: Page[] = ["admin", "journal", "reports", "settings"];
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
   const { status, page, adminUnlocked, selectedRoom, openAdmin } = useStore();
   const [now] = useState(Date.now);
   const until = status?.permit_until_ms ?? null;
+  const button = (text: string, onClick: () => void) => (
+    <Button small kind="secondary" onClick={onClick}>
+      {text}
+    </Button>
+  );
+  const choosing = selectedRoom === null && !REST.includes(page);
   return (
     <div className="flex h-full flex-col">
-      <OnAir />
+      {!choosing && <Topbar />}
+      <Band />
       {status?.db_damaged === true && (
-        <p role="alert" className="border-b border-line bg-danger/10 px-6 py-2 text-danger">
+        <Note tone="red" role="alert" className={STRIP}>
           {t("error.db_damaged")}
-        </p>
+        </Note>
       )}
       {status?.backup_stale === true && (
-        <button
-          type="button"
-          onClick={openAdmin}
-          className="border-b border-line bg-warn/10 px-6 py-2 text-left text-warn hover:underline"
-        >
+        <Note className={STRIP} action={button(t("backup.export"), openAdmin)}>
           {t("backup.stale")}
-        </button>
+        </Note>
       )}
       {status?.revocations_stale === true && (
-        <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
-          <p className="flex-1">{t("revocations.stale")}</p>
-          <Button kind="secondary" onClick={reissueRevocations}>
-            {t("revocations.reissue")}
-          </Button>
-        </div>
+        <Note role="alert" className={STRIP} action={button(t("revocations.reissue"), reissueRevocations)}>
+          {t("revocations.stale")}
+        </Note>
       )}
       {status?.former_permit && <Former permit={status.former_permit} />}
       {status?.key_lost === true && (
-        <div role="alert" className="flex items-center gap-4 border-b border-line bg-warn/10 px-6 py-2 text-warn">
-          <p className="flex-1">{t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost")}</p>
-          {status.access === "owner" ? (
-            <Button kind="secondary" onClick={openAdmin}>
-              {t("admin.unlock")}
-            </Button>
-          ) : (
-            <Button kind="secondary" onClick={askAgain}>
-              {t("wizard.ask_save")}
-            </Button>
-          )}
-        </div>
+        <Note
+          role="alert"
+          className={STRIP}
+          action={status.access === "owner" ? button(t("admin.unlock"), openAdmin) : button(t("wizard.ask_save"), askAgain)}
+        >
+          {t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost")}
+        </Note>
       )}
       {status?.unknown_room === true && (
-        <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+        <Note role="alert" className={STRIP}>
           {t("permit.unknown_room")}
-        </p>
+        </Note>
       )}
       {until !== null && until - now < PERMIT_WARN_MS && (
-        <p role="alert" className="border-b border-line bg-warn/10 px-6 py-2 text-warn">
+        <Note role="alert" className={STRIP}>
           {t(until < now ? "permit.ended" : "permit.ends", { date: dateText(until) })}
-        </p>
+        </Note>
       )}
-      <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        {page === "admin" && adminUnlocked ? (
-          <AdminPage />
-        ) : page === "journal" ? (
-          <JournalPage />
-        ) : page === "reports" ? (
-          <ReportsPage />
-        ) : selectedRoom === null ? (
-          <main className="p-6 text-muted">{t("room.none")}</main>
-        ) : (
-          <RoomPage key={selectedRoom} roomId={selectedRoom} />
-        )}
-      </div>
+      {page === "admin" && adminUnlocked ? (
+        <AdminPage />
+      ) : page === "journal" ? (
+        <JournalPage />
+      ) : page === "reports" ? (
+        <ReportsPage />
+      ) : page === "settings" ? (
+        <SettingsPage />
+      ) : selectedRoom === null ? (
+        <RoomChooser />
+      ) : (
+        <RoomPage key={selectedRoom} roomId={selectedRoom} />
+      )}
     </div>
   );
 }
@@ -153,7 +158,11 @@ export function App() {
       ),
       api.onDbDamaged(() => useStore.setState((s) => ({ status: s.status && { ...s.status, db_damaged: true } }))),
       api.onTakenOver((name) => useStore.getState().notify(t("lesson.taken_over", { name }), "error")),
-      api.onCloseAsked(() => useStore.setState({ closeAsked: true })),
+      api.onCloseAsked(() => {
+        // Only an exam needs an answer: the rest ends with the application.
+        if (examRuns(useStore.getState().snapshot)) useStore.setState({ closeAsked: true });
+        else void run(api.appQuit);
+      }),
     ];
     void run(() => api.thumbsOpen(putPicture));
     return () => stops.forEach((stop) => void stop.then((f) => f()));
@@ -208,20 +217,6 @@ export function App() {
           }}
           onClose={() => useStore.setState({ closeAsked: false })}
         />
-      )}
-      {closeAsked && exam?.ended_ms !== null && (
-        <ConfirmModal
-          title={t("lesson.close_title")}
-          action={t("lesson.end_and_close")}
-          danger
-          onConfirm={() => {
-            useStore.setState({ closeAsked: false });
-            void run(api.appQuit);
-          }}
-          onClose={() => useStore.setState({ closeAsked: false })}
-        >
-          <p>{t("lesson.close_confirm")}</p>
-        </ConfirmModal>
       )}
       {pins && <PinsModal cards={pins} onClose={() => useStore.setState({ pins: null })} />}
       <Toasts items={notices} onDone={hideNotice} />

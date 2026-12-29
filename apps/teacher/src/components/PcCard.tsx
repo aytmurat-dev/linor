@@ -1,5 +1,5 @@
-import { errorText, t } from "@linor/ui-kit";
-import type { MouseEvent } from "react";
+import { errorText, Icon, t, type IconName } from "@linor/ui-kit";
+import type { MouseEvent, ReactNode } from "react";
 import type { ExamInfo, PcInfo, QuizInfo } from "../api";
 import { usePictures } from "../pictures";
 import { busyText, letter, mark } from "../text";
@@ -13,57 +13,89 @@ export function cardState(pc: PcInfo): CardState {
   return pc.locked ? "locked" : "online";
 }
 
-const LOOK: Record<CardState, { dot: string; card: string }> = {
-  offline: { dot: "border border-muted", card: "bg-ground text-muted" },
-  error: { dot: "bg-danger", card: "bg-white" },
-  busy: { dot: "bg-warn", card: "bg-white" },
-  locked: { dot: "bg-accent", card: "bg-accent/10" },
-  online: { dot: "bg-ok", card: "bg-white" },
-};
-
-const BADGE = "rounded px-1.5 py-0.5 font-medium";
-const WARNING = { warning: "bg-warn/10 text-warn", critical: "bg-danger/10 text-danger" };
-
-function stateText(pc: PcInfo, state: CardState): string {
-  if (state === "busy") return busyText(pc.busy_owner ?? "", "pc");
-  if (state === "error") return `${t("pc.error")}: ${errorText(pc.error ?? "")}`;
-  return t(`pc.${state}`);
+export interface PcNote {
+  text: string;
+  tone: "bad" | "care" | "info";
 }
 
-/** The last small picture of the screen (4.2.7, 4.2.8). */
-function Picture({ pc }: { pc: PcInfo }) {
-  const url = usePictures((pictures) => pictures[pc.agent_pk]);
+/** Everything that the teacher has to know about this computer, the worst first. */
+export function pcNotes(pc: PcInfo): PcNote[] {
+  const all: [boolean, PcNote["tone"], string][] = [
+    ...pc.problems.map((code): [boolean, PcNote["tone"], string] => [true, "bad", t(`problem.${code}`)]),
+    [pc.overlay === "critical", "bad", t("pc.overlay_critical")],
+    [pc.clock_bad, "care", t("pc.clock_bad")],
+    [pc.overlay === "warning", "care", t("pc.overlay_warning")],
+    [pc.disk_low, "care", t("pc.disk_low")],
+    [pc.muted, "info", t("pc.muted")],
+    [pc.frozen, "info", t("pc.frozen")],
+  ];
+  return all.filter(([on]) => on).map(([, tone, text]) => ({ tone, text }));
+}
+export const TONES = { bad: "text-danger", care: "text-warn", info: "text-muted" };
+
+const COVER = "absolute inset-0 flex items-center justify-center p-2 text-center text-sm leading-tight font-bold";
+
+/** The last small picture of the screen (4.2.7, 4.2.8), or the program that is in use. */
+export function Picture({ pc, on = true }: { pc: PcInfo; on?: boolean }) {
+  const url = usePictures((pictures) => (on ? pictures[pc.agent_pk] : undefined));
+  if (url !== undefined) {
+    return (
+      <img
+        src={url}
+        alt=""
+        draggable={false}
+        className={`h-full w-full object-contain ${pc.picture_old || !pc.connected ? "opacity-35" : ""}`}
+      />
+    );
+  }
   return (
-    <span className="relative mb-2 flex aspect-video w-full items-center justify-center overflow-hidden rounded bg-ground">
-      {url !== undefined && (
-        <img
-          src={url}
-          alt=""
-          draggable={false}
-          className={`h-full w-full object-contain ${pc.picture_old || !pc.connected ? "opacity-35" : ""}`}
-        />
-      )}
-      {pc.locked && (
-        <span className="absolute inset-0 flex items-center justify-center bg-ink/55 text-white">
-          <svg aria-hidden viewBox="0 0 24 24" className="size-8" fill="none" stroke="currentColor" strokeWidth="2">
-            <rect x="5" y="11" width="14" height="9" rx="1.5" fill="currentColor" />
-            <path d="M8 11V8a4 4 0 0 1 8 0v3" />
-          </svg>
-        </span>
-      )}
+    <span className={`${COVER} bg-[#2a2b35] text-white`}>
+      <span className="line-clamp-2 break-all">{pc.active ? pc.active.exe : pc.connected && !pc.user && t("pc.no_user")}</span>
     </span>
   );
 }
 
-/** The answer to the present question (7.6.3). */
-function Answer({ quiz, pk }: { quiz: QuizInfo; pk: string }) {
-  const answer = quiz.answers[pk];
-  if (answer === undefined) return null;
-  const { correct } = quiz.question;
-  const color = correct === null ? "bg-accent/10 text-accent" : answer === correct ? "bg-ok/10 text-ok" : "bg-danger/10 text-danger";
+/** What covers the picture of the screen, when something does. */
+function Face({ pc, state, quiz, shown }: { pc: PcInfo; state: CardState; quiz: QuizInfo | null; shown: boolean }) {
+  if (state === "offline")
+    return <span className={`${COVER} rounded-sm border-[1.5px] border-dashed border-field text-muted`}>{t("pc.offline")}</span>;
+  if (state === "error")
+    return <span className={`${COVER} bg-danger-soft text-danger-strong`}>{`${t("pc.error")}: ${errorText(pc.error ?? "")}`}</span>;
+  if (state === "busy")
+    return (
+      <span className={`${COVER} ${pc.busy_owner === "maintenance" ? "bg-link-soft text-[#1c2c9c]" : "bg-sunk text-ink"}`}>
+        {busyText(pc.busy_owner ?? "", "pc")}
+      </span>
+    );
+  if (quiz?.running) {
+    const answer = quiz.answers[pc.agent_pk];
+    if (answer === undefined) return <span className={`${COVER} bg-white text-muted`}>{t("quiz.thinking")}</span>;
+    const { correct } = quiz.question;
+    const color = correct === null ? "bg-link" : answer === correct ? "bg-green" : "bg-pink";
+    return (
+      <span className={`${COVER} animate-pop text-white ${color}`}>
+        <span aria-hidden className="font-tall text-6xl font-extrabold">{letter(answer)}</span>
+        <span className="sr-only">{t("quiz.card", { option: letter(answer) }) + mark(correct, answer)}</span>
+      </span>
+    );
+  }
   return (
-    <span className={`mt-1 self-start text-xs ${BADGE} ${color}`}>
-      {t("quiz.card", { option: letter(answer) }) + mark(correct, answer)}
+    <>
+      <Cover on={shown && !pc.locked} color="bg-link text-white" icon="show" />
+      <Cover on={pc.locked} color="bg-sun text-ink" icon="lock" />
+    </>
+  );
+}
+
+/** Comes down over the screen and goes up again. */
+function Cover({ on, color, icon }: { on: boolean; color: string; icon: IconName }) {
+  return (
+    <span
+      aria-hidden
+      className={`${COVER} ${color} transition-[clip-path] duration-300 ease-[cubic-bezier(.16,1,.3,1)]`}
+      style={{ clipPath: on ? "inset(0 0 0 0)" : "inset(0 0 100% 0)" }}
+    >
+      {on && <Icon name={icon} className="size-7.5" />}
     </span>
   );
 }
@@ -75,19 +107,39 @@ function examProblem(exam: ExamInfo | null, pc: PcInfo) {
   return exam.wrong.includes(pc.agent_pk) ? "exam.wrong" : undefined;
 }
 
-export function PcCard({ pc, quiz = null, exam = null, selected, picture = false, onClick, onOpen, onMenu }: {
+/** The line under the name. */
+function detail(pc: PcInfo, state: CardState, shown: boolean): string {
+  if (state === "offline") return t("pc.no_network");
+  if (state === "locked") return t("pc.locked");
+  if (state !== "online") return "";
+  if (shown) return t("pc.watches");
+  return pc.active ? pc.active.title || pc.active.exe : pc.connected && !pc.user ? t("pc.no_user") : "";
+}
+
+export function PcCard({ pc, quiz = null, exam = null, selected, picture = false, shown = false, onClick, onOpen }: {
   pc: PcInfo;
   quiz?: QuizInfo | null;
   exam?: ExamInfo | null;
   selected: boolean;
   /** Shows the screen. */
   picture?: boolean;
+  /** The screen of the teacher is on it. */
+  shown?: boolean;
   onClick: (e: MouseEvent) => void;
   onOpen?: () => void;
-  onMenu: (e: MouseEvent) => void;
 }) {
   const state = cardState(pc);
-  const problem = examProblem(exam, pc);
+  const wrong = examProblem(exam, pc);
+  const notes = state === "offline" ? [] : pcNotes(pc);
+  const worst = wrong ? { text: t(wrong), tone: "bad" as const } : notes.find((n) => n.tone !== "info");
+  const name = pc.student?.name ?? pc.pc_name;
+  const line = [pc.student ? pc.pc_name : "", worst?.text ?? detail(pc, state, shown)].filter((x) => x !== "").join(" · ");
+  const corner = (color: string, icon: IconName, text: string): ReactNode => (
+    <span title={text} className={`flex size-7 items-center justify-center rounded-lg ${color}`}>
+      <Icon name={icon} className="size-4.5" />
+      <span className="sr-only">{text}</span>
+    </span>
+  );
   return (
     <button
       type="button"
@@ -96,56 +148,29 @@ export function PcCard({ pc, quiz = null, exam = null, selected, picture = false
       data-pk={pc.agent_pk}
       onClick={onClick}
       onDoubleClick={onOpen}
-      onContextMenu={onMenu}
-      className={`flex min-h-28 flex-col rounded-lg border p-3 text-left hover:border-accent aria-pressed:border-accent aria-pressed:ring-2 aria-pressed:ring-accent ${problem ? "border-danger bg-danger/10" : `border-line ${LOOK[state].card}`}`}
+      className="group block w-full min-w-0 text-left"
     >
-      {picture && <Picture pc={pc} />}
-      <span className="w-full truncate text-base font-semibold" title={pc.pc_name}>
-        {pc.pc_name}
+      <span className="relative block aspect-video rounded-sm outline-3 outline-offset-3 outline-transparent group-hover:outline-line group-aria-pressed:outline-ink">
+        <span className="absolute inset-0 overflow-hidden rounded-sm">
+          {(state === "online" || state === "locked") && <Picture pc={pc} on={picture} />}
+          <Face pc={pc} state={state} quiz={quiz} shown={shown} />
+        </span>
+        <span className="absolute -top-2.5 -right-2 flex gap-1">
+          {pc.muted && state !== "offline" && corner("bg-sunk text-ink", "mute", t("pc.muted"))}
+          {pc.path === "net" && corner("bg-link-soft text-link", "wifi", t("net.path_net"))}
+          {worst && corner(worst.tone === "bad" ? "bg-danger text-white" : "bg-sun text-ink", "warn", "")}
+          {pc.hand_ms !== null && corner("bg-ink text-sun", "hand", t("hand.up"))}
+          {selected && corner("bg-ink text-white", "check", "")}
+        </span>
       </span>
-      {pc.student && (
-        <span className="w-full truncate font-medium text-accent" title={pc.student.name}>
-          {pc.student.name}
-        </span>
-      )}
-      {problem && <span className={`mt-1 self-start text-xs ${BADGE} bg-danger text-white`}>{t(problem)}</span>}
-      {pc.hand_ms !== null && (
-        <span className={`mt-1 self-start text-xs ${BADGE} bg-warn/10 text-warn`}>✋ {t("hand.up")}</span>
-      )}
-      {quiz && <Answer quiz={quiz} pk={pc.agent_pk} />}
-      <span className="mt-1 flex items-start gap-2">
-        <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${LOOK[state].dot}`} />
-        <span className="line-clamp-2">{stateText(pc, state)}</span>
+      <span className="mt-2 block truncate leading-tight font-bold" title={name}>
+        {name}
       </span>
-      {pc.problems.map((code) => (
-        <span key={code} className="mt-1 text-xs font-medium text-danger">
-          {t(`problem.${code}`)}
-        </span>
-      ))}
-      {pc.clock_bad && <span className="mt-1 text-xs text-danger">{t("pc.clock_bad")}</span>}
-      {(pc.frozen || pc.muted || pc.disk_low || pc.overlay !== "normal") && (
-        <span className="mt-1 flex flex-wrap gap-1 text-xs">
-          {pc.frozen && <span className={`${BADGE} bg-accent/10 text-accent`}>{t("pc.frozen")}</span>}
-          {pc.muted && <span className={`${BADGE} bg-accent/10 text-accent`}>{t("pc.muted")}</span>}
-          {pc.overlay !== "normal" && (
-            <span className={`${BADGE} ${WARNING[pc.overlay]}`}>{t(`pc.overlay_${pc.overlay}`)}</span>
-          )}
-          {pc.disk_low && <span className={`${BADGE} ${WARNING.warning}`}>{t("pc.disk_low")}</span>}
-        </span>
-      )}
-      {pc.active && (
-        <span
-          className="mt-1 w-full truncate text-xs"
-          title={`${pc.active.exe} ${pc.active.title}`.trim()}
-        >
-          <span className="font-medium">{pc.active.exe}</span> {pc.active.title}
-        </span>
-      )}
-      <span className="mt-auto flex w-full items-baseline justify-between gap-2 pt-2 text-xs text-muted">
-        <span className="truncate">{pc.connected && (pc.user ?? t("pc.no_user"))}</span>
-        {pc.path && (
-          <span className={pc.path === "net" ? "font-medium text-warn" : ""}>{t(`net.path_${pc.path}`)}</span>
-        )}
+      <span
+        className={`text-sm leading-snug ${worst ? `line-clamp-2 font-semibold ${TONES[worst.tone]}` : "block truncate text-muted"}`}
+        title={pc.active ? `${pc.active.exe} ${pc.active.title}`.trim() : line}
+      >
+        {line || " "}
       </span>
     </button>
   );

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { pc } from "../testing";
 import type { Transfer } from "../api";
-import { FilesModal } from "./FilesModal";
+import { FilesPanel } from "./FilesPanel";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -13,16 +13,7 @@ const { invoke } = await import("@tauri-apps/api/core");
 
 const button = (name: string) => screen.getByRole("button", { name });
 const pcs = [pc(), pc({ agent_pk: "a2", pc_name: "PC-02" })];
-const show = (collect: boolean) =>
-  render(
-    <FilesModal
-      collect={collect}
-      targets="all"
-      pcs={pcs}
-      startedMs={new Date(2026, 1, 3, 9, 5).getTime()}
-      onClose={vi.fn()}
-    />,
-  );
+const show = () => render(<FilesPanel targets="all" pcs={pcs} startedMs={new Date(2026, 1, 3, 9, 5).getTime()} />);
 const transfer = (over: Partial<Transfer>): Transfer => ({
   collect: false,
   running: false,
@@ -51,7 +42,7 @@ test("chosen files are sent and every computer has its result", async () => {
     ],
   });
   answers(transfer({}), done);
-  show(false);
+  show();
   expect(button("Yuborish")).toBeDisabled();
   fireEvent.click(button("Fayllarni tanlash"));
   expect(await screen.findByText("a.docx")).toBeInTheDocument();
@@ -75,7 +66,7 @@ test("works are collected and their folder opens", async () => {
     pcs: [{ agent_pk: "a1", done: true, error: null, files: 2, skipped: 3, unmarked: 0 }],
   });
   answers(transfer({}), done);
-  show(true);
+  show();
   expect(screen.queryByRole("button", { name: "Papkani ochish" })).toBeNull();
   fireEvent.click(button("Yig'ish"));
   expect(await screen.findByRole("row", { name: "PC-01 2 ta fayl, 3 ta fayl olinmadi" })).toBeInTheDocument();
@@ -96,13 +87,12 @@ test("a transfer that is still running is found again and stopped", async () => 
     { agent_pk: "a2", done: false, error: null, files: 0, skipped: 0, unmarked: 0 },
   ];
   answers(transfer({ running: true, size: 10e6, bytes: 15e6, pcs }));
-  // The window of the works shows the files that are being sent.
-  show(true);
-  expect(await screen.findByRole("dialog", { name: "Fayl tarqatish" })).toBeInTheDocument();
-  expect(screen.getByText("Tayyor: 1 / 2, 15 MB uzatildi")).toBeInTheDocument();
+  show();
+  expect(await screen.findByText("Tayyor: 1 / 2, 15 MB uzatildi")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("value", "15000000");
   expect(screen.getByRole("row", { name: "PC-02 navbatda" })).toBeInTheDocument();
   expect(button("Uzatilmoqda...")).toBeDisabled();
+  expect(button("Yig'ish")).toBeDisabled();
   fireEvent.click(button("To'xtatish"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("files_cancel"));
 });

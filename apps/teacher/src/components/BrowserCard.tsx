@@ -1,5 +1,5 @@
 import type { BrowserPolicy } from "@linor/proto";
-import { Card, t } from "@linor/ui-kit";
+import { Card, Note, t } from "@linor/ui-kit";
 import { Check } from "./Check";
 
 /** Settings of Chrome and Edge (5.5). */
@@ -19,7 +19,7 @@ export function BrowserCard({ browser, ready, onChange }: {
           disabled={!ready && !browser.force_extension}
           onChange={(force_extension) => onChange({ force_extension })}
         />
-        {!ready && <p className="rounded-md bg-warn/10 p-3 text-warn">{t("browser.not_published")}</p>}
+        {!ready && <Note role="note">{t("browser.not_published")}</Note>}
         <Check
           label={t("browser.incognito")}
           on={browser.incognito}

@@ -11,15 +11,18 @@ export function AssignView({ name }: { name: string }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <main className="flex h-full flex-col justify-between gap-3 border-2 border-accent bg-white p-4">
-      <p role="alert" className="min-h-0 overflow-y-auto text-lg break-words">
+    <main className="flex h-full flex-col justify-between gap-2 bg-white px-6 py-4.5">
+      <p role="alert" className="min-h-0 overflow-y-auto pb-1 text-[1.625rem] leading-[1.1] font-extrabold break-words">
         {t("login.is_it_you", { name })}
       </p>
-      <div className="flex justify-end gap-2">
-        <Button kind="secondary" onClick={() => loginConfirm(false)}>
+      <p className="shrink-0 text-sm text-muted">{t("login.silence")}</p>
+      <div className="flex shrink-0 gap-2">
+        <Button className="min-h-13 flex-1 text-xl" onClick={() => loginConfirm(true)}>
+          {t("login.yes")}
+        </Button>
+        <Button kind="secondary" className="min-h-13 flex-1 text-xl" onClick={() => loginConfirm(false)}>
           {t("login.no")}
         </Button>
-        <Button onClick={() => loginConfirm(true)}>{t("login.yes")}</Button>
       </div>
     </main>
   );

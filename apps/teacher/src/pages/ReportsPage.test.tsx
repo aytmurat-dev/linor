@@ -62,7 +62,7 @@ test("filters and export", async () => {
   );
   // Typing own dates asks nothing.
   const before = reports().length;
-  fill("Davr", "own_period");
+  fireEvent.click(screen.getByRole("button", { name: "Boshqa sanalar" }));
   fill("Sanadan", "2026-03-01");
   fill("Sanagacha", "2026-03-01");
   expect(reports()).toHaveLength(before);

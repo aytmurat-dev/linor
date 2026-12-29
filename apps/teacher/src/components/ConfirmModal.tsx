@@ -16,11 +16,11 @@ export function ConfirmModal({ title, children, action, danger = false, disabled
       onClose={onClose}
       footer={
         <>
-          <Button kind="secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </Button>
           <Button kind={danger ? "danger" : "primary"} disabled={disabled} onClick={onConfirm}>
             {action}
+          </Button>
+          <Button kind="secondary" onClick={onClose}>
+            {t("common.cancel")}
           </Button>
         </>
       }

@@ -35,7 +35,7 @@ async function show(over: Partial<UpdateStatus>) {
 test("one computer is tried before the others", async () => {
   await show({ pcs: [pcUpdate(), pcUpdate({ agent_pk: "a2", pc_name: "PC-02", state: "offline" })] });
   expect(screen.getByText("Paket versiyasi: 0.3.1")).toBeInTheDocument();
-  expect(screen.getByText("12.0 MB")).toBeInTheDocument();
+  expect(screen.getByText(/12\.0 MB/)).toBeInTheDocument();
   expect(button("Avval bitta kompyuterda sinash")).toBeDisabled();
   expect(button("Hammasiga")).toBeDisabled();
   expect(screen.getByRole("checkbox")).toBeDisabled();
@@ -58,7 +58,7 @@ test.each<[Partial<PcUpdate>, string]>([
   [{ state: "current" }, "Yangi"],
   [{ state: "outdated" }, "Eskirgan"],
   [{ state: "sending", percent: 40 }, "Yuborilmoqda: 40%"],
-  [{ state: "waiting" }, "Dars tugashini kutmoqda"],
+  [{ state: "waiting" }, "Xona bo'shashini kutmoqda"],
   [{ state: "offline" }, "Oflayn"],
   [{ state: "rolled_back" }, "Qaytarilgan (nosoz paket)"],
   [{ state: "error", error: "update_no_space" }, "Xato: Kompyuter diskida joy yetarli emas."],

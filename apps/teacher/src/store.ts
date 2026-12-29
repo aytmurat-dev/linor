@@ -3,6 +3,9 @@ import { create } from "zustand";
 import * as api from "./api";
 import { busyText, personText } from "./text";
 
+/** The first six are about the chosen room. */
+export type Page = "room" | "web" | "apps" | "quiz" | "exam" | "files" | "journal" | "reports" | "admin" | "settings";
+
 interface Store {
   status: api.Status | null;
   settings: api.Settings;
@@ -10,7 +13,13 @@ interface Store {
   adminUnlocked: boolean;
   snapshot: api.RoomSnapshot | null;
   selectedRoom: string | null;
-  page: "room" | "admin" | "journal" | "reports";
+  /** The teacher has gone out of a room since the start. */
+  leftRoom: boolean;
+  page: Page;
+  /** Chosen computers of the room; none means the whole room. */
+  selection: string[];
+  /** What the locked screens say. Null: this window has not locked them. */
+  lockText: string | null;
   /** Set while the password is asked. */
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
@@ -22,9 +31,10 @@ interface Store {
 
   refresh: () => Promise<void>;
   selectRoom: (roomId: string) => Promise<void>;
+  /** Gives the room back: the computers return to the rules of the administrator. */
+  leaveRoom: () => Promise<void>;
   openAdmin: () => void;
-  openJournal: () => void;
-  openReports: () => void;
+  openPage: (page: Page) => void;
   notify: (text: string, kind?: ToastItem["kind"]) => void;
   /**
    * Runs a command and shows its error. When the administration section is closed, asks for
@@ -33,6 +43,8 @@ interface Store {
   run: (action: () => Promise<void>) => Promise<boolean>;
 }
 
+export const examRuns = (snapshot: api.RoomSnapshot | null): boolean => snapshot?.exam?.ended_ms === null;
+
 export const useStore = create<Store>()((set, get) => ({
   status: null,
   settings: { lang: "uz-Latn", my_name: "", demo_mbps: null, net_mbps: null },
@@ -40,7 +52,10 @@ export const useStore = create<Store>()((set, get) => ({
   adminUnlocked: false,
   snapshot: null,
   selectedRoom: null,
+  leftRoom: false,
   page: "room",
+  selection: [],
+  lockText: null,
   unlocking: null,
   closeAsked: false,
   notice: null,
@@ -57,17 +72,35 @@ export const useStore = create<Store>()((set, get) => ({
     set({ status, rooms, settings, adminUnlocked: status.admin_unlocked });
     const { selectedRoom, selectRoom } = get();
     if (!rooms.some((r) => r.room_id === selectedRoom)) {
-      // An interrupted lesson has chosen its room already.
+      // An interrupted lesson has chosen its room already. Whoever opens a room takes it, so the
+      // application opens one by itself only when there is no other.
       const chosen = await api.roomState();
-      const first = rooms.find((r) => r.room_id === chosen?.room_id) ?? rooms[0];
+      const only = rooms.length === 1 && !get().leftRoom ? rooms[0] : undefined;
+      const first = rooms.find((r) => r.room_id === chosen?.room_id) ?? only;
       if (first) await selectRoom(first.room_id);
       else set({ selectedRoom: null, snapshot: null });
     }
   },
 
   selectRoom: async (roomId) => {
+    const { selectedRoom, snapshot, leaveRoom } = get();
+    // A running exam is not ended by a click: the change of the room is refused then.
+    if (selectedRoom !== null && selectedRoom !== roomId && !examRuns(snapshot)) await leaveRoom();
     await api.roomSelect(roomId);
-    set({ selectedRoom: roomId, page: "room", snapshot: await api.roomState() });
+    set({ selectedRoom: roomId, page: "room", selection: [], lockText: null, snapshot: await api.roomState() });
+  },
+
+  leaveRoom: async () => {
+    const { snapshot, notify } = get();
+    // First: the page of a free room would take it again.
+    set({ selectedRoom: null, leftRoom: true, page: "room", selection: [], lockText: null });
+    if (snapshot?.lesson?.mine) {
+      const silent = await api.lessonEnd();
+      const name = (pk: string) => snapshot.pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
+      if (silent.length > 0) notify(t("lesson.not_confirmed", { list: silent.map(name).join(", ") }), "error");
+    }
+    await api.roomSelect(null);
+    set({ snapshot: null });
   },
 
   openAdmin: () => {
@@ -76,8 +109,7 @@ export const useStore = create<Store>()((set, get) => ({
     else set({ unlocking: { done: show, cancelled: () => undefined } });
   },
 
-  openJournal: () => set({ page: "journal" }),
-  openReports: () => set({ page: "reports" }),
+  openPage: (page) => (page === "admin" ? get().openAdmin() : set({ page })),
 
   notify: (text, kind = "info") =>
     set((s) => {
@@ -133,6 +165,13 @@ export function showRoom(snapshot: api.RoomSnapshot | null): void {
   const before = new Set(old.pcs.filter((pc) => pc.hand_ms !== null).map((pc) => pc.agent_pk));
   const up = snapshot.pcs.filter((pc) => pc.hand_ms !== null && !before.has(pc.agent_pk));
   if (up.length > 0) notify(t("hand.notice", { name: up.map(personText).join(", ") }));
+}
+
+/** Locks with the text that the teacher used last. */
+export function lockScreens(targets: api.Targets): Promise<api.ActionResult[]> {
+  const text = useStore.getState().lockText ?? t("lock.default_text");
+  useStore.setState({ lockText: text });
+  return api.lockSet(targets, { on: true, text });
 }
 
 /** Tells which computers refused an action. */

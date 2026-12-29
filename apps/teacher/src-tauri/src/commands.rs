@@ -4,7 +4,6 @@
 //! has to stay in its order (keys, sound) is without it.
 
 use crate::app::App;
-use crate::attendance;
 use crate::db::{
     self, Seats, M_DEMO_MBPS, M_FORMER_PERMIT, M_LANG, M_MY_NAME, M_NET_MBPS, M_ORG_NAME,
 };
@@ -471,53 +470,6 @@ pub fn files_cancel(app: AppState) {
 #[tauri::command(async)]
 pub fn files_open(handle: AppHandle, dir: PathBuf) -> Result<()> {
     files::open(&documents(&handle)?, &dir)
-}
-
-// ---- attendance ----
-
-#[tauri::command(async)]
-pub fn attendance_lessons(
-    app: AppState,
-    room_id: Uuid,
-    period: attendance::Period,
-) -> Result<attendance::ClassLessons> {
-    attendance::lessons(&app, room_id, &period)
-}
-
-#[tauri::command(async)]
-pub fn attendance_list(app: AppState, lesson_id: Uuid) -> Result<Vec<attendance::Presence>> {
-    attendance::list(&app, lesson_id)
-}
-
-#[tauri::command(async)]
-pub fn attendance_set(
-    app: AppState,
-    lesson_id: Uuid,
-    student_id: Uuid,
-    present: bool,
-) -> Result<()> {
-    attendance::set(&app, lesson_id, student_id, present)
-}
-
-#[tauri::command(async)]
-pub fn attendance_export(
-    app: AppState,
-    lesson_id: Uuid,
-    tz_offset_min: i32,
-    path: PathBuf,
-) -> Result<()> {
-    attendance::export(&app, lesson_id, tz_offset_min, &path)
-}
-
-#[tauri::command(async)]
-pub fn attendance_export_period(
-    app: AppState,
-    room_id: Uuid,
-    period: attendance::Period,
-    tz_offset_min: i32,
-    path: PathBuf,
-) -> Result<()> {
-    attendance::export_period(&app, room_id, &period, tz_offset_min, &path)
 }
 
 // ---- questions ----

@@ -37,11 +37,11 @@ export function PairModal({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={
         <>
-          <Button kind="secondary" onClick={onClose}>
-            {t("common.close")}
-          </Button>
           <Button disabled={room === ""} onClick={() => void start()}>
             {t(code ? "pair.again" : "pair.start")}
+          </Button>
+          <Button kind="bare" onClick={onClose}>
+            {t("common.close")}
           </Button>
         </>
       }

@@ -77,7 +77,7 @@ test("joining with a permit goes on after a restart", async () => {
   useStore.setState({ status: status({ configured: false, access: "none" }) });
   const done = vi.fn();
   const first = render(<Wizard onDone={done} />);
-  fireEvent.click(screen.getByRole("button", { name: /Ruxsatnoma bilan/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Men o'qituvchiman/ }));
   type("Ismingiz", "Karim");
   vi.mocked(save).mockResolvedValueOnce("E:\\Karim.lnrteacher");
   fireEvent.click(screen.getByRole("button", { name: "So'rov faylini saqlash" }));
@@ -104,7 +104,7 @@ test("a restored organization forgets the lost computer", async () => {
   vi.mocked(invoke).mockImplementation((cmd) => Promise.resolve(cmd === "org_restore" ? "p1" : undefined));
   const done = vi.fn();
   render(<Wizard onDone={done} />);
-  fireEvent.click(screen.getByRole("button", { name: /Zaxiradan tiklash/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Zaxiram bor/ }));
   vi.mocked(open).mockResolvedValueOnce("E:\\b.lnrkey");
   fireEvent.click(screen.getByRole("button", { name: "Faylni tanlash" }));
   await screen.findByDisplayValue("E:\\b.lnrkey");

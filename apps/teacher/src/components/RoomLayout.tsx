@@ -1,11 +1,13 @@
 import { t } from "@linor/ui-kit";
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { PcInfo } from "../api";
 
 export type Place = [number, number];
 
 const STEP = 20;
 const COLUMNS = 5;
+/** Smaller cards cannot be read. */
+const MIN_FIT = 0.65;
 /** A shorter movement is a click. */
 const DRAG_FROM = 4;
 const ARROWS: Record<string, Place> = {
@@ -22,10 +24,9 @@ export function snap([x, y]: Place): Place {
 }
 
 /** The cards stand as the computers in the room; the mouse or the arrow keys move them (7.2.1). */
-export function RoomLayout({ pcs, width, picture, card, onMove }: {
+export function RoomLayout({ pcs, width, card, onMove }: {
   pcs: PcInfo[];
   width: number;
-  picture: boolean;
   card: (pc: PcInfo) => ReactNode;
   /** `false` when the place was not stored. */
   onMove: (pk: string, place: Place) => Promise<boolean>;
@@ -34,7 +35,17 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
   const [moved, setMoved] = useState<Record<string, Place>>({});
   const drag = useRef<{ pk: string; from: Place; start: Place; active: boolean }>(null);
   const dragged = useRef(false);
-  const height = 160 + (picture ? Math.round((width * 9) / 16) : 0);
+  const height = 90 + Math.round((width * 9) / 16);
+
+  /** The room is made narrower, down to a limit, so that all of it is in sight. */
+  const box = useRef<HTMLDivElement>(null);
+  const [space, setSpace] = useState(Infinity);
+  useLayoutEffect(() => {
+    if (!box.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => entry && setSpace(entry.contentRect.width));
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
 
   const place = (pc: PcInfo, index: number): Place =>
     moved[pc.agent_pk] ??
@@ -49,7 +60,7 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
   };
   const at = (e: PointerEvent): Place => {
     const { from, start } = drag.current!;
-    return [start[0] + e.clientX - from[0], start[1] + e.clientY - from[1]];
+    return [start[0] + (e.clientX - from[0]) / fit, start[1] + e.clientY - from[1]];
   };
 
   const down = (e: PointerEvent, pk: string, start: Place) => {
@@ -91,15 +102,18 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
   };
 
   const places = pcs.map(place);
+  const wide = Math.max(0, ...places.map(([x]) => x)) + width;
+  const fit = Math.max(MIN_FIT, Math.min(1, space / wide));
   return (
-    <>
-      <p className="mb-2 text-xs text-muted">{t("room.layout_help")}</p>
+    <div ref={box}>
+      <div aria-hidden className="mb-5 flex items-center gap-3.5 text-sm font-semibold text-muted" style={{ minWidth: wide * fit }}>
+        <span className="h-1.25 flex-1 bg-ink" />
+        {t("room.board")}
+        <span className="h-1.25 flex-1 bg-ink" />
+      </div>
       <div
         className="relative"
-        style={{
-          width: Math.max(0, ...places.map(([x]) => x)) + width,
-          height: Math.max(0, ...places.map(([, y]) => y)) + height,
-        }}
+        style={{ width: wide * fit, height: Math.max(0, ...places.map(([, y]) => y)) + height }}
       >
         {pcs.map((pc, i) => {
           const [x, y] = places[i]!;
@@ -108,7 +122,7 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
               key={pc.agent_pk}
               data-testid={`place-${pc.agent_pk}`}
               className="absolute grid cursor-move touch-none select-none"
-              style={{ left: x, top: y, width }}
+              style={{ left: x * fit, top: y, width: width * fit }}
               onPointerDown={(e) => down(e, pc.agent_pk, [x, y])}
               onPointerMove={move}
               onPointerUp={up}
@@ -124,6 +138,7 @@ export function RoomLayout({ pcs, width, picture, card, onMove }: {
           );
         })}
       </div>
-    </>
+      <p className="mt-4 text-xs text-muted">{t("room.layout_help")}</p>
+    </div>
   );
 }

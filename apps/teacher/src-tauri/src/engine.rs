@@ -155,9 +155,6 @@ pub struct Lesson {
     /// Sites that the students ask for, newest first; they end with the lesson.
     #[serde(skip)]
     pub requests: VecDeque<Request>,
-    /// Students who are already in the attendance.
-    #[serde(skip)]
-    pub present: HashSet<Uuid>,
     /// Computers that were in the lesson.
     pub joined: HashSet<Pk>,
 }

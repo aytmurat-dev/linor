@@ -4,8 +4,9 @@ use crate::app::App;
 use crate::db::{last_class_key, Seats};
 use crate::engine::active_rows;
 use crate::error::{AppError, Result};
-use crate::rooms;
+use crate::{known, rooms};
 use linor_core::crypto::Pk;
+use linor_core::policy::base::LoginMode;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -24,6 +25,8 @@ pub struct Seating {
     pub seats: Seats,
     /// The class of the last lesson here (7.2.4).
     pub last_class: Option<String>,
+    /// The students come by their seats, so a class must be chosen.
+    pub by_seats: bool,
 }
 
 fn computers(app: &App, room_id: Uuid) -> Result<HashSet<Pk>> {
@@ -53,9 +56,11 @@ pub fn get(app: &App, room_id: Uuid) -> Result<Seating> {
     let mut students = pupils(app)?;
     // The computers of this room do not know the others.
     students.retain(|s| here.is_empty() || here.contains(&s.class));
+    let mode = known::policy(app, room_id)?.map(|p| p.settings.login.mode);
     Ok(Seating {
         students,
         seats,
+        by_seats: mode == Some(LoginMode::Seat),
         last_class: app
             .db
             .meta(&last_class_key(room_id))?
@@ -91,7 +96,7 @@ mod tests {
     use super::*;
     use crate::db::ACTIVE;
     use crate::testing::TempDir;
-    use crate::{org, students};
+    use crate::{org, rooms, students};
     use linor_core::crypto::KeyPair;
     use std::collections::BTreeMap;
 
@@ -103,7 +108,8 @@ mod tests {
         let ali = students::add(&app, "Ali", "5-A").unwrap();
         let vali = students::add(&app, "Vali", "5-A").unwrap();
         let guli = students::add(&app, "Guli", "5-B").unwrap();
-        let (room, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let room = rooms::create(&app, "A").unwrap();
+        let other = rooms::create(&app, "B").unwrap();
         let pk = || KeyPair::generate().unwrap().public();
         let (one, two, far) = (pk(), pk(), pk());
         for (pk, room) in [(&one, room), (&two, room), (&far, other)] {
@@ -127,6 +133,7 @@ mod tests {
         assert_eq!(refused(twice), "bad_request");
         let seating = get(&app, room).unwrap();
         assert_eq!(seating.students.len(), 3);
+        assert!(!seating.by_seats);
         assert_eq!(seating.seats["5-A"], first["5-A"]);
         assert_eq!(seating.seats["5-B"].len(), 1);
 
