@@ -1,5 +1,5 @@
 import { Button, Card, t, TextField } from "@linor/ui-kit";
-import { useState, type ReactNode, type SyntheticEvent } from "react";
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { BackupButton } from "../components/BackupButton";
 import { MIN_PASSWORD } from "../components/PasswordModal";
@@ -231,6 +231,8 @@ export function Wizard({ onDone }: { onDone: () => void }) {
   const [room, setRoom] = useState<{ id: string; name: string }>();
   const [former, setFormer] = useState("");
   const back = () => setStep("choose");
+  // An error stays until it is closed, but the one of a finished step is not true any more.
+  useEffect(() => () => useStore.setState({ notice: null, failure: null }), [step]);
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-xl px-6 py-12">

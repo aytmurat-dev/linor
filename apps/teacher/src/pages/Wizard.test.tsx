@@ -52,6 +52,25 @@ test("forms are checked and the backup cannot be skipped", async () => {
   expect(next()).toBeDisabled();
 });
 
+test("the error of a refused password goes away with its step", async () => {
+  vi.mocked(invoke).mockReset();
+  vi.mocked(invoke).mockResolvedValue(undefined);
+  vi.mocked(invoke).mockRejectedValueOnce({ code: "easy_password", params: {} });
+  useStore.setState({ status: null, notice: null, failure: null });
+  render(<Wizard onDone={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /Yangi tashkilot/ }));
+  type("Tashkilot nomi", "Maktab");
+  type("Ismingiz", "Ustoz");
+  type("Boshqaruv paroli", "12345678");
+  type("Parolni takrorlang", "12345678");
+  fireEvent.click(next());
+  await waitFor(() => expect(useStore.getState().notice?.text).toMatch(/juda oson/));
+  await waitFor(() => expect(next()).toBeEnabled());
+  fireEvent.click(next());
+  await screen.findByText("Tashkilot kalitining zaxirasi");
+  expect(useStore.getState()).toMatchObject({ notice: null, failure: null });
+});
+
 test("joining with a permit goes on after a restart", async () => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockResolvedValue(undefined);
