@@ -9,7 +9,7 @@ export function Segments<T extends string | number>({ label, value, options, dis
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-md bg-sunk p-0.5">
+    <div role="group" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-md bg-sunk p-0.75">
       {options.map((o) => (
         <button
           key={o.value}
@@ -17,7 +17,7 @@ export function Segments<T extends string | number>({ label, value, options, dis
           aria-pressed={o.value === value}
           disabled={disabled === true || o.disabled === true}
           onClick={() => onChange(o.value)}
-          className="flex min-h-9 items-center gap-2 rounded-lg px-3 text-[0.9375rem] font-bold transition-colors hover:bg-ink/8 disabled:pointer-events-none disabled:opacity-45 aria-pressed:bg-accent aria-pressed:text-white"
+          className="flex min-h-10 items-center gap-2 rounded-lg px-3.5 font-bold transition-colors hover:bg-ink/8 disabled:pointer-events-none disabled:opacity-45 aria-pressed:bg-accent aria-pressed:text-white"
         >
           {o.icon && <Icon name={o.icon} className="size-4.5" />}
           {o.text}

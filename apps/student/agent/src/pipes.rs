@@ -77,6 +77,7 @@ pub async fn serve_helper(
                     clipboard,
                 } => app.unseen(desktop, &window, clipboard),
                 HelperMsg::ActiveWindow { exe, title, .. } => app.window_changed(exe, title),
+                HelperMsg::Programs { exes } => app.programs_changed(exes),
                 HelperMsg::Idle { idle, .. } => app.idle_changed(idle),
                 HelperMsg::Re { rid, ok, msg, w, h } => {
                     let thumb = if ok {

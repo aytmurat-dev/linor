@@ -1,11 +1,14 @@
-import { Button, Icon, IconButton, SelectField, t, TextField } from "@linor/ui-kit";
+import { Button, Icon, IconButton, Note, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useNow } from "../now";
 import { useStore } from "../store";
 import { dateTime, letter, mark } from "../text";
+import { ClassGrid, seatOrder, SeatTile } from "./ClassGrid";
 import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
-import { PageHead } from "./PageHead";
+import { ExamChoice } from "./ExamModals";
+import { HEAD } from "./LessonParts";
+import { PAGE, PageHead, Split } from "./PageHead";
 import { TD, TH } from "./table";
 
 const MAX_OPTIONS = 6;
@@ -36,15 +39,19 @@ function QuestionFields({ question, onChange }: {
     <>
       <TextField label={t("quiz.question")} maxLength={300} value={text} onChange={(v) => set({ text: v })} />
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1.5 text-[0.9375rem] font-semibold">{t("quiz.options")}</legend>
+        <legend className="mb-2 text-[0.9375rem] font-semibold">{t("quiz.options")}</legend>
         {options.map((option, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className={`flex size-11 shrink-0 items-center justify-center rounded-md font-tall text-2xl font-extrabold ${correct === i ? "bg-green text-white" : "bg-sunk"}`}
+            <button
+              type="button"
+              aria-pressed={correct === i}
+              aria-label={t("quiz.is_correct", { option: letter(i) })}
+              title={t("quiz.is_correct", { option: letter(i) })}
+              onClick={() => set({ correct: correct === i ? null : i })}
+              className="size-11 shrink-0 rounded-md bg-sunk text-xl font-extrabold transition-colors hover:bg-line aria-pressed:bg-green aria-pressed:text-white"
             >
               {letter(i)}
-            </span>
+            </button>
             <input
               aria-label={t("quiz.option", { option: letter(i) })}
               maxLength={100}
@@ -52,15 +59,6 @@ function QuestionFields({ question, onChange }: {
               onChange={(e) => set({ options: options.map((o, k) => (k === i ? e.target.value : o)) })}
               className="h-11 min-w-0 flex-1 rounded-md border-[1.5px] border-field bg-white px-3"
             />
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                aria-label={t("quiz.is_correct", { option: letter(i) })}
-                checked={correct === i}
-                onChange={(e) => set({ correct: e.target.checked ? i : null })}
-              />
-              <span aria-hidden className="max-lg:hidden">{t("quiz.right")}</span>
-            </label>
             <IconButton
               icon="x"
               label={t("quiz.remove_option", { option: letter(i) })}
@@ -90,7 +88,7 @@ function QuestionFields({ question, onChange }: {
 }
 
 /** One question, or a prepared test with several of them (7.6.3, 7.6.4). */
-export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => void; onClose: () => void }) {
+export function QuizModal({ snapshot, onStart }: { snapshot: api.RoomSnapshot; onStart: (quiz: api.Quiz) => void }) {
   const { run, notify } = useStore();
   const [files, setFiles] = useState<api.QuizFile[]>([]);
   /** The file that is open in the form. */
@@ -142,12 +140,33 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
     else setLeave({ go });
   };
 
+  const count = snapshot.pcs.filter((pc) => pc.connected && pc.in_lesson).length;
+
   if (shown !== undefined) return <QuizResults runId={shown} onClose={() => setShown(undefined)} />;
   return (
-    <>
-      <PageHead title={t("quiz.title")} help={t("quiz.help")}>
+    <Split
+      title={t("quiz.title")}
+      choice={<ExamChoice value="quiz" />}
+      sideLabel={t("quiz.preview")}
+      side={
+        <>
+          {question && <Preview question={question} />}
+          <div className="flex flex-col gap-2.5">
+            <Button icon="run" className="min-h-13 text-lg" disabled={!ready || count === 0} onClick={() => onStart({ title, questions })}>
+              {t("quiz.start_on", { count })}
+            </Button>
+            <Button kind="secondary" disabled={!ready || title.trim() === ""} onClick={() => void save()}>
+              {t("quiz.save")}
+            </Button>
+          </div>
+          <p className="mt-auto text-[0.90625rem] text-muted">{t("quiz.help")}</p>
+        </>
+      }
+    >
+      <div className="mt-5 flex flex-wrap items-start gap-x-4 gap-y-3 border-b-[1.5px] border-ink pb-5.5">
+        <TextField className="min-w-0 flex-1 basis-60" label={t("quiz.name")} hint={t("quiz.name_hint")} maxLength={100} value={title} onChange={setTitle} />
         <SelectField
-          className="w-52"
+          className="w-55"
           label={t("quiz.saved_tests")}
           value={name}
           onChange={(next) => guarded(() => {
@@ -161,7 +180,7 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
         />
         {past.length > 0 && (
           <SelectField
-            className="w-52"
+            className="w-55"
             label={t("quiz.past")}
             value=""
             onChange={setShown}
@@ -174,20 +193,19 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
             ]}
           />
         )}
-      </PageHead>
-      <div className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[14rem_minmax(0,1fr)_16.5rem]">
-        <div>
-          <TextField label={t("quiz.name")} hint={t("quiz.name_hint")} maxLength={100} value={title} onChange={setTitle} />
-          <ol aria-label={t("quiz.questions")} className="mt-5">
+      </div>
+      <div className="flex flex-wrap gap-7 pt-5.5">
+        <div className="w-62 max-lg:w-full">
+          <ol aria-label={t("quiz.questions")}>
             {questions.map((q, i) => (
               <li key={i} className="border-b border-line">
                 <button
                   type="button"
                   aria-pressed={i === at}
                   onClick={() => setAt(i)}
-                  className="flex min-h-12 w-full items-start gap-3 px-3 py-2.5 text-left leading-snug font-semibold hover:bg-ground aria-pressed:bg-pink aria-pressed:text-white"
+                  className="flex min-h-11 w-full gap-3 px-3 py-2.75 text-left text-[0.9375rem] leading-tight font-bold hover:bg-ground aria-pressed:bg-ink aria-pressed:text-white"
                 >
-                  <span className="font-tall text-2xl leading-none font-extrabold">{i + 1}</span>
+                  <span className="tabular-nums">{i + 1}</span>
                   <span className="line-clamp-2 min-w-0 break-words">
                     {q.text}
                     {!complete(q) && <span className="block font-normal opacity-80">{t("quiz.incomplete")}</span>}
@@ -201,7 +219,7 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
           </Button>
         </div>
         {question && (
-          <section aria-label={t("quiz.at", { at: at + 1, count: questions.length })} className="flex min-w-0 flex-col gap-5">
+          <section aria-label={t("quiz.at", { at: at + 1, count: questions.length })} className="flex min-w-0 grow-999 basis-95 flex-col gap-5">
             <QuestionFields
               question={question}
               onChange={(next) => setQuestions(questions.map((q, i) => (i === at ? next : q)))}
@@ -211,35 +229,23 @@ export function QuizModal({ onStart, onClose }: { onStart: (quiz: api.Quiz) => v
             </Button>
           </section>
         )}
-        <div className="flex flex-col gap-2 max-xl:lg:col-start-2">
-          {question && <Preview question={question} />}
-          <Button icon="run" className="min-h-13" disabled={!ready} onClick={() => onStart({ title, questions })}>
-            {t("quiz.start")}
-          </Button>
-          <Button kind="secondary" disabled={!ready || title.trim() === ""} onClick={() => void save()}>
-            {t("quiz.save")}
-          </Button>
-          <Button kind="bare" onClick={() => guarded(onClose)}>
-            {t("common.cancel")}
-          </Button>
-        </div>
       </div>
       {leave && <UnsavedModal onLeave={leave.go} onClose={() => setLeave(undefined)} />}
-    </>
+    </Split>
   );
 }
 
 /** What the student will see. */
 function Preview({ question }: { question: api.Question }) {
   return (
-    <div aria-hidden className="mb-2 rounded-lg bg-sunk p-4 max-xl:hidden">
-      <p className="mb-2.5 text-sm font-semibold">{t("quiz.preview")}</p>
-      <div className="bg-white shadow-pop">
-        <p className="min-h-14 bg-pink px-4 py-3 leading-snug font-extrabold break-words text-white">{question.text}</p>
-        <div className="flex flex-col gap-1.5 p-3">
+    <div aria-hidden>
+      <p className={HEAD}>{t("quiz.preview")}</p>
+      <div className="overflow-hidden rounded-lg bg-white shadow-pop">
+        <p className="min-h-13 bg-pink px-4 py-3.5 text-lg leading-tight font-extrabold break-words text-white">{question.text}</p>
+        <div className="flex flex-col gap-2 px-4 py-3.5">
           {question.options.map((option, i) => (
-            <span key={i} className="flex min-h-9 items-center gap-2.5 rounded-md border-[1.5px] border-field px-2.5 text-sm">
-              <strong>{letter(i)}</strong>
+            <span key={i} className="flex min-h-10 items-center gap-2.5 rounded-lg border-[1.5px] border-field px-3 font-bold">
+              <span className="w-4">{letter(i)}</span>
               <span className="min-w-0 truncate">{option}</span>
             </span>
           ))}
@@ -257,17 +263,17 @@ function Bars({ question, answers, big = false }: {
 }) {
   const given = answers.filter((a) => a !== null && a !== undefined).length;
   return (
-    <ul className={`flex flex-col ${big ? "gap-3" : "gap-1.5"}`}>
+    <ul className={`flex flex-col ${big ? "gap-2" : "gap-1.5"}`}>
       {question.options.map((text, i) => {
         const count = answers.filter((a) => a === i).length;
         const right = question.correct === i;
         const color = question.correct === null ? "bg-link/25" : right ? "bg-green/30" : "bg-pink/25";
         return (
           <li key={i} className="flex items-center gap-3">
-            <span className={`shrink-0 text-center font-tall leading-none font-extrabold ${big ? "w-9 text-4xl" : "w-5 text-xl"}`}>
+            <span className={`shrink-0 text-center font-tall leading-none font-extrabold ${big ? "w-7 text-3xl" : "w-5 text-xl"}`}>
               {letter(i)}
             </span>
-            <span className={`relative flex min-w-0 flex-1 items-center overflow-hidden rounded-sm bg-ground px-3 ${big ? "min-h-14" : "min-h-8 text-sm"}`}>
+            <span className={`relative flex min-w-0 flex-1 items-center overflow-hidden rounded-sm bg-ground px-3 ${big ? "min-h-11 text-lg" : "min-h-8 text-sm"}`}>
               <span
                 aria-hidden
                 className={`absolute inset-y-0 left-0 w-full origin-left transition-transform duration-500 ${color}`}
@@ -278,7 +284,7 @@ function Bars({ question, answers, big = false }: {
                 {right && <span className="ml-2 font-bold text-ok">{`✓ ${t("quiz.right")}`}</span>}
               </span>
             </span>
-            <strong className={`shrink-0 text-right font-tall leading-none tabular-nums ${big ? "w-10 text-4xl" : "w-6 text-xl"}`}>
+            <strong className={`shrink-0 text-right font-tall leading-none tabular-nums ${big ? "w-9 text-3xl" : "w-6 text-xl"}`}>
               {count}
             </strong>
           </li>
@@ -308,10 +314,12 @@ function TimeLeft({ until, total }: { until: number; total: number }) {
 }
 
 /** Answers to the present question while they come. */
-export function QuizProgress({ quiz, onClose }: { quiz: api.QuizInfo; onClose: () => void }) {
-  const { run, snapshot } = useStore();
+export function QuizProgress({ quiz, pcs }: { quiz: api.QuizInfo; pcs: api.PcInfo[] }) {
+  const run = useStore((s) => s.run);
   const answers = Object.values(quiz.answers);
-  const silent = (snapshot?.pcs ?? []).filter((pc) => pc.connected && pc.in_lesson && quiz.answers[pc.agent_pk] === undefined);
+  const silent = pcs.filter((pc) => pc.connected && pc.in_lesson && quiz.answers[pc.agent_pk] === undefined);
+  // With fewer computers in the test it is not known who is meant.
+  const known = silent.length + answers.length === quiz.sent;
   const last = quiz.at + 1 >= quiz.count;
   /** The question that was passed over: a second click must not touch the next one. */
   const [passed, setPassed] = useState<number>();
@@ -322,63 +330,74 @@ export function QuizProgress({ quiz, onClose }: { quiz: api.QuizInfo; onClose: (
       if (!done) setPassed(undefined);
     });
   };
+  const correct = quiz.question.correct;
+  const tile = (pc: api.PcInfo) => {
+    const answer = quiz.answers[pc.agent_pk];
+    if (answer !== undefined)
+      return {
+        fill: correct === null ? ("link" as const) : correct === answer ? ("green" as const) : ("pink" as const),
+        big: letter(answer),
+      };
+    if (!pc.online) return { tone: "off" as const, text: t("pc.offline") };
+    if (!pc.in_lesson) return { tone: "off" as const, text: t("tile.outside") };
+    return { text: known ? t("quiz.thinking") : "" };
+  };
   return (
-    <div className="flex min-h-full items-stretch gap-8 max-lg:flex-col">
-      <section className="flex min-w-0 flex-1 flex-col">
-        <p className="mb-2 font-semibold text-pink">{t("quiz.at", { at: quiz.at + 1, count: quiz.count })}</p>
-        <h1 className="mb-7 text-4xl leading-tight font-extrabold tracking-tight break-words">{quiz.question.text}</h1>
-        <Bars question={quiz.question} answers={answers} big />
-        <div className="mt-auto flex flex-wrap gap-2 pt-10">
-          {!last && (
-            <Button disabled={passed === quiz.at} onClick={next}>
-              {t("quiz.next")}
-              <Icon name="right" />
+    <Split
+      sideLabel={t("quiz.answers")}
+      side={
+        <>
+          <div>
+            <h2 role="status" className="text-xl leading-tight font-extrabold">
+              {t("quiz.answered", { count: answers.length, total: quiz.sent })}
+            </h2>
+            <p className="mt-1.5 text-muted">{t("quiz.at", { at: quiz.at + 1, count: quiz.count })}</p>
+          </div>
+          <TimeLeft until={quiz.ends_ms} total={quiz.question.duration_s} />
+          <div className="flex flex-col gap-2.5">
+            {!last && (
+              <Button className="min-h-13 text-lg" disabled={passed === quiz.at} onClick={next}>
+                {t("quiz.next")}
+                <Icon name="right" />
+              </Button>
+            )}
+            <Button kind={last ? "primary" : "secondary"} onClick={() => setStopping(true)}>
+              {t("quiz.stop")}
             </Button>
-          )}
-          <Button kind={last ? "primary" : "secondary"} onClick={() => setStopping(true)}>
-            {t("quiz.stop")}
-          </Button>
-          <Button kind="bare" onClick={onClose}>
-            {t("common.close")}
-          </Button>
-        </div>
-      </section>
-      <aside aria-label={t("quiz.answers")} className="flex w-64 shrink-0 flex-col gap-6 rounded-lg bg-ground p-5 max-lg:w-auto">
-        <TimeLeft until={quiz.ends_ms} total={quiz.question.duration_s} />
-        <div>
-          <h2 role="status" className="text-lg font-extrabold">
-            {t("quiz.answered", { count: answers.length, total: quiz.sent })}
-          </h2>
-          {/* With fewer computers in the test it is not known who is meant. */}
-          {silent.length > 0 && silent.length + answers.length === quiz.sent && (
-            <>
-              <p className="mt-1 mb-2 text-sm text-muted">{t("quiz.silent")}</p>
-              <ul className="space-y-1.5 text-[0.9375rem] leading-tight font-semibold">
-                {silent.map((pc) => (
-                  <li key={pc.agent_pk}>{pc.student?.name ?? pc.pc_name}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      </aside>
+          </div>
+        </>
+      }
+    >
+      <h1 className="mb-4.5 max-w-[24em] text-[2rem] leading-tight font-extrabold text-balance break-words">{quiz.question.text}</h1>
+      {quiz.waiting && <Note role="status" className="mb-4.5">{t("quiz.waiting")}</Note>}
+      <div className="mb-6.5">
+        <Bars question={quiz.question} answers={answers} big />
+      </div>
+      <ClassGrid label={t("quiz.answers")}>
+        {seatOrder(pcs).map((pc, i) => (
+          <SeatTile key={pc.agent_pk} i={i} pc={pc} {...tile(pc)} />
+        ))}
+      </ClassGrid>
       {stopping && (
         <ConfirmModal
           title={t("quiz.stop")}
           action={t("quiz.stop")}
           danger
-          onConfirm={() => void run(api.quizStop)}
+          onConfirm={() => {
+            setStopping(false);
+            void run(api.quizStop);
+          }}
           onClose={() => setStopping(false)}
         >
           <p>{t("quiz.stop_confirm")}</p>
         </ConfirmModal>
       )}
-    </div>
+    </Split>
   );
 }
 
 /** Students and questions at the end (7.6.4). `runId`: an earlier test; without it the present one. */
-export function QuizResults({ runId = null, onClose }: { runId?: string | null; onClose: () => void }) {
+export function QuizResults({ runId = null, onClose }: { runId?: string | null; onClose?: () => void }) {
   const { run, notify } = useStore();
   const [results, setResults] = useState<api.QuizResults>();
   const [deleting, setDeleting] = useState(false);
@@ -393,13 +412,14 @@ export function QuizResults({ runId = null, onClose }: { runId?: string | null; 
   const close = (action: () => Promise<void>) =>
     void run(async () => {
       await action();
-      onClose();
+      onClose?.();
     });
   // Without a right answer a score says nothing.
   const scored = results?.questions.some((q) => q.correct !== null) === true;
   return (
-    <>
+    <main className={PAGE}>
       <PageHead title={results?.title || t("quiz.results")} help={results?.title ? t("quiz.results") : undefined}>
+        {runId === null && <ExamChoice value="quiz" />}
         <Button icon="collect" disabled={!results} onClick={() => void save()}>
           {t("quiz.export")}
         </Button>
@@ -448,9 +468,11 @@ export function QuizResults({ runId = null, onClose }: { runId?: string | null; 
             {t("quiz.another")}
           </Button>
         )}
-        <Button kind={runId === null ? "bare" : "secondary"} onClick={onClose}>
-          {t("common.close")}
-        </Button>
+        {onClose && (
+          <Button kind="secondary" icon="back" onClick={onClose}>
+            {t("common.back")}
+          </Button>
+        )}
         {runId !== null && (
           <Button kind="bare" icon="trash" className="text-danger" onClick={() => setDeleting(true)}>
             {t("quiz.forget")}
@@ -468,7 +490,7 @@ export function QuizResults({ runId = null, onClose }: { runId?: string | null; 
           <p>{t("quiz.forget_confirm")}</p>
         </ConfirmModal>
       )}
-    </>
+    </main>
   );
 }
 

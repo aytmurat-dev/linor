@@ -1,5 +1,5 @@
 import { errorText } from "@linor/ui-kit";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { PcUpdate, UpdateStatus } from "../api";
 import { useStore } from "../store";
@@ -18,7 +18,7 @@ let loading: () => Promise<unknown>;
 
 beforeEach(() => {
   loading = () => Promise.resolve();
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: [] }], notice: null });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: [], online: 0, busy: null }], notice: null });
   vi.mocked(invoke).mockReset().mockImplementation((command) => {
     if (command === "update_status") return Promise.resolve(status);
     return command === "update_load_package" ? loading() : Promise.resolve();
@@ -48,6 +48,8 @@ test("one computer is tried before the others", async () => {
 test("a tested package goes to all", async () => {
   await show({ tested: true });
   fireEvent.click(button("Hammasiga"));
+  expect(invoke).not.toHaveBeenCalledWith("update_push", expect.anything());
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Hammasiga" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("update_push", { targets: "all" }));
   await waitFor(() => expect(screen.getByRole("checkbox")).toBeEnabled());
   fireEvent.click(screen.getByRole("checkbox"));

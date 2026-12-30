@@ -183,6 +183,7 @@ pub fn hello_data(app: &App) -> HelloData {
 pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> {
     let platform = app.platform.clone();
     let user = blocking(move || Ok::<_, String>(platform.active_user())).await?;
+    let (site, sites) = app.open_sites();
     let mut inner = app.inner();
     let uptime = app.started.elapsed().as_millis();
     Ok(StatusData {
@@ -205,6 +206,9 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         demo: app.demo.id().filter(|_| app.ui.is_connected()),
         sealed_demo: true,
         muted: Some(inner.muted),
+        site,
+        sites,
+        behind: app.behind(),
     })
 }
 

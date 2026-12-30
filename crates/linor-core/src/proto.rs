@@ -252,6 +252,15 @@ pub struct StatusData {
     /// The sound of the lesson is off. With this field `demo` is empty while nobody can see it.
     #[serde(default)]
     pub muted: Option<bool>,
+    /// The site in the browser in front.
+    #[serde(default)]
+    pub site: Option<String>,
+    /// Every site that is open in a browser, also `site`.
+    #[serde(default)]
+    pub sites: Vec<String>,
+    /// Programs with a window behind the one in front.
+    #[serde(default)]
+    pub behind: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -979,6 +988,7 @@ pub fn valid_pc_name(name: &str) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "t")]
+#[expect(clippy::large_enum_variant, reason = "one datagram at a time")]
 pub enum Discovery {
     #[serde(rename = "linor-probe")]
     Probe(Probe),
@@ -1027,6 +1037,10 @@ pub struct Here {
     /// Signature of the computer over everything above.
     #[serde(default)]
     pub sig: String,
+    /// The teacher of the lesson that runs there; only shown in the list of the rooms. Not
+    /// signed: an application of an earlier version would refuse the whole reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lesson_of: Option<String>,
 }
 
 impl Here {
@@ -1088,6 +1102,9 @@ pub enum HelperMsg {
         #[ts(type = "number")]
         ts_ms: i64,
     },
+    /// Programs that have a window; the helper sends every change.
+    #[serde(rename = "programs")]
+    Programs { exes: Vec<String> },
     #[serde(rename = "idle")]
     Idle {
         idle: bool,
@@ -1156,6 +1173,15 @@ pub enum NmhMsg {
         #[ts(type = "string[]")]
         allow: Vec<Rule>,
         lang: String,
+        /// The agent understands `tabs`; an older one closes the connection over it.
+        #[serde(default)]
+        tabs: bool,
+    },
+    /// The sites of all open tabs, after every change.
+    Tabs {
+        /// In the tab in front; empty when that is not a site.
+        front: String,
+        hosts: Vec<String>,
     },
     Page {
         host: String,

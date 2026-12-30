@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -128,12 +128,16 @@ pub fn shown_in(label: &str) -> Option<Pk> {
     Pk::new(label.strip_prefix(LABEL)?).ok()
 }
 
-/// Opens a window for the screen of one computer, or shows the open one.
-pub fn window(app: &App, handle: &AppHandle, pk: &Pk) -> Result<()> {
+/// Opens a window for the screen of one computer, or shows the open one. `control`: the page
+/// takes the mouse and the keyboard of the computer too.
+pub fn window(app: &App, handle: &AppHandle, pk: &Pk, control: bool) -> Result<()> {
     let label = format!("{LABEL}{}", pk.as_str());
     if let Some(window) = handle.get_webview_window(&label) {
         let _ = window.unminimize();
         let _ = window.set_focus();
+        if control {
+            let _ = handle.emit_to(&label, "control_asked", ());
+        }
         return Ok(());
     }
     rpc_of(app, pk)?;
@@ -142,7 +146,14 @@ pub fn window(app: &App, handle: &AppHandle, pk: &Pk) -> Result<()> {
     if !app.views.add_window(pk)? {
         return Ok(());
     }
-    let page = WebviewUrl::App("index.html".into());
+    let page = WebviewUrl::App(
+        if control {
+            "index.html#control"
+        } else {
+            "index.html"
+        }
+        .into(),
+    );
     let window = WebviewWindowBuilder::new(handle, label, page)
         .title(name)
         .inner_size(1100.0, 700.0)

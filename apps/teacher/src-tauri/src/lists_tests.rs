@@ -362,6 +362,9 @@ async fn requests_of_the_students() {
     }
     let found = hosts(&room.snapshot().requests);
     assert_eq!((found.len(), found[0].as_str()), (10, "s14.uz"));
+    app.engine.state().refuse_request(&pc.pk, "s14.uz");
+    assert_eq!(hosts(&room.snapshot().requests), found[1..]);
+    let found = hosts(&room.snapshot().requests);
     // Not a computer of the lesson.
     let stranger = KeyPair::generate().unwrap().public();
     app.engine.state().add_request(&stranger, "x.uz");

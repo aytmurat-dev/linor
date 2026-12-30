@@ -328,6 +328,8 @@ pub const APP_TITLE_MAX: usize = 120;
 pub const ACTIVE_WINDOW_MS: u64 = 1_000;
 pub const IDLE_AFTER_MS: u32 = 120_000;
 pub const RECENT_HOSTS: usize = 20;
+/// Open sites, and open programs, that a computer tells about.
+pub const OPEN_MAX: usize = 20;
 pub const STATUS_DEBOUNCE_MS: u64 = 250;
 pub const STATUS_EVERY_MS: u64 = 5_000;
 pub const MAX_EVENT_STREAMS: usize = 4;

@@ -24,8 +24,8 @@ let release: (() => void) | undefined;
 /** Grows with every start and stop: a microphone that opens too late is closed again. */
 let latest = 0;
 
-/** Opens the microphone and begins the voice. `onLost`: it has stopped by itself. */
-export async function micStart(onLost: () => void): Promise<void> {
+/** Opens the microphone and begins the voice for `targets`. `onLost`: it has stopped by itself. */
+export async function micStart(targets: api.Targets, onLost: () => void): Promise<void> {
   const mine = ++latest;
   release?.();
   let stream: MediaStream;
@@ -81,7 +81,7 @@ export async function micStart(onLost: () => void): Promise<void> {
   stream.getAudioTracks()[0]!.onended = lost;
   try {
     encoder.configure(ENCODER);
-    await api.audioStart();
+    await api.audioStart(targets);
   } catch (e) {
     stop();
     throw e;

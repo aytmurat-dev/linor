@@ -4,22 +4,27 @@ import { t } from "../i18n";
 import { Icon } from "./Icon";
 
 const SHOW_MS = 5_000;
+/** With something to press. */
+const ACTION_MS = 7_000;
 
 export interface ToastItem {
   id: number;
   text: string;
   kind: "info" | "error";
+  /** Takes back what has just been done; the message goes away with it. */
+  action?: { text: string; run: () => void } | undefined;
 }
 
 /** Short message. An error stays until somebody closes it. */
 function Toast({ item, onDone }: { item: ToastItem; onDone: (id: number) => void }) {
-  const { id, text, kind } = item;
+  const { id, text, kind, action } = item;
   const error = kind === "error";
+  const long = action !== undefined;
   useEffect(() => {
     if (error) return;
-    const timer = setTimeout(() => onDone(id), SHOW_MS);
+    const timer = setTimeout(() => onDone(id), long ? ACTION_MS : SHOW_MS);
     return () => clearTimeout(timer);
-  }, [error, id, onDone]);
+  }, [error, long, id, onDone]);
 
   return (
     <div
@@ -28,6 +33,18 @@ function Toast({ item, onDone }: { item: ToastItem; onDone: (id: number) => void
     >
       <Icon name={error ? "warn" : "check"} className="mt-px size-5" />
       <span className="min-w-0 break-words">{text}</span>
+      {action && (
+        <button
+          type="button"
+          className="-my-1 rounded-md bg-white px-3 py-1 font-bold text-ink hover:bg-sunk"
+          onClick={() => {
+            onDone(id);
+            action.run();
+          }}
+        >
+          {action.text}
+        </button>
+      )}
       {error && (
         <button type="button" aria-label={t("common.close")} className="rounded-sm p-0.5 hover:bg-white/20" onClick={() => onDone(id)}>
           <Icon name="x" />

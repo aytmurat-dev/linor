@@ -51,4 +51,14 @@ async fn forbidden_programs_are_closed() {
     let layer = json!({"layer": {"block_exe": ["game.exe"]}});
     ok(&rpc, "guard.lesson.apply", layer).await;
     wait_for("the game stays", || running() == [2]).await;
+
+    // Only some programs: the one in front that is not among them ends.
+    programs(&[(1, "Paint.exe"), (2, "chrome.exe"), (3, "explorer.exe")]);
+    let layer = json!({"layer": {"only_exe": true, "allow_exe": ["paint.exe"]}});
+    ok(&rpc, "guard.lesson.apply", layer).await;
+    let front = |exe: &str| a.app.window_changed(exe.into(), String::new());
+    front("paint.exe");
+    front("explorer.exe");
+    front("chrome.exe");
+    wait_for("the browser stays", || running() == [1, 3]).await;
 }

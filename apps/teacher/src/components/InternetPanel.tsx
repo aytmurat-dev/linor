@@ -1,100 +1,54 @@
 import type { TemplateInfo } from "@linor/proto";
-import { Button, errorText, Icon, IconButton, Note, Segments, t, Tag, TextField } from "@linor/ui-kit";
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { Button, IconButton, Note, Segments, t, Tag } from "@linor/ui-kit";
+import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
+import { isBrowser, programName } from "../programs";
+import { covers } from "../sites";
 import { useStore } from "../store";
 import { clock, reasonText } from "../text";
+import { Check } from "./Check";
 import { ConfirmModal } from "./ConfirmModal";
-import { Categories, HEAD, LayerProblems, overInternet, Requests, type Act } from "./LessonParts";
+import {
+  AddRule,
+  Fold,
+  LayerProblems,
+  More,
+  nameOf,
+  overInternet,
+  RuleList,
+  RulesEnd,
+  Rows,
+  Tabs,
+  type Act,
+  type RowButton,
+  type RowData,
+} from "./LessonParts";
 import { NameModal } from "./NameModal";
-import { PageHead } from "./PageHead";
+import { Split } from "./PageHead";
 import { SiteSets } from "./SiteSets";
 
 const MAX_TEMPLATE_NAME = 40;
-
-function SiteField({ list, disabled, note, act }: {
-  list: api.LayerList;
-  disabled: boolean;
-  note?: string;
-  act: Act;
-}) {
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string>();
-  const add = async (e: SyntheticEvent) => {
-    e.preventDefault();
-    if (text.trim() === "" || disabled) return;
-    await act(async () => {
-      try {
-        const results = await api.layerSet({ t: "add", list, text });
-        setText("");
-        return results;
-      } catch (e) {
-        const { code, params } = api.toAppError(e);
-        if (code !== "bad_rule") throw e;
-        setError(list === "allow" && text.includes("/") ? t("policy.no_path") : errorText(code, params));
-        return [];
-      }
-    });
-  };
-  return (
-    <form onSubmit={(e) => void add(e)} className="flex items-start gap-2">
-      <TextField
-        className="min-w-0 flex-1"
-        label={t(`layer.${list}`)}
-        value={text}
-        disabled={disabled}
-        placeholder="example.com"
-        hint={note ?? (text.includes("/") ? t("layer.sections") : undefined)}
-        error={error}
-        onChange={(value) => {
-          setText(value);
-          setError(undefined);
-        }}
-      />
-      <Button type="submit" kind="secondary" className="mt-7 shrink-0" disabled={disabled || text.trim() === ""}>
-        {t(`layer.add_${list}`)}
-      </Button>
-    </form>
-  );
-}
-
-function Rules({ title, list, rules, disabled, act }: {
-  title: string;
-  list: api.LayerList;
-  rules: string[];
-  disabled: boolean;
-  act: Act;
-}) {
-  if (rules.length === 0) return null;
-  return (
-    <ul aria-label={title} className="mt-3">
-      {rules.map((rule) => (
-        <li key={rule} className="flex animate-in items-center gap-2 border-b border-line py-0.5">
-          <span className="min-w-0 flex-1 font-semibold break-all select-text">{rule}</span>
-          <IconButton
-            icon="x"
-            label={`${t("layer.remove")}: ${rule}`}
-            className="text-muted hover:text-danger"
-            disabled={disabled}
-            onClick={() => void act(() => api.layerSet({ t: "remove", list, rule }))}
-          />
-        </li>
-      ))}
-    </ul>
-  );
-}
+/** Stopped attempts that are in sight; the rest opens. */
+const ATTEMPTS = 3;
 
 function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
   const { run, notify } = useStore();
   const [templates, setTemplates] = useState<TemplateInfo[]>([]);
   const [naming, setNaming] = useState(false);
   const [deleting, setDeleting] = useState<TemplateInfo>();
+  const [replacing, setReplacing] = useState<TemplateInfo>();
   const mine = snapshot.lesson?.mine === true;
   const used = templates.find((x) => x.template_id === snapshot.layer?.template_id);
 
   const load = useCallback(() => run(async () => setTemplates(await api.templateList())), [run]);
   useEffect(() => void load(), [load]);
 
+  const apply = (id: string) => {
+    useStore.setState({ keptSites: null });
+    void act(() => api.templateApply(id));
+  };
+  // What was typed by hand is nowhere else.
+  const byHand = snapshot.layer !== null && snapshot.layer.template_id === null;
   const save = async (name: string) => {
     setNaming(false);
     if (await run(async () => void (await api.templateSave(name)))) {
@@ -108,12 +62,11 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
     await load();
   };
   return (
-    <section aria-label={t("template.title")}>
-      <h2 className={HEAD}>{t("template.title")}</h2>
+    <Fold title={t("template.title")} says={used?.name ?? String(templates.length)}>
       {templates.length === 0 && <p className="text-muted">{t("template.none")}</p>}
       <ul>
         {templates.map((template) => (
-          <li key={template.template_id} className="flex items-center gap-2 border-b border-line py-1.5">
+          <li key={template.template_id} className="flex min-h-11.5 items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-semibold" title={template.name}>
               {template.name}
             </span>
@@ -125,7 +78,7 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
                 small
                 aria-label={`${t("template.apply")}: ${template.name}`}
                 disabled={!mine}
-                onClick={() => void act(() => api.templateApply(template.template_id))}
+                onClick={() => (byHand ? setReplacing(template) : apply(template.template_id))}
               >
                 {t("template.apply")}
               </Button>
@@ -147,7 +100,7 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
         disabled={!mine || snapshot.layer === null}
         onClick={() => setNaming(true)}
       >
-        {t("template.save")}
+        {t("rules.keep")}
       </Button>
       {naming && (
         <NameModal
@@ -157,6 +110,19 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
           onSave={(name) => void save(name)}
           onClose={() => setNaming(false)}
         />
+      )}
+      {replacing && (
+        <ConfirmModal
+          title={`${t("template.apply")}: ${replacing.name}`}
+          action={t("template.apply")}
+          onConfirm={() => {
+            setReplacing(undefined);
+            apply(replacing.template_id);
+          }}
+          onClose={() => setReplacing(undefined)}
+        >
+          <p>{t("template.replace_confirm")}</p>
+        </ConfirmModal>
       )}
       {deleting && (
         <ConfirmModal
@@ -169,129 +135,269 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
           <p>{t("template.delete_confirm", { name: deleting.name })}</p>
         </ConfirmModal>
       )}
-    </section>
+    </Fold>
   );
 }
 
-/** Rules of the lesson for all connected computers (2.8.3-2.8.7). */
+/** Blocked categories that the teacher may open (5.4.9). */
+function Categories({ snapshot, disabled, act }: { snapshot: api.RoomSnapshot; disabled: boolean; act: Act }) {
+  const opened = snapshot.layer?.layer.open_categories ?? [];
+  const names = snapshot.rights?.may_open_categories ?? [];
+  if (names.length === 0) return null;
+  return (
+    <Fold title={t("rules.categories")} says={opened.length > 0 ? t("rules.categories_open", { count: opened.length }) : undefined}>
+      <div className="flex flex-col gap-3">
+        {names.map((name) => (
+          <Check
+            key={name}
+            label={name}
+            on={opened.includes(name)}
+            disabled={disabled}
+            onChange={(open) => void act(() => api.layerSet({ t: "category", name, open }))}
+          />
+        ))}
+      </div>
+      <p className="mt-3 text-[0.90625rem] text-muted">{t("rules.categories_help")}</p>
+    </Fold>
+  );
+}
+
+type Mode = "usual" | "only" | "shut";
+
+/** The sites that the class has open, live, and which of them it may open (2.8.3-2.8.7). */
 export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
-  const { lesson, layer: info, rights, blocked, pcs } = snapshot;
+  const { lesson, layer: info, rights, blocked, requests, pcs } = snapshot;
+  const keptSites = useStore((s) => s.keptSites);
+  const [view, setView] = useState<"who" | "what">("who");
+  const [rest, setRest] = useState(false);
+  const [all, setAll] = useState(false);
   const mine = lesson?.mine === true;
-  const layer = info?.layer;
-  const only = layer?.mode === "allowlist";
+  const allow = info?.layer.allow ?? [];
+  const block = info?.layer.block ?? [];
+  const only = info?.layer.mode === "allowlist";
+  const mode: Mode = !only ? "usual" : keptSites !== null && allow.length === 0 ? "shut" : "only";
   const noAllow = rights?.may_allow === "none";
   const noAllowlist = rights?.may_allowlist === false;
   // Over the internet a computer takes only templates (6.3.7).
   const templatesOnly = overInternet(snapshot);
   const manual = mine && !templatesOnly;
-  const asks = snapshot.requests.length;
-  const refused = pcs.some((pc) => pc.partial.length > 0 || pc.layer_error !== null);
+  const closed = (host: string) =>
+    only ? !allow.some((rule) => covers(rule, host)) : block.some((rule) => covers(rule, host));
+
+  const add = (list: api.LayerList, text: string) => () => api.layerSet({ t: "add", list, text });
+  const choose = async (next: Mode) => {
+    if (next === mode) return;
+    if (next === "shut") {
+      if (await act(() => api.layerSet({ t: "shut" }))) useStore.setState({ keptSites: allow });
+      return;
+    }
+    const wanted = next === "only" ? "allowlist" : "inherit";
+    if ((only !== (next === "only")) && !(await act(() => api.layerSet({ t: "mode", mode: wanted })))) return;
+    useStore.setState({ keptSites: null });
+    // The list comes back as it was before everything was closed.
+    if (mode === "shut" && keptSites && keptSites.length > 0) await act(add("allow", keptSites.join(" ")));
+  };
+
+  const permit = (host: string, kind: RowButton["kind"] = "secondary", hard = false): RowButton => ({
+    text: t("layer.add_allow"),
+    label: t("rules.allow_site", { name: host }),
+    kind,
+    disabled: !manual || noAllow || hard,
+    onClick: () => void act(add("allow", host)),
+  });
+  const forbid = (host: string): RowButton => ({
+    text: t("rules.forbid"),
+    label: t("rules.forbid_site", { name: host }),
+    disabled: !manual,
+    onClick: () => void act(add("block", host)),
+  });
+  const choice = (host: string) => (closed(host) ? permit(host) : forbid(host));
+
+  const asks = requests.map((r): RowData => {
+    const pc = pcs.find((x) => x.agent_pk === r.agent_pk);
+    return {
+      key: `ask ${r.agent_pk} ${r.host}`,
+      who: pc ? nameOf(pc) : r.pc_name,
+      where: pc?.student ? r.pc_name : "",
+      what: r.host,
+      says: r.hard !== null ? reasonText(r.hard) : t("rules.asks"),
+      icon: "hand",
+      tone: "asks",
+      buttons: [
+        {
+          text: t("rules.refuse"),
+          label: `${t("rules.refuse")}: ${r.pc_name}, ${r.host}`,
+          kind: "secondary",
+          disabled: !mine,
+          onClick: () => void useStore.getState().run(() => api.requestRefuse(r.agent_pk, r.host)),
+        },
+        permit(r.host, "primary", r.hard !== null),
+      ],
+    };
+  });
+  /** The newest attempt of every computer at every site that is still closed. */
+  const attempts = blocked
+    .filter((b, i) => blocked.findIndex((x) => x.pc_name === b.pc_name && x.host === b.host) === i)
+    .filter((b) => !allow.some((rule) => covers(rule, b.host)))
+    .map((b): RowData => {
+      const pc = pcs.find((x) => x.pc_name === b.pc_name);
+      return {
+        key: `stop ${b.pc_name} ${b.host}`,
+        who: pc ? nameOf(pc) : b.pc_name,
+        where: pc?.student ? b.pc_name : "",
+        what: b.host,
+        says: t("rules.tried", { time: clock(b.ts_ms).slice(0, 5) }),
+        title: reasonText(b.rule),
+        icon: "ban",
+        tone: "stopped",
+        buttons: [permit(b.host, "secondary", b.rule.startsWith("hard"))],
+      };
+    });
+
+  const online = pcs.filter((pc) => pc.connected);
+  const shows = online.filter((pc) => pc.site !== null);
+  const idle = online.filter((pc) => pc.site === null);
+  const others = (pc: api.PcInfo) => pc.sites.filter((host) => host !== pc.site).join(", ");
+  const hidden = idle.filter((pc) => pc.active && isBrowser(pc.active.exe));
+  const away = idle.filter((pc) => !hidden.includes(pc));
+  const live =
+    view === "who"
+      ? shows.map((pc): RowData => {
+          const host = pc.site ?? "";
+          return {
+            key: pc.agent_pk,
+            who: nameOf(pc),
+            where: pc.student ? pc.pc_name : "",
+            what: host,
+            ...(closed(host) && { says: t("rules.is_closed"), tone: "closed" as const }),
+            icon: closed(host) ? "ban" : "web",
+            ...(others(pc) !== "" && { also: t("rules.also", { list: others(pc) }) }),
+            buttons: [choice(host)],
+          };
+        })
+      : [...new Set(shows.map((pc) => pc.site ?? ""))]
+          .map((host) => ({ host, who: shows.filter((pc) => pc.site === host) }))
+          .sort((a, b) => b.who.length - a.who.length)
+          .map(({ host, who }): RowData => ({
+            key: host,
+            who: host,
+            where: t("lesson.pupils", { count: who.length }),
+            what: who.map(nameOf).join(", "),
+            tone: closed(host) ? "closed" : "quiet",
+            buttons: [choice(host)],
+          }));
+  const unseen = hidden.map((pc): RowData => ({
+    key: `hidden ${pc.agent_pk}`,
+    who: nameOf(pc),
+    where: pc.student ? pc.pc_name : "",
+    what: programName(pc.active?.exe ?? "", []),
+    says: t("rules.site_hidden"),
+    icon: "warn",
+    tone: "quiet",
+  }));
+  const quiet = away.map((pc): RowData => ({
+    key: pc.agent_pk,
+    who: nameOf(pc),
+    where: pc.student ? pc.pc_name : "",
+    what: t("rules.no_browser"),
+    tone: "quiet",
+    ...(pc.sites.length > 0 && { also: t("rules.behind", { list: pc.sites.join(", ") }) }),
+  }));
+  const says = { usual: "rules.sites_usual", only: "rules.sites_only", shut: "rules.sites_shut" } as const;
+  const item = (rule: string) => ({ rule, text: rule });
+  const remove = (list: api.LayerList) => (rule: string) => void act(() => api.layerSet({ t: "remove", list, rule }));
   return (
-    <>
-      <PageHead title={t("nav.sites")} help={t(mine ? "layer.help" : "layer.need_lesson")}>
-        <Button kind="secondary" icon="restore" disabled={!mine || info === null} onClick={() => void act(api.layerClear)}>
-          {t("layer.clear")}
-        </Button>
-      </PageHead>
+    <Split
+      title={t("nav.sites")}
+      choice={
+        <Segments
+          label={t("layer.mode")}
+          value={mode}
+          disabled={!manual}
+          options={[
+            { value: "usual", text: t("layer.usual"), icon: "web" },
+            { value: "only", text: t("rules.only"), icon: "check", disabled: noAllowlist && !only },
+            { value: "shut", text: t("rules.shut"), icon: "lock", disabled: noAllowlist && !only },
+          ]}
+          onChange={(next) => void choose(next)}
+        />
+      }
+      sideLabel={t("rules.label")}
+      side={
+        <>
+          {mode !== "shut" && (
+            <AddRule
+              title={t("rules.add_site")}
+              label={t("tools.address")}
+              placeholder="example.com"
+              options={[...new Set(online.flatMap((pc) => pc.sites))]}
+              noAllow={noAllow ? t("layer.no_allow") : undefined}
+              // Where only the listed sites open, there is nothing to forbid.
+              noBlock={mode === "only"}
+              disabled={!manual}
+              act={act}
+              onAdd={(text, yes) => add(yes ? "allow" : "block", text)()}
+            >
+              <SiteSets disabled={!manual || noAllow} onAdd={(domains) => void act(add("allow", domains.join(" ")))} />
+            </AddRule>
+          )}
+          {mode !== "shut" && (
+            <RuleList
+              title={t("rules.allowed")}
+              tone="green"
+              items={allow.map(item)}
+              empty={t(mode === "only" ? "rules.only_empty" : "rules.none")}
+              disabled={!manual}
+              onRemove={remove("allow")}
+            />
+          )}
+          {mode === "usual" && (
+            <RuleList
+              title={t("rules.forbidden")}
+              tone="danger"
+              items={block.map(item)}
+              empty={t("rules.none")}
+              disabled={!manual}
+              onRemove={remove("block")}
+            />
+          )}
+          <div className="border-t border-line">
+            {mode !== "shut" && <Categories snapshot={snapshot} disabled={!manual} act={act} />}
+            <Templates snapshot={snapshot} act={act} />
+          </div>
+          <RulesEnd snapshot={snapshot} act={act} onClear={() => useStore.setState({ keptSites: null })} />
+        </>
+      }
+    >
+      <p className="mt-2 text-muted">
+        {t(says[mode])}
+        {noAllowlist && ` ${t("layer.no_allowlist")}`}
+      </p>
       {mine && templatesOnly && (
-        <Note tone="blue" icon="wifi" role="note" className="mb-6">
+        <Note tone="blue" icon="wifi" role="note" className="mt-4">
           {t("net.templates_only")}
         </Note>
       )}
-      <div className="grid items-start gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex min-w-0 flex-col gap-10">
-          <div className="flex flex-col items-start gap-2.5">
-            <Segments
-              label={t("layer.mode")}
-              value={only ? "allowlist" : "inherit"}
-              disabled={!manual}
-              options={[
-                { value: "inherit", text: t("layer.usual"), icon: "web" },
-                { value: "allowlist", text: t("layer.only"), icon: "list", disabled: noAllowlist && !only },
-              ]}
-              onChange={(mode) => void act(() => api.layerSet({ t: "mode", mode }))}
-            />
-            {noAllowlist && <p className="text-xs text-muted">{t("layer.no_allowlist")}</p>}
-            {only && layer.allow.length === 0 && <Note>{t("layer.only_empty")}</Note>}
-          </div>
-          <div className="grid items-start gap-x-8 gap-y-10 lg:grid-cols-2">
-            <section aria-label={t("layer.allowed_list")} className="min-w-0">
-              <h2 className="mb-4 flex items-center gap-2.5 border-b-3 border-green pb-2.5 text-xl leading-tight font-extrabold">
-                <Icon name="check" />
-                {only ? t("layer.only_list") : t("layer.allowed_list")}
-              </h2>
-              <SiteField
-                list="allow"
-                disabled={!manual || noAllow}
-                note={noAllow ? t("layer.no_allow") : undefined}
-                act={act}
-              />
-              {only && (
-                <SiteSets
-                  disabled={!manual || noAllow}
-                  onAdd={(domains) =>
-                    void act(() => api.layerSet({ t: "add", list: "allow", text: domains.join(" ") }))
-                  }
-                />
-              )}
-              <Rules title={t("layer.allowed_list")} list="allow" rules={layer?.allow ?? []} disabled={!manual} act={act} />
-            </section>
-            <section aria-label={t("layer.blocked_list")} className="min-w-0">
-              <h2 className="mb-4 flex items-center gap-2.5 border-b-3 border-danger pb-2.5 text-xl leading-tight font-extrabold">
-                <Icon name="ban" />
-                {t("layer.blocked_list")}
-              </h2>
-              <SiteField
-                list="block"
-                disabled={!manual}
-                note={layer?.block.some((rule) => rule.includes("/")) ? t("layer.sections") : undefined}
-                act={act}
-              />
-              <Rules title={t("layer.blocked_list")} list="block" rules={layer?.block ?? []} disabled={!manual} act={act} />
-            </section>
-          </div>
-          <Categories snapshot={snapshot} act={act} />
-        </div>
-        <div className="flex min-w-0 flex-col gap-10">
-          {(asks > 0 || refused) && (
-            <section aria-label={t("access.title")} className="rounded-lg bg-sun-soft px-5 pt-4 pb-1.5">
-              {asks > 0 && <h2 className="mb-2 text-lg font-extrabold">{`${t("access.title")} (${asks})`}</h2>}
-              <ul>
-                <Requests snapshot={snapshot} act={act} />
-                <LayerProblems pcs={pcs} />
-              </ul>
-            </section>
-          )}
-          <section aria-label={t("layer.attempts")}>
-            <h2 className={HEAD}>{t("layer.attempts")}</h2>
-            {blocked.length === 0 && <p className="text-muted">{t("layer.no_attempts")}</p>}
-            <ul className="max-h-96 overflow-y-auto">
-              {blocked.map((b, i) => (
-                <li
-                  key={`${b.ts_ms} ${b.pc_name} ${b.host} ${i}`}
-                  className="flex items-start gap-3 border-b border-line py-2.5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold break-all select-text">{b.host}</p>
-                    <p className="text-xs text-muted tabular-nums">{`${b.pc_name}, ${clock(b.ts_ms).slice(0, 5)}`}</p>
-                    <p className="text-xs text-muted">{reasonText(b.rule)}</p>
-                  </div>
-                  <Button
-                    kind="secondary"
-                    small
-                    aria-label={`${t("layer.add_allow")}: ${b.host}`}
-                    disabled={!manual || noAllow || b.rule.startsWith("hard")}
-                    onClick={() => void act(() => api.layerSet({ t: "add", list: "allow", text: b.host }))}
-                  >
-                    {t("tools.do_open")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <Templates snapshot={snapshot} act={act} />
-        </div>
-      </div>
-    </>
+      <LayerProblems pcs={pcs} />
+      <Tabs
+        value={view}
+        options={[
+          ["who", t("rules.by_student")],
+          ["what", t("rules.by_site")],
+        ]}
+        onChange={setView}
+      />
+      <Rows label={t("access.title")} rows={asks} />
+      <Rows label={t("layer.attempts")} rows={all ? attempts : attempts.slice(0, ATTEMPTS)} />
+      {attempts.length > ATTEMPTS && (
+        <More text={t("rules.more_attempts", { count: attempts.length - ATTEMPTS })} open={all} onToggle={() => setAll(!all)} />
+      )}
+      <Rows label={t("rules.live_sites")} rows={[...live, ...unseen]} />
+      {quiet.length > 0 && (
+        <More text={t("rules.no_browser_count", { count: quiet.length })} open={rest} onToggle={() => setRest(!rest)} />
+      )}
+      {rest && <Rows label={t("rules.no_browser")} rows={quiet} />}
+      {online.length === 0 && <p className="py-4 text-muted">{t("rules.nobody")}</p>}
+    </Split>
   );
 }

@@ -14,7 +14,7 @@ import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
-import { examRuns, hideNotice, showRoom, useNotices, useStore, type Page } from "./store";
+import { examRuns, hideNotice, showRoom, useNotices, useStore } from "./store";
 import { dateText } from "./text";
 
 function reissueRevocations() {
@@ -66,12 +66,10 @@ function Former({ permit }: { permit: string }) {
   );
 }
 
-/** Pages that need no room. */
-const REST: Page[] = ["admin", "journal", "reports", "settings"];
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
-  const { status, page, adminUnlocked, selectedRoom, openAdmin } = useStore();
+  const { status, page, adminUnlocked, selectedRoom, entering, openAdmin } = useStore();
   const [now] = useState(Date.now);
   const until = status?.permit_until_ms ?? null;
   const button = (text: string, onClick: () => void) => (
@@ -79,11 +77,14 @@ function Main() {
       {text}
     </Button>
   );
-  const choosing = selectedRoom === null && !REST.includes(page);
   return (
     <div className="flex h-full flex-col">
-      {!choosing && <Topbar />}
-      <Band />
+      {!entering && (
+        <>
+          <Topbar />
+          <Band />
+        </>
+      )}
       {status?.db_damaged === true && (
         <Note tone="red" role="alert" className={STRIP}>
           {t("error.db_damaged")}

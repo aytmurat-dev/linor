@@ -37,7 +37,9 @@ async fn rules(pipe: &mut DuplexStream) -> (u32, GuardMode, Vec<String>) {
             block,
             allow,
             lang,
+            tabs,
         } => {
+            assert!(tabs);
             assert!(allow.is_empty() && !lang.is_empty());
             (
                 version,
@@ -146,6 +148,35 @@ async fn a_browser_without_the_extension_is_reported() {
     drop(pipe);
     a.app.window_changed("notepad.exe".into(), String::new());
     assert!(!reported());
+}
+
+#[tokio::test]
+async fn the_open_sites() {
+    let a = TestAgent::start(true, 60_000).await;
+    let sites = || {
+        let status = a.app.open_sites();
+        (status.0.unwrap_or_default(), status.1.join(" "))
+    };
+    let (mut chrome, mut edge) = (browser(&a), browser(&a));
+    for (pipe, name, front, hosts) in [
+        (&mut chrome, "chrome", "b.uz", vec!["a.uz", "B.uz", "a b"]),
+        (&mut edge, "edge", "", vec!["c.uz", "a.uz"]),
+    ] {
+        let hello = json!({"t": "hello", "browser": name, "ext_ver": "1"});
+        write_json(pipe, &hello).await.unwrap();
+        let tabs = json!({"t": "tabs", "front": front, "hosts": hosts});
+        write_json(pipe, &tabs).await.unwrap();
+        rules(pipe).await;
+        check(pipe, "a.uz", "/").await;
+    }
+    // Another program is in front.
+    assert_eq!(sites(), (String::new(), "a.uz b.uz c.uz".into()));
+    a.app.window_changed("chrome.exe".into(), String::new());
+    assert_eq!(sites(), ("b.uz".into(), "b.uz a.uz c.uz".into()));
+    a.app.window_changed("msedge.exe".into(), String::new());
+    assert_eq!(sites().0, "");
+    drop(chrome);
+    wait_for("the sites stay", || sites().1 == "c.uz a.uz").await;
 }
 
 #[tokio::test]

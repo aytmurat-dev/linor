@@ -36,6 +36,7 @@ pub struct HereInfo {
     pub kept: Kept,
     /// `None` when the agent is not paired.
     pub org_pk: Option<Pk>,
+    pub lesson_of: Option<String>,
 }
 
 /// Sliding one-second window per source. The port counts too: a forged datagram that only
@@ -133,6 +134,7 @@ fn answer(info: HereInfo, probe: &Probe, ip: IpAddr) -> Option<Here> {
         kept: info.kept,
         ip,
         sig: String::new(),
+        lesson_of: info.lesson_of,
     };
     here.sign(&info.key);
     Some(here)

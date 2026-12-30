@@ -5,7 +5,6 @@ import type {
   DemoMode,
   FreezeGetData,
   FreezeSetArgs,
-  GuardNowData,
   InputEvent,
   InputMode,
   Layer,
@@ -20,6 +19,7 @@ import type {
 import { toBytes, type TileBuffer } from "@linor/ui-kit";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
@@ -67,6 +67,10 @@ export interface Room {
   active: number;
   /** Classes that learn here; none: all of them. */
   classes: string[];
+  /** Computers that answer here; null: none does, but they may be there over the internet. */
+  online: number | null;
+  /** The teacher who has the room now. */
+  busy: string | null;
 }
 
 export interface Settings {
@@ -85,8 +89,11 @@ export interface LessonInfo {
   started_ms: number | null;
   /** Chosen at the start of the lesson. */
   class: string | null;
-  /** It was interrupted; nothing is sent until the teacher says whether it goes on. */
-  asks: boolean;
+  /**
+   * It was interrupted at that time, with so many screens locked; nothing is sent until the
+   * teacher says whether it goes on.
+   */
+  asks: { at_ms: number; locked: number } | null;
 }
 
 /** Part of the lesson rules that the policy of the room does not let through. */
@@ -104,6 +111,15 @@ export interface PcInfo {
   in_lesson: boolean;
   user: string | null;
   active: ActiveApp | null;
+  /** The site in the browser in front, and every open one. */
+  site: string | null;
+  sites: string[];
+  /** Programs with an open window that are not in front. */
+  behind: string[];
+  /** The student hears the teacher. */
+  hears: boolean;
+  /** The student sees the screen of the teacher. */
+  watches: boolean;
   layer_error: string | null;
   partial: LayerPart[];
   locked: boolean;
@@ -117,7 +133,20 @@ export interface PcInfo {
   overlay: "normal" | "warning" | "critical";
   disk_low: boolean;
   /** Codes of what does not work there (`problem.<code>`). */
-  problems: ("lock" | "helper" | "ui" | "dns_closed" | "dns_adapter" | "db" | "proxy_open" | "no_student")[];
+  problems: (
+    | "lock"
+    | "helper"
+    | "ui"
+    | "dns_closed"
+    | "dns_adapter"
+    | "db"
+    | "proxy_open"
+    | "extension"
+    | "desktop"
+    | "window"
+    | "clipboard"
+    | "no_student"
+  )[];
   /** No news of the screen for some time. */
   picture_old: boolean;
   /** The student who works there. */
@@ -171,8 +200,6 @@ export interface RoomSnapshot {
   requests: RequestInfo[];
   /** Programs in use now that a lesson may block. */
   programs: string[];
-  /** Small pictures are switched on. */
-  thumbs: boolean;
   demo: DemoInfo | null;
   /** The students hear the teacher. */
   audio: boolean;
@@ -216,6 +243,10 @@ export type LayerChange =
   | { t: "mode"; mode: LayerMode }
   | { t: "category"; name: string; open: boolean }
   | { t: "exe"; name: string; block: boolean }
+  | { t: "allow_exe"; name: string; allow: boolean }
+  | { t: "only_exe"; on: boolean }
+  /** Every site is closed; the list of the allowed ones becomes empty. */
+  | { t: "shut" }
   | { t: "dev_mode"; on: boolean };
 
 export type EventGroup = "sites" | "blocks" | "apps" | "system";
@@ -535,6 +566,8 @@ export const studentLogout = (targets: Targets) => invoke<ActionResult[]>("stude
 export interface LauncherInfo {
   id: string;
   name: string;
+  /** Its file in small letters. */
+  exe: string;
 }
 
 /** `correct`: number of the right option, from 0. */
@@ -641,13 +674,16 @@ export interface ExamInfo {
   wrong: string[];
   /** All violations; the list has only the newest ones. */
   count: number;
-  violations: { ts_ms: number; name: string; exe: string; title: string }[];
+  violations: { ts_ms: number; agent_pk: string | null; name: string; exe: string; title: string }[];
   /** Newest first. */
   gaps: ExamGap[];
 }
 
+export const requestRefuse = (agentPk: string, host: string) => invoke<void>("request_refuse", { agentPk, host });
+
 export const examStart = (exam: Exam) => invoke<ActionResult[]>("exam_start", { exam });
 export const examEnd = () => invoke<ActionResult[]>("exam_end");
+export const examExtend = (minutes: number) => invoke<ActionResult[]>("exam_extend", { minutes });
 export const examClose = () => invoke<void>("exam_close");
 export const examExport = (path: string) =>
   invoke<void>("exam_export", { tzOffsetMin: -new Date().getTimezoneOffset(), path });
@@ -793,10 +829,10 @@ export const thumbsOpen = (put: (agentPk: string, jpeg: Uint8Array<ArrayBuffer>)
   });
   return invoke<void>("thumbs_open", { channel });
 };
-export const thumbsSet = (on: boolean) => invoke<void>("thumbs_set", { on });
 /** Computers whose cards are on the screen now. */
 export const thumbsVisible = (agentPks: string[]) => invoke<void>("thumbs_visible", { agentPks });
-export const viewWindow = (agentPk: string) => invoke<void>("view_window", { agentPk });
+/** `control`: with the mouse and the keyboard of the computer. */
+export const viewWindow = (agentPk: string, control = false) => invoke<void>("view_window", { agentPk, control });
 /** Resolves when the stream is open. `onEnd` gets an error code. */
 export const viewOpen = (
   agentPk: string,
@@ -841,7 +877,7 @@ export const demoStart = (targets: Targets, mode: DemoMode) =>
   invoke<ActionResult[]>("demo_start", { targets, mode });
 export const demoStop = () => invoke<void>("demo_stop");
 /** The voice of the teacher; only `mic.ts` calls these. */
-export const audioStart = () => invoke<void>("audio_start");
+export const audioStart = (targets: Targets) => invoke<void>("audio_start", { targets });
 export const audioPacket = (packet: Uint8Array) => invoke<void>("audio_packet", packet);
 export const audioStop = () => invoke<void>("audio_stop");
 
@@ -904,7 +940,6 @@ export const templateDelete = (templateId: string) =>
   invoke<void>("template_delete", { templateId });
 export const templateApply = (templateId: string) =>
   invoke<ActionResult[]>("template_apply", { templateId });
-export const guardNow = (agentPk: string) => invoke<GuardNowData>("guard_now", { agentPk });
 export const reportPcs = (roomId: string) =>
   invoke<JournalPage["pcs"]>("report_pcs", { roomId });
 export const report = <K extends keyof Reports>(name: K, filter: ReportFilter) =>
@@ -927,6 +962,11 @@ export const freezeSet = (roomId: string, targets: Targets, args: FreezeSetArgs)
 
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));
+/** The open window of a computer is asked to control it. */
+export const onControlAsked = (f: () => void) => listen("control_asked", f);
+/** Files that are dropped on the window. */
+export const onFilesDropped = (f: (paths: string[]) => void) =>
+  getCurrentWebview().onDragDropEvent(({ payload }) => payload.type === "drop" && f(payload.paths));
 export const onAdminLocked = (f: () => void) => listen("admin_locked", f);
 export const onPairFull = (f: () => void) => listen("pair_full", f);
 export const onRevocationsStale = (f: (stale: boolean) => void) =>

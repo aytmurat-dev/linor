@@ -14,8 +14,8 @@ use linor_core::consts::{ALPN_ADMIN, ALPN_SESSION};
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
 use linor_core::proto::{
-    AgentEvent, ErrCode, GuardNowData, HelloArgs, HelloData, LessonIdArgs, LessonRenewData,
-    LessonState, StatusData,
+    AgentEvent, ErrCode, HelloArgs, HelloData, LessonIdArgs, LessonRenewData, LessonState,
+    StatusData,
 };
 use linor_core::time::now_ms;
 use linor_net::endpoint::{lan_addr, peer_pk};
@@ -98,15 +98,6 @@ async fn greet(
             Err(e.into())
         }
     }
-}
-
-pub async fn guard_now(app: &App, pk: &Pk) -> Result<GuardNowData> {
-    let rpc = {
-        let state = app.engine.state();
-        state.links.get(pk).and_then(|l| l.rpc.clone())
-    };
-    let rpc = rpc.ok_or_else(|| AppError::new("offline"))?;
-    Ok(rpc.call("guard.now", &json!({})).await?)
 }
 
 /// Selects the room whose computers stay connected.

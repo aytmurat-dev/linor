@@ -4,7 +4,7 @@ use crate::screen::{self, Job};
 use anyhow::{ensure, Context, Result};
 use linor_core::consts::{
     ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, CLIPBOARD_INTERVAL_MS, IDLE_AFTER_MS,
-    INPUT_SILENCE_MS, MUTE_INTERVAL_MS,
+    INPUT_SILENCE_MS, MUTE_INTERVAL_MS, OPEN_MAX,
 };
 use linor_core::logging::{keep_lines, Lines};
 use linor_core::proto::{HelperMsg, InputEvent, InputMode};
@@ -21,7 +21,9 @@ use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
 use linor_win::session::active_session;
 use linor_win::sound::Mute;
-use linor_win::window::{active_window, close_programs, hidden_from_pictures, idle_ms};
+use linor_win::window::{
+    active_window, close_programs, hidden_from_pictures, idle_ms, open_programs,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc as jobs, Arc};
 use std::time::Duration;
@@ -34,6 +36,7 @@ const RETRY: Duration = Duration::from_secs(1);
 const GIVE_UP: Duration = Duration::from_secs(30);
 const LOCK_STATE_EVERY: Duration = Duration::from_millis(250);
 const UNSEEN_EVERY: Duration = Duration::from_secs(1);
+const PROGRAMS_EVERY: Duration = Duration::from_secs(3);
 /// The teacher needs time to notice that the student was on another desktop.
 const STRANGE_DESKTOP: Duration = Duration::from_secs(60);
 /// So many failures in a row: a program keeps the clipboard on purpose.
@@ -220,6 +223,7 @@ async fn serve(
         result = watch_lock(out.clone()) => result,
         result = send_lines(out.clone(), lines) => result,
         result = watch_unseen(out.clone(), &stuck) => result,
+        result = watch_programs(out.clone()) => result,
         result = watch_user(out) => result,
         result = write_all(writer, queue) => result,
     }
@@ -373,6 +377,20 @@ async fn watch_unseen(out: mpsc::Sender<Out>, clipboard: &AtomicBool) -> Result<
             last = Some(state);
         }
         sleep(UNSEEN_EVERY).await;
+    }
+}
+
+/// Reports the programs that are open, also behind the one in front.
+async fn watch_programs(out: mpsc::Sender<Out>) -> Result<()> {
+    let mut last = Vec::new();
+    loop {
+        let open = open_programs();
+        let exes: Vec<String> = open.iter().take(OPEN_MAX).map(|exe| cut(exe)).collect();
+        if exes != last {
+            last.clone_from(&exes);
+            out.send(Out::Json(HelperMsg::Programs { exes })).await?;
+        }
+        sleep(PROGRAMS_EVERY).await;
     }
 }
 

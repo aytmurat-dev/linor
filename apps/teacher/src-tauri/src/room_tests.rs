@@ -4,7 +4,6 @@ use crate::engine::RoomSnapshot;
 use crate::journal::{prune, pull, query, EventGroup, LogFilter, PAGE_ROWS};
 use crate::layer::{clear, set, use_template, LayerChange, LayerList, Part};
 use crate::lesson_tests::{wait_pc, Pc, Room, ALL};
-use crate::link::guard_now;
 use crate::policy::{publish, set_draft};
 use crate::templates::{delete, save, sync};
 use crate::{agents, lesson, org};
@@ -356,15 +355,10 @@ async fn live_state() {
         (blocked[0].pc_name.as_str(), blocked[0].rule.as_str()),
         ("PC-01", "hard")
     );
-    let now = guard_now(app, &pc.pk).await.unwrap();
-    assert_eq!(now.active.unwrap().exe, "chrome.exe");
-    assert_eq!(now.hosts.len(), 20);
 
     lesson::end(app).await.unwrap();
     crate::link::select_room(app, None).await.unwrap();
     assert!(app.engine.state().blocked.is_empty());
-    let offline = guard_now(app, &pc.pk).await.unwrap_err();
-    assert_eq!(offline.code, "offline");
 }
 
 #[tokio::test(flavor = "multi_thread")]

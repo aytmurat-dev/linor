@@ -1,7 +1,7 @@
 //! Lesson layer (F.2).
 
 use super::rule::Rule;
-use super::{ensure, valid_category, valid_exe, InvalidField};
+use super::{ensure, is_protected, valid_category, valid_exe, InvalidField};
 use crate::consts::{LAYER_MAX_RULES, LAYER_MIN_MS, LESSON_LAYER_MAX_MS};
 use crate::crypto::Pk;
 use serde::{Deserialize, Serialize};
@@ -29,6 +29,9 @@ pub struct Layer {
     pub duration_ms: i64,
     pub open_categories: Vec<String>,
     pub block_exe: Vec<String>,
+    /// Only `allow_exe` may be in use; Windows and Linor always may.
+    pub only_exe: bool,
+    pub allow_exe: Vec<String>,
     pub dev_mode: bool,
     pub sticky: bool,
 }
@@ -42,6 +45,8 @@ impl Default for Layer {
             duration_ms: LESSON_LAYER_MAX_MS,
             open_categories: Vec::new(),
             block_exe: Vec::new(),
+            only_exe: false,
+            allow_exe: Vec::new(),
             dev_mode: false,
             sticky: false,
         }
@@ -66,7 +71,17 @@ impl Layer {
         ensure(
             self.block_exe.iter().all(|name| valid_exe(name)),
             "block_exe",
+        )?;
+        ensure(
+            self.allow_exe.iter().all(|name| valid_exe(name)),
+            "allow_exe",
         )
+    }
+
+    /// The lesson does not allow this program to be in use.
+    pub fn is_strange(&self, exe: &str) -> bool {
+        let exe = exe.to_lowercase();
+        self.only_exe && !self.allow_exe.contains(&exe) && !is_protected(&exe)
     }
 }
 
@@ -146,6 +161,7 @@ mod tests {
             (json!({"open_categories": ["a b"]}), "open_categories"),
             (json!({"block_exe": ["a"]}), "block_exe"),
             (json!({"block_exe": ["Explorer.exe"]}), "block_exe"),
+            (json!({"allow_exe": ["Paint"]}), "allow_exe"),
         ] {
             assert_eq!(check(value), Err(InvalidField(field)));
         }

@@ -1,64 +1,78 @@
-import { Button, Icon, Mark, ModalPlace, t, type IconName, type TextKey } from "@linor/ui-kit";
+import { Button, Icon, Mark, Modal, ModalPlace, t, type IconName, type TextKey } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { examRuns, reportResults, useStore, type Page } from "../store";
-import { ConfirmModal } from "./ConfirmModal";
 import { EndExamModal } from "./ExamModals";
 
-const NAV: [Page, TextKey][] = [
-  ["room", "nav.room"],
-  ["web", "nav.sites"],
-  ["apps", "apps.title"],
-  ["quiz", "quiz.title"],
-  ["exam", "nav.exam"],
-  ["files", "nav.files"],
-  ["reports", "nav.history"],
-];
-const SIDE: [Page, IconName, TextKey][] = [
+const SIDE = [
+  ["reports", "history", "nav.history"],
   ["admin", "admin", "admin.title"],
   ["settings", "settings", "settings.title"],
-];
+] as const satisfies [Page, IconName, TextKey][];
+/** The pages that need no room. */
+export const REST: Page[] = ["admin", "journal", "reports", "settings"];
 
 /** Going out gives the room back; a running exam has a question of its own. */
-function Leave() {
+export function LeaveQuestion({ onClose }: { onClose: () => void }) {
   const { snapshot, run, leaveRoom } = useStore();
-  const [asks, setAsks] = useState(false);
   const exam = snapshot?.exam;
-  const close = () => setAsks(false);
   const endExam = () =>
     run(async () => {
       const results = await api.examEnd();
       reportResults(results, (pk) => snapshot?.pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk);
     });
+  if (exam && examRuns(snapshot))
+    return (
+      <EndExamModal
+        title={t("exam.still_runs")}
+        exam={exam}
+        stay={t("room.stay")}
+        onEnd={(both) =>
+          void (async () => {
+            if (!both || (await endExam())) await run(leaveRoom);
+          })()
+        }
+        onClose={onClose}
+      />
+    );
   return (
-    <div className="relative ml-2">
-      <Button kind="secondary" small icon="leave" title={t("lesson.end")} aria-expanded={asks} onClick={() => setAsks(!asks)}>
+    <Modal
+      title={t("room.leave_title")}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={() => void run(leaveRoom)}>{t("room.leave")}</Button>
+          <Button kind="secondary" onClick={onClose}>
+            {t("room.stay_here")}
+          </Button>
+        </>
+      }
+    >
+      <p>{t("room.leave_confirm")}</p>
+    </Modal>
+  );
+}
+
+/** A room that is not taken has nothing to lose. */
+function Leave({ asks }: { asks: boolean }) {
+  const { run, leaveRoom } = useStore();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative">
+      <Button
+        kind="secondary"
+        small
+        icon="leave"
+        title={t("lesson.end")}
+        aria-expanded={asks ? open : undefined}
+        onClick={() => (asks ? setOpen(!open) : void run(leaveRoom))}
+      >
         <span className="max-lg:sr-only">{t("lesson.end")}</span>
       </Button>
-      {asks && (
+      {asks && open && (
         <div className="absolute top-full right-0 z-30 mt-2">
           <ModalPlace value="beside">
-            {exam && examRuns(snapshot) ? (
-              <EndExamModal
-                title={t("lesson.end")}
-                exam={exam}
-                onEnd={(both) =>
-                  void (async () => {
-                    if (!both || (await endExam())) await run(leaveRoom);
-                  })()
-                }
-                onClose={close}
-              />
-            ) : (
-              <ConfirmModal
-                title={t("room.leave_title")}
-                action={t("lesson.end")}
-                onConfirm={() => void run(leaveRoom)}
-                onClose={close}
-              >
-                <p>{t("room.leave_confirm")}</p>
-              </ConfirmModal>
-            )}
+            <LeaveQuestion onClose={() => setOpen(false)} />
           </ModalPlace>
         </div>
       )}
@@ -66,58 +80,51 @@ function Leave() {
   );
 }
 
-/** Where the teacher is, and everything else that can be opened. */
-export function Topbar() {
-  const { status, rooms, selectedRoom, snapshot, page, openPage, run, leaveRoom } = useStore();
-  const room = rooms.find((r) => r.room_id === selectedRoom);
-  const mine = snapshot?.lesson?.mine === true;
+/** The history, the administration for those who have it, and the settings. `large`: on the page of the rooms. */
+export function SideButtons({ large = false }: { large?: boolean }) {
+  const { status, page, openPage } = useStore();
   // The journal and the reports are two views of the same section.
   const current = page === "journal" ? "reports" : page;
+  const shown = SIDE.filter(([name]) => (name === "admin" ? status?.access !== "none" : name !== "reports" || !large));
+  return shown.map(([name, icon, text]) => (
+    <button
+      key={name}
+      type="button"
+      aria-label={t(text)}
+      title={t(text)}
+      aria-current={current === name ? "page" : undefined}
+      onClick={() => openPage(name)}
+      className={`flex shrink-0 items-center justify-center rounded-md border-[1.5px] border-ink transition-colors hover:bg-sunk aria-[current=page]:bg-ink aria-[current=page]:text-white ${large ? "size-11.5" : "size-10"}`}
+    >
+      <Icon name={icon} className={`stroke-[1.8] ${large ? "size-6.5" : "size-6"}`} />
+    </button>
+  ));
+}
+
+/** Which room this is, and what does not belong to it. */
+export function Topbar() {
+  const { rooms, selectedRoom, snapshot, page, openPage } = useStore();
+  const room = rooms.find((r) => r.room_id === selectedRoom);
+  const lesson = snapshot?.lesson ?? null;
+  const taken = lesson !== null && !lesson.mine;
   return (
-    <div className="relative z-20 flex min-h-14.5 shrink-0 flex-wrap items-stretch bg-white pr-5 pl-6 max-lg:pr-3 max-lg:pl-4">
-      {/* A room in use is left with the button at the right, after its question. */}
-      <button
-        type="button"
-        title={t(mine ? "nav.room" : "room.other")}
-        onClick={() => (mine || !room ? openPage("room") : void run(leaveRoom))}
-        className="-ml-2.5 flex min-w-0 items-center gap-3 px-2.5 text-xl font-extrabold hover:bg-ground"
-      >
-        <Mark />
-        <span className="max-w-48 truncate">{room?.name ?? t("nav.choose")}</span>
-        {!mine && room && <Icon name="down" className="size-4" />}
-      </button>
-      <nav aria-label={t("nav.label")} className="flex min-w-0 flex-1 flex-wrap items-stretch">
-        <div className="ml-4 flex flex-wrap max-lg:ml-1">
-          {NAV.map(([name, text]) => (
-            <button
-              key={name}
-              type="button"
-              aria-current={current === name ? "page" : undefined}
-              onClick={() => openPage(name)}
-              className="flex min-h-14.5 items-center border-b-4 border-transparent px-3.5 pt-1 font-semibold text-muted hover:bg-ground hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink max-xl:px-2.5 max-lg:px-2 max-lg:text-[0.9375rem]"
-            >
-              {t(text)}
-            </button>
-          ))}
-        </div>
-        <div className="ml-auto flex items-center gap-1">
-          {SIDE.filter(([name]) => name !== "admin" || status?.access !== "none").map(([name, icon, text]) => (
-            <button
-              key={name}
-              type="button"
-              aria-label={t(text)}
-              title={t(text)}
-              aria-current={page === name ? "page" : undefined}
-              onClick={() => openPage(name)}
-              className="flex h-10 items-center gap-2 rounded-md px-2.5 text-[0.9375rem] font-semibold text-muted hover:bg-ground hover:text-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink"
-            >
-              <Icon name={icon} className="size-4.5" />
-              <span className="max-xl:hidden">{t(text)}</span>
-            </button>
-          ))}
-          {mine && <Leave />}
-        </div>
-      </nav>
-    </div>
+    <header className="relative z-20 flex min-h-14.5 shrink-0 flex-wrap items-center gap-2 bg-white py-1.5 pr-5 pl-6 max-lg:pr-3 max-lg:pl-4">
+      <Mark />
+      <strong className="ml-0.75 max-w-80 truncate text-xl font-extrabold">{room?.name ?? "Linor"}</strong>
+      {lesson?.mine === true && lesson.class !== null && (
+        <span className="truncate font-semibold text-muted">{t("room.class", { name: lesson.class })}</span>
+      )}
+      <div className="ml-auto flex items-center gap-2">
+        {/* Without a room of one's own the band with the sections is not there. */}
+        {REST.includes(page) && (!room || taken) && (
+          <Button kind="secondary" small icon="back" onClick={() => openPage("room")}>
+            {t(room ? "common.back" : "room.choose")}
+          </Button>
+        )}
+        <SideButtons />
+        {/* The page of a busy room has its own way out. */}
+        {room && !taken && <Leave asks={lesson !== null} />}
+      </div>
+    </header>
   );
 }

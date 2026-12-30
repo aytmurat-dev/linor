@@ -37,6 +37,12 @@ export function dateText(ms: number): string {
 
 export const dateTime = (ms: number): string => `${dateText(ms)} ${clock(ms)}`;
 
+/** `45:00`, also for more than an hour. */
+export function minutesLeft(ms: number): string {
+  const left = Math.max(0, Math.ceil(ms / 1000));
+  return `${two(Math.floor(left / 60))}:${two(left % 60)}`;
+}
+
 /** `A`, `B` and so on. */
 export const letter = (option: number): string => String.fromCharCode(65 + option);
 

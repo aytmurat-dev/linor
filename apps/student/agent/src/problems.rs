@@ -20,7 +20,7 @@ const HELPER_LATE: Duration = Duration::from_secs(20);
 const EXTENSION_LATE: Duration = Duration::from_secs(15);
 
 /// The name that the extension of this browser gives; `Some("")`: Linor has none for it.
-fn browser(exe: &str) -> Option<&'static str> {
+pub(crate) fn browser(exe: &str) -> Option<&'static str> {
     match exe.to_ascii_lowercase().as_str() {
         "chrome.exe" => Some("chrome"),
         "msedge.exe" => Some("edge"),
@@ -131,7 +131,7 @@ impl App {
             .engine()
             .is_some_and(|e| !e.path_rules().is_empty());
         let front = self.active_app().and_then(|a| browser(&a.exe));
-        rules && front.is_some_and(|b| !lock(&self.browsers).iter().any(|name| name == b))
+        rules && front.is_some_and(|b| !lock(&self.browsers).iter().any(|open| open.name == b))
     }
 
     /// The end of the agent also ends the helper, which must not leave a locked screen behind

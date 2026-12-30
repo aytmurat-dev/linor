@@ -14,93 +14,125 @@ Ruxsatnomaning muddati bor. Tugashidan oldin ilova ogohlantiradi: administratord
 
 ## Xonaga kirish va chiqish
 
-1. Birinchi sahifada xonani tanlang. Xona bo'sh bo'lsa, u darhol sizniki bo'ladi: alohida "boshlash" tugmasi yo'q. Bitta xonangiz
-   bo'lsa, u ilova ochilganda o'zi ochiladi.
-2. O'quvchilar o'z o'rniga qarab kiradigan xonada sinfni ham tanlaysiz.
+1. Birinchi sahifada xonani tanlang. Har bir xona yonida nechta kompyuter yoniqligi va xona bo'sh yoki bandligi yozilgan. Xona
+   bo'sh bo'lsa, u darhol sizniki bo'ladi: alohida "boshlash" tugmasi yo'q. Bitta xonangiz bo'lsa, u ilova ochilganda o'zi ochiladi.
+2. O'quvchilar o'z o'rniga qarab kiradigan xonada sinfni ham tanlaysiz va tasdiqlaysiz. "Sinfsiz kirish"da ismlar o'rnida
+   kompyuter raqami turadi.
 3. Oxirida "Xonadan chiqish"ni bosing yoki ilovani yoping. Boshqa xonaga o'tsangiz ham oldingisidan chiqasiz.
 
 Xonadan chiqqaningizda ekranlar ochiladi, siz qo'ygan vaqtinchalik sozlamalar o'chadi, kirgan o'quvchilar tizimdan
 chiqariladi va administrator belgilagan doimiy qoidalar qaytadi. Imtihon ketayotganda ilova avval sizdan so'raydi.
 
 Xonani bir vaqtda bitta o'qituvchi boshqaradi. "Xona band" yozuvi chiqsa, xonadagi o'qituvchi bilan kelishing: u chiqqach, xona
-sizga o'tadi. Administrator xonani majburiy egallashi mumkin; bunda siz xabar olasiz.
+sizga o'tadi. Bir nechta kompyuter bo'sh bo'lsa, "... ta bo'sh kompyuter bilan ishlash"ni bosib, darsni ularda boshlashingiz
+mumkin: qolganlari u o'qituvchi chiqqach o'zi qo'shiladi. Administrator xonani majburiy egallashi mumkin; bunda siz xabar olasiz.
 
 Kompyuteringiz o'chib qolsa yoki aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin o'zi ochiladi. Ilovani qayta ochsangiz
 (yoki noutbuk uyqudan uyg'onsa), u "Oldingi sozlamalar tiklansinmi?" deb so'raydi. "Tiklash"ni bossangiz, qulf, sayt qoidalari
-va imtihon kompyuterlarga qayta yuboriladi. "Yangidan boshlash" ularni o'chiradi.
+va imtihon kompyuterlarga qayta yuboriladi. "Yangidan boshlash" ularni o'chiradi. Hech narsa qulflanmagan va yopilmagan bo'lsa,
+dars so'ramasdan davom etadi; oldingi kunda uzilgan dars esa o'zi tugaydi.
 
-"Boshqarilmayapti: ..." yozuvi yoqilgan, lekin buyruqlaringiz bormaydigan kompyuterlarni aytadi: ularni boshqa o'qituvchi
-boshqaryapti yoki ular hali ulanmagan. Xonadan chiqqaningizda javob bermagan kompyuterlar nomi ham ko'rsatiladi.
+"boshqarilmayapti" yozuvi yoqilgan, lekin buyruqlaringiz bormaydigan kompyuterda turadi: uni boshqa o'qituvchi
+boshqaryapti yoki u hali ulanmagan. Xonadan chiqqaningizda javob bermagan kompyuterlar nomi ko'rsatiladi.
 
-## Kompyuterlar
+## Xona oynasi
 
-Tepadagi rangli lenta xona holatini aytadi va uni almashtiradi: "Erkin ish", "Ekranlar qulf" yoki "Ekranimni ko'rsatish".
+Tepadagi rangli lentada bo'limlar bor: "O'rinlar", "Ekranlar", "Saytlar", "Dasturlar", "Fayllar", "Imtihon". Lenta rangi xona
+holatini aytadi, o'ng tomonida hozir ishlayotgan narsa va uni to'xtatish tugmasi turadi. Tarix, boshqaruv va sozlamalar eng
+tepada, o'ngda. Bo'limni almashtirsangiz, yozganlaringiz saqlanib turadi.
 
-Har kompyuter kartochkada ko'rinadi: ekran tasviri, o'quvchi, nomi va faol dastur. Kartochkani bossangiz, u tanlanadi, yana
-bossangiz, tanlov olinadi. Pastdagi qatorning chap tomonida amal kimga borishi yozilgan: hech kim tanlanmasa, "Hammaga".
-"Xarita"da kartochkalarni sinfdagi joyiga surib qo'ying.
+## Ekranlar
 
-Bitta kompyuter tanlansa, o'ng tomonda u haqida hammasi chiqadi. Qo'l ko'targanlar va sayt so'raganlar ham o'ng tomonda turadi.
+Hamma kompyuter ekrani jonli ko'rinadi, ular sinfdagi joylashuvi bo'yicha turadi. O'chiq kompyuter qora ekran bo'lib turadi.
+Ekran ostida o'quvchi, kompyuter nomi va faol dastur, ekran ustida ochiq sayt yozilgan. "+2" yana nechta sayt ochiqligini
+bildiradi: bossangiz, ro'yxati chiqadi.
 
-| Kerak | Tugma |
+1. Kompyuterni bosib tanlang (yana bossangiz, tanlov olinadi). Hammasi kerak bo'lsa, pastdagi "Hammasini tanlash"ni yoki
+   Ctrl+A ni bosing. Esc tanlovni oladi.
+2. Chapdagi panelda amalni tanlang. Belgining nomi sichqonchani ustiga olib borganda chiqadi. Hech kim tanlanmaguncha panel
+   ishlamaydi.
+
+| Kerak | Chapdagi panelda |
 | --- | --- |
-| Hammaning diqqatini olish | Lentada "Ekranlar qulf", keyin "Erkin ish" |
-| Matn yuborish | "Xabar" |
-| Bitta saytni hammada ochish | "Sayt ochish" |
-| Dastur ochish yoki yopish | "Dastur" |
-| Ovozni o'chirish | "Ovoz" → "Ovozni o'chirish" |
+| Diqqatni olish | "Qulflash", keyin "Qulfdan ochish". Lentadagi "Hammasini ochish" barcha qulfni birdan oladi |
+| O'z ekraningizni ko'rsatish | "Ekranimni ko'rsatish" |
+| Gapirish | "Mikrofon" |
+| Matn yuborish | "Xabar yuborish" |
+| Bitta saytni ochish | "Saytni ochish" |
+| Dastur ochish yoki yopish | "Dasturni ishga tushirish". Yopishdan oldin ilova so'raydi: o'quvchining saqlanmagan ishi yo'qoladi |
+| Tovushni o'chirish | "Ovozni o'chirish" |
+| Bitta ekranni katta ko'rish yoki boshqarish | "Ekranni ko'rish", "Boshqarish" |
 | O'chirish, qayta yuklash | "Quvvat". O'quvchi oldindan ogohlantirish ko'radi |
+
+O'quvchi qo'l ko'tarsa, uning ekrani ustida qo'l belgisi chiqadi. Qizil belgi muammoni bildiradi: bossangiz, sababi va nima
+qilish kerakligi chiqadi. Hamma muammolar pastdagi "... ta muammo"da yig'iladi.
+
+Pastdagi qatorda ekranlar kattaligi, saralash (A-Z, Z-A) va ekranda nima ko'rinishi tanlanadi. "Lupa" sichqoncha ustidagi
+ekranni kattalashtiradi. Ekranni boshqasining ustiga sursangiz, ikki kompyuter joyi almashadi; "Qaytarish" uni bekor qiladi.
+
+## O'rinlar
+
+Kompyuterni sinfdagi joyiga, o'quvchini o'z kompyuteriga suring va "Saqlash"ni bosing. "Alifbo bo'yicha o'tqazish" sinfni o'zi
+joylaydi. Kompyuterdagi "O'quvchini belgilash" hozir kim o'tirganini aytadi yoki o'quvchini tizimdan chiqaradi: bu faqat
+bugungi darsga tegishli.
 
 ## Ekranni ko'rish va boshqarish
 
-Kompyuterni tanlab, o'ngdagi "Ekranni ko'rish"ni bossangiz, uning ekrani katta ochiladi. "Birga boshqarish"da o'quvchi ham sichqonchani ishlata oladi;
-"To'liq boshqarish"da uning sichqoncha va klaviaturasi vaqtincha o'chadi.
+Kompyuter ekranini ikki marta bossangiz yoki "Ekranni ko'rish"ni tanlasangiz, u alohida oynada katta ochiladi. "Birga
+boshqarish"da o'quvchi ham sichqonchani ishlata oladi; "To'liq boshqarish"da uning sichqoncha va klaviaturasi vaqtincha o'chadi.
 
 O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi sariq bo'ladi.
 
 ## O'z ekraningizni ko'rsatish
 
-1. Lentadagi "Ekranimni ko'rsatish"ni bosing, kimga va qanday (butun ekranda yoki oynada) ko'rsatishni tanlang.
-2. "Ko'rsatishni boshlash". Qulflangan ekranlar avval ochiladi.
-3. Tugatish: "To'xtatish".
+1. Kompyuterlarni tanlang, "Ekranimni ko'rsatish"ni bosing va "Butun ekranda" yoki "Alohida oynada"ni tanlang. Qulflangan
+   ekranlar avval ochiladi.
+2. Tugatish: lentadagi "To'xtatish".
 
-Ko'rsatish oldidan shaxsiy oynalar va bildirishnomalarni yoping: o'quvchilar ekraningizdagi hamma narsani ko'radi.
+Ko'rsatish oldidan shaxsiy oynalar va bildirishnomalarni yoping: o'quvchilar ekraningizdagi hamma narsani ko'radi. Linor'ning
+asosiy oynasi ularga ko'rinmaydi (Windows 10 2004 va undan yangi); alohida ochilgan o'quvchi ekrani oynasi esa ko'rinadi.
 
 ## Ovozingizni eshittirish
 
-1. "Mikrofon"ni bosing. Birinchi marta Windows oynasi ruxsat so'raydi: ruxsat bering.
-2. Gapiring: yonidagi chiziq ovozingiz balandligini ko'rsatadi. Sizni xonadagi hamma ulangan kompyuter eshitadi.
-3. Tugatish: "Mikrofon"ni yana bosing. Xonadan chiqsangiz, mikrofon o'zi o'chadi.
+1. Kompyuterlarni tanlab, "Mikrofon"ni bosing. Birinchi marta Windows oynasi ruxsat so'raydi: ruxsat bering.
+2. Gapiring: sizni faqat tanlangan kompyuterlar eshitadi. Lentadagi chiziqlar ovozingiz balandligini ko'rsatadi.
+3. Tugatish: lentadagi mikrofon tugmasi. Xonadan chiqsangiz, mikrofon o'zi o'chadi.
 
 O'quvchilarning mikrofoni hech qachon yoqilmaydi. "Ovozni o'chirish" qilingan kompyuterda sizning ovozingiz ham eshitilmaydi.
 
-## Internet
+## Saytlar
 
-"Saytlar" sahifasi xona sizda bo'lganda ishlaydi. Xonadan chiqsangiz, administratorning doimiy qoidalari qaytadi.
+Chapda kim qaysi saytda ekani jonli ko'rinadi, "Saytlar bo'yicha"da esa har saytda nechta o'quvchi borligi. O'ngda qoidalar
+turadi: ular butun sinfga darhol ta'sir qiladi va xonadan chiqsangiz, o'zi bekor bo'ladi.
 
-- "Saytni bloklash" va "Saytga ruxsat berish": darhol kuchga kiradi.
-- "Faqat shu saytlar": ro'yxatdagidan boshqa hamma sayt yopiladi. Nazorat ishi uchun qulay. Google Classroom, YouTube kabi
-  saytlar bir nechta manzildan ishlaydi: ularni "Tayyor to'plamlar"dan qo'shing.
-- "Kategoriyalarni ochish": administrator ruxsat bergan toifani dars davomida ochadi.
-- "Bloklangan urinishlar": kim qaysi saytga kira olmagani.
+- "Odatdagi qoidalar": maktab qoidalari va o'ngdagi ro'yxatlar ishlaydi.
+- "Faqat ruxsat etilganlar": yashil ro'yxatdan boshqa hamma sayt yopiladi. Google Classroom, YouTube kabi saytlar bir nechta
+  manzildan ishlaydi: ularni tayyor tugmalar bilan qo'shing.
+- "Hammasi yopiq": hech bir sayt ochilmaydi. Boshqa rejimga qaytsangiz, ro'yxatingiz ham qaytadi.
+- Saytni yozib yoki uning qatorida "Ruxsat berish" yoki "Taqiqlash"ni bosing.
+- "Toifalar": administrator ruxsat bergan toifani dars davomida ochadi.
 
-O'quvchi yopiq sahifada ruxsat so'rasa, "Ruxsat so'rovlari"da ko'rinadi. "Qat'iy bloklangan" saytni o'qituvchi ocha olmaydi.
+O'quvchi yopiq sahifada ruxsat so'rasa, so'rov ro'yxat tepasida chiqadi va menyudagi "Saytlar" yonida soni turadi. Undan pastda
+kim qaysi yopiq saytga kirmoqchi bo'lgani yoziladi. "Qat'iy bloklangan" saytni o'qituvchi ocha olmaydi.
 
-**Andozalar.** Qoidalar to'plamini "Andoza qilib saqlash" bilan saqlang va keyingi darsda "Qo'llash"ni bosing.
+**Andozalar.** Qoidalar to'plamini "Hozirgisini saqlash" bilan saqlang va keyingi darsda "Qo'llash"ni bosing.
+
+## Dasturlar
+
+Bu sahifa ham shunday ishlaydi: chapda kim qaysi dasturda ekani, o'ngda qoidalar. "Yopish" dasturni bir marta yopadi, o'quvchi uni
+qayta ocha oladi. "Taqiqlash"dan keyin u har ochilganda yopiladi. "Faqat ruxsat etilganlar" rejimida ro'yxatda yo'q dastur
+yopiladi: avval kerakli dasturlarni qo'shing. O'ngdagi dastur tugmalari uni hamma kompyuterda ochadi.
 
 ## Fayllar
 
-- "Fayl tarqatish": fayllarni va papka nomini tanlang. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
+- "Fayl tarqatish": fayllarni oynaga tashlang yoki tanlang, papka nomini yozing. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
   gacha.
 - "Ishlarni yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi: `Hujjatlar\Linor\xona\sana\sinf`
   papkasida har o'quvchi uchun alohida. Sinf tanlanmagan bo'lsa, sinf o'rnida xonaga kirgan vaqtingiz turadi.
   Papka nomi "Ism (kompyuter)" ko'rinishida: PIN qo'yilmagan bo'lsa, o'quvchi boshqa ism bilan kirgan bo'lishi mumkin,
   kompyuter nomi buni bilishga yordam beradi.
-- Uzatish oynani yopsangiz ham davom etadi: oynani qayta ochsangiz, borishi ko'rinadi. "To'xtatish" uni to'xtatadi, yetib borgan
-  fayllar qoladi.
-- Ekranni ko'rsatish yoki mikrofon yoqilgan bo'lsa, hamma sahifa tepasida ko'k panel va "To'xtatish" tugmasi turadi,
-  vazifalar panelidagi belgida qizil nuqta bo'ladi. Linor'ning asosiy oynasi namoyishda o'quvchilarga ko'rinmaydi
-  (Windows 10 2004 va undan yangi); alohida ochilgan o'quvchi ekrani oynasi esa ko'rinadi.
+- Kerak bo'lmagan kompyuterni bosib, ro'yxatdan olib tashlang. Natija har kompyuterning o'zida ko'rinadi.
+- Boshqa bo'limga o'tsangiz ham uzatish davom etadi. "To'xtatish" uni to'xtatadi, yetib borgan fayllar qoladi.
 - O'quvchi o'zi ham Linor belgisi → "Ish topshirish" orqali fayl yubora oladi.
 
 Kompyuterlar muzlatilgan bo'lsa, o'quvchilar ishini saqlanadigan papkaga (ish stolida yorlig'i bor) saqlasin: boshqa joydagi
@@ -108,17 +140,20 @@ fayllar qayta yuklanganda yo'qoladi.
 
 ## So'rovnoma
 
-"So'rovnoma" → "Yangi": savol, javob variantlari va vaqtni kiriting. To'g'ri javobni belgilash ixtiyoriy. "Boshlash"dan keyin
-javoblar jonli ko'rinadi. Natijani "Excel'ga saqlash" mumkin. Testni saqlab, boshqa sinfda ham ishlatsa bo'ladi.
-Natijalar o'zi saqlanadi: keyin "So'rovnoma" oynasidagi "O'tgan testlar natijalari"dan ochasiz.
+"Imtihon" bo'limida "So'rovnoma"ni tanlang. Savol, javob variantlari va vaqtni kiriting. To'g'ri javobning harfini bossangiz,
+u belgilanadi, bu ixtiyoriy. So'rovnoma butun sinfga yuboriladi, har kompyuterning javobi jonli ko'rinadi. Natijani "Excel'ga
+saqlash" mumkin. Testni saqlab, boshqa sinfda ham ishlatsa bo'ladi. Natijalar o'zi saqlanadi: keyin "O'tgan testlar
+natijalari"dan ochasiz.
 
 ## Imtihon rejimi
 
-1. "Imtihon" → "Yangi imtihon".
-2. Davomiyligi, ruxsat etilgan dasturlar (brauzerni ham yozing) va ruxsat etilgan saytlarni kiriting. Saytlar bo'sh qolsa,
-   hamma sayt yopiq bo'ladi. Windows'ning o'z dasturlari ham yoziladi, masalan kalkulyator: `calculatorapp.exe`.
-3. "Imtihonni boshlash". Boshqa dastur ochilsa, "Qoidabuzarliklar"ga yoziladi.
-4. Tugagach "Natija"ni faylga saqlang.
+1. "Imtihon" bo'limida "Imtihon rejimi"ni tanlang.
+2. Davomiyligi, ruxsat etilgan saytlar va dasturlarni kiriting (brauzer kerak bo'lsa, uni ham belgilang). Saytlar bo'sh qolsa,
+   hamma sayt yopiq bo'ladi. Ro'yxatda yo'q dasturni nomi yoki fayli bilan yozing, masalan: `calculatorapp.exe`.
+3. O'ngda o'quvchida nima bo'lishi yozilgan: tekshirib, "Imtihonni boshlash"ni bosing. Boshqa dastur ochilsa, o'quvchi
+   kompyuteri qizil bo'ladi va "Qoidabuzarliklar"ga yoziladi.
+4. Vaqt yetmasa, "10 daqiqa qo'shish"ni bosing.
+5. Tugagach natijani faylga saqlang.
 
 "Uzilishlar" — kompyuter kuzatilmagan vaqt: tarmoq uzilgan yoki kompyuter o'chirilgan. Kompyuter qaytgach, shu vaqtda ochilgan
 ruxsat etilmagan dasturlar saqlangan faylga qo'shiladi, shuning uchun faylni hamma kompyuter ulangandan keyin saqlang.

@@ -12,3 +12,68 @@
     display: block;
   }
 }
+
+/* A raised hand comes up from the screen and waves now and then; a frame goes out from the tile. */
+.hand-up {
+  transform-origin: 50% 100%;
+  animation:
+    hand-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+    hand-wave 5s ease-in-out 0.5s infinite;
+}
+.hand-call {
+  animation: hand-call 5s ease-out 0.5s infinite;
+}
+@keyframes hand-rise {
+  from {
+    transform: translate(58px, 46px) scale(1.9);
+    opacity: 0;
+  }
+  45% {
+    transform: translate(58px, 28px) scale(1.9);
+    opacity: 1;
+  }
+}
+@keyframes hand-wave {
+  0%,
+  24%,
+  to {
+    transform: none;
+  }
+  4% {
+    transform: rotate(-16deg) scale(1.12);
+  }
+  8% {
+    transform: rotate(14deg) scale(1.12);
+  }
+  12% {
+    transform: rotate(-12deg) scale(1.12);
+  }
+  16% {
+    transform: rotate(10deg) scale(1.08);
+  }
+  20% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes hand-call {
+  0%,
+  17%,
+  33% {
+    transform: none;
+    opacity: 0;
+  }
+  1%,
+  18% {
+    opacity: 1;
+  }
+  16%,
+  32% {
+    transform: scale(1.07);
+    opacity: 0;
+  }
+  60%,
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}

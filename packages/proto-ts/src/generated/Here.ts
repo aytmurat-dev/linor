@@ -11,4 +11,9 @@ ip: string,
 /**
  * Signature of the computer over everything above.
  */
-sig: string, };
+sig: string, 
+/**
+ * The teacher of the lesson that runs there; only shown in the list of the rooms. Not
+ * signed: an application of an earlier version would refuse the whole reply.
+ */
+lesson_of?: string | null, };

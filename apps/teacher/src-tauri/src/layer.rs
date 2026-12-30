@@ -57,12 +57,37 @@ pub enum LayerList {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum LayerChange {
-    Add { list: LayerList, text: String },
-    Remove { list: LayerList, rule: String },
-    Mode { mode: LayerMode },
-    Category { name: String, open: bool },
-    Exe { name: String, block: bool },
-    DevMode { on: bool },
+    Add {
+        list: LayerList,
+        text: String,
+    },
+    Remove {
+        list: LayerList,
+        rule: String,
+    },
+    Mode {
+        mode: LayerMode,
+    },
+    Category {
+        name: String,
+        open: bool,
+    },
+    Exe {
+        name: String,
+        block: bool,
+    },
+    AllowExe {
+        name: String,
+        allow: bool,
+    },
+    OnlyExe {
+        on: bool,
+    },
+    /// Every site is closed: also the allowed ones leave the list.
+    Shut,
+    DevMode {
+        on: bool,
+    },
 }
 
 /// The layer after a change. A rule is only in one of the lists: the last choice counts.
@@ -70,6 +95,11 @@ pub fn changed(mut layer: Layer, change: LayerChange) -> Result<Layer> {
     match change {
         LayerChange::Mode { mode } => layer.mode = mode,
         LayerChange::DevMode { on } => layer.dev_mode = on,
+        LayerChange::OnlyExe { on } => layer.only_exe = on,
+        LayerChange::Shut => {
+            layer.mode = LayerMode::Allowlist;
+            layer.allow.clear();
+        }
         LayerChange::Category { name, open } => {
             layer.open_categories.retain(|n| *n != name);
             if open {
@@ -84,7 +114,17 @@ pub fn changed(mut layer: Layer, change: LayerChange) -> Result<Layer> {
             if block {
                 let name = normalize_exe(&name)?;
                 layer.block_exe.retain(|n| *n != name);
+                layer.allow_exe.retain(|n| *n != name);
                 layer.block_exe.push(name);
+            }
+        }
+        LayerChange::AllowExe { name, allow } => {
+            layer.allow_exe.retain(|n| *n != name);
+            if allow {
+                let name = normalize_exe(&name)?;
+                layer.block_exe.retain(|n| *n != name);
+                layer.allow_exe.retain(|n| *n != name);
+                layer.allow_exe.push(name);
             }
         }
         // A ready set of sites comes as several names.
@@ -296,12 +336,21 @@ pub async fn change(
     app: &App,
     next: impl FnOnce(&WantedLayer) -> Result<WantedLayer>,
 ) -> Result<Vec<ActionResult>> {
+    put(app, false, next).await
+}
+
+/// `again`: sends it also when it is the same, for its time has changed.
+pub async fn put(
+    app: &App,
+    again: bool,
+    next: impl FnOnce(&WantedLayer) -> Result<WantedLayer>,
+) -> Result<Vec<ActionResult>> {
     let lesson_id = {
         let mut state = app.engine.state();
         let lesson = state.lesson.as_mut();
         let lesson = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
         let next = next(&lesson.desired.layer)?;
-        if next == lesson.desired.layer {
+        if next == lesson.desired.layer && !again {
             return Ok(Vec::new());
         }
         lesson.desired.layer = next;
@@ -318,7 +367,7 @@ pub async fn change(
 }
 
 pub async fn set(app: &App, edit: LayerChange) -> Result<Vec<ActionResult>> {
-    if matches!(edit, LayerChange::Mode { .. }) {
+    if matches!(edit, LayerChange::Mode { .. } | LayerChange::Shut) {
         app.exams.check_free()?;
     }
     change(app, |want| {
@@ -397,6 +446,24 @@ mod tests {
             layer = run(layer, LayerChange::Remove { list, rule });
         }
         assert!(layer.allow.is_empty() && layer.block.is_empty());
+
+        let exe = |name: &str, allow| LayerChange::AllowExe {
+            name: name.into(),
+            allow,
+        };
+        let block = |name: &str| LayerChange::Exe {
+            name: name.into(),
+            block: true,
+        };
+        layer = run(run(layer, block("a.exe")), exe("A.exe", true));
+        assert!(layer.block_exe.is_empty() && layer.allow_exe == ["a.exe"]);
+        layer = run(layer, LayerChange::OnlyExe { on: true });
+        assert!(!layer.is_strange("A.EXE") && !layer.is_strange("explorer.exe"));
+        assert!(layer.is_strange("b.exe"));
+        layer = run(layer, block("a.exe"));
+        assert!(layer.allow_exe.is_empty() && layer.is_strange("a.exe"));
+        let shut = run(run(layer.clone(), add(Allow, "a.uz")), LayerChange::Shut);
+        assert!(shut.allow.is_empty() && shut.mode == LayerMode::Allowlist);
 
         for n in 0..LAYER_MAX_RULES {
             layer = run(layer, add(Block, &format!("s{n}.uz")));

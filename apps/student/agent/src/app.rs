@@ -12,7 +12,7 @@ use crate::input::Control;
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::login::Login;
 use crate::net::{NetEndpoints, RelayEndpoints};
-use crate::nmh::Seen;
+use crate::nmh::{Browser, Seen};
 use crate::platform::Platform;
 use crate::policy::{Guard, Revocations};
 use crate::poll::Poll;
@@ -214,7 +214,7 @@ pub struct App {
     pub relay: Relay,
     pub problems: Problems,
     /// Browsers whose extension is connected.
-    pub(crate) browsers: Mutex<Vec<String>>,
+    pub(crate) browsers: Mutex<Vec<Browser>>,
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     /// Pages in the log; shared, so a new connection does not begin a new limit.
@@ -361,6 +361,11 @@ impl App {
                 lists_missing: self.guard.lists_missing(),
             },
             org_pk: room.as_ref().map(|r| r.org_pk.clone()),
+            lesson_of: inner
+                .lesson
+                .as_ref()
+                .filter(|l| !l.expired(Instant::now()))
+                .map(|l| l.owner_name.clone()),
         }
     }
 

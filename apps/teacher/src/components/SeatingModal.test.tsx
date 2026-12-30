@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { Pupil, Seating } from "../api";
 import { pc } from "../testing";
-import { alphabetical, SeatingPage } from "./SeatingModal";
+import { alphabetical, SeatsPage } from "./SeatingModal";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
@@ -18,32 +18,59 @@ test("names go onto the computers in order", () => {
   expect(alphabetical(rooms, students.slice(0, 1))).toEqual({ "PC-1": "v" });
 });
 
-test("a class is seated and saved", async () => {
-  const seating: Seating = {
-    students: [pupil("v", "Vali"), pupil("a", "Ali"), pupil("b", "Bek"), pupil("g", "Guli", "5-B")],
-    seats: { "5-A": { a1: "v" } },
-    last_class: null,
-    by_seats: false,
-  };
-  vi.mocked(invoke).mockImplementation((command) =>
-    Promise.resolve(command === "seats_get" ? seating : undefined),
-  );
-  const onClose = vi.fn();
-  render(<SeatingPage roomId="r1" pcs={pcs} onClose={onClose} />);
-  expect(await screen.findByLabelText("PC-01")).toHaveValue("v");
-  expect(screen.getByRole("button", { name: "Saqlash" })).toBeDisabled();
+const seating: Seating = {
+  students: [pupil("v", "Vali"), pupil("a", "Ali"), pupil("b", "Bek"), pupil("g", "Guli", "5-B")],
+  seats: { "5-A": { a1: "v" } },
+  last_class: null,
+  by_seats: false,
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The computer and who sits there. */
+const seat = (name: string) => button(`${name}: strelkalar joyini almashtiradi`).closest("[data-drop]")!;
 
-  // The student moves and leaves the first place free.
-  fireEvent.change(screen.getByLabelText("PC-02"), { target: { value: "v" } });
-  expect(screen.getByLabelText("PC-01")).toHaveValue("");
-  expect(screen.getByText("Joysiz qolganlar: 2")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Alifbo bo'yicha o'tqazish" }));
+beforeEach(() =>
+  vi.mocked(invoke).mockReset().mockImplementation((command) =>
+    Promise.resolve(command === "seats_get" ? seating : undefined),
+  ),
+);
+
+test("a class is seated and saved", async () => {
+  render(<SeatsPage roomId="r1" pcs={pcs} cls={null} onAssign={vi.fn()} />);
+  await screen.findByText("Joysiz qolganlar: 2");
+  expect(seat("PC-01")).toHaveTextContent("Vali");
+  expect(button("Saqlash")).toBeDisabled();
+
+  // The student moves and leaves the first place free; an arrow does what the mouse does.
+  fireEvent.keyDown(button("Vali"), { key: "ArrowRight" });
+  expect(seat("PC-01")).toHaveTextContent("Bo'sh");
+  expect(seat("PC-02")).toHaveTextContent("Vali");
+  // One without a place takes the first free one, and two students change places.
+  fireEvent.keyDown(button("Bek"), { key: "ArrowLeft" });
+  expect(seat("PC-01")).toHaveTextContent("Bek");
+  fireEvent.keyDown(button("Vali"), { key: "ArrowLeft" });
+  expect(seat("PC-02")).toHaveTextContent("Bek");
+
+  fireEvent.click(button("Alifbo bo'yicha o'tqazish"));
+  // The places that are taken change only after the answer.
+  expect(seat("PC-01")).toHaveTextContent("Vali");
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Alifbo bo'yicha o'tqazish" }));
   fireEvent.change(screen.getByLabelText("Sinf"), { target: { value: "5-B" } });
-  fireEvent.change(screen.getByLabelText("PC-02"), { target: { value: "g" } });
-  fireEvent.click(screen.getByRole("button", { name: "Saqlash" }));
-  await waitFor(() => expect(onClose).toHaveBeenCalled());
-  expect(invoke).toHaveBeenCalledWith("seats_set", {
-    roomId: "r1",
-    seats: { "5-A": { a1: "a", a2: "b" }, "5-B": { a2: "g" } },
-  });
+  fireEvent.keyDown(button("Guli"), { key: "ArrowRight" });
+  fireEvent.click(button("Saqlash"));
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("seats_set", {
+      roomId: "r1",
+      seats: { "5-A": { a1: "a", a2: "b" }, "5-B": { a1: "g" } },
+    }),
+  );
+  await waitFor(() => expect(button("Saqlash")).toBeDisabled());
+});
+
+test("the class of the lesson comes first, and another student sits there today", async () => {
+  const assign = vi.fn();
+  render(<SeatsPage roomId="r1" pcs={[pc({ student: { id: "x", name: "Mehmon" } })]} cls="5-B" onAssign={assign} />);
+  expect(await screen.findByLabelText("Sinf")).toHaveValue("5-B");
+  expect(seat("PC-01")).toHaveTextContent("Hozir: Mehmon");
+  fireEvent.click(button("O'quvchini belgilash: PC-01"));
+  expect(assign).toHaveBeenCalledOnce();
 });

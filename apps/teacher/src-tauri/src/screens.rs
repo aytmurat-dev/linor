@@ -4,7 +4,7 @@
 use crate::app::App;
 use crate::db::{M_DEMO_MBPS, M_NET_MBPS};
 use crate::engine::active_rows;
-use crate::error::{AppError, Result};
+use crate::error::Result;
 use crate::pace::{self, NET_MBPS};
 use crate::way::Path;
 use base64::prelude::{Engine, BASE64_STANDARD};
@@ -164,8 +164,10 @@ fn wanted(app: &App, pk: &Pk) -> bool {
 
 fn in_lesson(app: &App, pk: &Pk) -> bool {
     let state = app.engine.state();
-    let lesson = state.lesson.as_ref().filter(|l| l.desired.thumbs);
-    lesson.is_some_and(|l| state.owns(pk, l.lesson_id))
+    state
+        .lesson
+        .as_ref()
+        .is_some_and(|l| state.owns(pk, l.lesson_id))
 }
 
 fn interval_ms(computers: usize) -> u64 {
@@ -219,7 +221,7 @@ async fn pictures(app: &App, pk: &Pk, rpc: &RpcClient, args: ThumbArgs) -> anyho
     }
 }
 
-/// Runs beside one connection and keeps its stream open while the lesson wants pictures.
+/// Runs beside one connection and keeps its stream open during the lesson.
 pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
     loop {
         app.engine.until(|| wanted(&app, &pk)).await;
@@ -246,20 +248,6 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
             () = app.engine.until(other) => {}
         }
     }
-}
-
-pub fn thumbs_set(app: &App, on: bool) -> Result<()> {
-    {
-        let mut state = app.engine.state();
-        let lesson = state.lesson.as_mut();
-        let lesson = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
-        lesson.desired.thumbs = on;
-    }
-    app.engine.changed.send_replace(());
-    if !on {
-        app.screens.clear();
-    }
-    Ok(())
 }
 
 // ---- speed (4.6.2) ----

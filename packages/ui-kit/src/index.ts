@@ -4,7 +4,7 @@ export { ErrorBoundary } from "./components/ErrorBoundary";
 export { Icon, type IconName } from "./components/Icon";
 export { Licenses } from "./components/Licenses";
 export { Desks, Mark } from "./components/Mark";
-export { Modal, ModalPlace } from "./components/Modal";
+export { Modal, ModalPlace, Pop } from "./components/Modal";
 export { Screens } from "./components/Screens";
 export { Segments } from "./components/Segments";
 export { SelectField } from "./components/SelectField";

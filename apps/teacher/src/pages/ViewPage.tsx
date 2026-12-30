@@ -23,6 +23,8 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
   const [starting, setStarting] = useState(false);
   const controls = useRef(0);
   const [dialog, setDialog] = useState<"lock" | "message">();
+  /** "Control" was pressed in the room; it waits for the picture. */
+  const [asked, setAsked] = useState(() => location.hash === "#control");
 
   useEffect(() => {
     const stop = api.onRoomState((snapshot) => useStore.setState({ snapshot }));
@@ -37,6 +39,11 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
     }).then((ok) => ok || setPreset("fast"));
     return () => void stop.then((f) => f());
   }, [run, agentPk]);
+
+  useEffect(() => {
+    const stop = api.onControlAsked(() => setAsked(true));
+    return () => void stop.then((f) => f());
+  }, []);
 
   // A new function opens the stream again.
   const source = useMemo<TileSource>(
@@ -94,6 +101,11 @@ export function ViewPage({ agentPk }: { agentPk: string }) {
     void run(async () => reportResults(await action(), () => pc?.pc_name ?? agentPk));
   };
   const error = typeof state === "object" ? state.error : undefined;
+  useEffect(() => {
+    if (!asked || !mine || starting || state === "opening") return;
+    setAsked(false);
+    if (state === "open" && control === "none") steer("shared");
+  });
 
   return (
     <div className="flex h-full flex-col">

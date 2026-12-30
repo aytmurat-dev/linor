@@ -311,6 +311,7 @@ impl Room {
         let seen = Seen {
             addr: pc.addr,
             at: Instant::now(),
+            lesson_of: None,
         };
         self.app.engine.state().seen.insert(pc.pk.clone(), seen);
     }
@@ -750,7 +751,7 @@ async fn an_interrupted_lesson_asks() {
     lesson::sound_mute(app, &ALL, true).await.unwrap();
     room.wait_pcs("silent", |p| p.muted && p.in_lesson).await;
     let id = app.engine.state().lesson.as_ref().unwrap().lesson_id;
-    let asks = |s: &RoomSnapshot| s.lesson.as_ref().is_some_and(|l| l.asks);
+    let asks = |s: &RoomSnapshot| s.lesson.as_ref().is_some_and(|l| l.asks.is_some());
     let away = || {
         app.engine.state().seen.clear();
         let rpc = app.engine.state().links[&pc.pk].rpc.clone().unwrap();
@@ -786,7 +787,9 @@ async fn an_interrupted_lesson_asks() {
     app.engine.state().lesson = None;
     app.engine.state().selected = None;
     saved::restore(app).unwrap();
-    assert!(asks(&room.snapshot()));
+    let interrupted = room.snapshot().lesson.unwrap().asks.unwrap();
+    assert_eq!(interrupted.locked, 1);
+    assert!(now_ms() - interrupted.at_ms < 60_000);
     lesson::go_on(app).unwrap();
     room.see(&pc);
     room.wait_pcs("in the lesson", |p| p.in_lesson && p.locked)
@@ -920,10 +923,12 @@ async fn failed_connection_is_shown() {
     };
     let see = |pk: &Pk, addr| {
         let at = Instant::now();
-        app.engine
-            .state()
-            .seen
-            .insert(pk.clone(), Seen { addr, at });
+        let seen = Seen {
+            addr,
+            at,
+            lesson_of: None,
+        };
+        app.engine.state().seen.insert(pk.clone(), seen);
     };
     add(&ghost, "PC-02");
     see(&ghost, good.addr);

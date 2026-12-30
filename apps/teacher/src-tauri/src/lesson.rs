@@ -327,7 +327,6 @@ pub async fn begin(app: &App, room_id: Uuid, class: Option<String>, mode: Busy) 
         started_ms,
         alive_ms: started_ms,
         desired: DesiredState {
-            thumbs: true,
             class,
             seats,
             ..DesiredState::default()
@@ -390,15 +389,26 @@ pub async fn taken_over(app: &App, lesson_id: Uuid, owner: String) {
 /// `only`: not a later lesson.
 async fn finish(app: &App, only: Option<Uuid>) -> Result<Vec<Pk>> {
     let _gate = app.engine.lesson_gate.lock().await;
-    let (lesson_id, pcs) = {
+    let (lesson_id, ended_ms, pcs) = {
         let mut state = app.engine.state();
         let wanted = |l: &mut Lesson| only.is_none_or(|id| l.lesson_id == id);
         let Some(lesson) = state.lesson.take_if(wanted) else {
             return Err(AppError::new("no_lesson"));
         };
-        // Also the ones that are away now.
-        let end = (lesson.lesson_id, Instant::now());
-        state.owed = lesson.joined.iter().map(|pk| (pk.clone(), end)).collect();
+        let now = now_ms();
+        state.owed.clear();
+        // Also the ones that are away now. After that time they have ended it by themselves.
+        if now.abs_diff(lesson.alive_ms) <= LESSON_TTL_MS {
+            let end = (lesson.lesson_id, Instant::now());
+            state.owed = lesson.joined.iter().map(|pk| (pk.clone(), end)).collect();
+        }
+        for pk in &lesson.joined {
+            // Until the next reply the room would look like one of another teacher.
+            if let Some(seen) = state.seen.get_mut(pk) {
+                seen.lesson_of = None;
+            }
+        }
+        let ended_ms = if lesson.asks { lesson.alive_ms } else { now };
         let mut pcs = Vec::new();
         for (pk, link) in &mut state.links {
             if link.claimed.take().is_some() {
@@ -409,7 +419,7 @@ async fn finish(app: &App, only: Option<Uuid>) -> Result<Vec<Pk>> {
             }
         }
         app.demo.end();
-        (lesson.lesson_id, pcs)
+        (lesson.lesson_id, ended_ms, pcs)
     };
     app.screens.clear();
     app.engine.changed.send_replace(());
@@ -425,7 +435,7 @@ async fn finish(app: &App, only: Option<Uuid>) -> Result<Vec<Pk>> {
     }
     drop(state);
     saved::save(app)?;
-    app.db.lesson_ended(lesson_id, now_ms())?;
+    app.db.lesson_ended(lesson_id, ended_ms)?;
     Ok(left)
 }
 
@@ -691,11 +701,13 @@ pub async fn site_open(app: &App, targets: &Targets, url: String) -> Result<Vec<
     send(app, targets, "site.open", &args).await
 }
 
-/// A program of the policy, without its path.
+/// A program of the policy, without its folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LauncherInfo {
     pub id: Uuid,
     pub name: String,
+    /// File name in small letters; a lesson with "only allowed programs" needs it.
+    pub exe: String,
 }
 
 pub fn launchers(app: &App, room_id: Uuid) -> Result<Vec<LauncherInfo>> {
@@ -705,6 +717,12 @@ pub fn launchers(app: &App, room_id: Uuid) -> Result<Vec<LauncherInfo>> {
         .unwrap_or_default();
     let info = launchers.into_iter().map(|l| LauncherInfo {
         id: l.id,
+        exe: l
+            .path
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_lowercase(),
         name: l.name,
     });
     Ok(info.collect())

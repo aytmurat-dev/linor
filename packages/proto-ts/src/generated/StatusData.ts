@@ -21,4 +21,16 @@ sealed_demo: boolean,
 /**
  * The sound of the lesson is off. With this field `demo` is empty while nobody can see it.
  */
-muted: boolean | null, };
+muted: boolean | null, 
+/**
+ * The site in the browser in front.
+ */
+site: string | null, 
+/**
+ * Every site that is open in a browser, also `site`.
+ */
+sites: Array<string>, 
+/**
+ * Programs with a window behind the one in front.
+ */
+behind: Array<string>, };

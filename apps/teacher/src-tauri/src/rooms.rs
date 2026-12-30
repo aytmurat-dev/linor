@@ -1,8 +1,10 @@
 //! Rooms (1.8.6, 1.8.7, 1.8.11).
 
 use crate::app::App;
-use crate::db::{room_classes_key, M_ORG_NAME, M_ORG_PK};
+use crate::db::{room_classes_key, ACTIVE, M_ORG_NAME, M_ORG_PK};
+use crate::engine::Seen;
 use crate::error::{AppError, Result};
+use crate::internet::relay_of;
 use crate::org::{class_name, room_name};
 use crate::revocations;
 use crate::rotation;
@@ -21,13 +23,27 @@ pub struct RoomInfo {
     active: i64,
     /// Classes that learn here; none: all of them.
     classes: Vec<String>,
+    /// Computers that answer in the local network. `None`: none does, but they may be there
+    /// over the internet.
+    online: Option<usize>,
+    /// The teacher who has the room now.
+    busy: Option<String>,
 }
 
 pub fn list(app: &App) -> Result<Vec<RoomInfo>> {
     let rows = app.db.rooms()?;
+    let agents = app.db.agents()?;
+    let seen = app.engine.state().seen.clone();
     rows.into_iter()
         .map(|r| {
+            let here = agents
+                .iter()
+                .filter(|a| a.room_id == r.room_id && a.state == ACTIVE)
+                .filter_map(|a| seen.get(&a.agent_pk).filter(|s| Seen::online(s)));
+            let online = here.clone().count();
             Ok(RoomInfo {
+                online: (online > 0 || relay_of(app, r.room_id)?.is_none()).then_some(online),
+                busy: here.filter_map(|s| s.lesson_of.clone()).next(),
                 room_id: r.room_id,
                 name: r.name,
                 active: r.active,
@@ -129,5 +145,35 @@ mod tests {
         app.db.set_agent_state(&pc, "removed").unwrap();
         delete(&app, id).unwrap();
         assert!(list(&app).unwrap().is_empty() && app.db.agents().unwrap().is_empty());
+    }
+
+    /// What the list of the rooms tells about a room that is not open.
+    #[test]
+    fn computers_and_the_teacher_of_every_room() {
+        let dir = TempDir::new();
+        let app = App::open(dir.path()).unwrap();
+        org::create(&app, "O", "T", "olma-anor-1").unwrap();
+        let [one, two] = ["A", "B"].map(|name| create(&app, name).unwrap());
+        for (room, state, lesson_of) in [
+            (one, "active", None),
+            (one, "active", Some("Karim")),
+            (one, "pending", Some("X")),
+        ] {
+            let pk = KeyPair::generate().unwrap().public();
+            app.db.insert_agent(&pk, room, "PC", state).unwrap();
+            let seen = Seen {
+                addr: ([127, 0, 0, 1], 1).into(),
+                at: std::time::Instant::now(),
+                lesson_of: lesson_of.map(Into::into),
+            };
+            app.engine.state().seen.insert(pk, seen);
+        }
+        let of = |id| {
+            let room = list(&app).unwrap();
+            let room = room.into_iter().find(|r| r.room_id == id).unwrap();
+            (room.active, room.online, room.busy)
+        };
+        assert_eq!(of(one), (2, Some(2), Some("Karim".into())));
+        assert_eq!(of(two), (0, Some(0), None));
     }
 }

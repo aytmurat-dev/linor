@@ -1,10 +1,19 @@
 import { errorText, setLang, t, type ToastItem } from "@linor/ui-kit";
 import { create } from "zustand";
 import * as api from "./api";
-import { busyText, personText } from "./text";
+import type { TileLook } from "./components/PcCard";
+import { busyText, dateText, personText } from "./text";
 
-/** The first six are about the chosen room. */
-export type Page = "room" | "web" | "apps" | "quiz" | "exam" | "files" | "journal" | "reports" | "admin" | "settings";
+/** How the screens of the room are looked at; stays while the application runs. */
+export interface Look extends TileLook {
+  /** All of them fit into the window; else each is `zoom` pixels wide. */
+  fit: boolean;
+  zoom: number;
+  sort: "seat" | "az" | "za";
+}
+
+/** The first seven are about the chosen room; `quiz` and `exam` are two halves of one section. */
+export type Page = "room" | "seats" | "web" | "apps" | "quiz" | "exam" | "files" | "journal" | "reports" | "admin" | "settings";
 
 interface Store {
   status: api.Status | null;
@@ -15,11 +24,16 @@ interface Store {
   selectedRoom: string | null;
   /** The teacher has gone out of a room since the start. */
   leftRoom: boolean;
+  /** A page on the way into a room is open; it has a head of its own. */
+  entering: boolean;
   page: Page;
-  /** Chosen computers of the room; none means the whole room. */
+  /** Chosen computers of the room. */
   selection: string[];
+  look: Look;
   /** What the locked screens say. Null: this window has not locked them. */
   lockText: string | null;
+  /** While "everything is closed" is chosen: the allowed sites that it took off the list. */
+  keptSites: string[] | null;
   /** Set while the password is asked. */
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
@@ -33,9 +47,11 @@ interface Store {
   selectRoom: (roomId: string) => Promise<void>;
   /** Gives the room back: the computers return to the rules of the administrator. */
   leaveRoom: () => Promise<void>;
+  /** Forgets a lesson that broke off on an earlier day and begins like a new start. */
+  dropLesson: () => Promise<void>;
   openAdmin: () => void;
   openPage: (page: Page) => void;
-  notify: (text: string, kind?: ToastItem["kind"]) => void;
+  notify: (text: string, kind?: ToastItem["kind"], action?: ToastItem["action"]) => void;
   /**
    * Runs a command and shows its error. When the administration section is closed, asks for
    * the password and tries once more. Returns true on success.
@@ -45,6 +61,16 @@ interface Store {
 
 export const examRuns = (snapshot: api.RoomSnapshot | null): boolean => snapshot?.exam?.ended_ms === null;
 
+/** What an interrupted lesson needs: an answer, nothing, or its end. Null: none was interrupted. */
+export function resume({ lesson, layer, exam }: api.RoomSnapshot): "ask" | "go_on" | "drop" | null {
+  if (!lesson?.asks) return null;
+  const now = Date.now();
+  if (exam?.ended_ms === null && exam.ends_ms > now) return "ask";
+  // Yesterday's lesson must not lock today's students.
+  if (dateText(lesson.asks.at_ms) !== dateText(now)) return "drop";
+  return lesson.asks.locked > 0 || layer !== null ? "ask" : "go_on";
+}
+
 export const useStore = create<Store>()((set, get) => ({
   status: null,
   settings: { lang: "uz-Latn", my_name: "", demo_mbps: null, net_mbps: null },
@@ -53,9 +79,12 @@ export const useStore = create<Store>()((set, get) => ({
   snapshot: null,
   selectedRoom: null,
   leftRoom: false,
+  entering: false,
   page: "room",
   selection: [],
+  look: { fit: true, zoom: 180, sort: "seat", app: true, site: true, lens: false },
   lockText: null,
+  keptSites: null,
   unlocking: null,
   closeAsked: false,
   notice: null,
@@ -87,13 +116,13 @@ export const useStore = create<Store>()((set, get) => ({
     // A running exam is not ended by a click: the change of the room is refused then.
     if (selectedRoom !== null && selectedRoom !== roomId && !examRuns(snapshot)) await leaveRoom();
     await api.roomSelect(roomId);
-    set({ selectedRoom: roomId, page: "room", selection: [], lockText: null, snapshot: await api.roomState() });
+    set({ selectedRoom: roomId, page: "room", selection: [], lockText: null, keptSites: null, snapshot: await api.roomState() });
   },
 
   leaveRoom: async () => {
     const { snapshot, notify } = get();
     // First: the page of a free room would take it again.
-    set({ selectedRoom: null, leftRoom: true, page: "room", selection: [], lockText: null });
+    set({ selectedRoom: null, leftRoom: true, page: "room", selection: [], lockText: null, keptSites: null });
     if (snapshot?.lesson?.mine) {
       const silent = await api.lessonEnd();
       const name = (pk: string) => snapshot.pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
@@ -101,6 +130,12 @@ export const useStore = create<Store>()((set, get) => ({
     }
     await api.roomSelect(null);
     set({ snapshot: null });
+  },
+
+  dropLesson: async () => {
+    await get().leaveRoom();
+    set({ leftRoom: false });
+    await get().refresh();
   },
 
   openAdmin: () => {
@@ -111,11 +146,11 @@ export const useStore = create<Store>()((set, get) => ({
 
   openPage: (page) => (page === "admin" ? get().openAdmin() : set({ page })),
 
-  notify: (text, kind = "info") =>
+  notify: (text, kind = "info", action) =>
     set((s) => {
       const old = s.notice?.kind === "error" ? s.notice : s.failure;
       const id = Math.max(s.notice?.id ?? 0, s.failure?.id ?? 0) + 1;
-      return { notice: { id, text, kind }, failure: old?.text === text ? null : old };
+      return { notice: { id, text, kind, action }, failure: old?.text === text ? null : old };
     }),
 
   run: async (action) => {

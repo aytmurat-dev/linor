@@ -82,6 +82,9 @@ impl ExamArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Violation {
     pub ts_ms: i64,
+    /// `None`: written by a version that did not keep it.
+    #[serde(default)]
+    pub agent_pk: Option<Pk>,
     /// Name of the student, or else of the computer.
     pub name: String,
     pub exe: String,
@@ -364,6 +367,40 @@ async fn drive(app: &App, id: Uuid) {
     app.engine.changed.send_replace(());
 }
 
+/// Gives the students more time; the rules on the computers last as long.
+pub async fn extend(app: &App, minutes: u32) -> Result<Vec<ActionResult>> {
+    let left_ms = {
+        let state = app.engine.state();
+        let lesson = state.lesson.as_ref();
+        let lesson = lesson.ok_or_else(|| AppError::new("no_lesson"))?;
+        let mut run = app.exams.lock();
+        let run = run.as_mut();
+        let run = run.filter(|r| r.lesson_id == lesson.lesson_id && r.ended_ms.is_none());
+        let run = run.ok_or_else(|| AppError::new("not_found"))?;
+        let ends_ms = run.ends_ms + i64::from(minutes) * 60_000;
+        let left_ms = ends_ms - now_ms();
+        // Over the internet the computers take only the time of the template.
+        let most = match &lesson.desired.layer {
+            WantedLayer::Template(_, layer) => layer.duration_ms,
+            _ => LESSON_LAYER_MAX_MS,
+        };
+        if left_ms > most {
+            return Err(AppError::new("exam_too_long"));
+        }
+        run.ends_ms = ends_ms;
+        left_ms.max(LAYER_MIN_MS)
+    };
+    app.engine.changed.send_replace(());
+    layer::put(app, true, |want| {
+        let mut want = want.clone();
+        if let WantedLayer::Inline(layer) = &mut want {
+            layer.duration_ms = left_ms;
+        }
+        Ok(want)
+    })
+    .await
+}
+
 pub async fn end(app: &App) -> Result<Vec<ActionResult>> {
     let (mute, (layer, muted)) = {
         let mut run = app.exams.lock();
@@ -432,6 +469,7 @@ pub fn watch(app: &App, pk: &Pk) {
     let name = student.or_else(|| run.pc_names.get(pk).cloned());
     run.violations.push(Violation {
         ts_ms: now_ms(),
+        agent_pk: Some(pk.clone()),
         name: name.unwrap_or_default(),
         exe: active.exe,
         title: active.title,
@@ -466,6 +504,7 @@ fn unseen(app: &App, run: &Run) -> Result<Vec<Violation>> {
             if app.exe != last && is_violation(&app.exe, &run.apps) {
                 found.push(Violation {
                     ts_ms: row.ts_ms,
+                    agent_pk: Some(gap.agent_pk.clone()),
                     name: row.student.unwrap_or_else(|| gap.name.clone()),
                     exe: app.exe.clone(),
                     title: app.title,

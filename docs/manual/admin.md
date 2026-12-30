@@ -112,7 +112,7 @@ Sinov kompyuterida `Student` hisobida:
 
 - [ ] bloklangan sayt ochilmaydi, oddiy sayt ochiladi;
 - [ ] ilovada kompyuter "Onlayn";
-- [ ] xonani ochganda "Ekranlar qulf" va "Erkin ish" ishlaydi;
+- [ ] xonada "Hammasini tanlash", keyin "Qulflash" va "Qulfdan ochish" ishlaydi;
 - [ ] kompyuter ekrani kartochkada ko'rinadi;
 - [ ] qayta yuklangandan keyin ham hammasi shunday qoladi.
 

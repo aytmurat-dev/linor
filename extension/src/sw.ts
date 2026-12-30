@@ -1,16 +1,24 @@
 import { Native, type Message } from "./native";
 import { Navigation } from "./nav";
-import { reportPage, reportSoon } from "./report";
+import { reportPage, reportSoon, reportTabs } from "./report";
 import { installRules, type RulesMessage } from "./rules";
 
 const ALARM = "connection";
 const BLOCKED = chrome.runtime.getURL("blocked.html");
+
+/** An older agent does not know the message about the tabs. */
+let tabsWanted = false;
+const tellTabs = () => {
+  if (tabsWanted) reportTabs(native);
+};
 
 let installing: Promise<void> = Promise.resolve();
 
 function onRules(message: RulesMessage): void {
   const { version, lang, block } = message;
   navigation.setRules(block);
+  tabsWanted = message.tabs === true;
+  tellTabs();
   void chrome.storage.session.set({ version, lang });
   // Two changes at once would mix the numbers of the rules.
   installing = installing
@@ -43,13 +51,22 @@ chrome.webNavigation.onHistoryStateUpdated.addListener(({ frameId, tabId, url })
   reportSoon(native, tabId);
 });
 chrome.tabs.onUpdated.addListener((tabId, { url }) => {
-  if (url) void navigation.check(tabId, url);
+  if (!url) return;
+  void navigation.check(tabId, url);
+  tellTabs();
 });
-chrome.tabs.onRemoved.addListener((tabId) => navigation.forget(tabId));
+chrome.tabs.onRemoved.addListener((tabId) => {
+  navigation.forget(tabId);
+  tellTabs();
+});
+chrome.windows.onFocusChanged.addListener(tellTabs);
 chrome.webNavigation.onCompleted.addListener(({ frameId, tabId }) => {
   if (frameId === 0) void reportPage(native, tabId);
 });
-chrome.tabs.onActivated.addListener(({ tabId }) => void reportPage(native, tabId));
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void reportPage(native, tabId);
+  tellTabs();
+});
 
 /** The buttons of the blocked page. A site can show that page in a frame, but not use it. */
 async function button(message: Message, tabId: number): Promise<boolean> {

@@ -1,7 +1,6 @@
 import type { PowerAction } from "@linor/proto";
 import { SelectField, t } from "@linor/ui-kit";
 import { useId, useState } from "react";
-import type { DemoMode } from "../api";
 import { ConfirmModal } from "./ConfirmModal";
 
 function TextArea({ label, value, onChange, max }: {
@@ -54,7 +53,11 @@ export function LockModal({ text: now, onSend, onClose }: {
 /** Seconds; 0 keeps the message until the student closes it. */
 const DURATIONS = [0, 10, 30, 60, 300];
 
-export function MessageModal({ onSend, onClose }: {
+/** For whom a command is, under the name of its sheet. */
+export const Whom = ({ text }: { text: string | undefined }) => text !== undefined && <p className="mb-3 text-muted">{text}</p>;
+
+export function MessageModal({ whom, onSend, onClose }: {
+  whom?: string;
   onSend: (text: string, durationS: number) => void;
   onClose: () => void;
 }) {
@@ -68,6 +71,7 @@ export function MessageModal({ onSend, onClose }: {
       onConfirm={() => onSend(text.trim(), Number(duration))}
       onClose={onClose}
     >
+      <Whom text={whom} />
       <TextArea label={t("msg.text")} value={text} onChange={setText} max={500} />
       <SelectField
         label={t("msg.duration")}
@@ -82,44 +86,6 @@ export function MessageModal({ onSend, onClose }: {
   );
 }
 
-/** Choice of the computers and the form of the demonstration (4.5.8). */
-export function DemoModal({ selected, onStart, onClose }: {
-  selected: number;
-  onStart: (all: boolean, mode: DemoMode) => void;
-  onClose: () => void;
-}) {
-  const [to, setTo] = useState(selected > 0 ? "selected" : "all");
-  const [mode, setMode] = useState<string>("full");
-  const some = { value: "selected", text: t("demo.selected", { count: selected }) };
-  return (
-    <ConfirmModal
-      title={t("demo.dialog_title")}
-      action={t("demo.start")}
-      onConfirm={() => onStart(to === "all", mode === "full" ? "full" : "window")}
-      onClose={onClose}
-    >
-      <SelectField
-        label={t("demo.targets")}
-        value={to}
-        onChange={setTo}
-        options={[{ value: "all", text: t("demo.all") }, ...(selected > 0 ? [some] : [])]}
-      />
-      <div className="mt-3">
-        <SelectField
-          label={t("demo.mode")}
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "full", text: t("demo.mode_full") },
-            { value: "window", text: t("demo.mode_window") },
-          ]}
-        />
-      </div>
-      <p className="mt-3 text-muted">{t("demo.unlocks")}</p>
-    </ConfirmModal>
-  );
-}
-
 export function PowerModal({ action, count, onSend, onClose }: {
   action: PowerAction;
   count: number;
@@ -130,6 +96,15 @@ export function PowerModal({ action, count, onSend, onClose }: {
   return (
     <ConfirmModal title={name} action={name} danger onConfirm={onSend} onClose={onClose}>
       <p>{t("power.confirm", { count })}</p>
+    </ConfirmModal>
+  );
+}
+
+/** Ends the program where it runs, also when it asks to save first. */
+export function CloseProgramModal({ name, onSend, onClose }: { name: string; onSend: () => void; onClose: () => void }) {
+  return (
+    <ConfirmModal title={t("apps.close_one", { name })} action={t("tools.do_close")} danger onConfirm={onSend} onClose={onClose}>
+      <p>{t("apps.close_confirm")}</p>
     </ConfirmModal>
   );
 }

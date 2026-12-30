@@ -3,14 +3,17 @@
 use crate::error::Result;
 use crate::process::{kill_named, process_exe_path, session_of, session_programs};
 use crate::util::from_wide;
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindowDisplayAffinity, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, WDA_NONE, WM_CLOSE,
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindowDisplayAffinity,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    PostMessageW, WDA_NONE, WM_CLOSE,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +87,27 @@ pub fn hidden_from_pictures() -> Option<String> {
         };
         hidden.then(|| exe_name(pid_of(window)))?
     })
+}
+
+/// Programs with a window that the user can go to, in small letters.
+/// shortcut: a Store program is not in it while it is behind, only its frame; look inside the
+/// frame as `active_window` does when teachers miss them.
+pub fn open_programs() -> BTreeSet<String> {
+    let shown = |window: &HWND| {
+        let mut cloaked = 0u32;
+        // SAFETY: a window that closes meanwhile only makes the calls fail; `cloaked` receives
+        // four bytes.
+        unsafe {
+            let _ = DwmGetWindowAttribute(*window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+            IsWindowVisible(*window).as_bool() && GetWindowTextLengthW(*window) > 0 && cloaked == 0
+        }
+    };
+    let pids: BTreeSet<u32> = top_windows()
+        .into_iter()
+        .filter(shown)
+        .map(pid_of)
+        .collect();
+    pids.into_iter().filter_map(exe_name).collect()
 }
 
 /// Asks the programs of this session with this file name to close and ends the ones that are

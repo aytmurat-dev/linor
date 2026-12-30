@@ -58,7 +58,7 @@ export function UpdateTab() {
   const [status, setStatus] = useState<api.UpdateStatus>();
   const [chosen, setChosen] = useState<string>();
   const [working, setWorking] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"go_on" | "to_all">();
 
   const { load, failed } = useLoad(useCallback(async () => setStatus(await api.updateStatus()), []));
   useEffect(() => {
@@ -100,7 +100,7 @@ export function UpdateTab() {
           role="alert"
           className="mb-6"
           action={
-            <Button kind="secondary" small disabled={working} onClick={() => setAsking(true)}>
+            <Button kind="secondary" small disabled={working} onClick={() => setAsking("go_on")}>
               {t("update.go_on")}
             </Button>
           }
@@ -153,7 +153,7 @@ export function UpdateTab() {
           kind={tested ? "primary" : "secondary"}
           icon="send"
           disabled={working || !tested || !pcs.some(ready)}
-          onClick={() => void act(() => api.updatePush("all"))}
+          onClick={() => setAsking("to_all")}
         >
           {t("update.to_all")}
         </Button>
@@ -227,16 +227,16 @@ export function UpdateTab() {
       )}
       {asking && (
         <ConfirmModal
-          title={t("update.go_on")}
-          action={t("update.go_on")}
-          danger
+          title={t(`update.${asking}`)}
+          action={t(`update.${asking}`)}
+          danger={asking === "go_on"}
           onConfirm={() => {
-            setAsking(false);
-            void act(api.updateGoOn);
+            setAsking(undefined);
+            void act(asking === "go_on" ? api.updateGoOn : () => api.updatePush("all"));
           }}
-          onClose={() => setAsking(false)}
+          onClose={() => setAsking(undefined)}
         >
-          <p>{t("update.go_on_confirm")}</p>
+          <p>{t(`update.${asking}_confirm`, { count: pcs.filter(ready).length })}</p>
         </ConfirmModal>
       )}
     </>

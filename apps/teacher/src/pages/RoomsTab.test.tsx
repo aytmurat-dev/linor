@@ -12,7 +12,7 @@ test("the classes of a room", async () => {
   ];
   vi.spyOn(api, "studentsList").mockResolvedValue(students as api.StudentInfo[]);
   const save = vi.spyOn(api, "roomClasses").mockResolvedValue();
-  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: ["3-B"] }] });
+  useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: ["3-B"], online: 0, busy: null }] });
   render(<RoomsTab />);
   fireEvent.click(screen.getByText("Sinflar: 1"));
   await screen.findByLabelText("5-A");

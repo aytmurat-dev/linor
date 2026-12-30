@@ -18,14 +18,14 @@ use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
-    permits, policy, reports, revocations, rooms, roster, rotation, scan, screens, seats, students,
+    permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, students,
     templates, update, view,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
 use linor_core::proto::{
-    DemoMode, FreezeSetArgs, GuardNowData, InputEvent, InputMode, PowerAction, TemplateInfo,
+    DemoMode, FreezeSetArgs, InputEvent, InputMode, PowerAction, TemplateInfo,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -549,6 +549,11 @@ pub async fn exam_end(app: AppState<'_>) -> Result<Vec<ActionResult>> {
     exam::end(&app).await
 }
 
+#[tauri::command]
+pub async fn exam_extend(app: AppState<'_>, minutes: u32) -> Result<Vec<ActionResult>> {
+    exam::extend(&app, minutes).await
+}
+
 #[tauri::command(async)]
 pub fn exam_close(app: AppState) {
     exam::close(&app);
@@ -874,6 +879,12 @@ pub async fn layer_set(app: AppState<'_>, change: layer::LayerChange) -> Result<
     layer::set(&app, change).await
 }
 
+#[tauri::command(async)]
+pub fn request_refuse(app: AppState, agent_pk: Pk, host: String) {
+    app.engine.state().refuse_request(&agent_pk, &host);
+    app.engine.changed.send_replace(());
+}
+
 #[tauri::command]
 pub async fn layer_clear(app: AppState<'_>) -> Result<Vec<ActionResult>> {
     layer::clear(&app).await
@@ -900,11 +911,6 @@ pub async fn template_apply(app: AppState<'_>, template_id: Uuid) -> Result<Vec<
 }
 
 /// The program in use and the last hosts of one connected computer.
-#[tauri::command]
-pub async fn guard_now(app: AppState<'_>, agent_pk: Pk) -> Result<GuardNowData> {
-    link::guard_now(&app, &agent_pk).await
-}
-
 #[tauri::command]
 pub async fn logs_query(
     app: AppState<'_>,
@@ -1028,11 +1034,6 @@ pub fn thumbs_open(app: AppState, channel: Channel) {
 }
 
 #[tauri::command]
-pub fn thumbs_set(app: AppState, on: bool) -> Result<()> {
-    screens::thumbs_set(&app, on)
-}
-
-#[tauri::command]
 pub fn thumbs_visible(app: AppState, agent_pks: Vec<Pk>) {
     app.screens.set_visible(&agent_pks);
     app.engine.changed.send_replace(());
@@ -1040,8 +1041,13 @@ pub fn thumbs_visible(app: AppState, agent_pks: Vec<Pk>) {
 
 /// Not blocking for the main thread: a window cannot be made inside its own events.
 #[tauri::command]
-pub async fn view_window(app: AppState<'_>, handle: AppHandle, agent_pk: Pk) -> Result<()> {
-    view::window(&app, &handle, &agent_pk)
+pub async fn view_window(
+    app: AppState<'_>,
+    handle: AppHandle,
+    agent_pk: Pk,
+    control: bool,
+) -> Result<()> {
+    view::window(&app, &handle, &agent_pk, control)
 }
 
 #[tauri::command]
@@ -1109,8 +1115,8 @@ pub async fn demo_stop(app: AppState<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn audio_start(app: AppState) -> Result<()> {
-    audio::start(&app)
+pub fn audio_start(app: AppState, targets: Targets) -> Result<()> {
+    audio::start(&app, &targets)
 }
 
 /// The body is one Opus packet.

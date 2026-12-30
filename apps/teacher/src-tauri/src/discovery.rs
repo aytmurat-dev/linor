@@ -151,6 +151,7 @@ fn found(app: &App, here: &Here, ip: Ipv4Addr) -> Result<()> {
     let seen = Seen {
         addr: SocketAddr::new(ip.into(), here.lan_port),
         at: Instant::now(),
+        lesson_of: here.lesson_of.as_deref().map(clean),
     };
     app.engine.state().seen.insert(pk.clone(), seen);
     Ok(())
@@ -428,6 +429,7 @@ mod tests {
             kept: Kept::default(),
             ip: "10.0.0.5".parse().unwrap(),
             sig: String::new(),
+            lesson_of: None,
         }
     }
 

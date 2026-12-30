@@ -342,6 +342,7 @@ async fn a_new_teacher_runs_a_lesson() {
         .unwrap();
     let owner = pc.app.inner().lesson.as_ref().map(|l| l.owner_name.clone());
     assert_eq!(owner.as_deref(), Some("Karim"));
+    assert_eq!(pc.app.here(1).lesson_of.as_deref(), Some("Karim"));
 }
 
 /// The reply of a computer to a probe, signed as in the network.
@@ -360,6 +361,7 @@ fn reply(key: &KeyPair, room: &Room, pc: Option<&Pc>) -> Here {
         kept,
         ip: Ipv4Addr::LOCALHOST.into(),
         sig: String::new(),
+        lesson_of: None,
     };
     here.sign(key);
     here

@@ -4,8 +4,10 @@ use crate::activity::within;
 use crate::app::{lock, App};
 use crate::dns::handler::is_local;
 use crate::events::Event;
+use crate::problems::browser;
 use linor_core::consts::{
-    APP_TITLE_MAX, EXTENSION_NAME, EXT_ID_CHROME, EXT_ID_DEV, EXT_ID_EDGE, NMH_HOST, PAGE_PATH_MAX,
+    APP_TITLE_MAX, EXTENSION_NAME, EXT_ID_CHROME, EXT_ID_DEV, EXT_ID_EDGE, NMH_HOST, OPEN_MAX,
+    PAGE_PATH_MAX,
 };
 use linor_core::policy::base::GuardMode;
 use linor_core::policy::{Action, Decision, Rule};
@@ -17,6 +19,7 @@ use std::hash::Hash;
 use std::path::Path;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, Notify};
+use uuid::Uuid;
 
 /// Answers that may wait for a browser that does not read.
 const QUEUE: usize = 64;
@@ -117,6 +120,7 @@ impl App {
             block: engine.map_or_else(Vec::new, |e| e.path_rules().to_vec()),
             allow: Vec::new(),
             lang: self.lang().into(),
+            tabs: true,
         }
     }
 
@@ -184,22 +188,62 @@ impl App {
     }
 }
 
+/// A connected browser and the sites of its tabs.
+pub(crate) struct Browser {
+    id: Uuid,
+    pub(crate) name: String,
+    front: Option<String>,
+    sites: Vec<String>,
+}
+
+impl App {
+    /// The site in the browser in front, and all open ones with that one first.
+    pub fn open_sites(&self) -> (Option<String>, Vec<String>) {
+        let exe = self.active_app().map(|a| a.exe);
+        let name = exe.and_then(|exe| browser(&exe));
+        let all = lock(&self.browsers);
+        let front = all.iter().filter(|b| Some(b.name.as_str()) == name);
+        let site = front.filter_map(|b| b.front.clone()).next_back();
+        let mut sites: Vec<String> = Vec::new();
+        for host in site.iter().chain(all.iter().flat_map(|b| &b.sites)) {
+            if sites.len() < OPEN_MAX && !sites.contains(host) {
+                sites.push(host.clone());
+            }
+        }
+        (site, sites)
+    }
+}
+
 /// The browser counts as connected while this lives.
-struct Known<'a>(&'a App, String);
+struct Known<'a>(&'a App, Uuid);
 
 impl<'a> Known<'a> {
     fn new(app: &'a App, name: String) -> Self {
-        lock(&app.browsers).push(name.clone());
-        Self(app, name)
+        let id = Uuid::new_v4();
+        lock(&app.browsers).push(Browser {
+            id,
+            name,
+            front: None,
+            sites: Vec::new(),
+        });
+        Self(app, id)
+    }
+
+    fn tabs(&self, front: &str, hosts: &[String]) {
+        let Self(app, id) = self;
+        if let Some(open) = lock(&app.browsers).iter_mut().find(|b| b.id == *id) {
+            open.front = clean_host(front);
+            let hosts = hosts.iter().take(OPEN_MAX);
+            open.sites = hosts.filter_map(|h| clean_host(h)).collect();
+        }
+        app.changed();
     }
 }
 
 impl Drop for Known<'_> {
     fn drop(&mut self) {
-        let mut all = lock(&self.0.browsers);
-        if let Some(i) = all.iter().position(|name| *name == self.1) {
-            all.swap_remove(i);
-        }
+        lock(&self.0.browsers).retain(|b| b.id != self.1);
+        self.0.changed();
     }
 }
 
@@ -209,15 +253,15 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
     let (answers, mut waiting) = mpsc::channel(QUEUE);
     let hello = Notify::new();
     let read = async {
-        let mut _known = None;
+        let mut known = None;
         loop {
             match read_json(&mut reader).await? {
                 NmhMsg::Hello { browser, ext_ver } => {
                     let (browser, ext_ver) = (cut(&browser, 16), cut(&ext_ver, 16));
                     tracing::info!("nmh hello browser={browser} ext_ver={ext_ver}");
                     // First the old one goes: a second `hello` must not count twice.
-                    drop(_known.take());
-                    _known = Some(Known::new(app, browser));
+                    drop(known.take());
+                    known = Some(Known::new(app, browser));
                     hello.notify_one();
                 }
                 NmhMsg::Check { rid, host, path } => {
@@ -233,6 +277,11 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
                     };
                     // The other half lives as long as this one.
                     let _ = answers.send(answer).await;
+                }
+                NmhMsg::Tabs { front, hosts } => {
+                    if let Some(known) = &known {
+                        known.tabs(&front, &hosts);
+                    }
                 }
                 NmhMsg::Page {
                     host,

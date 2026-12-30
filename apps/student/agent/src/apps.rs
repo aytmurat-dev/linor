@@ -35,9 +35,17 @@ impl App {
         names
     }
 
+    /// The program in front when the lesson allows only some and this is not one of them. The
+    /// ones behind stay: many work without a window that the student sees.
+    fn strange_program(&self) -> Option<String> {
+        let exe = self.active_app()?.exe.to_lowercase();
+        self.guard.layer()?.layer.is_strange(&exe).then_some(exe)
+    }
+
     /// Ends the forbidden programs and returns their names.
     fn close_forbidden(&self) -> anyhow::Result<BTreeSet<String>> {
-        let denied = self.denied_programs();
+        let mut denied = self.denied_programs();
+        denied.extend(self.strange_program());
         let mut closed = BTreeSet::new();
         // Mostly there is nothing to look for.
         if denied.is_empty() {

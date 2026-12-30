@@ -66,7 +66,7 @@ test("a hand is told once", () => {
 
 test("only the one room opens by itself, and another room gives the first one back", async () => {
   const { invoke } = await import("@tauri-apps/api/core");
-  const list = [{ room_id: "r1", name: "1", active: 1, classes: [] }, { room_id: "r2", name: "2", active: 1, classes: [] }];
+  const list = [{ room_id: "r1", name: "1", active: 1, classes: [], online: 0, busy: null }, { room_id: "r2", name: "2", active: 1, classes: [], online: 0, busy: null }];
   let rooms = list;
   let state = snapshot({ room_id: "r1", lesson: null });
   const calls: unknown[] = [];
@@ -85,7 +85,7 @@ test("only the one room opens by itself, and another room gives the first one ba
   await useStore.getState().refresh();
   expect(calls).toEqual([{ roomId: "r1" }]);
 
-  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 1, class: null, asks: false };
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 1, class: null, asks: null };
   state = snapshot({ room_id: "r1", lesson });
   await useStore.getState().selectRoom("r1");
   await useStore.getState().selectRoom("r2");

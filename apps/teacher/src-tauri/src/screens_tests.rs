@@ -5,7 +5,7 @@ use crate::demo::tests::{fake, shown};
 use crate::lesson::Targets;
 use crate::lesson_tests::{Pc, Room, ALL};
 use crate::view::{Preset, MAX_VIEWS};
-use crate::{demo, lesson, screens, view};
+use crate::{demo, lesson, view};
 use linor_agent::pipes::{serve_helper, serve_ui};
 use linor_core::crypto::KeyPair;
 use linor_core::proto::{DemoMode, HelperMsg, TilesHeader, UiMsg};
@@ -120,30 +120,13 @@ async fn small_pictures() {
     let mut helper = helper(&pc).await;
     let (channel, mut from) = page();
     app.screens.open(channel);
-    let early = screens::thumbs_set(app, true).unwrap_err();
-    assert_eq!(early.code, "no_lesson");
-
     lesson::start(app, room.room_id, None).await.unwrap();
-    assert!(room.snapshot().thumbs);
     picture(&mut helper, &mut from, &jpeg(1)).await;
     picture(&mut helper, &mut from, &jpeg(99)).await;
 
-    // A message without a picture removes it, and no other one follows.
-    screens::thumbs_set(app, false).unwrap();
-    let (channel, mut later) = page();
-    app.screens.open(channel);
-    assert!(!room.snapshot().thumbs);
-    while got(&mut from).await.len() != 32 {}
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    while let Ok(bytes) = later.try_recv() {
-        assert_eq!(bytes.len(), 32);
-    }
-
-    screens::thumbs_set(app, true).unwrap();
-    picture(&mut helper, &mut later, &jpeg(200)).await;
+    // A message without a picture removes it.
     lesson::end(app).await.unwrap();
-    while got(&mut later).await.len() != 32 {}
-    assert!(!room.snapshot().thumbs);
+    while got(&mut from).await.len() != 32 {}
 }
 
 /// Writes one picture of a view.
@@ -368,7 +351,9 @@ async fn demonstration() {
     let pc3 = room.add("PC-03").await;
     let ui3 = student(&pc3);
     room.wait("late computer", |s| {
-        s.demo.as_ref().is_some_and(|d| d.shown == 3) && shows(&ui3) == shows(&ui1)
+        s.demo.as_ref().is_some_and(|d| d.shown == 3)
+            && s.pcs.iter().all(|p| p.watches)
+            && shows(&ui3) == shows(&ui1)
     })
     .await;
 

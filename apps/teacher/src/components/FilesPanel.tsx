@@ -1,8 +1,10 @@
-import { Button, errorText, Icon, IconButton, Note, t, TextField } from "@linor/ui-kit";
-import { useEffect, useRef, useState } from "react";
+import { Button, errorText, Icon, IconButton, Note, Segments, t, TextField } from "@linor/ui-kit";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
-import { PageHead } from "./PageHead";
+import { ClassGrid, seatOrder, SeatTile } from "./ClassGrid";
+import { HEAD } from "./LessonParts";
+import { Split } from "./PageHead";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const today = () => {
@@ -25,73 +27,27 @@ function resultText({ done, error, files, skipped, unmarked }: api.PcFiles): str
   return parts.join(", ");
 }
 
-/** The result of the present or the last transfer, computer by computer. */
-function Results({ shown, name, missed }: { shown: api.Transfer; name: (pk: string) => string; missed: api.PcInfo[] }) {
-  const total = shown.size * shown.pcs.length;
-  return (
-    <div className="mt-6">
-      {shown.running && (
-        <>
-          <p className="font-semibold">
-            {t("files.progress", {
-              done: shown.pcs.filter((pc) => pc.done).length,
-              count: shown.pcs.length,
-              mb: Math.round(shown.bytes / 1e6),
-            })}
-          </p>
-          {total > 0 && (
-            <progress className="mt-1.5 w-full" aria-label={t("files.working")} value={shown.bytes} max={total} />
-          )}
-        </>
-      )}
-      {shown.doubled.length > 0 && (
-        <Note role="alert" className="mt-3">
-          {t("files.doubled", { names: shown.doubled.join(", ") })}
-        </Note>
-      )}
-      <table className="mt-3 w-full text-left">
-        <tbody>
-          {shown.pcs.map((pc) => (
-            <tr key={pc.agent_pk} className="border-b border-line">
-              <th scope="row" className="py-2 pr-4 font-bold whitespace-nowrap">
-                {name(pc.agent_pk)}
-              </th>
-              <td className={`w-full py-2 ${pc.error !== null ? "text-danger" : pc.done ? "text-ok" : "text-muted"}`}>{resultText(pc)}</td>
-            </tr>
-          ))}
-          {missed.map((pc) => (
-            <tr key={pc.agent_pk} className="border-b border-line">
-              <th scope="row" className="py-2 pr-4 font-bold whitespace-nowrap">
-                {pc.pc_name}
-              </th>
-              <td className="py-2 text-warn">{t("files.not_in_lesson")}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const TITLE = "mb-5 flex items-center gap-2.5 border-b-3 pb-3 text-xl leading-tight font-extrabold";
-
 /** Sends files to the students (7.4.6) and brings their works (7.4.7). */
-export function FilesPanel({ targets, pcs, startedMs }: {
-  targets: api.Targets;
-  pcs: api.PcInfo[];
-  /** Begin of the lesson. */
-  startedMs: number;
+export function FilesPanel({ snapshot, active }: {
+  snapshot: api.RoomSnapshot;
+  /** The page is in sight. */
+  active: boolean;
 }) {
+  const { pcs, lesson } = snapshot;
+  const mine = lesson?.mine === true;
   const run = useStore((s) => s.run);
-  const [pushTo, setPushTo] = useState("Dars");
-  const [collectFrom, setCollectFrom] = useState("Topshiriq");
+  const [side, setSide] = useState<"push" | "collect">("push");
+  const [folders, setFolders] = useState({ push: "Dars", collect: "Topshiriq" });
   const [paths, setPaths] = useState<string[]>([]);
+  /** Computers that are left out. */
+  const [out, setOut] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
   /** It goes on without this page, and the page finds it again. */
   const [transfer, setTransfer] = useState<api.Transfer>();
   /** Grows with every answer of a command: an older state must not replace it. */
   const answered = useRef(0);
   useEffect(() => {
+    if (!active) return;
     let open = true;
     const look = async () => {
       const before = answered.current;
@@ -104,15 +60,32 @@ export function FilesPanel({ targets, pcs, startedMs }: {
       open = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [active]);
+  const collect = side === "collect";
   const running = transfer?.running === true;
   const working = starting || running;
-  const name = (pk: string) => pcs.find((p) => p.agent_pk === pk)?.pc_name ?? pk;
+  const add = useCallback((more: string[]) => setPaths((now) => [...new Set([...now, ...more])]), []);
+  const takes = active && !collect && !working;
+  useEffect(() => {
+    if (!takes) return;
+    const stop = api.onFilesDropped(add);
+    return () => void stop.then((f) => f());
+  }, [takes, add]);
 
-  const start = async (action: () => Promise<api.Transfer>) => {
+  const usable = pcs.filter((pc) => pc.in_lesson);
+  const chosen = usable.filter((pc) => !out.includes(pc.agent_pk));
+  // "All" is also for a computer that comes while the list is read.
+  const targets: api.Targets = chosen.length === usable.length ? "all" : chosen.map((pc) => pc.agent_pk);
+  const folder = folders[side];
+  /** The transfer that belongs to this side. */
+  const shown = transfer?.collect === collect && transfer.pcs.length > 0 ? transfer : undefined;
+
+  const start = async () => {
     setStarting(true);
     await run(async () => {
-      const done = await action();
+      const done = await (collect
+        ? api.filesCollect(targets, folder, today(), timeOf(lesson?.started_ms ?? 0))
+        : api.filesPush(targets, paths, folder));
       answered.current += 1;
       setTransfer(done);
     });
@@ -120,103 +93,143 @@ export function FilesPanel({ targets, pcs, startedMs }: {
   };
   const choose = () =>
     run(async () => {
-      const chosen = await api.chooseFiles();
-      if (chosen) setPaths([...new Set([...paths, ...chosen])]);
+      const files = await api.chooseFiles();
+      if (files) add(files);
     });
 
-  const result = (collect: boolean) => {
-    if (transfer?.collect !== collect || transfer.pcs.length === 0) return null;
-    // The whole room was meant, but these computers got nothing.
-    const missed =
-      !working && targets === "all" ? pcs.filter((pc) => !transfer.pcs.some((r) => r.agent_pk === pc.agent_pk)) : [];
-    return <Results shown={transfer} name={name} missed={missed} />;
+  const good = (pc: api.PcFiles) => pc.done && pc.error === null && pc.files > 0;
+  const says = () => {
+    if (!mine) return errorText("no_lesson");
+    if (!shown) return t("files.pick_help");
+    if (shown.running)
+      return t("files.progress", {
+        done: shown.pcs.filter((pc) => pc.done).length,
+        count: shown.pcs.length,
+        mb: Math.round(shown.bytes / 1e6),
+      });
+    return t(collect ? "files.collected" : "files.pushed", { count: shown.pcs.filter(good).length, total: shown.pcs.length });
   };
-  const stop = (collect: boolean) =>
-    running && transfer.collect === collect ? (
-      <Button kind="dangerLine" icon="x" onClick={() => void run(api.filesCancel)}>
-        {t("files.stop")}
-      </Button>
-    ) : null;
+  const total = shown ? shown.size * shown.pcs.length : 0;
+  const tile = (pc: api.PcInfo) => {
+    const result = shown?.pcs.find((r) => r.agent_pk === pc.agent_pk);
+    const left = out.includes(pc.agent_pk);
+    if (result)
+      return {
+        fill: good(result) ? (collect ? ("green" as const) : ("link" as const)) : undefined,
+        tone: result.error !== null ? ("bad" as const) : ("plain" as const),
+        text: resultText(result),
+      };
+    if (!pc.online) return { tone: "off" as const, text: t("pc.offline") };
+    if (!pc.in_lesson) return { tone: "off" as const, text: t("tile.outside") };
+    return left ? { tone: "out" as const, text: t("files.left_out") } : { text: "" };
+  };
   /** Where the works are. */
-  const dir = !working && transfer?.collect && transfer.pcs.some((pc) => pc.files > 0) ? transfer.dir : null;
-  const whom = targets === "all" ? t("dock.all") : t("room.selected", { count: targets.length });
+  const dir = collect && !working && shown?.pcs.some((pc) => pc.files > 0) ? shown.dir : null;
   return (
-    <>
-      <PageHead title={t("nav.files")} help={`${t("dock.target")}: ${whom}. ${t("files.help")}`} />
-      <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-2">
-        <section aria-label={t("files.push")} className="min-w-0">
-          <h2 className={`${TITLE} border-link`}>
-            <Icon name="send" className="size-6" />
-            {t("files.push")}
-          </h2>
-          <Button kind="secondary" icon="plus" disabled={working} onClick={() => void choose()}>
-            {t("files.choose")}
-          </Button>
-          <ul className="mt-3 mb-5">
-            {paths.map((path) => (
-              <li key={path} title={path} className="flex items-center gap-3 border-b border-line py-1">
-                <Icon name="file" />
-                <span className="min-w-0 flex-1 truncate font-semibold">{fileName(path)}</span>
-                <IconButton
-                  icon="x"
-                  label={`${t("apps.remove")}: ${fileName(path)}`}
-                  disabled={working}
-                  onClick={() => setPaths(paths.filter((p) => p !== path))}
-                />
-              </li>
-            ))}
-          </ul>
+    <Split
+      title={t("nav.files")}
+      choice={
+        <Segments
+          label={t("files.what")}
+          value={side}
+          options={[
+            { value: "push", text: t("files.push"), icon: "send" },
+            { value: "collect", text: t("files.collect"), icon: "collect" },
+          ]}
+          onChange={setSide}
+        />
+      }
+      sideLabel={t("files.settings")}
+      side={
+        <>
+          {!collect && (
+            <section>
+              <h2 className={HEAD}>{t("files.list")}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-md border-[1.5px] border-dashed border-field p-4">
+                <span className="text-muted">{t("files.drop")}</span>
+                <Button kind="secondary" small icon="plus" disabled={working} onClick={() => void choose()}>
+                  {t("files.choose")}
+                </Button>
+              </div>
+              <ul>
+                {paths.map((path) => (
+                  <li key={path} title={path} className="flex min-h-11.5 animate-in items-center gap-2.5 border-b border-line">
+                    <Icon name="file" />
+                    <span className="min-w-0 flex-1 font-semibold break-words">{fileName(path)}</span>
+                    <IconButton
+                      icon="x"
+                      label={`${t("apps.remove")}: ${fileName(path)}`}
+                      className="-mr-2.25 size-9! text-muted hover:text-danger"
+                      disabled={working}
+                      onClick={() => setPaths(paths.filter((p) => p !== path))}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <TextField
-            label={t("files.folder")}
-            hint={t("files.push_hint")}
+            label={t(collect ? "files.folder_from" : "files.folder")}
+            hint={t(collect ? "files.collect_hint" : "files.push_hint")}
             maxLength={120}
             disabled={working}
-            value={pushTo}
-            onChange={setPushTo}
+            value={folder}
+            onChange={(name) => setFolders({ ...folders, [side]: name })}
           />
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Button
-              icon="send"
-              disabled={working || pushTo.trim() === "" || paths.length === 0}
-              onClick={() => void start(() => api.filesPush(targets, paths, pushTo))}
-            >
-              {running && !transfer.collect ? t("files.working") : t("msg.send")}
-            </Button>
-            {stop(false)}
-          </div>
-          {result(false)}
-        </section>
-        <section aria-label={t("files.collect")} className="min-w-0">
-          <h2 className={`${TITLE} border-green`}>
-            <Icon name="collect" className="size-6" />
-            {t("files.collect")}
-          </h2>
-          <TextField
-            label={t("files.folder_from")}
-            hint={t("files.collect_hint")}
-            maxLength={120}
-            disabled={working}
-            value={collectFrom}
-            onChange={setCollectFrom}
-          />
-          <div className="mt-5 flex flex-wrap gap-2">
-            <Button
-              icon="collect"
-              disabled={working || collectFrom.trim() === ""}
-              onClick={() => void start(() => api.filesCollect(targets, collectFrom, today(), timeOf(startedMs)))}
-            >
-              {running && transfer.collect ? t("files.working") : t("files.do_collect")}
-            </Button>
-            {stop(true)}
+          <div className="flex flex-col gap-2">
+            {running ? (
+              <Button kind="dangerLine" icon="x" className="min-h-13" onClick={() => void run(api.filesCancel)}>
+                {t("files.stop")}
+              </Button>
+            ) : (
+              <Button
+                icon={collect ? "collect" : "send"}
+                className="min-h-13 text-lg"
+                disabled={!mine || starting || chosen.length === 0 || folder.trim() === "" || (!collect && paths.length === 0)}
+                onClick={() => void start()}
+              >
+                {starting ? t("common.wait") : t(collect ? "files.collect_from" : "files.push_to", { count: chosen.length })}
+              </Button>
+            )}
             {dir !== null && (
-              <Button kind="secondary" icon="folder" onClick={() => void run(() => api.filesOpen(dir))}>
+              <Button kind="secondary" icon="folder" title={dir} onClick={() => void run(() => api.filesOpen(dir))}>
                 {t("files.open_folder")}
               </Button>
             )}
           </div>
-          {result(true)}
-        </section>
+          <p className="mt-auto text-[0.90625rem] text-muted">{t("files.help")}</p>
+        </>
+      }
+    >
+      <p role="status" className="mt-2 text-muted">{says()}</p>
+      {shown?.running && total > 0 && (
+        <progress className="mt-2 w-full" aria-label={t("files.working")} value={shown.bytes} max={total} />
+      )}
+      {shown && shown.doubled.length > 0 && (
+        <Note role="alert" className="mt-4">
+          {t("files.doubled", { names: shown.doubled.join(", ") })}
+        </Note>
+      )}
+      <div className="mt-6">
+        <ClassGrid label={t("nav.files")}>
+          {seatOrder(pcs).map((pc, i) => (
+            <SeatTile
+              key={pc.agent_pk}
+              i={i}
+              pc={pc}
+              {...tile(pc)}
+              pressed={pc.in_lesson && !out.includes(pc.agent_pk)}
+              disabled={working || !pc.in_lesson}
+              onClick={() => {
+                const pk = pc.agent_pk;
+                // The old result would hide who is left out.
+                setTransfer(undefined);
+                setOut(out.includes(pk) ? out.filter((x) => x !== pk) : [...out, pk]);
+              }}
+            />
+          ))}
+        </ClassGrid>
       </div>
-    </>
+    </Split>
   );
 }

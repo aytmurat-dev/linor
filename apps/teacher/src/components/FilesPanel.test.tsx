@@ -1,10 +1,19 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import { pc } from "../testing";
+import { pc, snapshot } from "../testing";
 import type { Transfer } from "../api";
 import { FilesPanel } from "./FilesPanel";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+let drop: (paths: string[]) => void;
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({
+    onDragDropEvent: (f: (event: object) => void) => {
+      drop = (paths) => f({ payload: { type: "drop", paths } });
+      return Promise.resolve(() => undefined);
+    },
+  }),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   save: vi.fn(),
   open: vi.fn(() => Promise.resolve(["C:\\dars\\a.docx"])),
@@ -13,7 +22,9 @@ const { invoke } = await import("@tauri-apps/api/core");
 
 const button = (name: string) => screen.getByRole("button", { name });
 const pcs = [pc(), pc({ agent_pk: "a2", pc_name: "PC-02" })];
-const show = () => render(<FilesPanel targets="all" pcs={pcs} startedMs={new Date(2026, 1, 3, 9, 5).getTime()} />);
+const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: new Date(2026, 1, 3, 9, 5).getTime(), class: null, asks: null };
+const show = () => render(<FilesPanel snapshot={snapshot({ lesson, pcs })} active />);
+const tile = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
 const transfer = (over: Partial<Transfer>): Transfer => ({
   collect: false,
   running: false,
@@ -37,20 +48,23 @@ test("chosen files are sent and every computer has its result", async () => {
   const done = transfer({
     pcs: [
       { agent_pk: "a1", done: true, error: null, files: 1, skipped: 0, unmarked: 0 },
-      { agent_pk: "a2", done: true, error: "lan_only", files: 0, skipped: 0, unmarked: 0 },
-      { agent_pk: "a3", done: true, error: "timeout", files: 2, skipped: 0, unmarked: 0 },
+      // The connection was lost after two files.
+      { agent_pk: "a2", done: true, error: "timeout", files: 2, skipped: 0, unmarked: 0 },
     ],
   });
   answers(transfer({}), done);
   show();
-  expect(button("Yuborish")).toBeDisabled();
+  const send = () => button("2 ta kompyuterga tarqatish");
+  expect(send()).toBeDisabled();
   fireEvent.click(button("Fayllarni tanlash"));
   expect(await screen.findByText("a.docx")).toBeInTheDocument();
-  fireEvent.click(button("Yuborish"));
-  expect(await screen.findByRole("row", { name: "PC-01 1 ta fayl" })).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: /PC-02 Bu amal faqat mahalliy/ })).toBeInTheDocument();
-  // The connection was lost after two files.
-  expect(screen.getByRole("row", { name: /^a3 2 ta fayl, / })).toBeInTheDocument();
+  // The same file again, and one that is not wanted.
+  act(() => drop(["C:\\dars\\a.docx", "C:\\dars\\b.docx"]));
+  fireEvent.click(button("O'chirish: b.docx"));
+  fireEvent.click(send());
+  await waitFor(() => expect(tile("PC-01")).toHaveTextContent("1 ta fayl"));
+  expect(tile("PC-02")).toHaveTextContent(/2 ta fayl, .*javob bermadi/i);
+  expect(screen.getByRole("status")).toHaveTextContent("2 ta kompyuterdan 1 tasiga yetib bordi.");
   expect(invoke).toHaveBeenCalledWith("files_push", {
     targets: "all",
     paths: ["C:\\dars\\a.docx"],
@@ -68,10 +82,14 @@ test("works are collected and their folder opens", async () => {
   answers(transfer({}), done);
   show();
   expect(screen.queryByRole("button", { name: "Papkani ochish" })).toBeNull();
-  fireEvent.click(button("Yig'ish"));
-  expect(await screen.findByRole("row", { name: "PC-01 2 ta fayl, 3 ta fayl olinmadi" })).toBeInTheDocument();
+  fireEvent.click(button("Ishlarni yig'ish"));
+  // One computer is left out.
+  fireEvent.click(tile("PC-02"));
+  expect(tile("PC-02")).toHaveTextContent("olinmaydi");
+  fireEvent.click(button("1 ta kompyuterdan yig'ish"));
+  await waitFor(() => expect(tile("PC-01")).toHaveTextContent("2 ta fayl, 3 ta fayl olinmadi"));
   expect(invoke).toHaveBeenCalledWith("files_collect", {
-    targets: "all",
+    targets: ["a1"],
     folder: "Topshiriq",
     date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
     time: "09-05",
@@ -90,9 +108,8 @@ test("a transfer that is still running is found again and stopped", async () => 
   show();
   expect(await screen.findByText("Tayyor: 1 / 2, 15 MB uzatildi")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toHaveAttribute("value", "15000000");
-  expect(screen.getByRole("row", { name: "PC-02 navbatda" })).toBeInTheDocument();
-  expect(button("Uzatilmoqda...")).toBeDisabled();
-  expect(button("Yig'ish")).toBeDisabled();
+  expect(tile("PC-02")).toHaveTextContent("navbatda");
+  expect(tile("PC-02")).toBeDisabled();
   fireEvent.click(button("To'xtatish"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("files_cancel"));
 });

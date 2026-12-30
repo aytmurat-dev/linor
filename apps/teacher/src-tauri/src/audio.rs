@@ -3,6 +3,7 @@
 
 use crate::app::App;
 use crate::error::{AppError, Result};
+use crate::lesson::Targets;
 use crate::screens::{Stream, RETRY};
 use linor_core::consts::{AUDIO_CHANNELS, AUDIO_PACKET_MAX, AUDIO_QUEUE, AUDIO_RATE};
 use linor_core::crypto::Pk;
@@ -10,6 +11,7 @@ use linor_core::proto::{AudioArgs, AudioStartArgs, ErrCode, Request};
 use linor_net::frame::{read_json, write_bin, write_json};
 use linor_net::rpc::RpcClient;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use tokio::sync::broadcast::{self, error::RecvError};
 use uuid::Uuid;
@@ -24,25 +26,29 @@ impl Default for Audio {
 }
 
 /// Changes the wanted voice of the lesson.
-fn set(app: &App, id: Option<Uuid>) -> Result<()> {
+fn set(app: &App, id: Option<Uuid>, to: Option<BTreeSet<Pk>>) -> Result<()> {
     let mut state = app.engine.state();
     let lesson = state.lesson.as_mut();
-    lesson
-        .ok_or_else(|| AppError::new("no_lesson"))?
-        .desired
-        .audio = id;
+    let desired = &mut lesson.ok_or_else(|| AppError::new("no_lesson"))?.desired;
+    desired.audio = id;
+    desired.audio_to = to;
     drop(state);
     app.engine.changed.send_replace(());
     Ok(())
 }
 
-pub fn start(app: &App) -> Result<()> {
-    set(app, Some(Uuid::new_v4()))
+pub fn start(app: &App, targets: &Targets) -> Result<()> {
+    targets.check()?;
+    let to = match targets {
+        Targets::All(_) => None,
+        Targets::Some(pks) => Some(pks.iter().cloned().collect()),
+    };
+    set(app, Some(Uuid::new_v4()), to)
 }
 
 /// Without a lesson there is nothing to stop.
 pub fn stop(app: &App) {
-    let _ = set(app, None);
+    let _ = set(app, None, None);
 }
 
 /// One Opus packet from the page. An error tells the page to release the microphone.
@@ -63,7 +69,7 @@ pub fn packet(app: &App, bytes: &[u8]) -> Result<()> {
 fn wanted(app: &App, pk: &Pk) -> Option<Uuid> {
     let state = app.engine.state();
     let lesson = state.lesson.as_ref()?;
-    let id = lesson.desired.audio?;
+    let id = lesson.desired.voice(pk)?;
     state.owns(pk, lesson.lesson_id).then_some(id)
 }
 
@@ -133,7 +139,7 @@ pub async fn run(app: Arc<App>, pk: Pk, rpc: RpcClient) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lesson;
+    use crate::lesson::{self, AllWord};
     use crate::lesson_tests::{Pc, Room};
     use linor_agent::audio::Packet;
     use std::time::Duration;
@@ -161,12 +167,13 @@ mod tests {
         let app = &room.app;
         let first = room.add("PC-01").await;
         room.wait_pcs("connected", |p| p.connected).await;
-        assert_eq!(start(app).unwrap_err().code, "no_lesson");
+        let all = Targets::All(AllWord::All);
+        assert_eq!(start(app, &all).unwrap_err().code, "no_lesson");
         assert_eq!(packet(app, b"x").unwrap_err().code, "no_lesson");
         lesson::start(app, room.room_id, None).await.unwrap();
         assert!(packet(app, b"x").is_err() && !room.snapshot().audio);
 
-        start(app).unwrap();
+        start(app, &all).unwrap();
         assert!(room.snapshot().audio);
         let hears = |pc: &Pc| pc.app.audio.packets.subscribe();
         heard(app, &mut hears(&first), b"one").await;
@@ -180,8 +187,13 @@ mod tests {
         stop(app);
         room.wait("silence", |s| !s.audio && silent(&first) && silent(&second))
             .await;
-        start(app).unwrap();
+        // Only for the chosen computer.
+        assert!(start(app, &Targets::Some(Vec::new())).is_err());
+        start(app, &Targets::Some(vec![first.pk.clone()])).unwrap();
         heard(app, &mut hears(&first), b"four").await;
+        assert!(silent(&second));
+        let listening = room.snapshot().pcs.into_iter().filter(|p| p.hears);
+        assert_eq!(listening.map(|p| p.pc_name).collect::<Vec<_>>(), ["PC-01"]);
         lesson::end(app).await.unwrap();
         room.wait("the end of the lesson", |s| !s.audio && silent(&first))
             .await;

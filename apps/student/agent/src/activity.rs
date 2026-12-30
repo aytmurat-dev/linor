@@ -7,7 +7,7 @@ use linor_core::consts::{
     DNS_OK_LOG_MS, IDLE_AFTER_MS, PAGE_LOG_MS, RECENT_HOSTS,
 };
 use linor_core::policy::base::LogsPolicy;
-use linor_core::policy::{Action, Decision};
+use linor_core::policy::{is_protected, Action, Decision};
 use linor_core::proto::{ActiveApp, ActiveNow, BlockedEvent, GuardNowData, RecentHost};
 use serde_json::json;
 use std::collections::{HashMap, VecDeque};
@@ -126,6 +126,8 @@ fn remember(recent: &mut VecDeque<RecentHost>, entry: RecentHost) {
 #[derive(Default)]
 struct State {
     active: Option<(i64, Window)>,
+    /// Programs with a window.
+    open: Vec<String>,
     /// Nobody has touched the computer since then.
     idle_since: Option<i64>,
     recent: VecDeque<RecentHost>,
@@ -194,6 +196,21 @@ impl App {
         self.changed();
     }
 
+    pub fn programs_changed(&self, exes: Vec<String>) {
+        lock(&self.activity.0).open = exes;
+        self.changed();
+    }
+
+    /// Open programs that are not in front; the ones of Windows do not count.
+    pub fn behind(&self) -> Vec<String> {
+        let state = lock(&self.activity.0);
+        let front = state.active.as_ref().map(|(_, w)| w.exe.as_str());
+        let open = state.open.iter();
+        open.filter(|exe| Some(exe.as_str()) != front && !is_protected(exe))
+            .cloned()
+            .collect()
+    }
+
     /// Writes a waiting window change when its time has come.
     pub(crate) fn log_window(&self) {
         let logs = self.log_settings();
@@ -250,6 +267,7 @@ impl App {
         let (had, ended) = {
             let mut state = lock(&self.activity.0);
             state.idle_since = None;
+            state.open.clear();
             (state.active.take().is_some(), state.apps.end())
         };
         self.log_app_end(ended);

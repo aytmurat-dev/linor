@@ -13,8 +13,8 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => undefined)) }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
-const room = snapshot({ lesson, pcs: [pc()], thumbs: true });
+const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: null };
+const room = snapshot({ lesson, pcs: [pc()] });
 let refuse: string | undefined;
 
 beforeEach(() => {
@@ -85,6 +85,15 @@ test("over the internet the economical preset comes first", async () => {
   await waitFor(() => expect(button("Yangilash")).toBeEnabled());
   expect(opened().map((o) => o.preset)).toEqual(["economy"]);
   expect(button("Tejamkor")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("control that was asked in the room begins with the picture", async () => {
+  location.hash = "#control";
+  render(<ViewPage agentPk="a1" />);
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith("input_start", expect.objectContaining({ agentPk: "a1", mode: "shared" })),
+  );
+  location.hash = "";
 });
 
 test("the mouse and the keyboard go to the student", async () => {

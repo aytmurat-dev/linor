@@ -1,7 +1,9 @@
 import type { PowerAction } from "@linor/proto";
-import { Button, Icon, Modal, t, TextField } from "@linor/ui-kit";
+import { Icon, Modal, t, TextField } from "@linor/ui-kit";
 import { useState } from "react";
 import type { LauncherInfo, PcInfo } from "../api";
+import { inUse, programName } from "../programs";
+import { CloseProgramModal, Whom } from "./ActionModals";
 import { ConfirmModal } from "./ConfirmModal";
 
 /** The address as the computers want it; `undefined` when it is not one. */
@@ -13,7 +15,7 @@ export function siteUrl(text: string): string | undefined {
   return ["http:", "https:"].includes(protocol) && href.length <= 2000 ? href : undefined;
 }
 
-export function SiteModal({ onOpen, onClose }: { onOpen: (url: string) => void; onClose: () => void }) {
+export function SiteModal({ whom, onOpen, onClose }: { whom?: string; onOpen: (url: string) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const url = siteUrl(text);
   return (
@@ -24,6 +26,7 @@ export function SiteModal({ onOpen, onClose }: { onOpen: (url: string) => void; 
       onConfirm={() => url !== undefined && onOpen(url)}
       onClose={onClose}
     >
+      <Whom text={whom} />
       <TextField
         label={t("tools.address")}
         placeholder="example.com"
@@ -39,10 +42,8 @@ export function SiteModal({ onOpen, onClose }: { onOpen: (url: string) => void; 
 
 /** The programs that somebody in the room uses now, and on how many computers. */
 export function openPrograms(pcs: PcInfo[]): { exe: string; count: number }[] {
-  const active = pcs.flatMap((pc) => (pc.active ? [pc.active.exe] : []));
-  // The desktop itself is not a program that can be closed.
-  const list = [...new Set(active)].filter((exe) => exe !== "explorer.exe" && !exe.startsWith("linor-"));
-  return list.sort().map((exe) => ({ exe, count: active.filter((x) => x === exe).length }));
+  const active = pcs.flatMap((pc) => inUse(pc)?.exe ?? []);
+  return [...new Set(active)].sort().map((exe) => ({ exe, count: active.filter((x) => x === exe).length }));
 }
 
 const ITEM =
@@ -50,7 +51,8 @@ const ITEM =
 const PART = "mb-1 text-[0.9375rem] font-semibold text-muted";
 
 /** Starts a program of the policy (7.5.2) or closes one that is in use (7.5.3). */
-export function ProgramsModal({ launchers, pcs, onRun, onCloseProgram, onClose }: {
+export function ProgramsModal({ whom, launchers, pcs, onRun, onCloseProgram, onClose }: {
+  whom?: string;
   /** Undefined until they are known. */
   launchers: LauncherInfo[] | undefined;
   pcs: PcInfo[];
@@ -58,9 +60,14 @@ export function ProgramsModal({ launchers, pcs, onRun, onCloseProgram, onClose }
   onCloseProgram: (exe: string) => void;
   onClose: () => void;
 }) {
+  const [closing, setClosing] = useState<string>();
   const open = openPrograms(pcs);
+  const named = (exe: string) => programName(exe, launchers ?? []);
+  if (closing !== undefined)
+    return <CloseProgramModal name={named(closing)} onSend={() => onCloseProgram(closing)} onClose={onClose} />;
   return (
-    <Modal title={t("dock.program")} onClose={onClose}>
+    <Modal title={t("tools.run")} onClose={onClose}>
+      <Whom text={whom} />
       <section aria-label={t("tools.run")}>
         <h3 className={PART}>{t("tools.do_run")}</h3>
         {launchers?.length === 0 && <p>{t("tools.no_launchers")}</p>}
@@ -75,8 +82,8 @@ export function ProgramsModal({ launchers, pcs, onRun, onCloseProgram, onClose }
         <h3 className={PART}>{t("tools.do_close")}</h3>
         {open.length === 0 && <p>{t("tools.no_programs")}</p>}
         {open.map(({ exe, count }) => (
-          <button key={exe} type="button" className={ITEM} onClick={() => onCloseProgram(exe)}>
-            <span className="min-w-0 truncate">{exe}</span>
+          <button key={exe} type="button" className={ITEM} onClick={() => setClosing(exe)}>
+            <span className="min-w-0 truncate" title={exe}>{named(exe)}</span>
             <span className="shrink-0 text-sm text-muted">{t("apps.on_pcs", { count })}</span>
           </button>
         ))}
@@ -85,34 +92,13 @@ export function ProgramsModal({ launchers, pcs, onRun, onCloseProgram, onClose }
   );
 }
 
-export function SoundModal({ onMute, onClose }: { onMute: (on: boolean) => void; onClose: () => void }) {
-  return (
-    <Modal
-      title={t("tools.sound")}
-      onClose={onClose}
-      footer={
-        <>
-          <Button icon="mute" onClick={() => onMute(true)}>
-            {t("tools.mute")}
-          </Button>
-          <Button kind="secondary" icon="sound" onClick={() => onMute(false)}>
-            {t("tools.unmute")}
-          </Button>
-        </>
-      }
-    >
-      <p className="text-muted">{t("tools.sound_help")}</p>
-    </Modal>
-  );
-}
-
 const POWER: PowerAction[] = ["restart", "shutdown", "logoff"];
 
 /** What to do with the computers; the question comes after it. */
-export function PowerMenu({ onChoose, onClose }: { onChoose: (action: PowerAction) => void; onClose: () => void }) {
+export function PowerMenu({ whom, onChoose, onClose }: { whom?: string; onChoose: (action: PowerAction) => void; onClose: () => void }) {
   return (
     <Modal title={t("power.title")} onClose={onClose}>
-      <p className="mb-2 text-muted">{t("power.help")}</p>
+      <p className="mb-2 text-muted">{whom === undefined ? t("power.help") : `${whom}. ${t("power.help")}`}</p>
       {POWER.map((action) => (
         <button key={action} type="button" className={ITEM} onClick={() => onChoose(action)}>
           {t(`power.do_${action}`)}

@@ -15,7 +15,7 @@ use crate::screens::lock;
 use crate::way::{Path, Sight, Way};
 use linor_core::consts::{
     AGENT_OFFLINE_AFTER_MS, APPLOCKER_OK, DISK_LOW_END_MB, DISK_LOW_MB, LESSON_RENEW_MS,
-    LESSON_TTL_MS, LOG_SYNC_INTERVAL_MS, PROBLEMS, STATUS_POLL_MS,
+    LESSON_TTL_MS, LOG_SYNC_INTERVAL_MS, OPEN_MAX, PROBLEMS, STATUS_POLL_MS,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::SignedDoc;
@@ -89,10 +89,12 @@ impl Default for Timing {
 }
 
 /// Last discovery reply of a computer.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Seen {
     pub addr: SocketAddr,
     pub at: Instant,
+    /// The teacher of the lesson that runs there.
+    pub lesson_of: Option<String>,
 }
 
 impl Seen {
@@ -112,13 +114,14 @@ pub struct DesiredState {
     pub layer: WantedLayer,
     /// Grows with every change of `layer`.
     pub layer_rev: u64,
-    /// Small live pictures.
-    pub thumbs: bool,
     #[serde(skip)]
     pub demo: Option<WantedDemo>,
     /// The microphone is on (6.7).
     #[serde(skip)]
     pub audio: Option<Uuid>,
+    /// Only these hear it; `None`: all.
+    #[serde(skip)]
+    pub audio_to: Option<BTreeSet<Pk>>,
     /// The class of the lesson, when the teacher named one (7.2.4).
     pub class: Option<String>,
     pub muted: bool,
@@ -133,6 +136,12 @@ impl DesiredState {
             on: self.locked,
             text: self.lock_text.clone(),
         })
+    }
+
+    /// The voice that this computer has to play.
+    pub fn voice(&self, pk: &Pk) -> Option<Uuid> {
+        let to = self.audio_to.as_ref();
+        self.audio.filter(|_| to.is_none_or(|to| to.contains(pk)))
     }
 
     pub fn muted(&self, pk: &Pk) -> bool {
@@ -233,6 +242,9 @@ pub struct Link {
     pub user: Option<String>,
     pub locked: bool,
     pub active: Option<ActiveApp>,
+    pub site: Option<String>,
+    pub sites: Vec<String>,
+    pub behind: Vec<String>,
     pub student: Option<StudentRef>,
     /// It refused the student of the lesson then.
     pub seat_refused: Option<Instant>,
@@ -285,6 +297,9 @@ impl Link {
         self.user = None;
         self.locked = false;
         self.active = None;
+        self.site = None;
+        self.sites.clear();
+        self.behind.clear();
         self.student = None;
         self.seat_refused = None;
         self.muted = None;
@@ -319,7 +334,10 @@ impl Link {
         // These texts come from a student's computer and go to the page four times a second.
         let active = status.active.iter_mut();
         let texts = active.flat_map(|a| [&mut a.exe, &mut a.title]);
-        let texts = texts.chain(&mut status.user);
+        let texts = texts.chain(&mut status.user).chain(&mut status.site);
+        status.sites.truncate(OPEN_MAX);
+        status.behind.truncate(OPEN_MAX);
+        let texts = texts.chain(&mut status.sites).chain(&mut status.behind);
         let texts = texts.chain(status.student.as_mut().map(|s| &mut s.name));
         for text in texts.chain(status.lesson.as_mut().map(|l| &mut l.owner_name)) {
             *text = short_text(text);
@@ -334,6 +352,9 @@ impl Link {
         self.problems.retain(|p| PROBLEMS.contains(&p.as_str()));
         self.problems.truncate(PROBLEMS.len());
         self.active = status.active;
+        self.site = status.site;
+        self.sites = status.sites;
+        self.behind = status.behind;
         self.student = status.student;
         // The status does not tell about the maintenance.
         let in_maintenance = |at: Instant| at.elapsed() < MAINTENANCE_RETRY;
@@ -524,6 +545,13 @@ impl State {
         });
     }
 
+    /// The teacher says no: the request leaves the list.
+    pub fn refuse_request(&mut self, pk: &Pk, host: &str) {
+        if let Some(lesson) = &mut self.lesson {
+            lesson.requests.retain(|r| r.pk != *pk || r.host != host);
+        }
+    }
+
     pub fn add_blocked(&mut self, pk: &Pk, mut event: BlockedEvent) {
         event.host = short_text(&event.host);
         event.rule = short_text(&event.rule);
@@ -608,7 +636,15 @@ pub struct LessonInfo {
     pub started_ms: Option<i64>,
     pub class: Option<String>,
     /// The teacher must say whether it goes on.
-    pub asks: bool,
+    pub asks: Option<Interrupted>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Interrupted {
+    /// A computer confirmed the lesson for the last time.
+    pub at_ms: i64,
+    /// Computers whose screens were locked then.
+    pub locked: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -629,6 +665,15 @@ pub struct PcInfo {
     pub muted: bool,
     /// Program in use and its window title.
     pub active: Option<ActiveApp>,
+    /// The site in the browser in front, and all the open ones.
+    pub site: Option<String>,
+    pub sites: Vec<String>,
+    /// Open programs behind the one in front.
+    pub behind: Vec<String>,
+    /// The student there hears the teacher.
+    pub hears: bool,
+    /// The student there sees the screen of the teacher.
+    pub watches: bool,
     /// Why the rules of the lesson are not in force here.
     pub layer_error: Option<String>,
     /// Parts of these rules that the base policy does not let through.
@@ -690,8 +735,6 @@ pub struct RoomSnapshot {
     pub requests: Vec<RequestInfo>,
     /// Programs in use now that a lesson may block.
     pub programs: Vec<String>,
-    /// Small pictures are switched on.
-    pub thumbs: bool,
     pub demo: Option<DemoInfo>,
     /// The students hear the teacher.
     pub audio: bool,
@@ -847,6 +890,13 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
                 clock_bad: link.clock_bad,
                 error: link.shown_error(seen),
                 active: link.active.clone(),
+                site: link.site.clone(),
+                sites: link.sites.clone(),
+                behind: link.behind.clone(),
+                hears: link.claimed.is_some()
+                    && (state.lesson.as_ref())
+                        .is_some_and(|l| l.desired.voice(&row.agent_pk).is_some()),
+                watches: link.claimed.is_some() && link.demo,
                 layer_error: link.layer.error.clone(),
                 partial: link.layer.partial.clone(),
                 frozen: link.frozen,
@@ -881,7 +931,14 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             owner_name: None,
             started_ms: Some(l.started_ms),
             class: l.desired.class.clone(),
-            asks: l.asks,
+            asks: l.asks.then(|| Interrupted {
+                at_ms: l.alive_ms,
+                locked: l
+                    .joined
+                    .iter()
+                    .filter(|pk| l.desired.lock_args(pk).on)
+                    .count(),
+            }),
         }),
         (None, Some(l)) => Some(LessonInfo {
             lesson_id: l.lesson_id,
@@ -889,7 +946,7 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
             owner_name: Some(l.owner_name.clone()),
             started_ms: None,
             class: None,
-            asks: false,
+            asks: None,
         }),
         (None, None) => None,
     };
@@ -945,7 +1002,6 @@ pub fn snapshot(app: &App) -> Result<Option<RoomSnapshot>> {
         blocked,
         requests,
         programs,
-        thumbs: wanted.is_some_and(|d| d.thumbs),
         demo,
         audio: wanted.is_some_and(|d| d.audio.is_some()),
         quiz: quiz::info(app),

@@ -1,15 +1,17 @@
 import type { Layer } from "@linor/proto";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act as settle, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { ActionResult, BlockedInfo, RoomSnapshot } from "../api";
+import type { BlockedInfo, RoomSnapshot } from "../api";
+import { useStore } from "../store";
 import { pc, rights, snapshot } from "../testing";
+import { AppsPanel } from "./AppsPanel";
 import { InternetPanel } from "./InternetPanel";
-import { Programs } from "./LessonParts";
+import { layerTexts, type Act } from "./LessonParts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { invoke } = await import("@tauri-apps/api/core");
 
-const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
+const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: null };
 const layer = (over: Partial<Layer> = {}): Layer => ({
   mode: "inherit",
   allow: [],
@@ -17,10 +19,13 @@ const layer = (over: Partial<Layer> = {}): Layer => ({
   duration_ms: 1,
   open_categories: [],
   block_exe: [],
+  only_exe: false,
+  allow_exe: [],
   dev_mode: false,
   sticky: false,
   ...over,
 });
+const by = (over: Partial<Layer>) => ({ layer: { layer: layer(over), template_id: null } });
 const blocked = (over: Partial<BlockedInfo>): BlockedInfo => ({
   ts_ms: 0,
   pc_name: "PC-01",
@@ -29,44 +34,69 @@ const blocked = (over: Partial<BlockedInfo>): BlockedInfo => ({
   ...over,
 });
 
-const act = async (action: () => Promise<ActionResult[]>) => void (await action());
-const Panels = ({ snapshot }: { snapshot: RoomSnapshot }) => (
-  <>
-    <InternetPanel snapshot={snapshot} act={act} />
-    <Programs snapshot={snapshot} act={act} />
-  </>
+const act: Act = async (action) => {
+  await action();
+  return true;
+};
+const launchers = [{ id: "p1", name: "Python IDLE", exe: "idle.exe" }];
+const web = (over: Partial<RoomSnapshot>) => <InternetPanel snapshot={snapshot({ lesson, ...over })} act={act} />;
+const apps = (over: Partial<RoomSnapshot>) => (
+  <AppsPanel snapshot={snapshot({ lesson, ...over })} launchers={launchers} act={act} />
 );
-const show = (over: Partial<RoomSnapshot>) =>
-  render(<Panels snapshot={snapshot({ lesson, ...over })} />);
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The question stands over the page. */
+const answer = (name: string) => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
 const box = (name: string) => screen.getByRole("checkbox", { name });
+const rows = (name: string) =>
+  within(screen.getByRole("list", { name })).queryAllByRole("listitem").map((x) => x.textContent);
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const called = (change: object) =>
   waitFor(() => expect(invoke).toHaveBeenCalledWith("layer_set", { change }));
 
-beforeEach(() => vi.mocked(invoke).mockReset().mockResolvedValue([]));
+beforeEach(() => {
+  useStore.setState({ keptSites: null });
+  vi.mocked(invoke).mockReset().mockResolvedValue([]);
+});
 
 test("a ready set opens everything that the site needs", async () => {
-  show({ layer: { layer: layer({ mode: "allowlist" }), template_id: null } });
+  render(web(by({ mode: "allowlist" })));
   fireEvent.click(button("+ Wikipedia"));
   await called({ t: "add", list: "allow", text: "wikipedia.org wikimedia.org" });
 });
 
 test("sites are added and removed", async () => {
-  show({ layer: { layer: layer({ block: ["b.uz"] }), template_id: null } });
-  fireEvent.change(screen.getByLabelText("Saytni bloklash"), { target: { value: "a.uz/b" } });
+  render(web(by({ block: ["b.uz"] })));
+  type("Sayt manzili", "a.uz/b");
   // Sections need the extension of Linor.
   expect(screen.getByText(/kengaytmasi/)).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Saytni bloklash"), { target: { value: "a.uz" } });
-  fireEvent.click(button("Bloklash"));
+  type("Sayt manzili", "a.uz");
+  fireEvent.click(button("Taqiqlash"));
   await called({ t: "add", list: "block", text: "a.uz" });
   expect(screen.queryByText(/kengaytmasi/)).toBeNull();
-  await waitFor(() => expect(screen.getByLabelText("Saytni bloklash")).toHaveValue(""));
+  await waitFor(() => expect(screen.getByLabelText("Sayt manzili")).toHaveValue(""));
   fireEvent.click(button("Ro'yxatdan olish: b.uz"));
   await called({ t: "remove", list: "block", rule: "b.uz" });
-  fireEvent.click(button("Faqat shu saytlar"));
-  await called({ t: "mode", mode: "allowlist" });
-  fireEvent.click(button("Tozalash"));
+  fireEvent.click(button("Qoidalarni bekor qilish"));
+  expect(invoke).not.toHaveBeenCalledWith("layer_clear");
+  answer("Tozalash");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("layer_clear"));
+});
+
+test("everything is shut, and the list comes back after it", async () => {
+  const { rerender } = render(web(by({ mode: "allowlist", allow: ["a.uz", "b.uz"] })));
+  expect(button("Faqat ruxsat etilganlar")).toHaveAttribute("aria-pressed", "true");
+  // Where only the listed sites open, there is nothing to forbid.
+  type("Sayt manzili", "c.uz");
+  expect(button("Taqiqlash")).toBeDisabled();
+  fireEvent.click(button("Hammasi yopiq"));
+  await called({ t: "shut" });
+  rerender(web(by({ mode: "allowlist" })));
+  await waitFor(() => expect(button("Hammasi yopiq")).toHaveAttribute("aria-pressed", "true"));
+  expect(screen.queryByLabelText("Sayt manzili")).toBeNull();
+  fireEvent.click(button("Faqat ruxsat etilganlar"));
+  await called({ t: "add", list: "allow", text: "a.uz b.uz" });
+  fireEvent.click(button("Odatdagi qoidalar"));
+  await called({ t: "mode", mode: "inherit" });
 });
 
 test("a wrong site stays in the field", async () => {
@@ -75,125 +105,200 @@ test("a wrong site stays in the field", async () => {
       ? Promise.reject(Object.assign(new Error(), { code: "bad_rule", params: {} }))
       : Promise.resolve([]),
   );
-  show({});
-  const field = screen.getByLabelText("Saytga ruxsat berish");
-  fireEvent.change(field, { target: { value: "a.uz/b" } });
+  render(web({}));
+  type("Sayt manzili", "a.uz/b");
   fireEvent.click(button("Ruxsat berish"));
   expect(await screen.findByText(/sahifa manzili/)).toBeInTheDocument();
-  expect(field).toHaveValue("a.uz/b");
+  expect(screen.getByLabelText("Sayt manzili")).toHaveValue("a.uz/b");
 });
 
-test("the policy closes the field and the mode", () => {
-  show({
-    rights: rights({ may_allow: "none", may_allowlist: false }),
-    blocked: [blocked({})],
-  });
-  expect(screen.getByLabelText("Saytga ruxsat berish")).toBeDisabled();
+test("the policy closes the field and the mode", async () => {
+  render(web({ rights: rights({ may_allow: "none", may_allowlist: false }), blocked: [blocked({})] }));
   expect(screen.getByText(/saytlarni ochish mumkin emas/)).toBeInTheDocument();
-  expect(button("Faqat shu saytlar")).toBeDisabled();
+  for (const mode of ["Faqat ruxsat etilganlar", "Hammasi yopiq"]) expect(button(mode)).toBeDisabled();
   expect(screen.getByText(/rejimi mumkin emas/)).toBeInTheDocument();
-  expect(button("Ruxsat berish: a.uz")).toBeDisabled();
-  expect(screen.getByLabelText("Saytni bloklash")).toBeEnabled();
+  expect(button("a.uz saytini butun sinfga ochish")).toBeDisabled();
+  type("Sayt manzili", "b.uz");
+  expect(button("Ruxsat berish")).toBeDisabled();
+  expect(button("Taqiqlash")).toBeEnabled();
+  await settle(async () => undefined);
 });
 
 test("parts that do not work are listed", () => {
-  show({
-    pcs: [pc({ partial: ["mode", "allow"] }), pc({ agent_pk: "a2", pc_name: "PC-02", partial: ["mode"] })],
-  });
+  render(
+    web({ pcs: [pc({ partial: ["mode", "allow"] }), pc({ agent_pk: "a2", pc_name: "PC-02", partial: ["mode"] })] }),
+  );
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent('"Faqat shu saytlar" rejimi: PC-01, PC-02');
   expect(alert).toHaveTextContent("Ruxsat berilgan saytlar: PC-01");
 });
 
-test("refused hosts can be allowed unless the block is hard", async () => {
-  show({
-    blocked: [blocked({ host: "h.uz", rule: "hard_cat:games" }), blocked({ host: "s.uz" })],
-  });
-  expect(screen.getByText("Qat'iy bloklangan kategoriya: games")).toBeInTheDocument();
-  expect(button("Ruxsat berish: h.uz")).toBeDisabled();
-  fireEvent.click(button("Ruxsat berish: s.uz"));
+test("attempts: each site once, the opened ones go, and a hard block stays", async () => {
+  const list = [
+    blocked({ host: "h.uz", rule: "hard_cat:games" }),
+    blocked({ host: "s.uz" }),
+    blocked({ host: "s.uz" }),
+    blocked({ host: "www.ok.uz" }),
+    blocked({ host: "x.uz" }),
+    blocked({ host: "y.uz" }),
+  ];
+  render(web({ ...by({ allow: ["ok.uz"] }), blocked: list, pcs: [pc({ student: { id: "s", name: "Ali" } })] }));
+  expect(rows("Bloklangan urinishlar")).toHaveLength(3);
+  expect(rows("Bloklangan urinishlar")[0]).toMatch(/^AliPC-01h\.uz ga kirmoqchi/);
+  fireEvent.click(button("Yana 1 ta urinish"));
+  expect(rows("Bloklangan urinishlar")).toHaveLength(4);
+  expect(screen.queryByText("www.ok.uz")).toBeNull();
+  expect(screen.getByTitle("Qat'iy bloklangan kategoriya: games")).toBeInTheDocument();
+  expect(button("h.uz saytini butun sinfga ochish")).toBeDisabled();
+  fireEvent.click(button("s.uz saytini butun sinfga ochish"));
   await called({ t: "add", list: "allow", text: "s.uz" });
+});
+
+test("the open sites, by students and by sites", async () => {
+  const pcs = [
+    pc({ site: "a.uz", sites: ["a.uz", "c.uz"], student: { id: "s", name: "Ali" } }),
+    pc({ agent_pk: "a2", pc_name: "PC-02", site: "www.b.uz" }),
+    pc({ agent_pk: "a3", pc_name: "PC-03", site: "a.uz" }),
+    pc({ agent_pk: "a4", pc_name: "PC-04", active: { exe: "chrome.exe", title: "" } }),
+    pc({ agent_pk: "a5", pc_name: "PC-05" }),
+    pc({ agent_pk: "a6", pc_name: "PC-06", online: false, connected: false }),
+  ];
+  render(web({ ...by({ block: ["b.uz"] }), pcs }));
+  expect(rows("Hozir ochiq saytlar")).toEqual([
+    "AliPC-01a.uzYana: c.uzTaqiqlash",
+    "PC-02www.b.uz yopildiRuxsat berish",
+    "PC-03a.uzTaqiqlash",
+    "PC-04Google Chrome sayti ko'rinmaydi: brauzerda Linor kengaytmasi yo'q",
+  ]);
+  fireEvent.click(button("Brauzeri ekranda emas: 1 o'quvchi"));
+  expect(rows("brauzer ekranda emas")).toEqual(["PC-05brauzer ekranda emas"]);
+  fireEvent.click(button("Saytlar bo'yicha"));
+  expect(rows("Hozir ochiq saytlar")[0]).toMatch(/^a\.uz2 .*Ali, PC-03/);
+  fireEvent.click(button("a.uz saytini butun sinfda taqiqlash"));
+  await called({ t: "add", list: "block", text: "a.uz" });
 });
 
 test("templates are applied and deleted", async () => {
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(command === "template_list" ? [{ template_id: "t1", name: "Test" }] : []),
   );
-  show({ layer: { layer: layer({ block: ["b.uz"] }), template_id: null } });
-  fireEvent.click(await screen.findByRole("button", { name: "Qo'llash: Test" }));
+  render(web(by({ block: ["b.uz"] })));
+  fireEvent.click(await screen.findByRole("button", { name: "Qo'llash: Test", hidden: true }));
+  // What was typed by hand would be lost.
+  expect(invoke).not.toHaveBeenCalledWith("template_apply", expect.anything());
+  answer("Qo'llash");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("template_apply", { templateId: "t1" }));
-  fireEvent.click(button("O'chirish: Test"));
+  fireEvent.click(screen.getByRole("button", { name: "O'chirish: Test", hidden: true }));
   expect(invoke).not.toHaveBeenCalledWith("template_delete", expect.anything());
-  fireEvent.click(button("O'chirish"));
+  answer("O'chirish");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("template_delete", { templateId: "t1" }));
 });
 
 test("requests of the students", async () => {
   const request = { agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "a.uz", hard: null };
   const requests = [request, { ...request, host: "h.uz", hard: "hard" }];
-  const { rerender } = show({ requests });
-  const list = within(screen.getByRole("region", { name: "Ruxsat so'rovlari" }));
-  expect(list.getByRole("heading")).toHaveTextContent("Ruxsat so'rovlari (2)");
-  expect(list.getByText("Qat'iy bloklangan sayt")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Ruxsat berish: PC-01, h.uz" })).toBeNull();
-  fireEvent.click(button("Ruxsat berish: PC-01, a.uz"));
+  const { rerender } = render(web({ requests, pcs: [pc()] }));
+  expect(rows("Ruxsat so'rovlari")).toEqual([
+    "PC-01a.uz ruxsat so'rayaptiRad etishRuxsat berish",
+    "PC-01h.uz Qat'iy bloklangan saytRad etishRuxsat berish",
+  ]);
+  expect(button("h.uz saytini butun sinfga ochish")).toBeDisabled();
+  fireEvent.click(button("a.uz saytini butun sinfga ochish"));
   await called({ t: "add", list: "allow", text: "a.uz" });
-
-  const closed = snapshot({ lesson, requests, rights: rights({ may_allow: "none" }) });
-  rerender(<Panels snapshot={closed} />);
-  expect(screen.queryByRole("button", { name: "Ruxsat berish: PC-01, a.uz" })).toBeNull();
-  expect(list.getByText(/saytlarni ochish mumkin emas/)).toBeInTheDocument();
-  rerender(<Panels snapshot={snapshot({ lesson })} />);
-  expect(screen.queryByRole("region", { name: "Ruxsat so'rovlari" })).toBeNull();
+  fireEvent.click(button("Rad etish: PC-01, h.uz"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("request_refuse", { agentPk: "a1", host: "h.uz" }));
+  rerender(web({ requests, rights: rights({ may_allow: "none" }) }));
+  expect(button("a.uz saytini butun sinfga ochish")).toBeDisabled();
 });
 
 test("categories are opened and closed", async () => {
-  show({
-    rights: rights({ may_open_categories: ["ai", "games"] }),
-    layer: { layer: layer({ open_categories: ["games"] }), template_id: null },
-  });
-  fireEvent.click(box("ai"));
+  render(web({ rights: rights({ may_open_categories: ["ai", "games"] }), ...by({ open_categories: ["games"] }) }));
+  const hidden = (name: string) => screen.getByRole("checkbox", { name, hidden: true });
+  fireEvent.click(hidden("ai"));
   await called({ t: "category", name: "ai", open: true });
-  fireEvent.click(box("games"));
+  fireEvent.click(hidden("games"));
   await called({ t: "category", name: "games", open: false });
 });
 
-test("programs of the lesson", async () => {
-  show({
-    programs: ["chrome.exe", "game.exe", "word.exe"],
-    layer: { layer: layer({ block_exe: ["word.exe"] }), template_id: null },
-  });
-  const choice = screen.getByRole("combobox", { name: "Dastur" });
-  expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["chrome.exe", "game.exe"]);
-  fireEvent.change(choice, { target: { value: "game.exe" } });
-  fireEvent.click(button("Dasturni bloklash"));
+test("programs of the class, by students and by programs", async () => {
+  const pcs = [
+    pc({ active: { exe: "game.exe", title: "Poyga" }, behind: ["chrome.exe"], student: { id: "s", name: "Ali" } }),
+    pc({ agent_pk: "a2", pc_name: "PC-02", active: { exe: "WINWORD.EXE", title: "" } }),
+    pc({ agent_pk: "a3", pc_name: "PC-03", active: { exe: "game.exe", title: "" } }),
+    pc({ agent_pk: "a4", pc_name: "PC-04", active: { exe: "explorer.exe", title: "" } }),
+  ];
+  render(apps({ programs: ["game.exe", "winword.exe"], ...by({ block_exe: ["winword.exe"] }), pcs }));
+  expect(rows("Hozir ochiq")).toEqual([
+    "AliPC-01gameYana: Google ChromeYopishTaqiqlash",
+    "PC-02Microsoft Word yopildiRuxsat berish",
+    "PC-03gameYopishTaqiqlash",
+  ]);
+  fireEvent.click(button("Hech narsa ochmagan: 1 o'quvchi"));
+  expect(rows("ish stoli")).toEqual(["PC-04ish stoli"]);
+  fireEvent.click(button("Yopish: game, PC-01"));
+  expect(invoke).not.toHaveBeenCalledWith("app_close", expect.anything());
+  answer("Yopish");
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("app_close", { targets: ["a1"], exe: "game.exe" }));
+  fireEvent.click(button("Dasturlar bo'yicha"));
+  fireEvent.click(button("game dasturini butun sinfda taqiqlash"));
   await called({ t: "exe", name: "game.exe", block: true });
-  fireEvent.click(button("Ro'yxatdan olish: word.exe"));
-  await called({ t: "exe", name: "word.exe", block: false });
-  expect(screen.getByText(/saqlanadigan papkadagi istalgan dastur ishlaydi/)).toBeInTheDocument();
-  fireEvent.click(box("Dasturlash rejimi"));
+  fireEvent.click(button("Yopish: game, 2 ta kompyuterda"));
+  answer("Yopish");
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("app_close", { targets: ["a1", "a3"], exe: "game.exe" }));
+  // By the name that people know, by the one of the policy, and by the file.
+  for (const [text, name] of [["Paint", "mspaint.exe"], ["python idle", "idle.exe"], ["my.exe", "my.exe"]] as const) {
+    type("Dastur nomi", text);
+    fireEvent.click(button("Taqiqlash"));
+    await called({ t: "exe", name, block: true });
+    await waitFor(() => expect(screen.getByLabelText("Dastur nomi")).toHaveValue(""));
+  }
+  fireEvent.click(button("Ro'yxatdan olish: Microsoft Word"));
+  await called({ t: "exe", name: "winword.exe", block: false });
+  fireEvent.click(box("O'quvchi yozgan dasturlar ishlasin"));
   await called({ t: "dev_mode", on: true });
 });
 
-test("the programming mode needs a permission and a lesson", () => {
-  const { rerender } = show({ rights: rights({ may_dev_mode: false }), programs: ["a.exe"] });
-  expect(box("Dasturlash rejimi")).toBeDisabled();
+test("only the listed programs run", async () => {
+  const pcs = [pc({ active: { exe: "game.exe", title: "" } })];
+  const { rerender } = render(apps({ pcs }));
+  fireEvent.click(button("Faqat ruxsat etilganlar"));
+  await called({ t: "only_exe", on: true });
+  rerender(apps({ pcs, ...by({ only_exe: true, allow_exe: ["winword.exe"] }) }));
+  expect(rows("Hozir ochiq")).toEqual(["PC-01game yopildiRuxsat berish"]);
+  fireEvent.click(button("game dasturiga butun sinfda ruxsat berish"));
+  await called({ t: "allow_exe", name: "game.exe", allow: true });
+  // A program that the teacher starts is allowed first, else it would be closed at once.
+  fireEvent.click(button("Python IDLE"));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("app_run", { targets: "all", launcherId: "p1" }));
+  const calls = vi.mocked(invoke).mock.calls;
+  const at = (command: string, name: string) => calls.findIndex(([c, args]) => c === command && JSON.stringify(args).includes(name));
+  expect(at("layer_set", "idle.exe")).toBeGreaterThan(-1);
+  expect(at("layer_set", "idle.exe")).toBeLessThan(at("app_run", "p1"));
+  expect(layerTexts(layer({ only_exe: true, allow_exe: ["a.exe"] }))).toEqual([["apps", "Faqat shu dasturlar: a.exe"]]);
+});
+
+test("the own programs of the students need a permission and a lesson", () => {
+  const { rerender } = render(apps({ rights: rights({ may_dev_mode: false }) }));
+  expect(box("O'quvchi yozgan dasturlar ishlasin")).toBeDisabled();
   expect(screen.getByText(/rejimini yoqish mumkin emas/)).toBeInTheDocument();
-  rerender(<Panels snapshot={snapshot({ programs: ["a.exe"] })} />);
-  expect(box("Dasturlash rejimi")).toBeDisabled();
-  expect(button("Dasturni bloklash")).toBeDisabled();
+  rerender(apps({ lesson: null }));
+  expect(box("O'quvchi yozgan dasturlar ishlasin")).toBeDisabled();
+  expect(screen.getByLabelText("Dastur nomi")).toBeDisabled();
 });
 
 test("over the internet only templates work", async () => {
-  show({
-    pcs: [pc({ path: "net" }), pc({ agent_pk: "a2", pc_name: "PC-02" })],
-    layer: { layer: layer({ block: ["x.uz"] }), template_id: null },
-    rights: rights({ may_open_categories: ["games"] }),
-    programs: ["a.exe"],
+  const room = {
+    pcs: [pc({ path: "net", site: "z.uz" }), pc({ agent_pk: "a2", pc_name: "PC-02" })],
+    ...by({ block: ["x.uz"], block_exe: ["x.exe"] }),
     requests: [{ agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "y.uz", hard: null }],
-  });
-  expect(screen.getAllByText(/faqat saqlangan andozalarni/)).toHaveLength(2);
-  for (const name of ["Ro'yxatdan olish: x.uz", "Dasturni bloklash"]) expect(button(name)).toBeDisabled();
-  for (const name of ["games", "Dasturlash rejimi"]) expect(box(name)).toBeDisabled();
-  expect(screen.queryByRole("button", { name: /y\.uz/ })).toBeNull();
+  };
+  const { rerender } = render(web(room));
+  expect(screen.getByText(/faqat saqlangan andozalarni/)).toBeInTheDocument();
+  for (const name of ["Ro'yxatdan olish: x.uz", "y.uz saytini butun sinfga ochish", "z.uz saytini butun sinfda taqiqlash"])
+    expect(button(name)).toBeDisabled();
+  rerender(apps(room));
+  expect(screen.getByText(/faqat saqlangan andozalarni/)).toBeInTheDocument();
+  expect(button("Ro'yxatdan olish: x")).toBeDisabled();
+  expect(box("O'quvchi yozgan dasturlar ishlasin")).toBeDisabled();
+  await settle(async () => undefined);
 });

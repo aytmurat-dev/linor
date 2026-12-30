@@ -6,6 +6,8 @@ export interface RulesMessage {
   block: string[];
   allow: string[];
   lang: string;
+  /** The agent wants to know the open tabs. */
+  tabs?: boolean;
 }
 
 export interface Target {

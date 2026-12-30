@@ -114,7 +114,12 @@ async fn an_interrupted_trial_starts_again() {
         state.seen.remove(&pk);
         if online {
             let at = Instant::now();
-            state.seen.insert(pk.clone(), Seen { addr, at });
+            let seen = Seen {
+                addr,
+                at,
+                lesson_of: None,
+            };
+            state.seen.insert(pk.clone(), seen);
         }
         drop(state);
         status(app).unwrap().tested

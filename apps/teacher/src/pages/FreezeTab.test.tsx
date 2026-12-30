@@ -16,7 +16,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   freezeOk = true;
   results = Promise.resolve([{ agent_pk: "a1", error: null }]);
-  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0, classes: [] }));
+  const rooms = ["r1", "r2"].map((id) => ({ room_id: id, name: `Xona ${id}`, active: 0, classes: [], online: 0, busy: null }));
   useStore.setState({ rooms, selectedRoom: "r1", snapshot: null, notice: null, unlocking: null });
   vi.mocked(invoke)
     .mockReset()
@@ -172,7 +172,7 @@ test("only the owner of the lesson restarts computers", async () => {
   await open([pcFreeze()]);
   expect(button("Qayta yuklash")).toBeDisabled();
   expect(screen.getByText(/shu xonaga kiring/)).toBeInTheDocument();
-  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: false };
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: null };
   act(() => useStore.setState({ snapshot: snapshot({ room_id: "r2", lesson }) }));
   expect(button("Qayta yuklash")).toBeDisabled();
   act(() => useStore.setState({ snapshot: snapshot({ lesson }) }));

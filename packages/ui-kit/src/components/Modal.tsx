@@ -1,5 +1,7 @@
 import { createContext, use, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { t } from "../i18n";
+import { IconButton } from "./Button";
 
 /** Open dialogs; the last one is on top. */
 const open: HTMLElement[] = [];
@@ -24,13 +26,19 @@ export const ModalPlace = createContext<"window" | "beside">("window");
 
 /** `onClose` is called for Escape as well. */
 export function Modal(props: ModalProps) {
-  return use(ModalPlace) === "beside" ? <Beside {...props} /> : <Dialog {...props} />;
+  return use(ModalPlace) === "beside" ? <Pop {...props} /> : <Dialog {...props} />;
 }
 
 const FOOTER = "flex flex-wrap gap-2";
 
-/** The page behind stays in use: a click there or Escape closes this. */
-function Beside({ title, onClose, children, footer }: ModalProps) {
+/**
+ * A sheet beside the button that opened it; the element around both is its place, or a farther
+ * one with `data-pops`. The page behind
+ * stays in use: a click there or Escape closes this.
+ */
+export function Pop({ title, onClose, children, footer, className = "w-[min(21.25rem,calc(100vw-3rem))]" }: ModalProps & {
+  className?: string;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const [before] = useState(() => document.activeElement);
@@ -49,8 +57,9 @@ function Beside({ title, onClose, children, footer }: ModalProps) {
     };
     const down = (e: PointerEvent) => {
       const at = e.target;
+      const around = panel.current?.closest("[data-pops]") ?? panel.current?.parentElement;
       // The button beside opens and closes by itself; a dialog above is not "elsewhere".
-      if (at instanceof Element && !panel.current?.parentElement?.contains(at) && open.length === 0 && !at.closest("[data-toasts]"))
+      if (at instanceof Element && !around?.contains(at) && open.length === 0 && !at.closest("[data-toasts]"))
         onClose();
     };
     document.addEventListener("keydown", key);
@@ -66,13 +75,16 @@ function Beside({ title, onClose, children, footer }: ModalProps) {
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="flex max-h-[min(34rem,70vh)] w-[min(26rem,calc(100vw-3rem))] animate-pop flex-col rounded-md border-[1.5px] border-ink bg-white text-ink shadow-pop outline-none"
+      className={`flex max-h-[min(34rem,70vh)] animate-pop cursor-default flex-col rounded-md bg-white text-left text-base font-normal text-ink shadow-pop outline-none ${className}`}
     >
-      <h2 id={titleId} className="px-5 pt-4 text-lg leading-tight font-extrabold">
-        {title}
-      </h2>
-      <div className="min-h-0 overflow-y-auto px-5 py-3">{children}</div>
-      {footer !== undefined && <div className={`px-5 pb-5 ${FOOTER}`}>{footer}</div>}
+      <div className="flex items-start gap-2 pt-3 pr-2 pl-4.5">
+        <h2 id={titleId} className="min-w-0 flex-1 pt-1.5 text-xl leading-tight font-extrabold break-words">
+          {title}
+        </h2>
+        <IconButton icon="x" label={t("common.close")} onClick={onClose} className="size-9!" />
+      </div>
+      <div className="min-h-0 overflow-y-auto px-4.5 pt-2 pb-4.5">{children}</div>
+      {footer !== undefined && <div className={`px-4.5 pb-4.5 ${FOOTER}`}>{footer}</div>}
     </div>
   );
 }

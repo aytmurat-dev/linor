@@ -98,6 +98,15 @@ async fn an_exam_from_the_start_to_the_file() {
     let open = layer::set(app, LayerChange::Mode { mode }).await;
     assert_eq!(open.unwrap_err().code, "exam_running");
 
+    // More time: the rules on the computers last as long.
+    let until = |pc: &crate::lesson_tests::Pc| pc.app.guard.layer().unwrap().until_ms;
+    let (ends, before) = (room.snapshot().exam.unwrap().ends_ms, until(&pc1));
+    exam::extend(app, 10).await.unwrap();
+    assert_eq!(room.snapshot().exam.unwrap().ends_ms, ends + 600_000);
+    assert!(until(&pc1) > before + 590_000);
+    let long = exam::extend(app, 480).await.unwrap_err();
+    assert_eq!(long.code, "exam_too_long");
+
     pc2.app.window_changed("Telegram.exe".into(), "Ali".into());
     wait(&room, "a violation", |e| e.wrong == [pc2.pk.clone()]).await;
     pc2.app.window_changed("chrome.exe".into(), String::new());

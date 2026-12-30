@@ -64,13 +64,13 @@ beforeEach(() => {
 const lost = vi.fn();
 
 test("the voice is one channel of Opus and goes to the backend", async () => {
-  await micStart(lost);
+  await micStart(["a1"], lost);
   expect(configure).toHaveBeenCalledWith(ENCODER);
   expect(ENCODER).toEqual({ codec: "opus", sampleRate: 48_000, numberOfChannels: 1, bitrate: 24_000 });
   expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({
     audio: { echoCancellation: true, noiseSuppression: true },
   });
-  expect(invoke).toHaveBeenCalledWith("audio_start");
+  expect(invoke).toHaveBeenCalledWith("audio_start", { targets: ["a1"] });
   await vi.waitFor(() => expect(sent).toEqual(Array(3).fill(new Uint8Array([7]))));
   expect(useLevel.getState().level).toBe(0.5);
   await micStop();
@@ -86,13 +86,13 @@ test("two starts at once leave one microphone, and a stop closes it", async () =
     opened.push(track);
     return Promise.resolve({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
   });
-  await Promise.all([micStart(lost), micStart(lost)]);
+  await Promise.all([micStart(["a1"], lost), micStart(["a1"], lost)]);
   expect(opened.map((track) => track.stop.mock.calls.length)).toEqual([1, 0]);
   expect(vi.mocked(invoke).mock.calls.filter(([name]) => name === "audio_start")).toHaveLength(1);
   await micStop();
   expect(opened[1]!.stop).toHaveBeenCalled();
 
-  const late = micStart(lost);
+  const late = micStart(["a1"], lost);
   await micStop();
   await late;
   expect(opened[2]!.stop).toHaveBeenCalled();
@@ -100,21 +100,21 @@ test("two starts at once leave one microphone, and a stop closes it", async () =
 
 test("the end of the lesson releases the microphone", async () => {
   refuse = "audio_packet";
-  await micStart(lost);
+  await micStart(["a1"], lost);
   await vi.waitFor(() => expect(mic.stop).toHaveBeenCalled());
   expect(lost).not.toHaveBeenCalled();
 });
 
 test("without a lesson or a microphone nothing stays open", async () => {
   refuse = "audio_start";
-  await expect(micStart(lost)).rejects.toMatchObject({ code: "no_lesson" });
+  await expect(micStart(["a1"], lost)).rejects.toMatchObject({ code: "no_lesson" });
   expect(mic.stop).toHaveBeenCalled();
   vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValue(new Error("denied"));
-  await expect(micStart(lost)).rejects.toMatchObject({ code: "microphone" });
+  await expect(micStart(["a1"], lost)).rejects.toMatchObject({ code: "microphone" });
 });
 
 test("a microphone that is pulled out ends the voice", async () => {
-  await micStart(lost);
+  await micStart(["a1"], lost);
   mic.onended!();
   expect(lost).toHaveBeenCalledOnce();
   expect(invoke).toHaveBeenCalledWith("audio_stop");

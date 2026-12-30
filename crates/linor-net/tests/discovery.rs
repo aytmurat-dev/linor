@@ -21,6 +21,7 @@ async fn responder(state: AgentState, org_pk: Option<Pk>) -> DiscoveryResponder 
         ver: "0.0.0".into(),
         kept: Kept::default(),
         org_pk: org_pk.clone(),
+        lesson_of: Some("Karim".into()),
     })
     .await
     .unwrap()
@@ -32,6 +33,7 @@ async fn count(rx: &mut Receiver<(Here, IpAddr)>) -> usize {
         tokio::time::timeout(Duration::from_millis(300), rx.recv()).await
     {
         assert_eq!(here.pc_name, "PC");
+        assert!(here.lesson_of.is_none_or(|name| name == "Karim"));
         assert!(ip.is_loopback());
         n += 1;
     }
@@ -118,6 +120,7 @@ async fn taken(change: impl Fn(&mut Here, &KeyPair)) -> bool {
         kept: Kept::default(),
         ip: addr.ip(),
         sig: String::new(),
+        lesson_of: None,
     };
     here.sign(&key);
     change(&mut here, &key);
