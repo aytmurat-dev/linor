@@ -569,6 +569,37 @@ Run $launcher @('maintenance') | Write-Host
 $t = Wait-For { -not (Test-Path "$data\tmp\maintenance.request") -and (& $logs) -match 'no maintenance' } 60
 Check "a computer that is not frozen refuses maintenance ($t s)" { $null -ne $t }
 
+# ---- programs from the administrator (Phase 10) ----
+$null = Call 'lesson.release'
+$msi = Join-Path $work 'trial.msi'
+& (Join-Path $PSScriptRoot 'trial-msi.ps1') -Out $msi
+$soft = @('dev', 'soft', '--org', $org, '--addr', '127.0.0.1:47801', '--agent', $script:pk, '--name', 'Linor Trial')
+function Get-Trial {
+    $list = Call 'soft.list' '{}' 'admin'
+    $list = $list.Substring($list.IndexOf('soft.list:') + 10) | ConvertFrom-Json
+    , @($list.programs | Where-Object { $_.name -eq 'Linor Trial' })
+}
+$r = Run $xtask ($soft + @('--file', $msi)); Write-Host $r
+Check 'an MSI is installed by an order' { $r -match '"state":"done"' -and (Get-ItemProperty 'HKLM:\SOFTWARE\LinorTrial').Installed -eq 'yes' }
+$trial = Get-Trial
+Check 'the program is in the list with its version' { $trial.Count -eq 1 -and $trial[0].version -eq '1.2.3' -and $trial[0].removal -eq 'msi' }
+if ($trial.Count -eq 1) {
+    $r = Run $xtask ($soft + @('--remove', $trial[0].key)); Write-Host $r
+    Check 'an order removes it' { $r -match '"state":"done"' -and (Get-Trial).Count -eq 0 -and -not (Test-Path 'HKLM:\SOFTWARE\LinorTrial') }
+}
+
+# ---- restrictions of Windows (Phase 11): here only the one of the whole computer ----
+$consent = { (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').ConsentPromptBehaviorUser }
+$consentBefore = & $consent
+Check 'policy with a restriction' { Put-Policy 6 '{"guard":{"block":["example.com"]},"windows":{"installs_locked":true}}' }
+$t = Wait-For { (& $consent) -eq 0 } 30
+Check "a student is not asked for the password of an administrator ($t s)" { $null -ne $t }
+$null = Put-Policy 7 '{"guard":{"block":["example.com"]}}'
+$t = Wait-For { (& $consent) -eq $consentBefore } 30
+Check "the value from before is back ($t s)" { $null -ne $t }
+$null = Put-Policy 8 '{"guard":{"block":["example.com"]},"windows":{"installs_locked":true}}'
+$null = Wait-For { (& $consent) -eq 0 } 30
+
 # ---- rollback: a version whose agent ends at once gives way to the previous one ----
 $good = (Get-Content "$data\current.txt" -Raw).Trim()
 Stop-Service LinorAgent
@@ -615,6 +646,7 @@ Check 'removal leaves no service, program, data or rule' {
     -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue)
 }
 Check "removal restores the DNS ($(Get-Dns 'IPv4'))" { (Get-Dns 'IPv4') -eq $script:dnsBefore }
+Check 'removal gives the restrictions back' { (& $consent) -eq $consentBefore }
 Check 'removal leaves no task and no browser policy' {
     -not (Get-ScheduledTask 'LinorWatchdog' -ErrorAction SilentlyContinue) -and
     -not (Get-NetFirewallRule -Name 'Linor*' -ErrorAction SilentlyContinue) -and

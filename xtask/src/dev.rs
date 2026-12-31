@@ -9,13 +9,17 @@ use linor_core::doc::{
     sign_doc, DocKind, MembershipDoc, PermitDoc, RevocationsDoc, Role, RoomDoc, SignedDoc,
 };
 use linor_core::lists::CategoryList;
+use linor_core::policy::base::{needed_format, PolicySettings};
 use linor_core::policy::BasePolicy;
-use linor_core::proto::{valid_pc_name, HelloArgs, HelloData, ListPutArgs};
+use linor_core::proto::{
+    valid_pc_name, HelloArgs, HelloData, ListPutArgs, SoftJobInfo, SoftJobsData, SoftPutArgs,
+};
+use linor_core::soft::{InstallerExt, InstallerKind, SoftJob, Step};
 use linor_core::time::now_ms;
 use linor_net::endpoint::{build_lan_endpoint, build_net_endpoint, lan_addr, net_addr};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::net::SocketAddr;
@@ -25,6 +29,7 @@ use uuid::Uuid;
 
 const ORG_KEY: &str = "org.key";
 const TEACHER_KEY: &str = "teacher.key";
+const RECOVERY_KEY: &str = "recovery.key";
 const PERMIT: &str = "permit.json";
 const ROOM: &str = "room.lnrroom";
 
@@ -96,6 +101,22 @@ pub enum DevCmd {
         name: String,
         #[arg(long)]
         file: PathBuf,
+    },
+    /// Install an `.msi` or remove a program, and wait for the end (Phase 10).
+    Soft {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        addr: SocketAddr,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, required_unless_present = "remove")]
+        file: Option<PathBuf>,
+        /// Key of the program in the list of the agent.
+        #[arg(long, conflicts_with = "file")]
+        remove: Option<String>,
     },
     /// Print the AppLocker policy.
     Applocker {
@@ -184,6 +205,29 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             Alpn::Admin,
             async |rpc, _| put_list(rpc, name, &file).await,
         ),
+        DevCmd::Soft {
+            org,
+            addr,
+            agent,
+            name,
+            file,
+            remove,
+        } => {
+            let targets = vec![Pk::new(&agent)?];
+            let order = async |rpc: &RpcClient, _: &HelloData| {
+                let step = match (file, remove) {
+                    (Some(file), _) => put_msi(rpc, &file, name).await?,
+                    (None, Some(key)) => Step::Remove {
+                        key,
+                        name,
+                        args: None,
+                    },
+                    (None, None) => bail!("--file or --remove is needed"),
+                };
+                run_order(rpc, &org, targets, step).await
+            };
+            connected(&org, Target::Lan(addr), &agent, Alpn::Admin, order)
+        }
         DevCmd::Applocker { mode, dev_mode } => {
             let mode = serde_json::from_value(Value::String(mode))?;
             print!("{}", build_xml(mode, &[], dev_mode));
@@ -229,6 +273,58 @@ async fn put_list(rpc: &RpcClient, name: String, file: &Path) -> Result<()> {
     Ok(())
 }
 
+async fn put_msi(rpc: &RpcClient, file: &Path, name: String) -> Result<Step> {
+    let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let args = SoftPutArgs {
+        sha256: sha256_hex(&bytes),
+        size: bytes.len() as u64,
+        ext: InstallerExt::Msi,
+    };
+    let mut upload = rpc.upload("soft.put", &args).await?;
+    for chunk in bytes.chunks(256 << 10) {
+        if !upload.send(chunk).await? {
+            break;
+        }
+    }
+    let _: Value = upload.finish(Duration::from_secs(60)).await?;
+    Ok(Step::Install {
+        sha256: args.sha256,
+        ext: args.ext,
+        kind: InstallerKind::Msi,
+        args: String::new(),
+        name,
+        version: String::new(),
+        ok_codes: Vec::new(),
+    })
+}
+
+/// A lesson that is on delays the order, so the wait is long.
+async fn run_order(rpc: &RpcClient, org: &Path, targets: Vec<Pk>, step: Step) -> Result<()> {
+    let order = SoftJob {
+        job_id: Uuid::new_v4(),
+        issued_ms: now_ms(),
+        targets,
+        steps: vec![step],
+    };
+    let doc = sign_doc(
+        DocKind::SoftJob,
+        &order,
+        &read_key(org.join(ORG_KEY))?,
+        None,
+    )?;
+    let _: SoftJobInfo = rpc.call("soft.run", &json!({ "doc": doc })).await?;
+    for _ in 0..150 {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let list: SoftJobsData = rpc.call("soft.jobs", &json!({})).await?;
+        let job = list.jobs.into_iter().find(|j| j.job_id == order.job_id);
+        if let Some(job) = job.filter(|j| j.state.is_over()) {
+            println!("soft: {}", serde_json::to_string(&job)?);
+            return Ok(());
+        }
+    }
+    bail!("the order is not over")
+}
+
 /// Birthday search over 32-bit codes: about a hundred thousand keys are enough.
 fn code_twins() -> Result<()> {
     let mut seen: HashMap<String, KeyPair> = HashMap::new();
@@ -250,6 +346,7 @@ fn org_new(out: &Path) -> Result<()> {
     fs::create_dir_all(out)?;
     let org = KeyPair::generate()?;
     let teacher = KeyPair::generate()?;
+    let recovery = KeyPair::generate()?;
     let now = now_ms();
     let permit = PermitDoc {
         admin_pk: None,
@@ -270,16 +367,17 @@ fn org_new(out: &Path) -> Result<()> {
         relay_url: None,
         created_ms: now,
         issued_ms: 0,
-        recovery_pk: None,
+        recovery_pk: Some(recovery.public()),
     };
     fs::write(out.join(ORG_KEY), org.seed_hex())?;
     fs::write(out.join(TEACHER_KEY), teacher.seed_hex())?;
+    fs::write(out.join(RECOVERY_KEY), recovery.seed_hex())?;
     let permit = sign_doc(DocKind::Permit, &permit, &org, None)?;
     fs::write(out.join(PERMIT), serde_json::to_vec_pretty(&permit)?)?;
     let room = sign_doc(DocKind::Room, &room, &org, None)?;
     fs::write(out.join(ROOM), serde_json::to_vec_pretty(&room)?)?;
     println!(
-        "created {ORG_KEY}, {TEACHER_KEY}, {PERMIT}, {ROOM} in {}",
+        "created {ORG_KEY}, {TEACHER_KEY}, {RECOVERY_KEY}, {PERMIT}, {ROOM} in {}",
         out.display()
     );
     Ok(())
@@ -315,13 +413,15 @@ fn print_signed(org: &Path, kind: DocKind, payload: &impl Serialize) -> Result<(
 
 fn policy(org: &Path, file: &Path, room_id: Uuid, serial: u64) -> Result<()> {
     let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let settings: PolicySettings =
+        serde_json::from_slice(&bytes).with_context(|| file.display().to_string())?;
     let payload = BasePolicy {
-        format: 1,
+        format: needed_format(&settings),
         lists: Default::default(),
         serial,
         room_id,
         issued_ms: now_ms(),
-        settings: serde_json::from_slice(&bytes).with_context(|| file.display().to_string())?,
+        settings,
     };
     payload.validate()?;
     print_signed(org, DocKind::PolicyBase, &payload)
