@@ -84,7 +84,8 @@ test("the error of a refused password goes away with its step", async () => {
   await waitFor(() => expect(next()).toBeEnabled());
   fireEvent.click(next());
   await screen.findByText("Kalitni flesh-diskka saqlang");
-  expect(useStore.getState()).toMatchObject({ notice: null, failure: null });
+  // The step is cleaned up a moment after the next one is drawn.
+  await waitFor(() => expect(useStore.getState()).toMatchObject({ notice: null, failure: null }));
 });
 
 test("joining with a permit goes on after a restart", async () => {
