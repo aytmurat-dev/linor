@@ -89,3 +89,11 @@ test("types with the same name have the same fields", () => {
   }
   expect(compared.length).toBeGreaterThan(30);
 });
+
+// An older build leaves its permission files behind, so only a clean copy fails to build.
+test("the windows are allowed only commands that exist", () => {
+  const windows = import.meta.glob<{ permissions: unknown[] }>("../src-tauri/capabilities/*.json", { import: "default", eager: true });
+  const allowed = Object.values(windows).flatMap((w) => w.permissions.map(String).filter((p) => p.startsWith("allow-")));
+  expect(allowed.length).toBeGreaterThan(130);
+  expect(allowed.filter((p) => !commands.has(p.slice(6).replace(/-/g, "_")))).toEqual([]);
+});
