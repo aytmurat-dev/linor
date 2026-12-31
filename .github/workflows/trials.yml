@@ -1,0 +1,27 @@
+# Quick trials on disposable machines, without the whole check: a push to `ci-trials` starts them.
+name: trials
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci-trials"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trials-${{ github.ref }}
+
+jobs:
+  applocker:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022, windows-11-arm]
+        order: [linor, ready, pending]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - shell: powershell
+        run: ./scripts/applocker-trial.ps1 -Order ${{ matrix.order }}
