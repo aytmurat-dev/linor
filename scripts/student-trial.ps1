@@ -159,13 +159,25 @@ function Get-StudentSession {
     $line = (Run "$env:SystemRoot\System32\qwinsta.exe" @()) -split "`n" | Where-Object { $_ -match '\sStudent\s+(\d+)\s' }
     if ($line) { [int]([regex]::Match(@($line)[0], '\sStudent\s+(\d+)\s').Groups[1].Value) }
 }
+# Runs one command line as SYSTEM and returns its output.
+function As-System {
+    param([string]$Line)
+    $file = "$env:ProgramData\trial-system.txt"
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c $Line > $file 2>&1"
+    $null = Register-ScheduledTask -TaskName TrialSystem -Action $action -User 'S-1-5-18' -Force
+    Start-ScheduledTask -TaskName TrialSystem
+    do { Start-Sleep -Milliseconds 100 } while ((Get-ScheduledTask TrialSystem).State -ne 'Ready')
+    return "$([IO.File]::ReadAllText($file).Trim()) (exit code $((Get-ScheduledTaskInfo TrialSystem).LastTaskResult))"
+}
 # Only SYSTEM may bring the session of another user to the console.
 function Move-ToConsole {
     param([int]$Id)
-    $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\tscon.exe" -Argument "$Id /dest:console"
-    $null = Register-ScheduledTask -TaskName TrialConsole -Action $action -User 'S-1-5-18' -Force
-    Start-ScheduledTask -TaskName TrialConsole
-    return Wait-For { (Get-Console) -eq $Id } 15
+    foreach ($line in "tscon.exe $Id /dest:console", "tsdiscon.exe $(Get-Console) & tscon.exe $Id /dest:console") {
+        Write-Host "      $line -> $(As-System $line)"
+        $t = Wait-For { (Get-Console) -eq $Id } 8
+        if ($null -ne $t) { return $t }
+        Write-Host (Run "$env:SystemRoot\System32\qwinsta.exe" @())
+    }
 }
 # Runs PowerShell text on the desktop of the student and returns what it gave.
 function In-Session {
@@ -246,7 +258,8 @@ if ($Part -eq 'session') { try {
         throw 'the student is not logged on; see no-session.png'
     }
     $id = Get-StudentSession
-    Check "the session $id of the student is at the console" { $null -ne (Move-ToConsole $id) }
+    Write-Host (Run "$env:SystemRoot\System32\qwinsta.exe" @())
+    if ($null -eq (Move-ToConsole $id)) { throw 'the student is not at the console' }
     Check 'the student UI runs in it as the student' {
         $null -ne (Wait-For { @(Get-Process linor-student-ui -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $id }).Count -eq 1 } 40)
     }
