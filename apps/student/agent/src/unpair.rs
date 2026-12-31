@@ -6,8 +6,9 @@ use crate::conn::ConnCtx;
 use crate::state::state_file;
 use anyhow::{Context, Result};
 use linor_core::consts::{
-    LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, ROOM_FILE,
-    ROSTER_FILE, SOFT_JOBS_FILE, STATE_DIR, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
+    LISTS_DIR, MEMBERSHIP_FILE, POLICY_BASE_FILE, POLICY_LESSON_FILE, POLICY_PREV_FILE, PUBLIC_DIR,
+    ROOM_FILE, ROSTER_FILE, SOFT_JOBS_FILE, STATE_DIR, TEMPLATES_DIR, UPSTREAM_DNS_FILE,
+    WALLPAPER_FILE,
 };
 use linor_core::state::remove_bad;
 use linor_store::Db;
@@ -66,6 +67,7 @@ pub fn clean(data_dir: &Path, db: &Db, restore_dns: impl FnOnce() -> Result<()>)
         POLICY_LESSON_FILE,
         ROSTER_FILE,
         SOFT_JOBS_FILE,
+        WALLPAPER_FILE,
     ] {
         log(name, std::fs::remove_file(file(name)));
     }
@@ -73,6 +75,10 @@ pub fn clean(data_dir: &Path, db: &Db, restore_dns: impl FnOnce() -> Result<()>)
     for name in [TEMPLATES_DIR, LISTS_DIR] {
         log(name, std::fs::remove_dir_all(file(name)));
     }
+    log(
+        PUBLIC_DIR,
+        std::fs::remove_dir_all(data_dir.join(PUBLIC_DIR)),
+    );
     // Names and sites of the students are not for the next room.
     if let Err(e) = db.clear_events() {
         tracing::error!("log of the old room: {e}");

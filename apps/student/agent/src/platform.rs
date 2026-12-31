@@ -6,6 +6,7 @@ use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::restrict::{ActiveUser, Wanted};
 use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
 use linor_core::updaters::{Change, Updaters};
 use std::net::Ipv4Addr;
@@ -84,6 +85,13 @@ pub trait Platform: Send + Sync + 'static {
         tmp: &Path,
         times: &Times,
     ) -> Result<Removed>;
+    /// The user of the active session and the rights of the account.
+    fn session_user(&self) -> Result<Option<ActiveUser>>;
+    /// Sets the wanted values and gives back what is not wanted any more, for the computer and
+    /// this user. Returns whether the group policy of the school has decided one of them.
+    fn restrict(&self, sid: Option<&str>, wanted: &Wanted) -> Result<bool>;
+    /// A folder where students can only read.
+    fn prepare_public_dir(&self, dir: &Path) -> Result<()>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

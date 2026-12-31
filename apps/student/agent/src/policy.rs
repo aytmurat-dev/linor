@@ -297,6 +297,7 @@ pub async fn policy_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
         .await??;
     app.db.log_event("policy", None, Some(&detail));
     app.ensure.notify_one();
+    app.desktop.wake.notify_one();
     data(&SerialData { serial })
 }
 

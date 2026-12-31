@@ -35,6 +35,9 @@ const HELP: Partial<Record<PcInfo["problems"][number], Help>> = {
   no_student: "assign",
 };
 
+/** The lesson goes on without a loss; the administrator has something to do. */
+const MILD: PcInfo["problems"] = ["student_admin", "group_policy"];
+
 /** Everything that is wrong with this computer, the worst first. */
 export function pcNotes(pc: PcInfo, exam: ExamInfo | null = null): PcNote[] {
   if (!pc.online) return [];
@@ -43,14 +46,17 @@ export function pcNotes(pc: PcInfo, exam: ExamInfo | null = null): PcNote[] {
     exam?.ended_ms === null &&
       pc.connected &&
       (pc.layer_error !== null || pc.partial.includes("mode")) && { tone: "bad", code: "exam" },
-    ...pc.problems.map((code): PcNote => {
-      const help = HELP[code];
-      return { tone: "bad", code, ...(help && { help }) };
-    }),
+    ...pc.problems
+      .filter((code) => !MILD.includes(code))
+      .map((code): PcNote => {
+        const help = HELP[code];
+        return { tone: "bad", code, ...(help && { help }) };
+      }),
     pc.overlay === "critical" && { tone: "bad", code: "memory_full" },
     pc.clock_bad && { tone: "care", code: "clock" },
     pc.overlay === "warning" && { tone: "care", code: "memory", help: "restart" },
     pc.disk_low && { tone: "care", code: "disk" },
+    ...MILD.filter((code) => pc.problems.includes(code)).map((code): PcNote => ({ tone: "care", code })),
   ];
   return all.filter((note) => note !== false);
 }

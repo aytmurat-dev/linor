@@ -116,6 +116,9 @@ pub static OPS: &[Op] = &[
     session("input.events", true, AgentState::Active),
     lan(session("files.push", true, AgentState::Active)),
     lan(session("files.collect", true, AgentState::Active)),
+    // The only lasting setting that a teacher may change (B.1).
+    lan(session("wallpaper.set", true, AgentState::Active)),
+    lan(session("wallpaper.get", false, AgentState::Active)),
     peer("hello"),
     peer("demo.start"),
     peer("demo.stop"),

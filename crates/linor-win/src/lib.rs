@@ -22,6 +22,7 @@ pub mod pipe;
 pub mod proc;
 pub mod process;
 pub mod registry;
+pub mod restrict;
 pub mod service;
 pub mod session;
 pub mod shell;
@@ -32,6 +33,7 @@ pub mod tasks;
 pub mod updaters;
 mod util;
 pub mod uwf;
+pub mod wallpaper;
 pub mod window;
 
 /// Tests that show or read the screen take turns: a lock hides the screen from a capture.

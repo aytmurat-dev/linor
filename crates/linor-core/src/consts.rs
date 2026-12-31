@@ -53,7 +53,11 @@ pub const PROBLEM_DESKTOP: &str = "desktop";
 pub const PROBLEM_WINDOW: &str = "window";
 /// A program keeps the clipboard, so an exam cannot empty it.
 pub const PROBLEM_CLIPBOARD: &str = "clipboard";
-pub const PROBLEMS: [&str; 11] = [
+/// The student works in the account of an administrator: nothing can be restricted there.
+pub const PROBLEM_ADMIN: &str = "student_admin";
+/// The group policy of the school decides a value that a restriction of Linor needs.
+pub const PROBLEM_FOREIGN: &str = "group_policy";
+pub const PROBLEMS: [&str; 13] = [
     PROBLEM_LOCK,
     PROBLEM_HELPER,
     PROBLEM_UI,
@@ -65,6 +69,8 @@ pub const PROBLEMS: [&str; 11] = [
     PROBLEM_DESKTOP,
     PROBLEM_WINDOW,
     PROBLEM_CLIPBOARD,
+    PROBLEM_ADMIN,
+    PROBLEM_FOREIGN,
 ];
 pub const STOP_EVENT: &str = r"Global\LinorAgentStop";
 
@@ -634,3 +640,42 @@ pub const SOFT_JOBS_MAX: usize = 50;
 pub const SOFT_STEPS_MAX: usize = 20;
 pub const SOFT_TARGETS_MAX: usize = 1_000;
 pub const SOFT_ARGS_MAX: usize = 2_000;
+
+// Phase 11: restrictions of Windows
+/// Values from before the first restriction, in `STATE_DIR`.
+pub const WINDOWS_BEFORE_FILE: &str = "windows_before.json";
+/// In the data directory; students may read it.
+pub const PUBLIC_DIR: &str = "public";
+/// What the teachers have set last, in `STATE_DIR`.
+pub const WALLPAPER_FILE: &str = "wallpaper.json";
+pub const WALLPAPER_MAX_BYTES: u32 = 5 << 20;
+pub const WALLPAPER_MAX_SIDE: u32 = 3840;
+/// How far ahead the clock of the teacher may be.
+pub const WALLPAPER_AHEAD_MS: i64 = 5 * 60_000;
+/// Students read the picture and change nothing.
+pub const PUBLIC_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+/// The pages of the Settings application that stay open to students.
+pub const SETTINGS_PAGES: [&str; 22] = [
+    "display",
+    "sound",
+    "sound-devices",
+    "apps-volume",
+    "mousetouchpad",
+    "devices-touchpad",
+    "typing",
+    "regionlanguage",
+    "easeofaccess-display",
+    "easeofaccess-visualeffects",
+    "easeofaccess-mousepointer",
+    "easeofaccess-cursor",
+    "easeofaccess-magnifier",
+    "easeofaccess-colorfilter",
+    "easeofaccess-highcontrast",
+    "easeofaccess-narrator",
+    "easeofaccess-audio",
+    "easeofaccess-closedcaptioning",
+    "easeofaccess-speechrecognition",
+    "easeofaccess-keyboard",
+    "easeofaccess-mouse",
+    "easeofaccess-eyecontrol",
+];

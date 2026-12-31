@@ -149,6 +149,26 @@ fn start(
     });
 }
 
+/// Windows may need seconds for a large picture. One change at a time, in their order.
+#[cfg(windows)]
+fn desktop(path: String, style: linor_core::wallpaper::WallpaperStyle, locked: bool) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::PoisonError;
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static NEWEST: AtomicU32 = AtomicU32::new(0);
+    let turn = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        if NEWEST.load(Ordering::SeqCst) != turn {
+            return;
+        }
+        linor_win::wallpaper::tell_windows();
+        if let Err(e) = linor_win::wallpaper::apply(&path, style, locked) {
+            tracing::warn!("desktop: {e}");
+        }
+    });
+}
+
 fn answer(app: &AppHandle, rid: Uuid, result: std::result::Result<(), &str>) {
     app.state::<UiState>().lock().send(UiMsg::Re {
         rid,
@@ -261,6 +281,17 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             });
             #[cfg(not(windows))]
             drop((rid, path, args));
+            return;
+        }
+        UiMsg::Desktop {
+            path,
+            style,
+            locked,
+        } => {
+            #[cfg(windows)]
+            desktop(path, style, locked);
+            #[cfg(not(windows))]
+            drop((path, style, locked));
             return;
         }
         UiMsg::Re {

@@ -118,5 +118,8 @@ export type { UpdatePutArgs } from "./generated/UpdatePutArgs";
 export type { UpdatePutData } from "./generated/UpdatePutData";
 export type { ViewArgs } from "./generated/ViewArgs";
 export type { ViewCmd } from "./generated/ViewCmd";
+export type { Wallpaper } from "./generated/Wallpaper";
+export type { WallpaperStyle } from "./generated/WallpaperStyle";
+export type { WindowsPolicy } from "./generated/WindowsPolicy";
 export type { WorksOf } from "./generated/WorksOf";
 export type { YoutubeMode } from "./generated/YoutubeMode";

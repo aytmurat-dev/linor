@@ -307,6 +307,7 @@ impl App {
             return;
         }
         inner.login.session = session;
+        self.desktop.wake.notify_one();
         if old.is_some() {
             inner.login.refused = false;
             self.set_student(&mut inner, None);

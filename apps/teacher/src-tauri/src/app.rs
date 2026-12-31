@@ -21,6 +21,7 @@ use crate::screens::{Screens, Traffic};
 use crate::soft::Soft;
 use crate::update::Update;
 use crate::view::Views;
+use crate::wallpaper::Wallpapers;
 use linor_core::consts::{BUILD, LOGS_DIR, RELEASE_PKS, TEACHER_DB_FILE, UWF_OK};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::diag;
@@ -61,6 +62,8 @@ pub struct App {
     pub roster_refused: Refusals,
     /// Lists that did not get there; up to 64 MiB each, so not soon again.
     pub list_refused: Refusals,
+    pub wallpapers: Wallpapers,
+    pub wallpaper_refused: Refusals,
     pub revocations: Revocations,
     pub pairing: Pairing,
     pub quizzes: Quizzes,
@@ -135,6 +138,8 @@ impl App {
             policy_refused: Refusals::default(),
             roster_refused: Refusals::default(),
             list_refused: Refusals::every(LISTS_RETRY),
+            wallpapers: Wallpapers::default(),
+            wallpaper_refused: Refusals::default(),
             revocations: Revocations::default(),
             pairing: Pairing::default(),
             quizzes: Quizzes::default(),

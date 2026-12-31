@@ -176,6 +176,10 @@ pub const M_NET_MBPS: &str = "net_mbps";
 pub fn last_class_key(room_id: Uuid) -> String {
     format!("last_class_{room_id}")
 }
+/// JSON: the picture of the room on the desktops and the one before it (11.6).
+pub fn wallpaper_key(room_id: Uuid) -> String {
+    format!("wallpaper_{room_id}")
+}
 /// JSON: the classes that learn in the room; none: all of them.
 pub fn room_classes_key(room_id: Uuid) -> String {
     format!("room_classes_{room_id}")
@@ -1195,7 +1199,13 @@ impl Db {
         tx.execute("DELETE FROM agents WHERE room_id = ?1", [&id])?;
         tx.execute("DELETE FROM policies WHERE room_id = ?1", [&id])?;
         let keys = foreign_keys(room_id).into_iter().chain(known_keys(room_id));
-        let own = [scan_key, last_class_key, room_classes_key, room_roster_key];
+        let own = [
+            scan_key,
+            last_class_key,
+            room_classes_key,
+            room_roster_key,
+            wallpaper_key,
+        ];
         for key in keys.chain(own.map(|key| key(room_id))) {
             tx.execute("DELETE FROM meta WHERE key = ?1", [key])?;
         }

@@ -2,8 +2,8 @@
 
 use crate::app::{lock, App, Inner};
 use linor_core::consts::{
-    PROBLEM_CLIPBOARD, PROBLEM_DB, PROBLEM_DESKTOP, PROBLEM_EXTENSION, PROBLEM_HELPER,
-    PROBLEM_LOCK, PROBLEM_UI, PROBLEM_WINDOW,
+    PROBLEM_ADMIN, PROBLEM_CLIPBOARD, PROBLEM_DB, PROBLEM_DESKTOP, PROBLEM_EXTENSION,
+    PROBLEM_HELPER, PROBLEM_LOCK, PROBLEM_UI, PROBLEM_WINDOW,
 };
 use linor_core::logging::short_text;
 use serde_json::json;
@@ -117,6 +117,9 @@ impl App {
         let ui_gone = lasts(&mut state.ui_gone_since, ui_gone, HELPER_LATE);
         let bare = self.sections_open();
         let bare = lasts(&mut state.no_extension_since, bare, EXTENSION_LATE);
+        // Somebody who only looks after the computer may be an administrator.
+        let at_work = inner.lesson.is_some() || inner.login.student().is_some();
+        self.set_problem(PROBLEM_ADMIN, user && inner.user_admin && at_work);
         self.set_problem(PROBLEM_EXTENSION, bare);
         self.set_problem(PROBLEM_LOCK, open);
         self.set_problem(PROBLEM_HELPER, gone);

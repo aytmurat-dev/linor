@@ -19,18 +19,19 @@ use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
     permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, soft, students,
-    templates, update, view, winget,
+    templates, update, view, wallpaper, winget,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
 use linor_core::proto::{DemoMode, FreezeSetArgs, InputEvent, InputMode, PowerAction};
+use linor_core::wallpaper::WallpaperStyle;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::ipc::{Channel, InvokeBody, Request};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State, Window};
 use uuid::Uuid;
 
@@ -1274,6 +1275,47 @@ pub async fn demo_stop(app: AppState<'_>) -> Result<()> {
 #[tauri::command]
 pub fn audio_start(app: AppState, window: Window, targets: Targets) -> Result<()> {
     audio::start(&app, window.label(), &targets)
+}
+
+#[tauri::command(async)]
+pub fn wallpaper_info(app: AppState) -> Result<wallpaper::WallpaperInfo> {
+    wallpaper::info(&app)
+}
+
+#[tauri::command(async)]
+pub fn wallpaper_picture(app: AppState, sha256: String) -> Result<Response> {
+    wallpaper::picture(&app, &sha256).map(Response::new)
+}
+
+/// The body is a JPEG; the header `style` tells how it fills the screen.
+#[tauri::command(async)]
+pub fn wallpaper_set(app: AppState, request: Request) -> Result<()> {
+    let bad = || AppError::new("bad_request");
+    let style = request.headers().get("style").ok_or_else(bad)?;
+    let style = match style.as_bytes() {
+        b"fill" => WallpaperStyle::Fill,
+        b"fit" => WallpaperStyle::Fit,
+        _ => return Err(bad()),
+    };
+    match request.body() {
+        InvokeBody::Raw(bytes) => wallpaper::set(&app, bytes, style),
+        InvokeBody::Json(_) => Err(bad()),
+    }
+}
+
+#[tauri::command(async)]
+pub fn wallpaper_restyle(app: AppState, style: WallpaperStyle) -> Result<()> {
+    wallpaper::restyle(&app, style)
+}
+
+#[tauri::command(async)]
+pub fn wallpaper_previous(app: AppState) -> Result<()> {
+    wallpaper::previous(&app)
+}
+
+#[tauri::command(async)]
+pub fn wallpaper_remove(app: AppState) -> Result<()> {
+    wallpaper::remove(&app)
 }
 
 /// The body is one Opus packet.

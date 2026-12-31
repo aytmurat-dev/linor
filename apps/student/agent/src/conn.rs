@@ -4,6 +4,7 @@ use crate::app::{lock, App};
 use crate::audio;
 use crate::commands::{check_caller, dispatch, hello_data, CmdError};
 use crate::demo;
+use crate::desktop;
 use crate::events;
 use crate::files;
 use crate::input;
@@ -354,6 +355,7 @@ async fn answer(
         }
         "input.events" => Some(input::events(&app, &ctx, id, &mut send, &mut recv).await),
         "files.collect" => Some(files::collect(&app, &ctx, id, req.args.clone(), &mut send).await),
+        "wallpaper.get" => Some(desktop::get(&app, &ctx, id, &mut send).await),
         _ => None,
     };
     let result = match stream {
@@ -370,6 +372,11 @@ async fn answer(
         }
         None if op == "soft.put" => {
             let result = soft::put(&app, &ctx, req.args, &mut recv).await;
+            let _ = recv.stop(0u32.into());
+            result
+        }
+        None if op == "wallpaper.set" => {
+            let result = desktop::set(&app, &ctx, req.args, &mut recv).await;
             let _ = recv.stop(0u32.into());
             result
         }

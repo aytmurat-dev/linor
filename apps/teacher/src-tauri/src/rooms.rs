@@ -8,6 +8,7 @@ use crate::internet::relay_of;
 use crate::org::{class_name, room_name};
 use crate::revocations;
 use crate::rotation;
+use crate::wallpaper;
 use linor_core::crypto::Pk;
 use linor_core::doc::{sign_doc, DocKind, RoomDoc, RoomFileDoc};
 use linor_core::state::atomic_write;
@@ -104,6 +105,7 @@ pub fn rename(app: &App, room_id: Uuid, name: &str) -> Result<()> {
 pub fn delete(app: &App, room_id: Uuid) -> Result<()> {
     app.admin.key()?;
     app.db.delete_room(room_id)?;
+    wallpaper::forget_room(app, room_id);
     app.db.mark_changed()
 }
 

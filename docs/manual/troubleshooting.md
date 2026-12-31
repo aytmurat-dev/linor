@@ -186,6 +186,12 @@ Shu kunning o'zida, shu tartibda:
 - **"O'quvchi biriktirilmadi"**: kompyuter o'quvchilar ro'yxatini hali olmagan. Bir daqiqada o'zi tuzalmasa, administrator
   "O'quvchilar" bo'limida ro'yxatni nashr qilsin.
 - **"Jurnal yozilmayapti"**: diskda bo'sh joy borligini tekshiring.
+- **"O'quvchi administrator hisobida ishlayapti"** (sariq): Windows cheklovlari va fon rasmi administrator hisobiga qo'yilmaydi,
+  o'quvchi esa Linor'ni ham o'chira oladi. Shu kompyuterda alohida administrator hisobi borligini tekshiring, keyin o'quvchi hisobini
+  oddiy qiling: Sozlamalar, Hisoblar, Boshqa foydalanuvchilar, o'quvchi hisobi, "Hisob turini o'zgartirish", "Standart
+  foydalanuvchi". O'quvchi Windows'ga qayta kirsa, yozuv yo'qoladi.
+- **"Bitta cheklovni maktab tarmog'i boshqaradi"** (sariq): bu qiymatni maktabning guruh siyosati qo'ygan, Linor uni o'zgartirmaydi.
+  Cheklov kerak bo'lsa, uni guruh siyosatida yoqing.
 
 ## Muzlatilgan kompyuterda fayl yo'qoldi
 

@@ -4,6 +4,7 @@ use crate::app::App;
 use crate::applocker::applocker_loop;
 use crate::apps::guard_loop;
 use crate::conn::{handle, revoked_loop, Connections};
+use crate::desktop::desktop_loop;
 use crate::dns::dns_loop;
 use crate::dns::system::dns_guard_loop;
 use crate::freeze::freeze_loop;
@@ -137,6 +138,7 @@ impl Local {
         tasks.spawn(switch_loop(app.clone()));
         tasks.spawn(freeze_loop(app.clone()));
         tasks.spawn(soft_loop(app.clone()));
+        tasks.spawn(desktop_loop(app.clone()));
         tasks.spawn(clean_later(app.clone()));
         tasks.spawn(dns_loop(app.clone()));
         tasks.spawn(dns_guard_loop(app.clone()));

@@ -399,6 +399,15 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 10.6.5 | YAML kutubxonasi tanlanadi | `yaml-rust2` 0.13 (MIT/Apache-2.0, sof Rust) | `serde_yaml` qo'llab-quvvatlanmaydi; bizga hujjatdan bir nechta maydon kerak, `serde` bog'lamasi emas |
 | 10.6.6 | bog'liq paketlar winget bilan birga yuklanadi | `--skip-dependencies`, har biri alohida yuklanadi (3 pog'onagacha) | har birining manifesti va xeshi bir xil yo'l bilan tekshiriladi |
 | 10.6.7 | Linor o'rnatgan dastur o'zi bog'lanadi | o'rnatishdan keyin ro'yxatda aynan bitta yangi qator chiqsa, u shu paket deb yoziladi | winget'dagi nom Windows'dagidan farq qilishi mumkin |
+| 11.2.4 | cheklov qadami `win/ensure.rs`da | alohida sikl `agent/src/desktop.rs`da, o'z uyg'otgichi bilan | sessiya almashganda darhol ishlashi kerak, `ensure` esa 10 daqiqada bir va sekin (firewall); soxta platforma bilan ham sinaladi |
+| 11.2.4 | cheklov o'chsa, `windows_before.json`dagi yozuv ham o'chadi | yozuv qoladi | muzlatilgan kompyuter har yoqilganda reyestrni unutadi, bu faylni esa yo'q; yozuvsiz eski cheklovni qaytarib bo'lmas edi |
+| 11.2.5 | qayta kirish kerak bo'lgan cheklov uchun status | hozircha yo'q | qaysi biri qayta kirishni talab qilishi 9.3 sinovida ma'lum bo'ladi |
+| 11.3.2 | eski boshqaruv paneli usuli 9.3 da tanlanadi | `RestrictCpl` = 1, ro'yxatsiz: hech bir sahifa ko'rinmaydi | nomi Windows'ning o'z shablonida (`ControlPanel.admx`) bor; `control.exe`ni taqiqlash Sozlamalar ichidagi havolalarni ham buzadi. 9.3 da tekshiriladi |
+| 11.6, G.5.4 | `Wallpaper`, `WallpaperStyle` nomlari sinovsiz kodga kirmaydi | kirdi | ikkala nom va qiymatlari Windows'ning o'z shablonida (`Desktop.admx`) yozilgan ekan. Ta'siri baribir 9.3 da ko'riladi |
+| 11.6 | faqat fon rasmi taqiqi | `NoThemesTab` ham qo'yiladi | mavzu almashtirilsa, fon rasmi ham almashadi |
+| 11.6.2 | `wallpaper.set` args `sha256, size, set_ms, style, by` | bo'sh `sha256` va `size` = 0: rasm olib tashlandi | alohida buyruq kerak emas, "oxirgisi qoladi" qoidasi olib tashlashga ham amal qiladi |
+| 11.6.4 | pipe xabari `wallpaper` | `desktop` | u cheklovlar o'zgarganini ham bildiradi: UI `WM_SETTINGCHANGE` yuboradi, SYSTEM sessiyasidan u yetib bormaydi |
+| 11.6.6 | Linor o'chirilganda | ish stolidagi rasm Windows nusxasida qoladi, o'quvchi uni o'zi almashtiradi | uning o'z rasmi profilida saqlangan, SYSTEM profilga yozmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

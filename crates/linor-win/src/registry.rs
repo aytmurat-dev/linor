@@ -1,18 +1,25 @@
-//! `HKEY_LOCAL_MACHINE` values, always in the 64-bit view, and a look at `HKEY_USERS`.
+//! Values of `HKEY_LOCAL_MACHINE`, always in the 64-bit view, and of the users in `HKEY_USERS`.
 
 use crate::error::{Ctx, Result};
-use crate::util::{from_wide, wide};
+use crate::util::{from_wide, wide, OwnedHandle};
+use std::path::Path;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, WIN32_ERROR,
+    ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, HANDLE, WIN32_ERROR,
+};
+use windows::Win32::Security::{
+    AdjustTokenPrivileges, LookupPrivilegeValueW, LUID_AND_ATTRIBUTES, SE_BACKUP_NAME,
+    SE_PRIVILEGE_ENABLED, SE_RESTORE_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES,
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW,
-    RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS,
-    KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPEN_CREATE_OPTIONS,
-    REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE,
-    RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    RegLoadKeyW, RegOpenKeyExW, RegSetValueExW, RegUnLoadKeyW, HKEY, HKEY_LOCAL_MACHINE,
+    HKEY_USERS, KEY_ENUMERATE_SUB_KEYS, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ,
+    REG_OPEN_CREATE_OPTIONS, REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS,
+    REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ,
+    RRF_SUBKEY_WOW6464KEY,
 };
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 struct Key(HKEY);
 
@@ -29,13 +36,22 @@ fn missing(e: WIN32_ERROR) -> bool {
     e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND
 }
 
-fn create(path: &str, options: REG_OPEN_CREATE_OPTIONS) -> Result<Key> {
+/// `sid`: the registry of that user, which has to be loaded.
+fn below(sid: Option<&str>, path: &str) -> (HKEY, String) {
+    match sid {
+        Some(sid) => (HKEY_USERS, format!("{sid}\\{path}")),
+        None => (HKEY_LOCAL_MACHINE, path.to_owned()),
+    }
+}
+
+fn create(sid: Option<&str>, path: &str, options: REG_OPEN_CREATE_OPTIONS) -> Result<Key> {
+    let (root, path) = below(sid, path);
     let path = wide(path);
     let mut key = HKEY::default();
     // SAFETY: `path` is zero-terminated and `key` receives the new handle.
     unsafe {
         RegCreateKeyExW(
-            HKEY_LOCAL_MACHINE,
+            root,
             PCWSTR(path.as_ptr()),
             None,
             PCWSTR::null(),
@@ -52,7 +68,12 @@ fn create(path: &str, options: REG_OPEN_CREATE_OPTIONS) -> Result<Key> {
 }
 
 fn set(path: &str, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
-    write(&create(path, REG_OPTION_NON_VOLATILE)?, name, kind, data)
+    write(
+        &create(None, path, REG_OPTION_NON_VOLATILE)?,
+        name,
+        kind,
+        data,
+    )
 }
 
 fn write(key: &Key, name: &str, kind: REG_VALUE_TYPE, data: &[u8]) -> Result<()> {
@@ -128,7 +149,7 @@ pub fn boot_string(path: &str, name: &str, new: &str) -> Result<String> {
     if let Some(text) = get_string(path, name)? {
         return Ok(text);
     }
-    let key = create(path, REG_OPTION_VOLATILE)?;
+    let key = create(None, path, REG_OPTION_VOLATILE)?;
     write(&key, name, REG_SZ, &to_bytes(&wide(new)))?;
     Ok(new.to_owned())
 }
@@ -145,10 +166,8 @@ pub fn set_dword(path: &str, name: &str, value: u32) -> Result<()> {
 
 /// Names of the keys below `path`; none when it is missing. `sid`: in the registry of that user.
 pub fn subkeys(sid: Option<&str>, path: &str) -> Result<Vec<String>> {
-    let (root, path) = match sid {
-        Some(sid) => (HKEY_USERS, wide(format!("{sid}\\{path}"))),
-        None => (HKEY_LOCAL_MACHINE, wide(path)),
-    };
+    let (root, path) = below(sid, path);
+    let path = wide(path);
     let mut key = HKEY::default();
     // SAFETY: `path` is zero-terminated and `key` receives the handle.
     let status = unsafe {
@@ -216,6 +235,79 @@ pub fn user_dword(sid: &str, path: &str, name: &str) -> Result<Option<u32>> {
         .map(u32::from_le_bytes))
 }
 
+pub fn set_user_string(sid: &str, path: &str, name: &str, value: &str) -> Result<()> {
+    let key = create(Some(sid), path, REG_OPTION_NON_VOLATILE)?;
+    write(&key, name, REG_SZ, &to_bytes(&wide(value)))
+}
+
+pub fn set_user_dword(sid: &str, path: &str, name: &str, value: u32) -> Result<()> {
+    let key = create(Some(sid), path, REG_OPTION_NON_VOLATILE)?;
+    write(&key, name, REG_DWORD, &value.to_le_bytes())
+}
+
+/// A missing value is not an error.
+pub fn delete_user_value(sid: &str, path: &str, name: &str) -> Result<()> {
+    delete(Some(sid), path, name)
+}
+
+/// The registry of a user who is not logged on, until this value is dropped.
+pub struct LoadedUser(Vec<u16>);
+
+impl Drop for LoadedUser {
+    fn drop(&mut self) {
+        // SAFETY: the name is zero-terminated. Fails only when somebody has a key open, and
+        // then Windows does it at the restart.
+        let status = unsafe { RegUnLoadKeyW(HKEY_USERS, PCWSTR(self.0.as_ptr())) };
+        if let Err(e) = status.ok() {
+            tracing::warn!("the registry of a user stays loaded: {e}");
+        }
+    }
+}
+
+/// Loads the registry of a user from the profile. `None`: there is no such profile any more.
+pub fn load_user(sid: &str) -> Result<Option<LoadedUser>> {
+    let list = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+    let Some(profile) = get_string(&list, "ProfileImagePath")? else {
+        return Ok(None);
+    };
+    let file = Path::new(&profile).join("NTUSER.DAT");
+    if !file.exists() {
+        return Ok(None);
+    }
+    for name in [SE_BACKUP_NAME, SE_RESTORE_NAME] {
+        enable_privilege(name)?;
+    }
+    let (name, file) = (wide(sid), wide(file));
+    // SAFETY: both strings are zero-terminated.
+    unsafe { RegLoadKeyW(HKEY_USERS, PCWSTR(name.as_ptr()), PCWSTR(file.as_ptr())) }
+        .ok()
+        .ctx("RegLoadKeyW")?;
+    Ok(Some(LoadedUser(name)))
+}
+
+fn enable_privilege(name: PCWSTR) -> Result<()> {
+    let mut token = HANDLE::default();
+    // SAFETY: the pseudo handle needs no closing; `token` receives the handle.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token) }
+        .ctx("OpenProcessToken")?;
+    let token = OwnedHandle(token);
+    let mut wanted = TOKEN_PRIVILEGES {
+        PrivilegeCount: 1,
+        Privileges: [LUID_AND_ATTRIBUTES {
+            Attributes: SE_PRIVILEGE_ENABLED,
+            ..Default::default()
+        }],
+    };
+    // SAFETY: `name` is a constant of Windows, and the structures outlive both calls. A
+    // privilege that is not held is reported by the call that needs it.
+    unsafe {
+        LookupPrivilegeValueW(None, name, &mut wanted.Privileges[0].Luid)
+            .ctx("LookupPrivilegeValueW")?;
+        AdjustTokenPrivileges(token.0, false, Some(&wanted), 0, None, None)
+            .ctx("AdjustTokenPrivileges")
+    }
+}
+
 /// Edition and build number of Windows.
 pub fn windows_version() -> String {
     let read = |name| get_string(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", name);
@@ -245,12 +337,17 @@ pub fn set_multi_string(path: &str, name: &str, values: &[String]) -> Result<()>
 
 /// Deletes one value; a missing value is not an error.
 pub fn delete_value(path: &str, name: &str) -> Result<()> {
+    delete(None, path, name)
+}
+
+fn delete(sid: Option<&str>, path: &str, name: &str) -> Result<()> {
+    let (root, path) = below(sid, path);
     let (path, name) = (wide(path), wide(name));
     let mut key = HKEY::default();
     // SAFETY: `path` is zero-terminated and `key` receives the handle.
     let status = unsafe {
         RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
+            root,
             PCWSTR(path.as_ptr()),
             None,
             KEY_SET_VALUE | KEY_WOW64_64KEY,
@@ -296,6 +393,34 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn values_of_a_user_round_trip() {
+        let users = logged_on_users().unwrap();
+        // The test may be in the session of nobody.
+        let key = format!("SOFTWARE\\LinorTest{}", std::process::id());
+        let Some(sid) = users
+            .iter()
+            .find(|s| set_user_dword(s, &key, "d", 7).is_ok())
+        else {
+            eprintln!("skipped: no user");
+            return;
+        };
+        set_user_string(sid, &key, "s", "salom ў").unwrap();
+        assert_eq!(user_dword(sid, &key, "d").unwrap(), Some(7));
+        let text = user_string(sid, &key, "s").unwrap();
+        assert_eq!(text.as_deref(), Some("salom ў"));
+        for name in ["d", "s", "s"] {
+            delete_user_value(sid, &key, name).unwrap();
+        }
+        assert_eq!(user_string(sid, &key, "s").unwrap(), None);
+        let path = wide(format!("{sid}\\{key}"));
+        // SAFETY: `path` is zero-terminated, and the key belongs to this test.
+        unsafe { RegDeleteTreeW(HKEY_USERS, PCWSTR(path.as_ptr())) }
+            .ok()
+            .unwrap();
+        assert!(load_user("S-1-5-21-1-1-1-1").unwrap().is_none());
     }
 
     #[test]

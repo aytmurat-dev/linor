@@ -104,7 +104,7 @@ async fn pending_agent_is_approved_without_restart() {
     assert_eq!(hello.state, AgentState::Pending);
     assert_eq!(
         hello.caps,
-        ["lock", "guard", "screen", "ext", "tools", "soft"]
+        ["lock", "guard", "screen", "ext", "tools", "soft", "restrict"]
     );
     assert_eq!(
         code(&rpc, "lock.set", json!({"on": true})).await,

@@ -6,6 +6,7 @@ import type { GuardPolicy } from "./GuardPolicy";
 import type { LessonPolicy } from "./LessonPolicy";
 import type { LoginPolicy } from "./LoginPolicy";
 import type { LogsPolicy } from "./LogsPolicy";
+import type { WindowsPolicy } from "./WindowsPolicy";
 
 export type BasePolicy = { serial: number, room_id: string, issued_ms: number, 
 /**
@@ -15,4 +16,4 @@ lists?: { [key in string]: string },
 /**
  * `POLICY_FORMAT` that a computer needs to follow every field; 0 in the first versions.
  */
-format: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, };
+format: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, windows: WindowsPolicy, };

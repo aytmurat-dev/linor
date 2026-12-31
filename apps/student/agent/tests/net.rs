@@ -194,6 +194,8 @@ const LAN_ONLY: &[&str] = &[
     "roster.put",
     "lists.put",
     "update.put",
+    "wallpaper.set",
+    "wallpaper.get",
 ];
 /// Between two computers of a room.
 const PEER_LAN_ONLY: &[&str] = &["hello", "demo.start", "demo.stop", "demo.frames"];
@@ -240,6 +242,7 @@ const WITHOUT_LESSON: &[&str] = &[
     "roster.put",
     "lists.put",
     "update.put",
+    "wallpaper.get",
 ];
 
 fn caller(alpn: &'static [u8], via: Via) -> ConnCtx {

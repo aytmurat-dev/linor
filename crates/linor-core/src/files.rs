@@ -3,7 +3,7 @@
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
-const MAX_NAME: usize = 120;
+pub(crate) const MAX_NAME: usize = 120;
 const MAX_PATH: usize = 200;
 const MAX_PARTS: usize = 16;
 const FORBIDDEN: [char; 9] = ['\\', '/', ':', '*', '?', '"', '<', '>', '|'];

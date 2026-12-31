@@ -6,6 +6,7 @@ use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
 use crate::policy::{valid_exe, Action, Effective, Layer, Rule};
 use crate::soft::{InstalledProgram, InstallerExt, JobState};
+use crate::wallpaper::{Wallpaper, WallpaperStyle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -308,6 +309,9 @@ pub struct StatusData {
     /// A program is being installed or removed.
     #[serde(default)]
     pub soft_busy: bool,
+    /// What its room has as the picture of the desktop.
+    #[serde(default)]
+    pub wallpaper: Option<Wallpaper>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1458,6 +1462,14 @@ pub enum UiMsg {
     /// Goes both ways: a wish of the student, and what holds now.
     #[serde(rename = "hand")]
     Hand { on: bool },
+    /// The settings of the desktop have changed. `path`: the picture of the room; empty: the
+    /// student has the own one again. `locked`: the student may not choose another.
+    #[serde(rename = "desktop")]
+    Desktop {
+        path: String,
+        style: WallpaperStyle,
+        locked: bool,
+    },
     /// A program of the policy. The answer is `re`; `msg` may be `NO_PROGRAM`.
     #[serde(rename = "run")]
     Run {

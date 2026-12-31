@@ -17,6 +17,7 @@ use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
+use linor_core::restrict::{ActiveUser, Wanted};
 use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
 use linor_core::time::{now_ms, FakeClock};
 use linor_core::updaters::{Change, Updaters};
@@ -73,6 +74,11 @@ pub struct FakePlatform {
     pub started: Mutex<Vec<(String, String)>>,
     /// A started program does not end while this holds.
     pub hold: AtomicBool,
+    pub user: Mutex<Option<ActiveUser>>,
+    /// Whose restrictions were set, in this order.
+    pub restricted: Mutex<Vec<(Option<String>, Wanted)>>,
+    /// The school has decided a value itself.
+    pub foreign: AtomicBool,
     /// A program of the student that has taken the port of the DNS server before the agent.
     pub port_holder: Mutex<Option<std::net::TcpListener>>,
 }
@@ -102,6 +108,9 @@ impl Default for FakePlatform {
             adds: Mutex::default(),
             started: Mutex::default(),
             hold: AtomicBool::default(),
+            user: Mutex::default(),
+            restricted: Mutex::default(),
+            foreign: AtomicBool::default(),
             port_holder: Mutex::default(),
         }
     }
@@ -269,6 +278,17 @@ impl Platform for FakePlatform {
             self.installed.lock().unwrap().retain(|p| p.key != key);
         }
         Ok(Removed::Ended { removal, exit })
+    }
+    fn session_user(&self) -> anyhow::Result<Option<ActiveUser>> {
+        Ok(self.user.lock().unwrap().clone())
+    }
+    fn restrict(&self, sid: Option<&str>, wanted: &Wanted) -> anyhow::Result<bool> {
+        let one = (sid.map(str::to_owned), wanted.clone());
+        self.restricted.lock().unwrap().push(one);
+        Ok(self.foreign.load(Ordering::SeqCst))
+    }
+    fn prepare_public_dir(&self, dir: &Path) -> anyhow::Result<()> {
+        Ok(std::fs::create_dir_all(dir)?)
     }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);

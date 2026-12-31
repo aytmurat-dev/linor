@@ -84,6 +84,9 @@ mod update;
 #[cfg(test)]
 mod update_tests;
 mod view;
+mod wallpaper;
+#[cfg(test)]
+mod wallpaper_tests;
 mod way;
 mod winget;
 
@@ -150,6 +153,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
     tauri::async_runtime::spawn(update::version_loop(app.clone()));
     tauri::async_runtime::spawn(soft::soft_loop(app.clone()));
+    tauri::async_runtime::spawn(wallpaper::sync_loop(app.clone()));
     tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
     tauri::async_runtime::spawn(journal::keep_loop(app));
     Ok(())
@@ -343,6 +347,12 @@ fn main() -> anyhow::Result<()> {
             commands::soft_run,
             commands::soft_cancel,
             commands::soft_forget,
+            commands::wallpaper_info,
+            commands::wallpaper_picture,
+            commands::wallpaper_set,
+            commands::wallpaper_restyle,
+            commands::wallpaper_previous,
+            commands::wallpaper_remove,
         ])
         .setup(|app| {
             setup(app).unwrap_or_else(|e| not_started(app, &e));

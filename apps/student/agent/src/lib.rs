@@ -10,6 +10,7 @@ pub mod audio;
 pub mod commands;
 pub mod conn;
 pub mod demo;
+pub mod desktop;
 mod diag;
 pub mod dns;
 pub mod events;

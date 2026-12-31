@@ -113,7 +113,11 @@ impl Ui {
                 .unwrap();
             if !matches!(
                 msg,
-                UiMsg::Config(_) | UiMsg::Tray { .. } | UiMsg::Notice { .. } | UiMsg::Hand { .. }
+                UiMsg::Config(_)
+                    | UiMsg::Tray { .. }
+                    | UiMsg::Notice { .. }
+                    | UiMsg::Hand { .. }
+                    | UiMsg::Desktop { .. }
             ) {
                 return msg;
             }

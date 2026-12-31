@@ -29,6 +29,7 @@ use linor_core::proto::{
     StatusData, StudentRef,
 };
 use linor_core::time::now_ms;
+use linor_core::wallpaper::Wallpaper;
 use linor_net::iroh::Endpoint;
 use linor_net::rpc::RpcClient;
 use serde::{Deserialize, Serialize};
@@ -266,6 +267,10 @@ pub struct Link {
     pub clock_bad: bool,
     /// The computer can send pictures.
     pub screen: bool,
+    /// It knows the restrictions of Windows and the picture of the room.
+    pub restrict: bool,
+    /// The picture of the room that it has.
+    pub wallpaper: Option<Wallpaper>,
     pub frozen: bool,
     /// Marks of the `overlay` events (3.7.5). The computer sends every event once, so they
     /// stay after a lost connection. They end with a restart or a better `freeze.get`.
@@ -309,6 +314,7 @@ impl Link {
         self.demo = false;
         self.shows = None;
         self.problems.clear();
+        self.wallpaper = None;
     }
 
     /// The student may be told, or told again.
@@ -355,6 +361,8 @@ impl Link {
         self.site = status.site;
         self.sites = status.sites;
         self.behind = status.behind;
+        let now = now_ms();
+        self.wallpaper = status.wallpaper.filter(|w| w.check(now).is_ok());
         self.student = status.student;
         // The status does not tell about the maintenance.
         let in_maintenance = |at: Instant| at.elapsed() < MAINTENANCE_RETRY;

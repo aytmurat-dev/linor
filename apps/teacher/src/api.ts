@@ -8,14 +8,19 @@ import type {
   FreezeSetArgs,
   InputEvent,
   InputMode,
+  InstallerKind,
   Layer,
   LayerMode,
   LockSetArgs,
   MayAllow,
   PowerAction,
+  Removal,
+  Scope,
   StudentRef,
   TemplateInfo,
   UpdateManifest,
+  Wallpaper,
+  WallpaperStyle,
 } from "@linor/proto";
 import { toBytes, type TileBuffer } from "@linor/ui-kit";
 import { Channel, invoke } from "@tauri-apps/api/core";
@@ -24,7 +29,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
-export type { DemoMode, FreezeSetArgs, LeftFile };
+export type { DemoMode, FreezeSetArgs, LeftFile, WallpaperStyle };
 
 export interface AppError {
   code: string;
@@ -146,6 +151,8 @@ export interface PcInfo {
     | "desktop"
     | "window"
     | "clipboard"
+    | "student_admin"
+    | "group_policy"
     | "no_student"
   )[];
   /** No news of the screen for some time. */
@@ -1084,6 +1091,162 @@ export const updateAutoSet = (on: boolean) => invoke<void>("update_auto_set", { 
 export const freezeStatus = (roomId: string) => invoke<PcFreeze[]>("freeze_status", { roomId });
 export const freezeSet = (roomId: string, targets: Targets, args: FreezeSetArgs) =>
   invoke<ActionResult[]>("freeze_set", { roomId, targets, args });
+
+/** An installer in the store of this application. */
+export interface Item {
+  item_id: string;
+  name: string;
+  version: string;
+  publisher: string;
+  winget_id: string | null;
+  sha256: string;
+  size: number;
+  ext: "msi" | "exe";
+  kind: InstallerKind;
+  /** Null: nobody has said how it installs without a window. */
+  args: string | null;
+  ok_codes: number[];
+  /** Null: nobody has signed the file. */
+  signer: string | null;
+  needs: string[];
+  /** One computer has installed it, so it may go to many. */
+  tested: boolean;
+  added_ms: number;
+}
+
+export type RowState =
+  | "waiting"
+  | "sending"
+  | "queued"
+  | "running"
+  | "done"
+  | "reboot"
+  | "failed"
+  | "cancelled"
+  | "expired";
+
+/** One order for one computer. The computers of an order share its number. */
+export interface Row {
+  order_id: string;
+  agent_pk: string;
+  action: "install" | "remove";
+  item_id: string | null;
+  name: string;
+  version: string;
+  steps: unknown[];
+  state: RowState;
+  code: string | null;
+  exit: number | null;
+  percent: number;
+  created_ms: number;
+  changed_ms: number;
+}
+
+/** A download from the internet; `code`: why it has failed. */
+export interface Fetch {
+  winget_id: string;
+  name: string;
+  code: string | null;
+}
+
+export interface SoftState {
+  /** This application has the key of the organization. */
+  owner: boolean;
+  /** The recovery key was made. */
+  recovery: boolean;
+  items: Item[];
+  /** The newest first. */
+  rows: Row[];
+  fetches: Fetch[];
+  /** The last versions are being asked for. */
+  checking: boolean;
+}
+
+export interface SoftPc {
+  agent_pk: string;
+  room_id: string;
+  pc_name: string;
+  online: boolean;
+  /** Its programs are in the list. */
+  known: boolean;
+  truncated: boolean;
+  error: string | null;
+}
+
+export interface OnPc {
+  agent_pk: string;
+  version: string;
+  scope: Scope;
+  removal: Removal;
+  /** Null: nobody knows the last version or cannot compare it. */
+  old: boolean | null;
+}
+
+export interface Program {
+  name: string;
+  publisher: string;
+  winget_id: string | null;
+  latest: string | null;
+  protected: boolean;
+  on: OnPc[];
+}
+
+export interface Programs {
+  pcs: SoftPc[];
+  programs: Program[];
+}
+
+export interface Found {
+  name: string;
+  winget_id: string;
+  version: string;
+}
+
+export type Wanted =
+  | { action: "install"; item_id: string }
+  | { action: "remove"; name: string; publisher: string; version?: string; args?: string };
+
+export const softState = () => invoke<SoftState>("soft_state");
+export const softPrograms = (refresh: boolean) => invoke<Programs>("soft_programs", { refresh });
+/** The version of winget; null: it is not on this computer. */
+export const softWinget = () => invoke<string | null>("soft_winget");
+export const softSearch = (query: string) => invoke<Found[]>("soft_search", { query });
+/** Resolves after the download; `softState` shows it meanwhile. */
+export const softFetch = (wingetId: string, name: string) => invoke<void>("soft_fetch", { wingetId, name });
+/** Says which package of the internet a program is; null: none. */
+export const softLink = (name: string, publisher: string, wingetId: string | null) =>
+  invoke<void>("soft_link", { name, publisher, wingetId });
+export const softCheckLatest = () => invoke<void>("soft_check_latest");
+export const softAddFile = (path: string) => invoke<Item>("soft_add_file", { path });
+export const softSetItem = (itemId: string, name: string, version: string, args: string) =>
+  invoke<void>("soft_set_item", { itemId, name, version, args });
+export const softRun = (wanted: Wanted, targets: string[]) => invoke<void>("soft_run", { wanted, targets });
+/** Without a computer: everywhere where it still waits. */
+export const softCancel = (orderId: string, agentPk: string | null) =>
+  invoke<void>("soft_cancel", { orderId, agentPk });
+export const softForget = (itemId: string) => invoke<void>("soft_forget", { itemId });
+export const chooseInstaller = () => open({ filters: [{ name: "msi, exe", extensions: ["msi", "exe"] }] });
+
+/** The picture on the desktops of the room. */
+export interface WallpaperInfo {
+  now: Wallpaper | null;
+  /** There is a picture before this one. */
+  previous: boolean;
+  /** Computers that have it, and all that are here. */
+  have: number;
+  connected: number;
+  /** Computers with an old version of Linor. */
+  old: number;
+  /** Computers where the student is an administrator. */
+  admins: number;
+}
+export const wallpaperInfo = () => invoke<WallpaperInfo>("wallpaper_info");
+export const wallpaperPicture = (sha256: string) => invoke<ArrayBuffer>("wallpaper_picture", { sha256 });
+export const wallpaperSet = (jpeg: Uint8Array, style: WallpaperStyle) =>
+  invoke<void>("wallpaper_set", jpeg, { headers: { style } });
+export const wallpaperRestyle = (style: WallpaperStyle) => invoke<void>("wallpaper_restyle", { style });
+export const wallpaperPrevious = () => invoke<void>("wallpaper_previous");
+export const wallpaperRemove = () => invoke<void>("wallpaper_remove");
 
 export const onRoomState = (f: (s: RoomSnapshot | null) => void) =>
   listen<RoomSnapshot | null>("room_state", (e) => f(e.payload));

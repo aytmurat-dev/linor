@@ -14,6 +14,7 @@
 #
 # What it changes:
 #   wallpaper   HKU\<student>\...\Policies\ActiveDesktop  NoChangingWallPaper
+#               HKU\<student>\...\Policies\Explorer       NoThemesTab
 #               HKU\<student>\...\Policies\System         Wallpaper, WallpaperStyle
 #   settings    HKU\<student>\...\Policies\Explorer       SettingsPageVisibility
 #   cpl         HKU\<student>\...\Policies\Explorer       RestrictCpl (empty list: no page is shown)
@@ -57,6 +58,7 @@ function Value { param([string]$For, [string]$Key, [string]$Name, [string]$Type,
 }
 $values = @(
     Value 'wallpaper' "$policies\ActiveDesktop" 'NoChangingWallPaper' 'DWord' 1
+    Value 'wallpaper' "$policies\Explorer" 'NoThemesTab' 'DWord' 1
     Value 'wallpaper' "$policies\System" 'Wallpaper' 'String' $Picture
     Value 'wallpaper' "$policies\System" 'WallpaperStyle' 'String' '10'
     Value 'settings' "$policies\Explorer" 'SettingsPageVisibility' 'String' ('showonly:' + ($pages -join ';'))

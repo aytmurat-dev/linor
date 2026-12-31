@@ -170,6 +170,12 @@
     "allow-soft-run",
     "allow-soft-cancel",
     "allow-soft-forget",
+    "allow-wallpaper-info",
+    "allow-wallpaper-picture",
+    "allow-wallpaper-set",
+    "allow-wallpaper-restyle",
+    "allow-wallpaper-previous",
+    "allow-wallpaper-remove",
     "allow-update-auto-set"
   ]
 }

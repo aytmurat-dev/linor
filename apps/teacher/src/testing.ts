@@ -126,6 +126,13 @@ export const draft = (guard: Partial<PolicyDraft["guard"]> = {}): PolicyDraft =>
   browser: { force_extension: true, incognito: false, devtools: false },
   apps: { applocker: "off", allow_paths: [], deny_exe: [], launchers: [] },
   login: { mode: "off", auto_logout_min: 0 },
+  windows: {
+    wallpaper_locked: false,
+    settings_limited: false,
+    password_locked: false,
+    store_off: false,
+    installs_locked: false,
+  },
 });
 
 export const policyOptions = (over: Partial<PolicyOptions> = {}): PolicyOptions => ({

@@ -4,6 +4,7 @@ use crate::activity::Activity;
 use crate::audio::Audio;
 use crate::conn::ConnCtx;
 use crate::demo::Demo;
+use crate::desktop::Desktop;
 use crate::dns::Dns;
 use crate::events::Event;
 use crate::files::Files;
@@ -131,6 +132,8 @@ pub struct Inner {
     pub watchers: u32,
     pub login: Login,
     pub helper: HelperState,
+    /// The Windows account of the present session has the rights of an administrator.
+    pub user_admin: bool,
 }
 
 /// Connection to a local process: the newest accepted client wins.
@@ -217,6 +220,7 @@ pub struct App {
     pub update: Update,
     pub soft: Soft,
     pub freeze: Freeze,
+    pub desktop: Desktop,
     pub screen: Screen,
     pub demo: Demo,
     pub audio: Audio,
@@ -260,6 +264,7 @@ impl App {
         let layer_until = layer.map(|l| Instant::now() + l.left(clock.now_ms()));
         let relay_host = loaded.room.as_ref().and_then(relay_host);
         let soft = Soft::load(&cfg.data_dir);
+        let desktop = Desktop::load(&cfg.data_dir);
         let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
             cfg,
@@ -291,6 +296,7 @@ impl App {
             update: Update::default(),
             soft,
             freeze: Freeze::default(),
+            desktop,
             screen: Screen::default(),
             demo: Demo::default(),
             audio: Audio::default(),

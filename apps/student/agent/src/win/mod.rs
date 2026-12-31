@@ -12,18 +12,20 @@ use anyhow::{Context, Result};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     APPLOCKER_BEFORE_FILE, APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR,
-    LINOR_DATA_SDDL, REG_BOOT_KEY, REG_KEY, REG_LAUNCHER_VERSION, TMP_DIR,
+    LINOR_DATA_SDDL, PUBLIC_SDDL, REG_BOOT_KEY, REG_KEY, REG_LAUNCHER_VERSION, TMP_DIR,
+    WINDOWS_BEFORE_FILE,
 };
 use linor_core::crypto::random_bytes;
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::restrict::{ActiveUser, Wanted};
 use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
 use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::{
-    applocker, fs, kf, netcfg, process, registry, session, soft, sysinfo, updaters, uwf,
+    applocker, fs, kf, netcfg, process, registry, restrict, session, soft, sysinfo, updaters, uwf,
 };
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -228,6 +230,19 @@ impl Platform for WindowsPlatform {
         times: &Times,
     ) -> Result<Removed> {
         Ok(soft::remove(key, name, args, &limits(times, tmp))?)
+    }
+
+    fn session_user(&self) -> Result<Option<ActiveUser>> {
+        Ok(session::active_user()?)
+    }
+
+    fn restrict(&self, sid: Option<&str>, wanted: &Wanted) -> Result<bool> {
+        let before = state_file(&data_dir(), WINDOWS_BEFORE_FILE);
+        Ok(restrict::apply(&before, sid, wanted)?)
+    }
+
+    fn prepare_public_dir(&self, dir: &Path) -> Result<()> {
+        Ok(fs::ensure_root_dir(dir, PUBLIC_SDDL)?)
     }
 
     fn set_focus_keys(&self, on: bool) -> Result<()> {

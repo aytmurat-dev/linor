@@ -32,7 +32,17 @@ pub struct BasePolicy {
 
 /// Goes up by one with every new value or field that a version before must not pass over in
 /// silence. Such a version answers `unsupported` and keeps the policy it has.
-pub const POLICY_FORMAT: u32 = 1;
+pub const POLICY_FORMAT: u32 = 2;
+
+/// The least `POLICY_FORMAT` for these settings, so that a computer with an earlier version keeps
+/// taking the policies that it understands.
+pub fn needed_format(settings: &PolicySettings) -> u32 {
+    if settings.windows == WindowsPolicy::default() {
+        1
+    } else {
+        2
+    }
+}
 
 /// A policy of a later version.
 pub fn is_newer_policy(doc: &SignedDoc) -> bool {
@@ -57,6 +67,7 @@ pub struct PolicySettings {
     pub browser: BrowserPolicy,
     pub apps: AppsPolicy,
     pub login: LoginPolicy,
+    pub windows: WindowsPolicy,
 }
 
 impl Default for PolicySettings {
@@ -70,6 +81,7 @@ impl Default for PolicySettings {
             browser: BrowserPolicy::default(),
             apps: AppsPolicy::default(),
             login: LoginPolicy::default(),
+            windows: WindowsPolicy::default(),
         }
     }
 }
@@ -305,6 +317,20 @@ pub struct LoginPolicy {
     pub auto_logout_min: u16,
 }
 
+/// Restrictions of Windows itself, for students who are ordinary users (11.1). Since format 2.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct WindowsPolicy {
+    /// The wallpaper and the theme.
+    pub wallpaper_locked: bool,
+    /// Only `SETTINGS_PAGES` of the Settings application.
+    pub settings_limited: bool,
+    pub password_locked: bool,
+    pub store_off: bool,
+    /// No question for the password of an administrator; students ask through Linor (12).
+    pub installs_locked: bool,
+}
+
 /// `C:\...` without wildcards, forward slashes and steps out of the directory.
 fn full_path(path: &str) -> bool {
     let bytes = path.as_bytes();
@@ -438,9 +464,21 @@ mod tests {
                 },
                 "browser": {"force_extension": true, "incognito": false, "devtools": false},
                 "apps": {"applocker": "off", "allow_paths": [], "deny_exe": [], "launchers": []},
-                "login": {"mode": "off", "auto_logout_min": 0}
+                "login": {"mode": "off", "auto_logout_min": 0},
+                "windows": {
+                    "wallpaper_locked": false, "settings_limited": false,
+                    "password_locked": false, "store_off": false, "installs_locked": false
+                }
             })
         );
+    }
+
+    #[test]
+    fn only_restrictions_need_the_second_format() {
+        let mut settings = PolicySettings::default();
+        assert_eq!(needed_format(&settings), 1);
+        settings.windows.store_off = true;
+        assert_eq!(needed_format(&settings), POLICY_FORMAT);
     }
 
     #[test]

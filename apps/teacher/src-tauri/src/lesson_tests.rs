@@ -25,6 +25,7 @@ use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::policy::base::{Launcher, LoginMode, PolicySettings};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction, UiMsg};
+use linor_core::restrict::{ActiveUser, Wanted};
 use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
@@ -70,6 +71,15 @@ impl Default for FakePlatform {
 }
 
 impl Platform for FakePlatform {
+    fn session_user(&self) -> anyhow::Result<Option<ActiveUser>> {
+        Ok(None)
+    }
+    fn restrict(&self, _sid: Option<&str>, _wanted: &Wanted) -> anyhow::Result<bool> {
+        Ok(false)
+    }
+    fn prepare_public_dir(&self, dir: &Path) -> anyhow::Result<()> {
+        Ok(std::fs::create_dir_all(dir)?)
+    }
     fn session_programs(&self) -> anyhow::Result<Vec<(u32, String)>> {
         Ok(Vec::new())
     }

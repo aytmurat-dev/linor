@@ -17,6 +17,7 @@ use linor_core::consts::{
     REG_INSTALL_DIR, REG_KEY, REG_LAN_RANGES, REG_LAUNCHER_VERSION, REG_NATIVE_HOSTS,
     REG_POLICY_SYSTEM, REG_TERMINAL_SERVER, SETUP_EXE, SETUP_LOG_FILE, STATE_DIR, STUDENT_NAME,
     STUDENT_UI_EXE, TASK_MAINTENANCE, TASK_WATCHDOG, TMP_DIR, UPSTREAM_DNS_FILE,
+    WINDOWS_BEFORE_FILE,
 };
 use linor_core::diag::{self, log_files};
 use linor_core::freeze::UwfCmd;
@@ -34,8 +35,10 @@ use linor_win::paths::{
 };
 use linor_win::proc::{run_hidden, system_exe};
 use linor_win::process::{is_elevated, stop_programs_in};
+use linor_win::session::active_session;
 use linor_win::{
-    applocker, browsers, clipboard, console, firewall, kf, registry, service, tasks, updaters, uwf,
+    applocker, browsers, clipboard, console, firewall, kf, registry, restrict, service, tasks,
+    updaters, uwf,
 };
 use std::fs::{File, OpenOptions};
 use std::io::Read;
@@ -298,6 +301,12 @@ fn install(args: &InstallArgs) -> Result<i32> {
     // A person who works through Remote Desktop is neither locked nor seen (V04C-07).
     if registry::get_dword(REG_TERMINAL_SERVER, REG_DENY_REMOTE).is_ok_and(|v| v == Some(0)) {
         warn(&text("setup.remote_on", &[]));
+    }
+    // This program has the rights of an administrator, so its own account has them too.
+    if let Some(active) = active_session() {
+        if std::env::var("USERNAME").is_ok_and(|own| own.eq_ignore_ascii_case(&active.user)) {
+            warn(&text("setup.student_admin", &[("user", &active.user)]));
+        }
     }
 
     // Takes minutes, so the agent still works meanwhile.
@@ -879,8 +888,10 @@ fn uninstall(keep_data: bool, from_temp: bool) -> Result<()> {
             step("Keyboard Filter", kf::set_many(keys, false).map(|_| ()));
         }
     }
+    let limits = restrict::restore(&data.join(STATE_DIR).join(WINDOWS_BEFORE_FILE));
     let profile = restore_profile(&data);
-    let restored = dns_restored && profile.is_ok();
+    let restored = dns_restored && profile.is_ok() && limits.is_ok();
+    step("restrictions of Windows", limits);
     step("updates of Windows", profile);
     step("registry", registry::delete_tree(REG_KEY));
     if !keep_data {

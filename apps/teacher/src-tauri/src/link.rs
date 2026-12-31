@@ -430,6 +430,7 @@ impl LinkTask {
             link.unreachable = None;
             link.clock_bad = clock_bad;
             link.screen = hello.caps.iter().any(|c| c == "screen");
+            link.restrict = hello.caps.iter().any(|c| c == "restrict");
             link.busy = hello.lesson.clone().filter(|l| l.owner_pk != me);
             previous
         });

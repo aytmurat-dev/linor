@@ -3,12 +3,14 @@
 use crate::error::{Ctx, Result, WinError};
 use crate::process::ChildProcess;
 use crate::util::{from_wide, sid_string, wide, OwnedHandle};
+use linor_core::restrict::ActiveUser;
 use std::path::Path;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Security::{
-    DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, SetTokenInformation,
-    TokenPrimary, TokenSessionId, TokenUser, TOKEN_ALL_ACCESS, TOKEN_USER,
+    DuplicateTokenEx, GetTokenInformation, IsWellKnownSid, SecurityImpersonation,
+    SetTokenInformation, TokenGroups, TokenPrimary, TokenSessionId, TokenUser,
+    WinBuiltinAdministratorsSid, TOKEN_ALL_ACCESS, TOKEN_GROUPS, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::RemoteDesktop::{
@@ -60,13 +62,61 @@ pub fn active_session() -> Option<ActiveSession> {
 
 /// Registry name of the user of the active session. Only SYSTEM may ask.
 pub fn active_user_sid() -> Result<Option<String>> {
+    Ok(active_user()?.map(|user| user.sid))
+}
+
+/// The user of the active session. Only SYSTEM may ask.
+pub fn active_user() -> Result<Option<ActiveUser>> {
     let Some(active) = active_session() else {
         return Ok(None);
     };
     let mut token = HANDLE::default();
     // SAFETY: `token` receives the handle, owned by the wrapper afterwards.
     unsafe { WTSQueryUserToken(active.id, &mut token) }.ctx("WTSQueryUserToken")?;
-    user_of(&OwnedHandle(token)).map(Some)
+    let token = OwnedHandle(token);
+    Ok(Some(ActiveUser {
+        sid: user_of(&token)?,
+        admin: is_admin(&token)?,
+    }))
+}
+
+/// Looks through all the groups: in the token of an administrator with User Account Control the
+/// group is there "for denying only", which `CheckTokenMembership` does not count.
+fn is_admin(token: &OwnedHandle) -> Result<bool> {
+    let mut len = 0u32;
+    // SAFETY: only the size is asked for; the call fails then by design.
+    let _ = unsafe { GetTokenInformation(token.0, TokenGroups, None, 0, &mut len) };
+    // `u64` elements give the alignment that TOKEN_GROUPS needs.
+    let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+    let size = u32::try_from(buf.len() * 8).unwrap_or(0);
+    // SAFETY: `buf` has `size` bytes. After a success it holds TOKEN_GROUPS with `GroupCount`
+    // entries, whose SIDs are in the same buffer.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenGroups,
+            Some(buf.as_mut_ptr().cast()),
+            size,
+            &mut len,
+        )
+        .ctx("GetTokenInformation")?;
+        let groups = buf.as_ptr().cast::<TOKEN_GROUPS>();
+        let first = (&raw const (*groups).Groups).cast();
+        let list: &[windows::Win32::Security::SID_AND_ATTRIBUTES] =
+            std::slice::from_raw_parts(first, (*groups).GroupCount as usize);
+        Ok(list
+            .iter()
+            .any(|g| IsWellKnownSid(g.Sid, WinBuiltinAdministratorsSid).as_bool()))
+    }
+}
+
+/// Registry name of the user of this process.
+pub fn own_sid() -> Result<String> {
+    let mut token = HANDLE::default();
+    // SAFETY: the pseudo handle needs no closing; `token` receives the handle.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }
+        .ctx("OpenProcessToken")?;
+    user_of(&OwnedHandle(token))
 }
 
 fn user_of(token: &OwnedHandle) -> Result<String> {
@@ -251,6 +301,21 @@ fn filter_environment(block: &[u16]) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn groups_of_a_token_are_read() {
+        let mut own = HANDLE::default();
+        // SAFETY: the pseudo handle needs no closing; `own` receives the token.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mut own) }.unwrap();
+        let own = OwnedHandle(own);
+        let admin = is_admin(&own).unwrap();
+        let groups = crate::proc::run_hidden(
+            &crate::proc::system_exe("whoami.exe"),
+            &["/groups"],
+            std::time::Duration::from_secs(30),
+        );
+        assert_eq!(admin, groups.unwrap().stdout.contains("S-1-5-32-544"));
+    }
 
     #[test]
     fn argument_quoting() {

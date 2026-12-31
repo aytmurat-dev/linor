@@ -20,7 +20,7 @@ use linor_core::crypto::Pk;
 use linor_core::doc::{check_serial, DocKind, PermitDoc, SerialError, SignedDoc};
 use linor_core::lists::parse_rules;
 use linor_core::permit::SignerCheck;
-use linor_core::policy::base::{ApplockerMode, CategoryLevel, PolicySettings, POLICY_FORMAT};
+use linor_core::policy::base::{needed_format, ApplockerMode, CategoryLevel, PolicySettings};
 use linor_core::policy::{normalize_rule, valid_exe, BasePolicy, Rule};
 use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
 use linor_core::time::now_ms;
@@ -266,7 +266,7 @@ fn sign(
     let foreign = foreign.filter(|f| fits(f.serial, Some(own), f.permit.is_none()));
     let foreign = foreign.map_or(0, |f| f.serial);
     let policy = BasePolicy {
-        format: POLICY_FORMAT,
+        format: needed_format(&row.draft),
         serial: own.max(foreign) + 1,
         room_id,
         issued_ms: now_ms(),

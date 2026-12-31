@@ -31,7 +31,9 @@ use std::time::Instant;
 use uuid::Uuid;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools", "soft"];
+const CAPS: &[&str] = &[
+    "lock", "guard", "screen", "ext", "tools", "soft", "restrict",
+];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -214,6 +216,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         sites,
         behind: app.behind(),
         soft_busy: app.soft.is_busy(),
+        wallpaper: app.desktop.wallpaper(),
     })
 }
 

@@ -4,6 +4,7 @@ import type { FreezeStatus } from "./FreezeStatus";
 import type { GuardStatus } from "./GuardStatus";
 import type { LessonState } from "./LessonState";
 import type { StudentRef } from "./StudentRef";
+import type { Wallpaper } from "./Wallpaper";
 
 export type StatusData = { pc_name: string, agent_ver: string, uptime_ms: number, user: string | null, locked: boolean, lesson: LessonState | null, guard: GuardStatus, freeze: FreezeStatus, student: StudentRef | null, active: ActiveApp | null, revocations_serial: number, roster_serial: number, 
 /**
@@ -37,4 +38,8 @@ behind: Array<string>,
 /**
  * A program is being installed or removed.
  */
-soft_busy: boolean, };
+soft_busy: boolean, 
+/**
+ * What its room has as the picture of the desktop.
+ */
+wallpaper: Wallpaper | null, };
