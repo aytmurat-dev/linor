@@ -65,10 +65,10 @@ test("one student with the tools of the room, and nothing to set about the pictu
 
   fireEvent.click(button("Qulflash"));
   await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true, text: "Diqqat, o'qituvchini tinglang." }),
+    expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true }),
   );
   act(() => useStore.setState({ snapshot: { ...room, pcs: [{ ...room.pcs[0]!, locked: true }] } }));
-  expect(screen.getByText(/O'quvchi ekranida: Diqqat/)).toBeInTheDocument();
+  expect(screen.getByText(/Ekran qulflangan\./)).toBeInTheDocument();
   fireEvent.click(button("Xonaga qaytish"));
   await waitFor(() => expect(here.close).toHaveBeenCalled());
 });
@@ -145,7 +145,7 @@ test("a locked screen is opened for the control, and a lock ends it", async () =
   act(() => useStore.setState({ snapshot: locked }));
   fireEvent.click(button("Birga boshqarish"));
   await waitFor(() => expect(button("Birga boshqarish")).toHaveAttribute("aria-pressed", "true"));
-  expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: false, text: "" });
+  expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: false });
   act(() => useStore.setState({ snapshot: room }));
   expect(button("Birga boshqarish")).toHaveAttribute("aria-pressed", "true");
   act(() => useStore.setState({ snapshot: locked }));

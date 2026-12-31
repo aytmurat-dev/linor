@@ -4,6 +4,7 @@ import type { BrowserPolicy } from "./BrowserPolicy";
 import type { FreezePolicy } from "./FreezePolicy";
 import type { GuardPolicy } from "./GuardPolicy";
 import type { LessonPolicy } from "./LessonPolicy";
+import type { LockPolicy } from "./LockPolicy";
 import type { LoginPolicy } from "./LoginPolicy";
 import type { LogsPolicy } from "./LogsPolicy";
 import type { WindowsPolicy } from "./WindowsPolicy";
@@ -16,4 +17,4 @@ lists?: { [key in string]: string },
 /**
  * `POLICY_FORMAT` that a computer needs to follow every field; 0 in the first versions.
  */
-format: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, windows: WindowsPolicy, };
+format: number, lang: string, guard: GuardPolicy, lesson: LessonPolicy, logs: LogsPolicy, freeze: FreezePolicy, browser: BrowserPolicy, apps: AppsPolicy, login: LoginPolicy, windows: WindowsPolicy, lock: LockPolicy, };

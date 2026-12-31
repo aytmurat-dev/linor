@@ -30,22 +30,12 @@ test("everything that holds for the class ends in the band", async () => {
   show({ pcs: [pc({ locked: true }), pc({ agent_pk: "a2" })] });
   expect(screen.getByRole("status")).toHaveTextContent("Ekranlar qulf: 1");
   fireEvent.click(screen.getByRole("button", { name: "Hammasini ochish" }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: "all", on: false, text: "" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: "all", on: false }));
   act(() => useStore.setState({ snapshot: snapshot({ lesson, pcs: [pc()], demo, audio: true }) }));
   fireEvent.click(screen.getByRole("button", { name: "To'xtatish" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_stop"));
   fireEvent.click(screen.getByRole("button", { name: "Mikrofonni o'chirish" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("audio_stop"));
-});
-
-test("the text on the locked screens is changed", async () => {
-  show({ pcs: [pc({ locked: true }), pc({ agent_pk: "a2" })] });
-  fireEvent.click(screen.getByRole("button", { name: "O'quvchi ekranidagi matn" }));
-  const dialog = within(screen.getByRole("dialog"));
-  expect(dialog.getByLabelText("Matn")).toHaveValue("Diqqat, o'qituvchini tinglang.");
-  fireEvent.change(dialog.getByLabelText("Matn"), { target: { value: "Kitobni oching" } });
-  fireEvent.click(dialog.getByRole("button", { name: "Saqlash" }));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true, text: "Kitobni oching" }));
 });
 
 test("the sections, and what waits in them", () => {

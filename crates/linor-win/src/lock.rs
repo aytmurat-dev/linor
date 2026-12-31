@@ -6,22 +6,23 @@
 //! would let a student prepare one of their own. Programs of the student go on running and may
 //! switch back to `Default`; therefore the mouse and the keyboard are blocked too.
 
+use crate::capture::Capturer;
 use crate::error::{Ctx, Result};
 use crate::pipe::SecurityDescriptor;
 use crate::util::{from_wide, wide};
 use linor_core::consts::LOCK_DESKTOP;
 use linor_core::crypto::random_bytes;
+use linor_core::lock_screen::{draw, Area, Ground};
+use linor_core::screen::Frame;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
-    InvalidateRect, SelectObject, SetBkMode, SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
-    DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE,
-    DT_WORDBREAK, FW_BOLD, HDC, OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
+    BeginPaint, EndPaint, InvalidateRect, SetDIBitsToDevice, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    DIB_RGB_COLORS, HDC, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::StationsAndDesktops::{
@@ -49,20 +50,6 @@ const FIGHT: (u32, Duration) = (10, Duration::from_secs(10));
 const RETRY: Duration = Duration::from_secs(1);
 const GENERIC_ALL: u32 = 0x1000_0000;
 const CLASS: PCWSTR = w!("LinorLockWindow");
-// 0x00BBGGRR: the colours of the other windows.
-const SUN: COLORREF = COLORREF(0x001A_C2FF);
-const INK: COLORREF = COLORREF(0x001C_1717);
-const PAPER: COLORREF = COLORREF(0x00FF_FFFF);
-/// Narrow and heavy as the headings of the other windows; it comes with Windows.
-const TALL: PCWSTR = w!("Bahnschrift Condensed");
-const PLAIN: PCWSTR = w!("Segoe UI");
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LockText {
-    pub title: String,
-    pub text: String,
-    pub pc_name: String,
-}
 
 /// Number of the newest lock. An older lock thread that is still leaving gives way to it.
 static NEWEST: AtomicU64 = AtomicU64::new(0);
@@ -90,10 +77,17 @@ pub fn lock_state() -> LockState {
 struct Shared {
     id: u64,
     stop: AtomicBool,
-    text: Mutex<LockText>,
+    ground: Mutex<Arc<Ground>>,
 }
 
 impl Shared {
+    fn ground(&self) -> Arc<Ground> {
+        self.ground
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     fn replaced(&self) -> bool {
         NEWEST.load(Ordering::SeqCst) != self.id
     }
@@ -136,11 +130,11 @@ pub fn wait_unlocked() {
 }
 
 impl LockScreen {
-    pub fn show(text: LockText) -> Result<Self> {
+    pub fn show(ground: Ground) -> Result<Self> {
         let shared = Arc::new(Shared {
             id: NEWEST.fetch_add(1, Ordering::SeqCst) + 1,
             stop: AtomicBool::new(false),
-            text: Mutex::new(text),
+            ground: Mutex::new(Arc::new(ground)),
         });
         let inner = shared.clone();
         let running = Running::new();
@@ -153,13 +147,13 @@ impl LockScreen {
         Ok(Self { shared })
     }
 
-    /// Replaces the text of a visible lock screen.
-    pub fn set_text(&self, text: LockText) {
+    /// Replaces what is under the lock of a visible lock screen.
+    pub fn set_ground(&self, ground: Ground) {
         *self
             .shared
-            .text
+            .ground
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = text;
+            .unwrap_or_else(PoisonError::into_inner) = Arc::new(ground);
     }
 }
 
@@ -281,6 +275,14 @@ fn lock_name() -> Result<String> {
 fn run_lock(shared: &Shared) -> Result<()> {
     // SAFETY: the thread desktop is owned by the system and must not be closed.
     let own = unsafe { GetThreadDesktop(GetCurrentThreadId()) }.ctx("GetThreadDesktop")?;
+    // Now, because Windows shows no picture of the desktop later. Without one the colour is plain.
+    let desktop =
+        (shared.ground().transparency > 0).then(|| Capturer::new().and_then(|mut c| c.capture()));
+    let desktop = desktop.and_then(|frame| {
+        frame
+            .inspect_err(|e| tracing::warn!("desktop under the lock: {e}"))
+            .ok()
+    });
     let user = open_user_desktop()?;
 
     let sd = SecurityDescriptor::from_sddl("D:P(A;;GA;;;SY)")?;
@@ -303,7 +305,7 @@ fn run_lock(shared: &Shared) -> Result<()> {
 
     // SAFETY: this thread has no windows yet, so its desktop may change.
     unsafe { SetThreadDesktop(locked.0) }.ctx("SetThreadDesktop")?;
-    let result = lock_loop(shared, &locked, &own_name, &user);
+    let result = lock_loop(shared, &locked, &own_name, &user, desktop.as_ref());
     block_input(false);
     if result.is_err() {
         leave(shared, &user);
@@ -354,7 +356,7 @@ fn metrics() -> [i32; 4] {
 struct Window(HWND);
 
 impl Window {
-    /// Covers every monitor; the text is drawn on the primary one.
+    /// Covers every monitor; the lock is drawn on the primary one.
     fn create() -> Result<Self> {
         let [x, y, cx, cy] = metrics();
         // SAFETY: the class structure and names are valid for the calls; `wnd_proc` has the
@@ -417,23 +419,37 @@ impl Drop for Window {
 }
 
 thread_local! {
-    static TEXT: RefCell<LockText> = RefCell::new(LockText::default());
+    /// What the window shows.
+    static PICTURE: RefCell<Frame> = RefCell::new(Frame::default());
 }
 
-fn lock_loop(shared: &Shared, desktop: &Desktop, own: &str, user: &Desktop) -> Result<()> {
-    let update_text = || {
-        let new = shared.text.lock().unwrap_or_else(PoisonError::into_inner);
-        TEXT.with_borrow_mut(|old| {
-            let changed = *old != *new;
-            if changed {
-                old.clone_from(&new);
-            }
-            changed
-        })
+/// Prepares the picture for monitors of this size.
+fn prepare(ground: &Ground, [vx, vy, vcx, vcy]: [i32; 4], desktop: Option<&Frame>) {
+    let side = |v: i32| u32::try_from(v).unwrap_or(0);
+    // SAFETY: plain calls without pointers.
+    let (cx, cy) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    // The primary monitor starts at (0, 0) of the screen, which is (-vx, -vy) here.
+    let main = Area {
+        x: side(-vx),
+        y: side(-vy),
+        w: side(cx),
+        h: side(cy),
     };
-    update_text();
-    let mut window = Window::create()?;
+    let picture = draw(ground, (side(vcx), side(vcy)), main, desktop);
+    PICTURE.set(picture);
+}
+
+fn lock_loop(
+    shared: &Shared,
+    desktop: &Desktop,
+    own: &str,
+    user: &Desktop,
+    seen: Option<&Frame>,
+) -> Result<()> {
     let mut size = metrics();
+    let mut ground = shared.ground();
+    prepare(&ground, size, seen);
+    let mut window = Window::create()?;
     // SAFETY: the desktop is open. A failure (secure desktop) is repaired by the loop below.
     if let Err(e) = unsafe { SwitchDesktop(desktop.0) } {
         tracing::warn!("SwitchDesktop: {e}");
@@ -445,8 +461,14 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, own: &str, user: &Desktop) -> R
         if !window.alive() {
             window = Window::create()?;
         }
-        if update_text() {
-            window.repaint();
+        let new = shared.ground();
+        if !Arc::ptr_eq(&new, &ground) {
+            // The same comes again with every message of the agent.
+            if new != ground {
+                prepare(&new, size, seen);
+                window.repaint();
+            }
+            ground = new;
         }
         let place = keep_input(desktop, own);
         // Ctrl+Alt+Del gives the input back, so it is blocked again and again. The thread that
@@ -471,6 +493,7 @@ fn lock_loop(shared: &Shared, desktop: &Desktop, own: &str, user: &Desktop) -> R
         let now = metrics();
         if now != size {
             size = now;
+            prepare(&ground, size, seen);
             window.move_to(now);
             window.repaint();
         }
@@ -537,7 +560,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
             unsafe {
                 let dc = BeginPaint(hwnd, &mut ps);
                 if !dc.is_invalid() {
-                    TEXT.with_borrow(|text| paint(dc, text));
+                    PICTURE.with_borrow(|picture| paint(dc, picture));
                 }
                 let _ = EndPaint(hwnd, &ps);
             }
@@ -548,137 +571,39 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
     }
 }
 
-/// Draws one block of text, or only measures it, and returns its height.
-///
-/// # Safety
-/// `dc` must be a valid device context.
-unsafe fn draw(
-    dc: HDC,
-    text: &str,
-    mut area: RECT,
-    px: i32,
-    face: PCWSTR,
-    flags: DRAW_TEXT_FORMAT,
-) -> i32 {
-    let mut chars: Vec<u16> = text.encode_utf16().collect();
-    if chars.is_empty() {
-        return 0;
-    }
-    // SAFETY: the caller guarantees `dc`; the font is selected out before it is deleted.
-    unsafe {
-        let font = CreateFontW(
-            -px,
-            0,
-            0,
-            0,
-            i32::try_from(FW_BOLD.0).unwrap_or(700),
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            face,
-        );
-        let old = SelectObject(dc, font.into());
-        let height = DrawTextW(dc, &mut chars, &mut area, flags | DT_NOPREFIX);
-        SelectObject(dc, old);
-        let _ = DeleteObject(font.into());
-        height
-    }
-}
-
-/// One computer of the pattern with a lock on its screen, in parts of its width of 92.
-const CASE: [[i32; 4]; 3] = [[39, 64, 14, 7], [30, 71, 32, 5], [8, 8, 76, 56]];
-const FACE: [i32; 4] = [12, 12, 68, 48];
-const LOCK: [[i32; 4]; 4] = [
-    [34, 34, 24, 17],
-    [37, 25, 4, 10],
-    [51, 25, 4, 10],
-    [37, 23, 18, 4],
-];
-
 /// # Safety
 /// `dc` must be the device context of the lock window.
-unsafe fn paint(dc: HDC, text: &LockText) {
-    let [vx, vy, vcx, vcy] = metrics();
-    // SAFETY: the caller guarantees `dc`; the brushes are deleted after their last use.
+unsafe fn paint(dc: HDC, picture: &Frame) {
+    let side = |v: u32| i32::try_from(v).unwrap_or(0);
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),
+            biWidth: side(picture.w),
+            // Negative: the first row is the top one.
+            biHeight: -side(picture.h),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: the caller guarantees `dc`; `bgra` holds `w * h` pixels of 4 bytes, as `info` says.
     unsafe {
-        let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-        let [sun, ink, paper] = [SUN, INK, PAPER].map(|color| CreateSolidBrush(color));
-        let all = RECT {
-            left: 0,
-            top: 0,
-            right: vcx,
-            bottom: vcy,
-        };
-        FillRect(dc, &all, sun);
-        // The primary monitor starts at (0, 0) of the screen, which is (-vx, -vy) here.
-        let area = |left: i32, top: i32, right: i32, bottom: i32| RECT {
-            left: left - vx,
-            top: top - vy,
-            right: right - vx,
-            bottom: bottom - vy,
-        };
-
-        // A room of locked computers stands on the lower part.
-        let unit = (cx / 15).max(1);
-        let rows = cy * 46 / 100 / unit;
-        for row in 0..rows {
-            for column in 0..=cx / unit {
-                let (x, y) = (column * unit, cy - (rows - row) * unit);
-                let fill = |[left, top, width, height]: [i32; 4], brush| {
-                    let at = |part: i32| part * unit / 92;
-                    let part = area(
-                        x + at(left),
-                        y + at(top),
-                        (x + at(left + width)).min(cx),
-                        y + at(top + height),
-                    );
-                    FillRect(dc, &part, brush);
-                };
-                CASE.iter().for_each(|part| fill(*part, ink));
-                let (face, lock) = match (column * 5 + row * 3) % 7 {
-                    0 | 3 => (paper, ink),
-                    1 | 5 => (ink, sun),
-                    _ => (ink, paper),
-                };
-                fill(FACE, face);
-                LOCK.iter().for_each(|part| fill(*part, lock));
-            }
-        }
-
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, INK);
-        let edge = cx / 16;
-        let name = area(edge, cy / 28, cx - cx / 42, cy / 9);
-        draw(
+        SetDIBitsToDevice(
             dc,
-            &text.pc_name,
-            name,
-            cy / 42,
-            PLAIN,
-            DT_RIGHT | DT_SINGLELINE,
+            0,
+            0,
+            picture.w,
+            picture.h,
+            0,
+            0,
+            0,
+            picture.h,
+            picture.bgra.as_ptr().cast(),
+            &info,
+            DIB_RGB_COLORS,
         );
-        // What the teacher says is as large as it fits above the computers.
-        let words = if text.text.is_empty() {
-            &text.title
-        } else {
-            &text.text
-        };
-        let (top, bottom) = (cy / 9, cy - rows * unit - cy / 30);
-        let space = area(edge, top, cx - edge, bottom);
-        let block = DT_LEFT | DT_WORDBREAK;
-        let mut px = cy / 6;
-        while px > cy / 40 && draw(dc, words, space, px, TALL, block | DT_CALCRECT) > bottom - top {
-            px = px * 9 / 10;
-        }
-        draw(dc, words, space, px, TALL, block);
-        for brush in [sun, ink, paper] {
-            let _ = DeleteObject(brush.into());
-        }
     }
 }
 
@@ -707,6 +632,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_picture_is_not_upside_down() {
+        use windows::Win32::Graphics::Gdi::{
+            CreateBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetPixel, SelectObject,
+        };
+        // Red and green over blue and white.
+        let bgra = [
+            [0, 0, 255, 0],
+            [0, 255, 0, 0],
+            [255, 0, 0, 0],
+            [255, 255, 255, 0],
+        ];
+        let picture = Frame {
+            w: 2,
+            h: 2,
+            bgra: bgra.concat(),
+        };
+        // SAFETY: the context and the bitmap are made here and released once.
+        let seen = unsafe {
+            let dc = CreateCompatibleDC(None);
+            let bitmap = CreateBitmap(2, 2, 1, 32, None);
+            let old = SelectObject(dc, bitmap.into());
+            paint(dc, &picture);
+            let seen = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(x, y)| GetPixel(dc, x, y).0);
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            seen
+        };
+        assert_eq!(seen, [0x00_00FF, 0x00_FF00, 0xFF_0000, 0xFF_FFFF]);
+    }
+
     /// Locks the screen, so it runs only on a disposable computer. Needs an interactive window
     /// station, so it is skipped where there is none.
     #[test]
@@ -720,17 +677,17 @@ mod tests {
             eprintln!("skipped: no input desktop");
             return;
         };
-        let screen = LockScreen::show(LockText {
-            title: "T".into(),
-            ..Default::default()
+        let screen = LockScreen::show(Ground {
+            transparency: 40,
+            ..Ground::default()
         })
         .unwrap();
         std::thread::sleep(Duration::from_millis(700));
         let during = input_desktop_name();
-        screen.set_text(LockText::default());
+        screen.set_ground(Ground::default());
         // A new lock right after an unlock is not undone by the old one.
         drop(screen);
-        let screen = LockScreen::show(LockText::default()).unwrap();
+        let screen = LockScreen::show(Ground::default()).unwrap();
         std::thread::sleep(RETRY + Duration::from_millis(700));
         let again = input_desktop_name();
         let start = Instant::now();

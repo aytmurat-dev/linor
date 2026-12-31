@@ -1,5 +1,17 @@
 @import "@linor/ui-kit/styles.css";
 
+@theme {
+  /* Only the frame of a controlled computer: it has to be seen on any desktop. */
+  --color-control: #d21f0c;
+}
+
+/* The words at the top of a controlled screen come down. */
+@keyframes tag {
+  from {
+    transform: translateY(-100%);
+  }
+}
+
 /* An installer works, and nobody knows for how long. */
 @keyframes slide {
   to {

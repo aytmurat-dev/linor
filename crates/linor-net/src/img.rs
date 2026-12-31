@@ -3,7 +3,7 @@
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer};
 use image::codecs::jpeg::JpegEncoder;
-use image::ExtendedColorType;
+use image::{ExtendedColorType, ImageFormat};
 use linor_core::screen::Frame;
 use thiserror::Error;
 
@@ -75,6 +75,14 @@ pub fn jpeg_size(jpeg: &[u8]) -> Option<(u16, u16)> {
     }
 }
 
+/// Opens a JPEG whose size was checked before.
+pub fn decode_jpeg(jpeg: &[u8]) -> Result<Frame, ImgError> {
+    let rgb = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg)?.to_rgb8();
+    let (w, h) = rgb.dimensions();
+    let bgra = rgb.pixels().flat_map(|p| [p[2], p[1], p[0], 0]).collect();
+    Ok(Frame { w, h, bgra })
+}
+
 pub fn encode_jpeg(rgb: &[u8], w: u32, h: u32, quality: u8) -> Result<Vec<u8>, ImgError> {
     if rgb.len() as u64 != u64::from(w) * u64::from(h) * 3 {
         return Err(ImgError::Size);
@@ -136,6 +144,11 @@ pub(crate) mod tests {
         // Blue grows to the right and green to the bottom.
         let [_, green, blue] = open.get_pixel(310, 10).0;
         assert!(blue > 220 && green < 40, "{green} {blue}");
+        let frame = decode_jpeg(&jpeg).unwrap();
+        assert_eq!((frame.w, frame.h), (320, 180));
+        let at = (10 * 320 + 310) * 4;
+        assert_eq!(frame.bgra[at..at + 2], [blue, green]);
+        assert!(decode_jpeg(b"abc").is_err());
         assert!(encode_jpeg(&[0; 5], 1, 2, 60).is_err());
     }
 }

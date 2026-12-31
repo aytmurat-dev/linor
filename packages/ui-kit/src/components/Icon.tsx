@@ -17,6 +17,7 @@ const PATHS = {
   send: "M12 15V4M8 8l4-4 4 4M4 14v6h16v-6",
   collect: "M12 4v11M8 11l4 4 4-4M4 14v6h16v-6",
   mute: "M4 9h4l5-4v14l-5-4H4zM17 9.5l4 5M21 9.5l-4 5",
+  erase: "M9 6h12v12H9l-6-6zM12.5 9.5l5 5M17.5 9.5l-5 5",
   power: "M12 3v9M7 6.5a8 8 0 1 0 10 0",
   leave: "M13 4H5v16h8M10 12h11M17 8l4 4-4 4",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",

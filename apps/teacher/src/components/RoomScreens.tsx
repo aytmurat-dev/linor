@@ -1,7 +1,7 @@
 import { Button, Icon, IconButton, Pop, t, type IconName } from "@linor/ui-kit";
 import { useEffect, useState, type ReactNode } from "react";
 import * as api from "../api";
-import { lockScreens, useStore, type Look } from "../store";
+import { useStore, type Look } from "../store";
 import { useVisibleCards } from "../visible";
 import { Check } from "./Check";
 import { ClassGrid, column, COLUMNS, useDrag, useSeats } from "./ClassGrid";
@@ -106,7 +106,7 @@ export function RoomScreens({ snapshot, launchers, onLaunchers, send, onAssign, 
     setOpen(undefined);
     if (what === "history") return openPage("history");
     if (what === "assign") return onAssign(pc);
-    if (what === "relock") return void send(() => lockScreens([pc.agent_pk]), (count) => t("rail.locked", { count }));
+    if (what === "relock") return void send(() => api.lockSet([pc.agent_pk], { on: true }), (count) => t("rail.locked", { count }));
     void send(
       () => api.powerSend([pc.agent_pk], "restart", POWER_DELAY_S),
       (count) => t("power.sent_restart", { count }),

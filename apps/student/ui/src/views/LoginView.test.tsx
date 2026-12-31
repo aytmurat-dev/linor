@@ -19,10 +19,15 @@ afterEach(() => void vi.useRealTimers());
 
 test("class, name and PIN; the reason of a refusal", async () => {
   render(<LoginView classes={["5-A", "5-B"]} students={students} hello={null} />);
-  expect(screen.getByRole("button", { name: "5-A" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading")).toHaveTextContent("Qaysi sinfdansiz?");
+  expect(screen.queryByRole("button", { name: "Ali" })).toBeNull();
+  press("5-A");
+  expect(screen.getByRole("heading")).toHaveTextContent("5-A, kim ishlaydi?");
   expect(screen.queryByRole("button", { name: "Vali" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Kirish" })).toBeNull();
+  expect(enter()).toBeDisabled();
+  expect(screen.getByRole("button", { name: "7" })).toBeDisabled();
   press("Ali");
+  expect(screen.getByLabelText("PIN", { selector: "input" })).toHaveFocus();
   pin("12x3");
   expect(enter()).toBeDisabled();
   // The keys of the window add to what is typed.
@@ -41,9 +46,24 @@ test("class, name and PIN; the reason of a refusal", async () => {
   expect(await screen.findByText("Kirib bo'lmadi. Qayta urinib ko'ring.")).toBeInTheDocument();
 });
 
+test("in a lesson the class is known", () => {
+  const { rerender } = render(<LoginView classes={["5-A"]} students={students} hello={null} />);
+  expect(screen.getByRole("heading")).toHaveTextContent("5-A, kim ishlaydi?");
+  expect(screen.queryByRole("button", { name: "Boshqa sinf" })).toBeNull();
+  press("Ali");
+  // The lesson is over: the class is asked, and nobody stays chosen.
+  rerender(<LoginView classes={["5-A", "5-B"]} students={students} hello={null} />);
+  press("5-A");
+  press("Ali");
+  pin("12");
+  press("Boshqa sinf");
+  press("5-A");
+  expect(screen.getByText("Ismingizni bosing.")).toBeInTheDocument();
+});
+
 test("too many wrong PINs: the seconds run and the form comes back", async () => {
   vi.useFakeTimers();
-  render(<LoginView classes={["5-A", "5-B"]} students={students} hello={null} />);
+  render(<LoginView classes={["5-A"]} students={students} hello={null} />);
   press("Ali");
   pin("9999");
   vi.mocked(invoke).mockRejectedValueOnce("locked 57");

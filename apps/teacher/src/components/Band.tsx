@@ -1,11 +1,10 @@
-import { Desks, Icon, IconButton, t, type IconName, type TextKey } from "@linor/ui-kit";
-import { useState, type ReactNode } from "react";
+import { Desks, Icon, t, type IconName, type TextKey } from "@linor/ui-kit";
+import type { ReactNode } from "react";
 import * as api from "../api";
 import { micStop, useLevel } from "../mic";
 import { useNow } from "../now";
-import { examRuns, lockScreens, reportResults, useStore, type Page } from "../store";
+import { examRuns, reportResults, useStore, type Page } from "../store";
 import { mbps, minutesLeft } from "../text";
-import { NameModal } from "./NameModal";
 
 type State = "free" | "lock" | "show" | "quiz" | "exam";
 
@@ -18,7 +17,6 @@ const LOOK: Record<State, { ground: string; text: string; on: string }> = {
   exam: { ground: "bg-ink", text: "dark text-white", on: "bg-white text-ink" },
 };
 const COLUMNS = 24;
-const MAX_LOCK_TEXT = 200;
 const BUTTON =
   "inline-flex min-h-9 items-center gap-2 rounded-md border-[1.5px] border-current px-3 text-[0.9375rem] font-bold whitespace-nowrap hover:bg-current/10";
 
@@ -75,8 +73,7 @@ function ExamLeft({ until }: { until: number }) {
 
 /** The sections of the room, and what holds for the whole class now with the way to end it. It is on every page. */
 export function Band() {
-  const { snapshot, lockText, run, openPage, page } = useStore();
-  const [writing, setWriting] = useState(false);
+  const { snapshot, run, openPage, page } = useStore();
   if (!snapshot || snapshot.lesson?.mine === false) return null;
   const { demo, quiz, exam, pcs, audio, requests } = snapshot;
   const state = bandState(snapshot);
@@ -132,24 +129,8 @@ export function Band() {
         <div className="flex grow flex-wrap items-center justify-end gap-x-3.5 gap-y-1.5 font-bold">
           {!demo && locked > 0 &&
             says(t("band.locks", { count: locked }), t("band.unlock_all"), () =>
-              act(() => api.lockSet("all", { on: false, text: "" })),
+              act(() => api.lockSet("all", { on: false })),
             )}
-          {!demo && locked > 0 && <IconButton icon="edit" label={t("lock.text_title")} onClick={() => setWriting(true)} />}
-          {writing && (
-            <NameModal
-              title={t("lock.text_title")}
-              label={t("msg.text")}
-              initial={lockText ?? t("lock.default_text")}
-              max={MAX_LOCK_TEXT}
-              onSave={(text) => {
-                setWriting(false);
-                useStore.setState({ lockText: text });
-                const all = pcs.filter((pc) => pc.in_lesson).every((pc) => pc.locked);
-                act(() => lockScreens(all ? "all" : pcs.filter((pc) => pc.locked).map((pc) => pc.agent_pk)));
-              }}
-              onClose={() => setWriting(false)}
-            />
-          )}
           {demo &&
             says(
               <span title={t("demo.speed", { level: demo.level, speed: mbps(demo.kbps) })}>

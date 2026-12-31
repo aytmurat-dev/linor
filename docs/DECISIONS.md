@@ -326,7 +326,7 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.3 | o'rin bo'yicha biriktirish bir marta | rad etilsa 20 s dan keyin va yangi ro'yxatdan keyin takrorlanadi, sababi kartochkada | ro'yxat kech kelgan kompyuterda dars o'quvchisiz o'tardi (V10C-06) |
 | 2.5 | ovoz holati faqat buyruq | `status.muted` bor, ilova farq qilsa qayta yuboradi | qayta ulangan kompyuterda ovoz ochiq qolardi (V10C-15) |
 | 4.4 | ishlar hozirgi o'quvchidan yig'iladi | shu darsda kirgan hamma o'quvchining papkasidan | dars o'rtasida almashgan o'quvchining ishi qolib ketardi (H02-03) |
-| 7.6 | qulf ustida so'rovnoma ochiladi | qulf paytida so'rov rad etiladi (`screen_locked`), o'quvchiga xabar va quvvat ogohlantirishi qulf matnida yoki ochilgach ko'rinadi | o'quvchi ko'rmagan savolga "javob bermadi" bo'lardi (H02-04) |
+| 7.6 | qulf ustida so'rovnoma ochiladi | qulf paytida so'rov rad etiladi (`screen_locked`), o'quvchiga xabar va quvvat ogohlantirishi qulf ochilgach ko'rinadi | o'quvchi ko'rmagan savolga "javob bermadi" bo'lardi (H02-04) |
 | 1.10 | sayt/dastur ochish javobsiz | o'quvchi ilovasi natijani qaytaradi (`rid`, 5 s) | "Bajarildi" deyilib, hech narsa ochilmasdi (H02-05) |
 | 2.3 | xonada bir xil PC nomi mumkin | nom xonada yagona | natijalar va jurnalni ajratib bo'lmasdi (H02-10); eskidan bir xil nomlar o'zi o'zgartirilmaydi |
 | F.9.5 | eski loglar ilova ochilganda o'chiriladi | ochilganda va har 6 soatda; darslar, davomat, test natijalari va amallar tarixi 400 kundan keyin; o'chirilgan qatorlar fayldan ham chiqadi (`secure_delete`, WAL bo'shatiladi, yarmidan ko'pi bo'sh fayl dars bo'lmaganda qayta yoziladi) | yopilmaydigan ilovada muddat ishlamasdi, davomat abadiy qolardi (V11S-03, V11S-07) |
@@ -418,6 +418,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 10.7 | ro'yxatdagi dastur va o'rnatuvchi alohida | dastur qatorida `item_id`: do'kondagi eng yangi o'rnatuvchisi | "Yo'qlariga o'rnatish" bitta bosishda ishlaydi |
 | 12.2.5 | noma'lum turdagi `.exe` | parametrsiz ruxsatni agent ham rad etadi | u ko'rinmas oynada 30 daqiqa kutib qolar edi |
 | 10.8.1 | kichik MSI | `scripts/trial-msi.ps1` uni CI mashinasida yasaydi; `cargo xtask dev soft` topshiriq imzolaydi | repozitoriyga ikkilik fayl qo'yilmaydi |
+| 1.5.8, 1.1.8 | qulf ekranida sarlavha, matn va kompyuter nomi, matnni o'qituvchi yozadi | faqat katta qulf, yozuv yo'q. Ostida rang, shaffof rang (0–80 %) yoki rasm: `base.lock { color, transparency, picture }`, uni administrator siyosatda tanlaydi. `lock.set`da `text`, pipe xabarida `title`, `text`, `pc_name` yo'q | foydalanuvchi qarori (2026-12-31); oq hoshiyali qora qulf har qanday fonda ko'rinadi |
+| 1.5.8 | — | rasm siyosat hujjati ichida, base64 JPEG, ko'pi bilan 256 KB; siyosat formati oshmaydi | hujjat 1 MB'lik xabarga sig'sin; eski versiya faqat o'zining sariq ekranini ko'rsatadi, bu cheklov emas |
+| 1.5.8 | — | shaffof rang ostidagi ish stoli qulflash paytida bir marta olingan rasm | boshqa desktop ko'ringanda Windows o'quvchi ekranini chizmaydi |
+| 6.4 | qulf paytida quvvat ogohlantirishi qulf matniga qo'shiladi | qo'shilmaydi, bildirishnoma qulf ochilgach ko'rinadi | qulf ekranida yozuv yo'q |
+| 7.3.3 | kirish oynasida sinf tugmalari doim turadi | darsda sinf ma'lum, faqat ismlar chiqadi; darsdan tashqarida avval sinf, keyin ism so'raladi | bola 26 ta tugma orasidan qidirmasin (2026-12-31) |
+| 4.4 | boshqarish paytida o'quvchi faqat sariq belgini ko'radi | `TrayState::Control`: butun ekran atrofida qizil ramka va tepada yozuv; faqat ko'rilayotganda ramka yo'q | o'quvchi sichqonchani kim yurgizayotganini bilsin (foydalanuvchi qarori, 2026-12-31) |
+| 1.6 | soat yonidagi menyu Windows'niki | o'z oynasi (`menu`), yopilganda yashirinadi, yo'q qilinmaydi | dizayndagi ism, belgilar va sariq "qo'l" Windows menyusida chiqmaydi; qayta ochilishi darhol bo'lsin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

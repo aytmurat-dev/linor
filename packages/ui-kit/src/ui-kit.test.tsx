@@ -8,7 +8,7 @@ test("texts, parameters and unknown error codes", () => {
   setLang("no-such-language");
   expect(document.documentElement.lang).toBe("uz-Latn");
   expect(t("app.name")).toBe("Linor");
-  expect(t("power.notice", { seconds: 30, action: "x" })).toContain("30");
+  expect(t("tray.pc_lesson", { pc: "PC-30" })).toContain("PC-30");
   expect(errorText("busy")).not.toBe(errorText("internal"));
   expect(errorText("no_such_code")).toBe(errorText("internal"));
 });

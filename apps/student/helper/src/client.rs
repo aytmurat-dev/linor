@@ -6,16 +6,19 @@ use linor_core::consts::{
     ACTIVE_WINDOW_MS, AGENT_EXE, APP_CLOSE_MS, CLIPBOARD_INTERVAL_MS, IDLE_AFTER_MS,
     INPUT_SILENCE_MS, MUTE_INTERVAL_MS, OPEN_MAX,
 };
+use linor_core::lock_screen::{parse_color, Ground};
 use linor_core::logging::{keep_lines, Lines};
+use linor_core::policy::base::LockPolicy;
 use linor_core::proto::{HelperMsg, InputEvent, InputMode};
 use linor_core::time::now_ms;
 use linor_net::frame::{read_json, write_bin, write_json};
+use linor_net::img::decode_jpeg;
 use linor_net::tiles::{write_tile_frame, TileFrame};
 use linor_win::clipboard;
 use linor_win::input::Control;
 use linor_win::lock::{
     enable_dpi_awareness, leave_strange_desktop, lock_state, open_abandoned, wait_unlocked,
-    LockScreen, LockText,
+    LockScreen,
 };
 use linor_win::pipe::{server_pid, server_session_id, PipeClient};
 use linor_win::process::{process_exe_path, process_is_system, restrict_dll_search, session_of};
@@ -247,6 +250,19 @@ async fn write_all(
     Ok(())
 }
 
+/// A picture that does not open must not leave the screen unlocked: the colour stays.
+fn ground(look: &LockPolicy) -> Ground {
+    let picture = look.jpeg().map(|jpeg| decode_jpeg(&jpeg)).transpose();
+    Ground {
+        color: parse_color(&look.color).unwrap_or_default(),
+        transparency: look.transparency,
+        picture: picture.unwrap_or_else(|e| {
+            tracing::warn!("picture of the lock: {e}");
+            None
+        }),
+    }
+}
+
 /// Carries out the commands of the agent.
 async fn obey(
     mut pipe: ReadHalf<NamedPipeClient>,
@@ -259,21 +275,11 @@ async fn obey(
 ) -> Result<()> {
     loop {
         let job = match read_json(&mut pipe).await? {
-            HelperMsg::Lock {
-                on,
-                title,
-                text,
-                pc_name,
-            } => {
+            HelperMsg::Lock { on, look } => {
                 locked.store(on, Ordering::SeqCst);
-                let content = LockText {
-                    title,
-                    text,
-                    pc_name,
-                };
                 match (on, screen.as_ref()) {
-                    (true, Some(open)) => open.set_text(content),
-                    (true, None) => *screen = Some(LockScreen::show(content)?),
+                    (true, Some(open)) => open.set_ground(ground(&look)),
+                    (true, None) => *screen = Some(LockScreen::show(ground(&look))?),
                     (false, _) => *screen = None,
                 }
                 continue;

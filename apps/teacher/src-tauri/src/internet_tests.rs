@@ -104,9 +104,7 @@ async fn a_lesson_moves_between_the_networks() {
     on_path(&room, Path::Lan).await;
     internet_on(&room).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    lesson::lock_set(app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(app, &ALL, true).await.unwrap();
     room.wait_pcs("locked", |p| p.locked).await;
     // From the local side, where nothing changes for this question.
     let (_endpoint, colleague) = room.colleague(&pc).await;
@@ -137,7 +135,7 @@ async fn a_lesson_moves_between_the_networks() {
     let refused = layer::set(app, rule).await.unwrap();
     assert_eq!(refused[0].error.as_deref(), Some("lan_only"));
     layer::clear(app).await.unwrap();
-    let opened = lesson::lock_set(app, &ALL, false, String::new()).await;
+    let opened = lesson::lock_set(app, &ALL, false).await;
     assert_eq!(opened.unwrap()[0].error, None);
 
     // The local network is back: the lesson goes on there without a break.
@@ -155,7 +153,7 @@ async fn a_lesson_moves_between_the_networks() {
     assert!(!lost);
     assert_eq!(id().await, Some(lesson_id));
     room.wait_pcs("open", |p| !p.locked).await;
-    let locked = lesson::lock_set(app, &ALL, true, String::new()).await;
+    let locked = lesson::lock_set(app, &ALL, true).await;
     assert_eq!(locked.unwrap()[0].error, None);
 
     // Without the internet the lost computer is offline.

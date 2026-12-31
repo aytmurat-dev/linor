@@ -203,6 +203,8 @@ Hisobot va so'rovnomalarda o'quvchi ismi chiqishi uchun:
 4. "Ro'yxatni nashr qilish"ni bosing.
 5. "Xona siyosati" → "O'quvchi kirishi"da usulni tanlab, qoidalarni nashr qiling.
 
+Dars paytida kirish oynasida faqat shu darsning sinfi chiqadi. Darsdan tashqarida o'quvchi avval sinfini, keyin ismini tanlaydi.
+
 Haqiqiy o'quvchilar kiritilgan har o'qituvchi noutbukida BitLocker yoqilgan bo'lishi **shart**: ro'yxat, davomat va jurnal
 diskda shifrlanmagan holda turadi.
 
@@ -376,6 +378,12 @@ dastur o'rnatish. "Tavsiya etilganini yoqish" hammasini yoqadi, keyin siyosatni 
   dasturlarni ocha oladi.
 - "Dastur o'rnatilmasin" yoqilgach, o'quvchi hisobida turib "Administrator nomidan ishga tushirish" ham ishlamaydi. Kompyuterda
   sozlama kerak bo'lsa, `Admin` hisobiga kiring.
+
+### Qulf ekrani
+
+"Xona siyosati" → "Qulf ekrani"da o'qituvchi ekranlarni qulflaganda nima ko'rinishini tanlaysiz: katta qulf ostida rang yoki
+rasm turadi. "Shaffoflik" oshirilsa, o'quvchining ish stoli rang ostidan ko'rinadi. Rasm hujjatga sig'ishi uchun kichraytiriladi.
+O'zgarish siyosat nashr qilingandan keyin ishlaydi. Eski versiyadagi kompyuterlar avvalgi sariq ekranni ko'rsataveradi.
 
 ## 14. Kompyuterni chiqarish yoki ko'chirish
 

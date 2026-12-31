@@ -297,7 +297,7 @@ pub async fn start(app: &App, targets: &Targets, mode: DemoMode) -> Result<Vec<A
     };
     let cast = begin(app).await?;
     let all = Targets::All(AllWord::All);
-    let mut opening = pin!(lock_set(app, &all, false, String::new()));
+    let mut opening = pin!(lock_set(app, &all, false));
     // After one poll the opening is the next command for every computer, so the pictures come
     // after it. One computer that does not answer keeps the others waiting no longer.
     let first = poll_fn(|cx| Poll::Ready(opening.as_mut().poll(cx))).await;

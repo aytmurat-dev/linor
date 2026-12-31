@@ -31,8 +31,6 @@ interface Store {
   /** Chosen computers of the room. */
   selection: string[];
   look: Look;
-  /** What the locked screens say. Null: this window has not locked them. */
-  lockText: string | null;
   /** While "everything is closed" is chosen: the allowed sites that it took off the list. */
   keptSites: string[] | null;
   /** Set while the password is asked. */
@@ -78,7 +76,7 @@ export function resume({ lesson, layer, exam }: api.RoomSnapshot): "ask" | "go_o
 }
 
 /** What does not go with the teacher to another room. */
-const FRESH = { selection: [], lockText: null, keptSites: null, takenBy: null, micLost: null };
+const FRESH = { selection: [], keptSites: null, takenBy: null, micLost: null };
 
 export const useStore = create<Store>()((set, get) => ({
   status: null,
@@ -92,7 +90,6 @@ export const useStore = create<Store>()((set, get) => ({
   page: "room",
   selection: [],
   look: { fit: true, zoom: 180, sort: "seat", app: true, site: true, lens: false },
-  lockText: null,
   keptSites: null,
   unlocking: null,
   closeAsked: false,
@@ -206,13 +203,6 @@ export function showRoom(snapshot: api.RoomSnapshot | null): void {
   const before = new Set(old.pcs.filter((pc) => pc.hand_ms !== null).map((pc) => pc.agent_pk));
   const up = snapshot.pcs.filter((pc) => pc.hand_ms !== null && !before.has(pc.agent_pk));
   if (up.length > 0) notify(t("hand.notice", { name: up.map(personText).join(", ") }));
-}
-
-/** Locks with the text that the teacher used last. */
-export function lockScreens(targets: api.Targets): Promise<api.ActionResult[]> {
-  const text = useStore.getState().lockText ?? t("lock.default_text");
-  useStore.setState({ lockText: text });
-  return api.lockSet(targets, { on: true, text });
 }
 
 /** Begins to talk; a microphone that stops by itself is told until it is on again. */

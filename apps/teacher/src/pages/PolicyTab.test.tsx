@@ -3,9 +3,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PolicyDraft, PolicyOptions, PolicyStatus } from "../api";
 import { useStore } from "../store";
 import { draft, policyOptions, policyStatus } from "../testing";
+import { toJpeg } from "../wallpaper";
 import { parseDays, parseNumber, parseUpstream, PolicyTab } from "./PolicyTab";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../wallpaper", () => ({ toJpeg: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(() => Promise.resolve("C:\\list.txt")),
   save: vi.fn(),
@@ -500,4 +502,37 @@ test("restrictions of Windows", async () => {
   await wait(1_000);
   expect(saved.windows.installs_locked).toBe(false);
   expect(windows.queryByText("Qisman")).toBeNull();
+});
+
+test("what is under the lock: a colour, how clear it is, or a picture", async () => {
+  vi.mocked(toJpeg).mockResolvedValueOnce(new Uint8Array([255, 216])).mockRejectedValueOnce(new Error("no picture"));
+  await open();
+  const lock = within(card(/Qulf ekrani/));
+  const reset = () => lock.getByRole("button", { name: "Sariq fonga qaytarish" });
+  expect(reset()).toBeDisabled();
+  fireEvent.click(lock.getByRole("button", { name: "Ko'k" }));
+  fireEvent.change(lock.getByLabelText("Shaffoflik"), { target: { value: "40" } });
+  await wait(1_000);
+  expect(saved.lock).toEqual({ color: "#2438C4", transparency: 40, picture: "" });
+  fireEvent.click(lock.getByRole("button", { name: "Rasm" }));
+  const choose = async () => {
+    fireEvent.change(lock.getByLabelText("Rasm tanlash", { selector: "input" }), { target: { files: [new File(["x"], "a.png")] } });
+    await wait(1_000);
+  };
+  await choose();
+  expect(saved.lock.picture).toBe("/9g=");
+  await choose();
+  expect(lock.getByRole("alert")).toHaveTextContent("Bu rasm to'g'ri kelmadi.");
+  expect(saved.lock.picture).toBe("/9g=");
+  // The picture comes back when the colour was only tried.
+  fireEvent.click(lock.getByRole("button", { name: "Rang" }));
+  await wait(1_000);
+  expect(saved.lock.picture).toBe("");
+  fireEvent.click(lock.getByRole("button", { name: "Rasm" }));
+  await wait(1_000);
+  expect(saved.lock.picture).toBe("/9g=");
+  fireEvent.click(reset());
+  await wait(1_000);
+  expect(saved.lock).toEqual({ color: "#FFC21A", transparency: 0, picture: "" });
+  expect(reset()).toBeDisabled();
 });

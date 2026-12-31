@@ -916,8 +916,8 @@ export const lessonStart = (roomId: string, cls: string | null, busy: Busy) =>
 /** Returns the computers that are here and have not confirmed the end. */
 export const lessonEnd = () => invoke<string[]>("lesson_end");
 export const lessonGoOn = () => invoke<void>("lesson_go_on");
-export const lockSet = (targets: Targets, { on, text }: LockSetArgs) =>
-  invoke<ActionResult[]>("lock_set", { targets, on, text });
+export const lockSet = (targets: Targets, { on }: LockSetArgs) =>
+  invoke<ActionResult[]>("lock_set", { targets, on });
 export const msgSend = (targets: Targets, text: string, durationS: number) =>
   invoke<ActionResult[]>("msg_send", { targets, text, durationS });
 export const powerSend = (targets: Targets, action: PowerAction, delayS: number) =>

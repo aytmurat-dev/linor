@@ -654,6 +654,11 @@ pub const INSTALL_PAUSE_MS: u64 = 60_000;
 /// Characters.
 pub const INSTALL_REASON_MAX: usize = 200;
 
+// The lock screen: it travels in the policy, so it must leave room in `MAX_JSON_FRAME`
+pub const LOCK_PICTURE_MAX_BYTES: usize = 256 * 1024;
+/// More would look like a desktop that can be used.
+pub const LOCK_TRANSPARENCY_MAX: u8 = 80;
+
 // Phase 11: restrictions of Windows
 /// Values from before the first restriction, in `STATE_DIR`.
 pub const WINDOWS_BEFORE_FILE: &str = "windows_before.json";

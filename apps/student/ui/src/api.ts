@@ -1,5 +1,5 @@
 //! The only place that talks to the backend.
-import type { DemoMode, InstallState, LoginStudent, UiConfig } from "@linor/proto";
+import type { DemoMode, InstallState, LoginStudent, TrayState, UiConfig } from "@linor/proto";
 import type { TileBuffer, TileSource } from "@linor/ui-kit";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -53,8 +53,13 @@ export interface Install extends InstallState {
 export interface UiInfo {
   version: string;
   config: UiConfig | null;
+  tray: TrayState;
   /** Whose lesson it is; empty without one. */
   teacher: string;
+  /** Name of the present student. */
+  student: string | null;
+  /** The student calls the teacher. */
+  hand: boolean;
   message: Message | null;
   notice: Notice | null;
   asked: Asked | null;
@@ -67,7 +72,7 @@ export interface UiInfo {
   voice: boolean;
 }
 
-/** Name of the window this page runs in: `about`, `msg`, `notice`, `pending`, `demo`, `login`, `assign`, `poll`, `install` or `audio`. */
+/** Name of the window this page runs in: `about`, `msg`, `notice`, `pending`, `demo`, `login`, `assign`, `poll`, `install`, `menu`, `control` or `audio`. */
 export const windowLabel = (): string => getCurrentWindow().label;
 export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
 /** Closes the message window, unless a newer message has replaced this one. */
@@ -90,6 +95,13 @@ export const installCode = (code: string): Promise<void> => invoke("install_code
 export const installCancel = (): void => void invoke("install_cancel");
 /** The request goes on without the window. */
 export const installClose = (): void => void invoke("install_close");
+export type MenuItem = "hand" | "demo" | "submit" | "install" | "about" | "logout" | "close";
+/** Closes the menu and does what was chosen. */
+export const menuDo = (item: MenuItem): void => void invoke("menu_do", { item });
+/** Gives the window of the menu its height and shows it. */
+export const menuFit = (height: number): void => void invoke("menu_fit", { height });
+/** Shows the frame round the screen, which is ready. */
+export const controlShow = (): void => void invoke("control_show");
 /** Called after every change of the configuration or the message. */
 export const onChanged = (handler: () => void): Promise<UnlistenFn> => listen("changed", handler);
 /** Pictures of the demonstration. The newest caller gets them. */

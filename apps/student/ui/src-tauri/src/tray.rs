@@ -3,19 +3,12 @@
 use crate::state::UiState;
 use crate::{files, windows};
 use linor_core::i18n::t;
-use linor_core::proto::{DemoMode, TrayState, UiMsg};
+use linor_core::proto::{TrayState, UiMsg};
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 
 const ID: &str = "linor";
-const ABOUT: &str = "about";
-const DEMO: &str = "demo";
-const HAND: &str = "hand";
-const LOGOUT: &str = "logout";
-const SUBMIT: &str = "submit";
-const INSTALL: &str = "install";
 const SIZE: u32 = 32;
 
 /// The tile and the sign on it.
@@ -24,7 +17,7 @@ fn colors(state: TrayState) -> [[u8; 3]; 2] {
     match state {
         TrayState::Normal => [[0x80, 0x81, 0x8A], WHITE],
         TrayState::Lesson => [[0x00, 0x70, 0x4A], WHITE],
-        TrayState::Viewing => [[0xFF, 0xC2, 0x1A], [0x17, 0x17, 0x1C]],
+        TrayState::Viewing | TrayState::Control => [[0xFF, 0xC2, 0x1A], [0x17, 0x17, 0x1C]],
     }
 }
 
@@ -33,6 +26,7 @@ fn text_key(state: TrayState) -> &'static str {
         TrayState::Normal => "tray.normal",
         TrayState::Lesson => "tray.lesson",
         TrayState::Viewing => "tray.viewing",
+        TrayState::Control => "tray.control",
     }
 }
 
@@ -58,122 +52,72 @@ fn image(state: TrayState) -> Image<'static> {
     Image::new_owned(tile(colors(state)), SIZE, SIZE)
 }
 
-/// What the menu shows.
-#[derive(Default)]
-struct Shown {
-    lang: String,
-    /// The present student, who may leave.
-    student: Option<String>,
-    pc_name: String,
-    state: Option<TrayState>,
-    /// A demonstration in a window is running, so the student can open it again.
-    demo: bool,
-    hand: bool,
-    /// Programs are installed with a permission here.
-    installs: bool,
-}
-
-fn menu(app: &AppHandle, shown: &Shown) -> tauri::Result<Menu<tauri::Wry>> {
-    let text = |key| t(&shown.lang, key, &[]);
-    let menu = Menu::new(app)?;
-    let add = |id: &str, text: String, enabled: bool| {
-        menu.append(&MenuItem::with_id(app, id, text, enabled, None::<&str>)?)
-    };
-    let lesson = matches!(shown.state, Some(TrayState::Lesson | TrayState::Viewing));
-    if let Some(name) = &shown.student {
-        add("student", name.clone(), false)?;
-    }
-    let pc = [("pc", shown.pc_name.as_str())];
-    let place = match shown.state {
-        Some(TrayState::Lesson) => t(&shown.lang, "tray.pc_lesson", &pc),
-        Some(TrayState::Viewing) => t(&shown.lang, "tray.pc_viewing", &pc),
-        _ => shown.pc_name.clone(),
-    };
-    if !place.is_empty() {
-        add("place", place, false)?;
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-    }
-    if shown.demo {
-        add(DEMO, text("tray.demo"), true)?;
-    }
-    if lesson {
-        let key = if shown.hand {
-            "tray.hand_down"
-        } else {
-            "tray.hand"
-        };
-        add(HAND, text(key), true)?;
-    }
-    add(SUBMIT, text("tray.submit"), true)?;
-    if shown.installs {
-        add(INSTALL, text("tray.install"), true)?;
-    }
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-    add(ABOUT, text("tray.about"), true)?;
-    if shown.student.is_some() {
-        add(LOGOUT, text("tray.logout"), true)?;
-    }
-    Ok(menu)
-}
-
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let shown = Shown {
-        lang: app.state::<UiState>().lock().lang().to_owned(),
-        ..Shown::default()
-    };
+    let lang = app.state::<UiState>().lock().lang().to_owned();
     TrayIconBuilder::with_id(ID)
         .icon(image(TrayState::Normal))
-        .tooltip(t(&shown.lang, "tray.normal", &[]))
-        .menu(&menu(app, &shown)?)
-        .on_menu_event(|app, event| {
-            if event.id() == ABOUT {
-                windows::open(app, windows::About);
-            } else if event.id() == DEMO {
-                windows::open(app, windows::Demo);
-            } else if event.id() == SUBMIT {
-                files::submit(app);
-            } else if event.id() == INSTALL {
-                windows::open(app, windows::Install);
-            } else if event.id() == HAND {
-                let state = app.state::<UiState>();
-                let state = state.lock();
-                state.send(UiMsg::Hand { on: !state.hand });
-            } else if event.id() == LOGOUT {
-                let state = app.state::<UiState>();
-                state.lock().send(UiMsg::LoginConfirm { ok: false });
+        .tooltip(t(&lang, "tray.normal", &[]))
+        .on_tray_icon_event(|tray, event| {
+            let TrayIconEvent::Click {
+                button: MouseButton::Left | MouseButton::Right,
+                button_state,
+                ..
+            } = event
+            else {
+                return;
+            };
+            let app = tray.app_handle().clone();
+            match button_state {
+                MouseButtonState::Down => app.state::<UiState>().lock().menu.press(),
+                // Windows cannot be created inside an event handler.
+                MouseButtonState::Up => {
+                    tauri::async_runtime::spawn(async move { windows::toggle_menu(&app) });
+                }
             }
         })
         .build(app)?;
     Ok(())
 }
 
+/// Carries out what the student chose in the menu. Async: it may create a window.
+#[tauri::command]
+pub async fn menu_do(app: AppHandle, item: String) {
+    windows::hide_menu(&app);
+    match item.as_str() {
+        "about" => windows::open(&app, windows::About),
+        "demo" => windows::open(&app, windows::Demo),
+        "submit" => files::submit(&app),
+        "install" => windows::open(&app, windows::Install),
+        "hand" => {
+            let state = app.state::<UiState>();
+            let state = state.lock();
+            state.send(UiMsg::Hand { on: !state.hand });
+        }
+        "logout" => {
+            let state = app.state::<UiState>();
+            state.lock().send(UiMsg::LoginConfirm { ok: false });
+        }
+        // Escape only closes it.
+        _ => {}
+    }
+}
+
 /// Shows the current state, language and computer name.
 pub fn update(app: &AppHandle) -> tauri::Result<()> {
-    let (state, shown) = {
+    let (state, tooltip) = {
         let state = app.state::<UiState>();
         let inner = state.lock();
-        let config = inner.config.as_ref();
-        let shown = Shown {
-            lang: inner.lang().to_owned(),
-            student: inner.student.as_ref().map(|s| s.name.clone()),
-            pc_name: config.map_or_else(String::new, |c| c.pc_name.clone()),
-            state: Some(inner.tray),
-            demo: inner.demo_mode() == Some(DemoMode::Window),
-            hand: inner.hand,
-            installs: config.is_some_and(|c| c.installs),
-        };
-        (inner.tray, shown)
+        let mut tooltip = t(inner.lang(), text_key(inner.tray), &[]);
+        if let Some(config) = inner.config.as_ref().filter(|c| !c.pc_name.is_empty()) {
+            tooltip = format!("{tooltip} - {}", config.pc_name);
+        }
+        (inner.tray, tooltip)
     };
     let Some(tray) = app.tray_by_id(ID) else {
         return Ok(());
     };
-    let mut tooltip = t(&shown.lang, text_key(state), &[]);
-    if !shown.pc_name.is_empty() {
-        tooltip = format!("{tooltip} - {}", shown.pc_name);
-    }
     tray.set_icon(Some(image(state)))?;
-    tray.set_tooltip(Some(tooltip))?;
-    tray.set_menu(Some(menu(app, &shown)?))
+    tray.set_tooltip(Some(tooltip))
 }
 
 #[cfg(test)]

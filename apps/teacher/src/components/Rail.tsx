@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
 import { micStop } from "../mic";
 import { programName } from "../programs";
-import { lockScreens, talk, useStore } from "../store";
+import { talk, useStore } from "../store";
 import { MessageModal, PowerModal, ShowModal } from "./ActionModals";
 import type { Act } from "./LessonParts";
 import { PowerMenu, ProgramsModal, SiteModal } from "./ToolModals";
@@ -89,8 +89,8 @@ export function Rail({ snapshot, chosen, watched = false, launchers, onLaunchers
   const view = (control: boolean) => one && void run(() => api.viewWindow(one.agent_pk, control));
 
   const tools: Tool[] = [
-    { icon: "lock", text: "rail.lock", on: all((pc) => pc.locked), color: "bg-sun text-ink", go: () => void send(() => lockScreens(targets), (n) => t("rail.locked", { count: n })) },
-    { icon: "unlock", text: "rail.unlock", go: () => void send(() => api.lockSet(targets, { on: false, text: "" }), (n) => t("rail.unlocked", { count: n })) },
+    { icon: "lock", text: "rail.lock", on: all((pc) => pc.locked), color: "bg-sun text-ink", go: () => void send(() => api.lockSet(targets, { on: true }), (n) => t("rail.locked", { count: n })) },
+    { icon: "unlock", text: "rail.unlock", go: () => void send(() => api.lockSet(targets, { on: false }), (n) => t("rail.unlocked", { count: n })) },
     shows
       ? { icon: "show", text: "rail.show_stop", on: true, color: "bg-link text-white", go: () => void run(api.demoStop) }
       : { icon: "show", text: "band.show", sheet: "show" },

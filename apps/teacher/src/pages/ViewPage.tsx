@@ -32,7 +32,7 @@ function Cover({ colour, icon, children }: { colour: string; icon?: IconName; ch
 
 /** Window with the screen of one student (4.4.5, 4.4.6); it can turn to the others of the room. */
 export function ViewPage({ first, control: wish }: { first: string; control: boolean }) {
-  const { snapshot, lockText, run, notify } = useStore();
+  const { snapshot, run, notify } = useStore();
   const notices = useNotices();
   const [agentPk, setAgentPk] = useState(first);
   /** Grows when the stream is opened again. */
@@ -137,7 +137,7 @@ export function ViewPage({ first, control: wish }: { first: string; control: boo
     setStarting(true);
     void run(async () => {
       // A locked screen cannot be worked on.
-      if (pc?.locked) reportResults(await api.lockSet([agentPk], { on: false, text: "" }), nameOf);
+      if (pc?.locked) reportResults(await api.lockSet([agentPk], { on: false }), nameOf);
       await api.inputStart(agentPk, mode, end);
       // The picture ended meanwhile.
       if (mine !== controls.current) return api.inputStop(agentPk);
@@ -327,10 +327,8 @@ export function ViewPage({ first, control: wish }: { first: string; control: boo
                 </Cover>
               ) : pc?.locked ? (
                 <Cover colour="bg-sun text-ink" icon="lock">
-                  <p className="max-w-[24em]">
-                    {lockText === null ? t("view.locked") : t("view.locked_says", { text: lockText })}
-                  </p>
-                  <Button icon="unlock" disabled={!mine} onClick={() => void act(() => api.lockSet([agentPk], { on: false, text: "" }))}>
+                  <p className="max-w-[24em]">{t("view.locked")}</p>
+                  <Button icon="unlock" disabled={!mine} onClick={() => void act(() => api.lockSet([agentPk], { on: false }))}>
                     {t("rail.unlock")}
                   </Button>
                 </Cover>

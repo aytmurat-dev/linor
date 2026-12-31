@@ -1,4 +1,4 @@
-import type { AppsPolicy, BrowserPolicy, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, OverlayType, WindowsPolicy, YoutubeMode } from "@linor/proto";
+import type { AppsPolicy, BrowserPolicy, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LockPolicy, LoginMode, LoginPolicy, LogsPolicy, OverlayType, WindowsPolicy, YoutubeMode } from "@linor/proto";
 import { Button, Card, Desks, Note, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
@@ -8,6 +8,7 @@ import { Check } from "../components/Check";
 import { CheckedField } from "../components/CheckedField";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { LangField } from "../components/LangField";
+import { LockCard } from "../components/LockCard";
 import { Empty, PageHead, RoomSelect, useRoomChoice } from "../components/PageHead";
 import { ProgramsCard } from "../components/ProgramsCard";
 import { Radios } from "../components/Radios";
@@ -293,6 +294,8 @@ function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) 
     change({ ...draft, apps: { ...draft.apps, ...part } });
   const setWindows = (part: Partial<WindowsPolicy>) =>
     change({ ...draft, windows: { ...draft.windows, ...part } });
+  const setLock = (part: Partial<LockPolicy>) =>
+    change({ ...draft, lock: { ...draft.lock, ...part } });
   const setLogin = (part: Partial<LoginPolicy>) =>
     change({ ...draft, login: { ...draft.login, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
@@ -427,6 +430,7 @@ function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) 
         published={status.published_serial > 0}
         onChange={setWindows}
       />
+      <LockCard lock={draft.lock} onChange={setLock} />
       <Card title={t("policy.search_section")}>
         <div className="space-y-4">
           <Check

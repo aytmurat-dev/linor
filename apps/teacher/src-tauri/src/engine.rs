@@ -110,7 +110,6 @@ impl Seen {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DesiredState {
     pub locked: bool,
-    pub lock_text: String,
     /// Computers whose lock or sound the teacher changed after that of the room.
     pub own_lock: BTreeMap<Pk, LockSetArgs>,
     pub own_mute: BTreeMap<Pk, bool>,
@@ -135,10 +134,7 @@ pub struct DesiredState {
 impl DesiredState {
     pub fn lock_args(&self, pk: &Pk) -> LockSetArgs {
         let own = self.own_lock.get(pk).cloned();
-        own.unwrap_or_else(|| LockSetArgs {
-            on: self.locked,
-            text: self.lock_text.clone(),
-        })
+        own.unwrap_or(LockSetArgs { on: self.locked })
     }
 
     /// The voice that this computer has to play.

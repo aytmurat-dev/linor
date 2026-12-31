@@ -6,6 +6,7 @@ use crate::consts::{
     DEFAULT_LANG, MAX_LAUNCHERS, MAX_UPSTREAMS, OVERLAY_MAX_MB, OVERLAY_MIN_MB, POLICY_MAX_RULES,
 };
 use crate::doc::SignedDoc;
+use crate::lock_screen::parse_color;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -68,6 +69,7 @@ pub struct PolicySettings {
     pub apps: AppsPolicy,
     pub login: LoginPolicy,
     pub windows: WindowsPolicy,
+    pub lock: LockPolicy,
 }
 
 impl Default for PolicySettings {
@@ -82,6 +84,7 @@ impl Default for PolicySettings {
             apps: AppsPolicy::default(),
             login: LoginPolicy::default(),
             windows: WindowsPolicy::default(),
+            lock: LockPolicy::default(),
         }
     }
 }
@@ -331,6 +334,29 @@ pub struct WindowsPolicy {
     pub installs_locked: bool,
 }
 
+/// What a student sees on a locked screen under the large lock (1.5.8). An earlier version shows
+/// its own yellow one, so no new format is needed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct LockPolicy {
+    /// `#RRGGBB`.
+    pub color: String,
+    /// So many percent of the desktop shine through the colour.
+    pub transparency: u8,
+    /// JPEG in base64, in place of the colour; empty when there is none.
+    pub picture: String,
+}
+
+impl Default for LockPolicy {
+    fn default() -> Self {
+        Self {
+            color: "#FFC21A".into(),
+            transparency: 0,
+            picture: String::new(),
+        }
+    }
+}
+
 /// `C:\...` without wildcards, forward slashes and steps out of the directory.
 fn full_path(path: &str) -> bool {
     let bytes = path.as_bytes();
@@ -423,7 +449,10 @@ impl PolicySettings {
             (1..=7).contains(&freeze.maintenance.weekday) && freeze.maintenance.hour <= 23,
             "freeze.maintenance",
         )?;
-        ensure(self.login.auto_logout_min <= 240, "login.auto_logout_min")
+        ensure(self.login.auto_logout_min <= 240, "login.auto_logout_min")?;
+        ensure(parse_color(&self.lock.color).is_some(), "lock.color")?;
+        ensure(self.lock.transparency_ok(), "lock.transparency")?;
+        ensure(self.lock.picture_ok(), "lock.picture")
     }
 }
 
@@ -468,7 +497,8 @@ mod tests {
                 "windows": {
                     "wallpaper_locked": false, "settings_limited": false,
                     "password_locked": false, "store_off": false, "installs_locked": false
-                }
+                },
+                "lock": {"color": "#FFC21A", "transparency": 0, "picture": ""}
             })
         );
     }
@@ -499,6 +529,8 @@ mod tests {
             json!({"guard": {"categories": {"games_1": "hard"}, "upstream": ["1.1.1.1", "2606:4700::1111"]}}),
             json!({"apps": {"deny_exe": ["opera-1.exe"], "allow_paths": ["C:\\Dasturlar\\", "D:\\Darslar\\"]}}),
             launcher("Paint", "C:\\Windows\\System32\\mspaint.EXE"),
+            json!({"lock": {"color": "#2438c4", "transparency": 80}}),
+            json!({"lock": {"picture": "/9j/wAALCAAKAAoBAREA"}}),
         ];
         for value in ok {
             assert_eq!(parse(value.clone()).unwrap().validate(), Ok(()), "{value}");
@@ -582,6 +614,10 @@ mod tests {
                 json!({"login": {"auto_logout_min": 241}}),
                 "login.auto_logout_min",
             ),
+            (json!({"lock": {"color": "yellow"}}), "lock.color"),
+            (json!({"lock": {"transparency": 81}}), "lock.transparency"),
+            (json!({"lock": {"picture": "bm8="}}), "lock.picture"),
+            (json!({"lock": {"picture": "?"}}), "lock.picture"),
         ];
         for (value, field) in bad {
             assert_eq!(parse(value).unwrap().validate(), Err(InvalidField(field)));

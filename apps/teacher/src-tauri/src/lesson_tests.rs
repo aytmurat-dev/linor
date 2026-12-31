@@ -596,7 +596,7 @@ async fn lesson_life() {
         p.connected && p.user.as_deref() == Some("Student") && !p.clock_bad
     })
     .await;
-    let early = lesson::lock_set(app, &ALL, true, String::new()).await;
+    let early = lesson::lock_set(app, &ALL, true).await;
     assert_eq!(early.unwrap_err().code, "no_lesson");
 
     let class = || Some("5-A".to_owned());
@@ -613,9 +613,7 @@ async fn lesson_life() {
     let other = link::select_room(app, None).await.unwrap_err();
     assert_eq!(other.code, "lesson_active");
 
-    let done = lesson::lock_set(app, &ALL, true, "Diqqat".into())
-        .await
-        .unwrap();
+    let done = lesson::lock_set(app, &ALL, true).await.unwrap();
     assert!(done.len() == 2 && done.iter().all(|r| r.error.is_none()));
     room.wait_pcs("locked", |p| p.locked).await;
     // One computer only: the desired state of the room stays.
@@ -623,9 +621,7 @@ async fn lesson_life() {
         .await
         .unwrap();
     let one = Targets::Some(vec![pc1.pk.clone()]);
-    lesson::lock_set(app, &one, false, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(app, &one, false).await.unwrap();
     room.wait("one is open", |s| !s.pcs[0].locked && s.pcs[1].locked)
         .await;
     lesson::power_send(app, &one, PowerAction::Restart, 0)
@@ -712,9 +708,7 @@ async fn busy_room_is_left_alone() {
     room.see(&pc2);
     room.wait("skipped", |s| s.pcs[1].busy_owner.is_some())
         .await;
-    let results = lesson::lock_set(&room.app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    let results = lesson::lock_set(&room.app, &ALL, true).await.unwrap();
     assert_eq!(results.len(), 1);
     let _: Value = rpc
         .call("lesson.release", &json!({"lesson_id": id}))
@@ -732,9 +726,7 @@ async fn lost_lesson_is_claimed_again() {
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(&room.app, room.room_id, None).await.unwrap();
-    lesson::lock_set(&room.app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(&room.app, &ALL, true).await.unwrap();
     // The agent forgets the lesson while the connection stays: `renew` gives not_found.
     let id = room.snapshot().lesson.unwrap().lesson_id;
     let rpc = {
@@ -785,7 +777,7 @@ async fn unlock_reaches_a_computer_that_was_away() {
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
+    let lock = |on| lesson::lock_set(app, &ALL, on);
     lock(true).await.unwrap();
     assert!(lock_now(&room, &pc));
 
@@ -814,9 +806,7 @@ async fn an_interrupted_lesson_asks() {
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    lesson::lock_set(app, &ALL, true, "Jim".into())
-        .await
-        .unwrap();
+    lesson::lock_set(app, &ALL, true).await.unwrap();
     lesson::sound_mute(app, &ALL, true).await.unwrap();
     room.wait_pcs("silent", |p| p.muted && p.in_lesson).await;
     let id = app.engine.state().lesson.as_ref().unwrap().lesson_id;
@@ -841,10 +831,7 @@ async fn an_interrupted_lesson_asks() {
     room.wait_pcs("connected", |p| p.connected).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!pc.app.inner().locked && pc.app.inner().lesson.is_none());
-    assert_eq!(
-        lesson::lock_set(app, &ALL, true, "Jim".into()).await,
-        Ok(vec![])
-    );
+    assert_eq!(lesson::lock_set(app, &ALL, true).await, Ok(vec![]));
     lesson::go_on(app).unwrap();
     wait_pc(&pc, "locked again", |a| a.inner().locked && a.inner().muted).await;
     assert_eq!(lesson::go_on(app).unwrap_err().code, "no_lesson");
@@ -864,8 +851,7 @@ async fn an_interrupted_lesson_asks() {
     room.wait_pcs("in the lesson", |p| p.in_lesson && p.locked)
         .await;
     assert_eq!(app.engine.state().lesson.as_ref().unwrap().lesson_id, id);
-    let text = pc.app.inner().lock_text.clone();
-    assert_eq!(text, "Jim");
+    assert!(pc.app.inner().locked);
 
     // An ended lesson is forgotten, and a computer that was away hears about the end.
     away();
@@ -889,7 +875,7 @@ async fn lock_state_is_never_reversed() {
     let pc2 = room.add("PC-02").await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    let lock = |on| lesson::lock_set(app, &ALL, on, String::new());
+    let lock = |on| lesson::lock_set(app, &ALL, on);
     for round in 0..20u64 {
         let last = round % 2 == 0;
         // One computer joins again while the teacher changes the state.
@@ -926,9 +912,7 @@ async fn removed_computer_is_released() {
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    lesson::lock_set(app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(app, &ALL, true).await.unwrap();
     assert!(lock_now(&room, &pc));
     assert!(agents::remove(app, &pc.pk).await.unwrap());
     let state = pc.app.cfg.data_dir.join(STATE_DIR);
@@ -1107,9 +1091,7 @@ async fn an_administrator_takes_the_room() {
     }
     let id = room.room_id;
     lesson::start(&karim.app, id, None).await.unwrap();
-    lesson::lock_set(&karim.app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(&karim.app, &ALL, true).await.unwrap();
     let busy = |s: &RoomSnapshot| {
         let lesson = s.lesson.as_ref();
         lesson.is_some_and(|l| l.owner_name.as_deref() == Some("Karim"))

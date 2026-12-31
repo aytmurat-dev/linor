@@ -14,7 +14,8 @@ odam hali tekshirmagan (`docs/BLOCKERS.md`); **keyin** — hali yozilmagan.
   mahalliy tarmoqda ishlaydi. Ularning hujjatini tashkilot kaliti yoki yordamchi adminning Boshqaruv kaliti imzolaydi;
   oddiy o'qituvchi ilovasi tayyor imzolangan hujjatni faqat yetkazadi. Internet endpoint'ida bu protokol (`linor/admin/1`) umuman yo'q. Tayyor:
   `cargo test -p linor-agent net_matrix`.
-- Klaviatura bosishlari, parollar va clipboard yig'ilmaydi. Ekran ko'rilayotganda tray belgisi `viewing` rangida turadi.
+- Klaviatura bosishlari, parollar va clipboard yig'ilmaydi. Ekran ko'rilayotganda tray belgisi sariq bo'ladi, boshqarilayotganda butun
+  ekran atrofida qizil ramka turadi.
 - Ekran tasvirlari diskka yozilmaydi: ular faqat o'qituvchi ilovasining xotirasida turadi.
 
 ## 1. Foydalanuvchi sessiyasidagi SYSTEM jarayoni (helper)

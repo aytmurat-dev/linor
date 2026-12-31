@@ -34,8 +34,8 @@ use linor_core::consts::{
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
-use linor_core::i18n::t;
 use linor_core::net::url_host;
+use linor_core::policy::base::LockPolicy;
 use linor_core::proto::{
     AgentState, HelperMsg, Kept, LessonClaimArgs, LessonState, TrayState, UiConfig, UiMsg,
 };
@@ -123,7 +123,6 @@ pub struct Inner {
     pub pc_name: String,
     pub lesson: Option<Lesson>,
     pub locked: bool,
-    pub lock_text: String,
     /// A message of the teacher that came during the lock.
     pub(crate) late_msg: Option<UiMsg>,
     pub muted: bool,
@@ -453,7 +452,7 @@ impl App {
         let Some(lesson) = inner.lesson.take() else {
             return;
         };
-        self.set_lock(inner, false, "", &lesson.owner_name);
+        self.set_lock(inner, false, &lesson.owner_name);
         self.set_mute(inner, false);
         self.stop_input(inner);
         self.poll_after_lesson(inner);
@@ -490,13 +489,12 @@ impl App {
 
     // ---- lock ----
 
-    pub fn set_lock(&self, inner: &mut Inner, on: bool, text: &str, by: &str) {
+    pub fn set_lock(&self, inner: &mut Inner, on: bool, by: &str) {
         let changed = inner.locked != on;
         if !changed && !on {
             return;
         }
         inner.locked = on;
-        inner.lock_text = text.to_owned();
         self.send_lock(inner);
         self.apply_focus_keys(inner);
         if changed {
@@ -536,11 +534,10 @@ impl App {
     }
 
     pub(crate) fn send_lock(&self, inner: &Inner) {
+        let policy = self.guard.policy();
         let sent = self.helper.send(HelperMsg::Lock {
             on: inner.locked,
-            title: t(self.lang(), "lock.title", &[]),
-            text: inner.lock_text.clone(),
-            pc_name: inner.pc_name.clone(),
+            look: policy.map_or_else(LockPolicy::default, |p| p.base.settings.lock.clone()),
         });
         if !sent && inner.locked {
             tracing::warn!("helper is not connected, the lock waits for it");
@@ -579,7 +576,9 @@ impl App {
     // ---- student UI ----
 
     pub(crate) fn send_tray(&self, inner: &Inner) {
-        let state = if inner.lesson.is_some() && (inner.watchers > 0 || inner.control.is_some()) {
+        let state = if inner.lesson.is_some() && inner.control.is_some() {
+            TrayState::Control
+        } else if inner.lesson.is_some() && inner.watchers > 0 {
             TrayState::Viewing
         } else if inner.lesson.is_some() {
             TrayState::Lesson

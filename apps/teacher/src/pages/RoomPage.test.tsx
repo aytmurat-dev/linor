@@ -47,7 +47,6 @@ beforeEach(() => {
     page: "room",
     selectedRoom: "r1",
     selection: [],
-    lockText: null,
     notice: null,
     look: { fit: true, zoom: 180, sort: "seat", app: true, site: true, lens: false },
   });
@@ -268,13 +267,12 @@ test("locking one, then all of them", async () => {
   fireEvent.click(button(/^PC-01/));
   expect(button(/^PC-01/)).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(tool("Qulflash"));
-  const text = "Diqqat, o'qituvchini tinglang.";
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true, text }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true }));
   fireEvent.keyDown(window, { code: "KeyA", key: "a", ctrlKey: true });
   expect(screen.getByText("2 ta tanlandi")).toBeInTheDocument();
   expect(button("Hammasini tanlash")).toBeDisabled();
   fireEvent.click(tool("Qulfdan ochish"));
-  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: "all", on: false, text: "" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: "all", on: false }));
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByText("2 ta tanlandi")).toBeNull();
 });

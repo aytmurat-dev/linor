@@ -193,10 +193,7 @@ async fn claim_fresh(
 ) -> std::result::Result<Claimed, RpcError> {
     let claimed = claim(rpc, lesson_id, class, order).await?;
     if matches!(claimed, Claimed::Yes) {
-        let args = LockSetArgs {
-            on: false,
-            text: String::new(),
-        };
+        let args = LockSetArgs { on: false };
         if let Err(e) = rpc.call::<Value>("lock.set", &args).await {
             release(rpc, lesson_id).await;
             return Err(e);
@@ -636,14 +633,8 @@ pub fn checked(result: std::result::Result<(), &'static str>) -> Result<()> {
     })
 }
 
-pub async fn lock_set(
-    app: &App,
-    targets: &Targets,
-    on: bool,
-    text: String,
-) -> Result<Vec<ActionResult>> {
-    let args = LockSetArgs { on, text };
-    checked(args.check())?;
+pub async fn lock_set(app: &App, targets: &Targets, on: bool) -> Result<Vec<ActionResult>> {
+    let args = LockSetArgs { on };
     let lesson_id = {
         let mut state = app.engine.state();
         let Some(lesson) = &mut state.lesson else {
@@ -656,7 +647,6 @@ pub async fn lock_set(
         } else {
             desired.own_lock.clear();
             desired.locked = on;
-            desired.lock_text = if on { args.text } else { String::new() };
         }
         lesson.lesson_id
     };

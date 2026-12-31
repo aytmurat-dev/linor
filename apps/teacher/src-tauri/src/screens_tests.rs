@@ -344,9 +344,7 @@ async fn demonstration() {
     };
     assert_eq!(start(ALL).await.unwrap_err().code, "no_lesson");
     lesson::start(&app, room.room_id, None).await.unwrap();
-    lesson::lock_set(&app, &ALL, true, "Diqqat".into())
-        .await
-        .unwrap();
+    lesson::lock_set(&app, &ALL, true).await.unwrap();
     // The screens stay locked when the picture cannot be made.
     assert_eq!(start(ALL).await.unwrap_err().code, "demo_screen");
     assert!(room.snapshot().demo.is_none() && room.snapshot().pcs[0].locked);

@@ -33,7 +33,8 @@ boshqarish faqat dars paytida bo'ladi.
   O'quvchilarning ismi va sinfi xonadagi har kompyuterda ham saqlanadi (administrator xonaga sinf belgilagan bo'lsa, faqat
   shu sinflarniki).
 - **Ekran tasviri:** dars paytida o'qituvchi ekranni jonli ko'rishi va unga yordam berish uchun boshqarishi mumkin. Tasvirlar
-  yozib olinmaydi va saqlanmaydi. Kimdir ekranni katta oynada ko'rayotganda Linor belgisi sariq bo'ladi.
+  yozib olinmaydi va saqlanmaydi. Kimdir ekranni katta oynada ko'rayotganda Linor belgisi sariq bo'ladi, boshqarayotganda
+  ekran atrofida qizil ramka va "O'qituvchi sizning kompyuteringizni boshqaryapti" yozuvi turadi.
 
 ## Nima yig'ilmaydi
 

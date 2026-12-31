@@ -133,6 +133,7 @@ export const draft = (guard: Partial<PolicyDraft["guard"]> = {}): PolicyDraft =>
     store_off: false,
     installs_locked: false,
   },
+  lock: { color: "#FFC21A", transparency: 0, picture: "" },
 });
 
 export const policyOptions = (over: Partial<PolicyOptions> = {}): PolicyOptions => ({

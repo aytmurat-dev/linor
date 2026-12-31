@@ -298,6 +298,12 @@ pub async fn policy_put(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     app.db.log_event("policy", None, Some(&detail));
     app.ensure.notify_one();
     app.desktop.wake.notify_one();
+    {
+        let inner = app.inner();
+        if inner.locked {
+            app.send_lock(&inner);
+        }
+    }
     data(&SerialData { serial })
 }
 

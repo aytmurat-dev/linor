@@ -240,19 +240,16 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
             teacher: "Ali".into()
         })
     );
-    // The helper is not connected yet: the lock waits for it.
+    a.put_policy(1, json!({"lock": {"color": "#2438C4", "transparency": 40}}))
+        .await;
+    // The helper is not connected yet: the lock waits for it. An earlier teacher sends a text.
     ok(&rpc, "lock.set", json!({"on": true, "text": "Sinov"})).await;
     let mut helper = a.app.helper.attach();
     a.app.helper_ready();
     match helper.recv().await.unwrap() {
-        HelperMsg::Lock {
-            on,
-            text,
-            title,
-            pc_name,
-        } => {
-            assert!(on && !title.is_empty() && !pc_name.is_empty());
-            assert_eq!(text, "Sinov");
+        HelperMsg::Lock { on, look } => {
+            assert!(on);
+            assert_eq!((&*look.color, look.transparency), ("#2438C4", 40));
         }
         m => panic!("{m:?}"),
     }
@@ -260,23 +257,38 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
         helper.recv().await,
         Some(HelperMsg::SoundMute { on: false })
     );
+    // A new look comes to a screen that is locked already.
+    a.put_policy(2, json!({"lock": {"color": "#00704A"}})).await;
+    match helper.recv().await.unwrap() {
+        HelperMsg::Lock { on: true, look } => assert_eq!(look.color, "#00704A"),
+        m => panic!("{m:?}"),
+    }
     // The lesson is not renewed: it expires and the screen opens by itself.
     let msg = tokio::time::timeout(Duration::from_secs(10), helper.recv()).await;
     assert!(matches!(msg, Ok(Some(HelperMsg::Lock { on: false, .. }))));
-    assert_eq!(
-        ui.recv().await,
-        Some(UiMsg::Tray {
-            state: TrayState::Normal,
-            teacher: String::new()
-        })
-    );
+    // Every policy told the window everything again.
+    let normal = Some(UiMsg::Tray {
+        state: TrayState::Normal,
+        teacher: String::new(),
+    });
+    let told = async { while ui.recv().await != normal {} };
+    let told = tokio::time::timeout(Duration::from_secs(5), told).await;
+    assert!(told.is_ok());
     let status = ok(&rpc, "status.get", json!({})).await;
     assert_eq!(
         (&status["locked"], &status["user"]),
         (&json!(false), &json!("Student"))
     );
     let kinds: Vec<String> = a.events().into_iter().map(|(k, _)| k).collect();
-    assert_eq!(kinds, ["lesson_start", "lock", "unlock", "lesson_end"]);
+    let want = [
+        "lesson_start",
+        "policy",
+        "lock",
+        "policy",
+        "unlock",
+        "lesson_end",
+    ];
+    assert_eq!(kinds, want);
     tokio::time::sleep(Duration::from_millis(200)).await;
     let keys = a.platform.keys.lock().unwrap().clone();
     assert_eq!((keys.first(), keys.last()), (Some(&false), Some(&false)));
@@ -300,7 +312,7 @@ async fn control_ends_after_ten_silent_seconds() {
             teacher: "Ali".into(),
         })
     };
-    assert_eq!(ui.recv().await, tray(TrayState::Viewing));
+    assert_eq!(ui.recv().await, tray(TrayState::Control));
     let mode = |mode| Some(HelperMsg::InputMode { mode });
     assert_eq!(helper.recv().await, mode(InputMode::Exclusive));
     let end = tokio::time::timeout(Duration::from_secs(15), helper.recv());
@@ -318,7 +330,7 @@ async fn what_the_lock_would_cover() {
     let rpc = a.session(&t).await;
     ok(&rpc, "lesson.claim", claim(Uuid::new_v4(), false)).await;
     let (mut ui, mut helper) = (a.app.ui.attach(), a.app.helper.attach());
-    ok(&rpc, "lock.set", json!({"on": true, "text": "Jim"})).await;
+    ok(&rpc, "lock.set", json!({"on": true})).await;
 
     let poll = json!({"poll_id": Uuid::new_v4(), "question": "?", "options": ["a", "b"],
         "duration_s": 30});
@@ -326,12 +338,12 @@ async fn what_the_lock_would_cover() {
     ok(&rpc, "msg.show", json!({"text": "1", "duration_s": 10})).await;
     ok(&rpc, "msg.show", json!({"text": "2", "duration_s": 10})).await;
     ok(&rpc, "power", json!({"action": "shutdown", "delay_s": 30})).await;
-    let mut texts = Vec::new();
-    while let Ok(HelperMsg::Lock { on: true, text, .. }) = helper.try_recv() {
-        texts.push(text);
-    }
-    assert_eq!(texts.len(), 2);
-    assert!(texts[1].starts_with("Jim\n\n") && texts[1].contains("30"));
+    // The lock has no words, also when the computer goes off.
+    assert!(matches!(
+        helper.try_recv(),
+        Ok(HelperMsg::Lock { on: true, .. })
+    ));
+    assert!(helper.try_recv().is_err());
 
     // Its time begins when it can be read.
     let mut shown = Vec::new();
@@ -583,9 +595,6 @@ async fn message_and_power() {
     ] {
         assert_eq!(code(&rpc, "msg.show", bad).await, ErrCode::BadRequest);
     }
-    let long = "a".repeat(201);
-    let bad = code(&rpc, "lock.set", json!({"on": true, "text": long})).await;
-    assert_eq!(bad, ErrCode::BadRequest);
 
     ok(&rpc, "power", json!({"action": "restart", "delay_s": 30})).await;
     assert!(

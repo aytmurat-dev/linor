@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod installs;
 pub mod keyfile;
 pub mod lists;
+pub mod lock_screen;
 pub mod logging;
 pub mod net;
 pub mod pair;

@@ -723,13 +723,8 @@ pub fn lesson_go_on(app: AppState) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn lock_set(
-    app: AppState<'_>,
-    targets: Targets,
-    on: bool,
-    text: String,
-) -> Result<Vec<ActionResult>> {
-    lesson::lock_set(&app, &targets, on, text).await
+pub async fn lock_set(app: AppState<'_>, targets: Targets, on: bool) -> Result<Vec<ActionResult>> {
+    lesson::lock_set(&app, &targets, on).await
 }
 
 #[tauri::command]

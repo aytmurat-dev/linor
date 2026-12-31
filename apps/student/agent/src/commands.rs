@@ -12,7 +12,6 @@ use crate::{
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
-use linor_core::i18n::t;
 use linor_core::logging::short_text;
 use linor_core::net::{split_relay_url, valid_relay_url};
 use linor_core::permit::SignerCheck;
@@ -329,11 +328,10 @@ fn lesson_release(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
 
 fn lock_set(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     let args: LockSetArgs = parse(args)?;
-    check(args.check())?;
     let mut inner = app.inner();
     // Checked together with the action: an ended lesson must not leave a locked screen.
     owned_lesson(app, &mut inner, ctx, "lock.set")?;
-    app.set_lock(&mut inner, args.on, &args.text, &ctx.holder_name);
+    app.set_lock(&mut inner, args.on, &ctx.holder_name);
     empty()
 }
 
@@ -362,19 +360,7 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
     let detail = json!({"action": args.action.as_str(), "by": ctx.holder_name});
     app.db.log_event("power", None, Some(&detail));
     if args.delay_s > 0 {
-        let seconds = args.delay_s.to_string();
-        let key = format!("power.{}", args.action.as_str());
-        let action = t(app.lang(), &key, &[]);
-        let params = [("action", &*action), ("seconds", &*seconds)];
-        let text = t(app.lang(), "power.notice", &params);
-        let mut inner = app.inner();
-        if inner.locked {
-            // A window would open under the lock.
-            let text = format!("{}\n\n{text}", inner.lock_text);
-            app.set_lock(&mut inner, true, text.trim(), &ctx.holder_name);
-        }
-        drop(inner);
-        app.leave_notice(&key.replace('.', "_"), args.delay_s);
+        app.leave_notice(&format!("power_{}", args.action.as_str()), args.delay_s);
     }
     let platform = app.platform.clone();
     blocking(move || platform.power(args.action, args.delay_s)).await?;

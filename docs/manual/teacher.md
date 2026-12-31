@@ -89,7 +89,8 @@ boshqarish"da o'quvchi ham sichqonchani ishlata oladi; "To'liq boshqarish"da uni
 Oynaning tepasidagi belgilar oldingi va keyingi kompyuterga o'tadi, F11 to'liq ekranni ochadi. Rasm sifati tarmoq tezligiga
 qarab o'zi o'zgaradi, aloqa uzilsa rasm o'zi qayta ulanadi.
 
-O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi sariq bo'ladi.
+O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi sariq bo'ladi, siz boshqarayotganda
+ekrani atrofida qizil ramka va "O'qituvchi sizning kompyuteringizni boshqaryapti" yozuvi turadi.
 
 ## O'z ekraningizni ko'rsatish
 

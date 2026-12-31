@@ -114,6 +114,8 @@
      `docs/spikes/next.md`ga (9.5);
   2. 10.8, 11.8 va 12.4 ro'yxatlari, kamida 3 kompyuterda;
   3. AppLocker o'tsa, `APPLOCKER_OK` = `true` alohida commit bilan. Ungacha "Dastur o'rnatilmasin" qisman ishlaydi;
-  4. bitta haqiqiy dars (kamida 5 kompyuter) va kalitni almashtirish sinovi (13.3), natija `docs/TESTLOG.md`ga.
+  4. yangi o'quvchi oynalari: qulf ekrani (rang, shaffof rang, rasm), kirishning ikki holati, soat yonidagi menyu va
+     boshqarish paytidagi qizil ramka;
+  5. bitta haqiqiy dars (kamida 5 kompyuter) va kalitni almashtirish sinovi (13.3), natija `docs/TESTLOG.md`ga.
 - **Ungacha:** cheklovlar sukut bo'yicha o'chiq, dastur o'rnatish esa faqat administrator tugmani bosganda ishlaydi. Avval bitta
   kompyuterda ko'riladi.

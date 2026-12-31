@@ -4,9 +4,11 @@ import { audioOpen, closeMessage, getInfo, onChanged, windowLabel, type UiInfo }
 import { createPlayer } from "./player";
 import { AboutView } from "./views/AboutView";
 import { AssignView, ToldView } from "./views/AssignView";
+import { ControlView } from "./views/ControlView";
 import { DemoView } from "./views/DemoView";
 import { InstallView } from "./views/InstallView";
 import { LoginView } from "./views/LoginView";
+import { MenuView } from "./views/MenuView";
 import { MessageView } from "./views/MessageView";
 import { NoticeView } from "./views/NoticeView";
 import { PendingView } from "./views/PendingView";
@@ -59,6 +61,10 @@ export function App() {
       return info.poll && <PollView key={info.poll.poll_id} poll={info.poll} />;
     case "install":
       return <InstallView install={info.install} sending={info.sending} />;
+    case "menu":
+      return <MenuView info={info} />;
+    case "control":
+      return <ControlView />;
     default:
       return <AboutView info={info} />;
   }

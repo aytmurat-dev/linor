@@ -61,6 +61,7 @@ export type { LessonPolicy } from "./generated/LessonPolicy";
 export type { LessonRenewData } from "./generated/LessonRenewData";
 export type { LessonState } from "./generated/LessonState";
 export type { ListPutArgs } from "./generated/ListPutArgs";
+export type { LockPolicy } from "./generated/LockPolicy";
 export type { LockSetArgs } from "./generated/LockSetArgs";
 export type { LogPullArgs } from "./generated/LogPullArgs";
 export type { LogPullData } from "./generated/LogPullData";

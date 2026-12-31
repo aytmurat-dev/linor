@@ -13,6 +13,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use uuid::Uuid;
 
@@ -77,6 +78,40 @@ impl From<PollStartArgs> for Poll {
     }
 }
 
+/// A click on the icon while the menu is open takes the keyboard from the menu, which hides it
+/// before the click arrives.
+const SAME_CLICK: Duration = Duration::from_millis(300);
+
+/// The menu of the tray icon.
+#[derive(Debug, Default)]
+pub struct Menu {
+    /// The student wants to see it; the page says when it is ready.
+    pub open: bool,
+    hidden_at: Option<Instant>,
+    /// The button that is down now has hidden the menu.
+    closing: bool,
+}
+
+impl Menu {
+    pub fn hide(&mut self) {
+        if std::mem::take(&mut self.open) {
+            self.hidden_at = Some(Instant::now());
+        }
+    }
+
+    /// The mouse button goes down on the icon.
+    pub fn press(&mut self) {
+        let hidden = self.hidden_at.take();
+        self.closing = hidden.is_some_and(|at| at.elapsed() < SAME_CLICK);
+    }
+
+    /// The button comes up; returns true when the menu has to appear.
+    pub fn click(&mut self) -> bool {
+        self.open = !std::mem::take(&mut self.closing) && !self.open;
+        self.open
+    }
+}
+
 pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
@@ -95,6 +130,7 @@ pub struct Inner {
     pub sending: Option<String>,
     /// The student calls the teacher.
     pub hand: bool,
+    pub menu: Menu,
     /// The connection to the agent.
     pub agent: Option<UnboundedSender<UiMsg>>,
     /// Requests without an answer.
@@ -123,6 +159,7 @@ impl Default for UiState {
             upload: None,
             sending: None,
             hand: false,
+            menu: Menu::default(),
             agent: None,
             waiting: HashMap::new(),
             message: None,
@@ -137,7 +174,11 @@ impl Default for UiState {
 pub struct UiInfo {
     version: &'static str,
     config: Option<UiConfig>,
+    tray: TrayState,
     teacher: String,
+    /// Name of the present student, who may leave.
+    student: Option<String>,
+    hand: bool,
     message: Option<Message>,
     notice: Option<Notice>,
     asked: Option<Asked>,
@@ -304,7 +345,10 @@ impl UiState {
         UiInfo {
             version: env!("CARGO_PKG_VERSION"),
             config: inner.config.clone(),
+            tray: inner.tray,
             teacher: inner.teacher.clone(),
+            student: inner.student.as_ref().map(|s| s.name.clone()),
+            hand: inner.hand,
             message: inner.message.clone(),
             notice: inner.notices.front().cloned(),
             asked: inner.asked.clone(),
@@ -365,6 +409,24 @@ mod tests {
         assert_eq!(inner.notice_folder(), Some("Dars".into()));
         assert!(!inner.finish_notice(first));
         assert!(inner.has_notice());
+    }
+
+    #[test]
+    fn a_click_on_the_icon_opens_and_closes_the_menu() {
+        let mut menu = Menu::default();
+        let mut click = |blur: bool| {
+            if blur {
+                menu.hide();
+            }
+            menu.press();
+            menu.click()
+        };
+        assert!(click(false));
+        // With the keyboard, and when the icon has not taken it.
+        assert!(!click(true));
+        assert!(click(false));
+        assert!(!click(false));
+        assert!(click(false));
     }
 
     #[test]

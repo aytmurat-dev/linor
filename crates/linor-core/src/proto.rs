@@ -4,7 +4,7 @@ use crate::consts::{AUDIO_CHANNELS, AUDIO_RATE, SITE_URL_MAX, THAW_BOOTS_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::doc::SignedDoc;
 use crate::installs::InstallState;
-use crate::policy::base::{GuardMode, OverlayType};
+use crate::policy::base::{GuardMode, LockPolicy, OverlayType};
 use crate::policy::{valid_exe, Action, Effective, Layer, Rule};
 use crate::soft::{InstalledProgram, InstallerExt, JobState};
 use crate::wallpaper::{Wallpaper, WallpaperStyle};
@@ -504,8 +504,6 @@ pub struct LessonRenewData {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct LockSetArgs {
     pub on: bool,
-    #[serde(default)]
-    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -911,19 +909,9 @@ pub struct TilesHeader {
 /// Argument limits of E.5. They return the reason used in a `bad_request` reply.
 pub type ArgCheck = Result<(), &'static str>;
 
-pub const LOCK_TEXT_MAX: usize = 200;
 pub const MSG_TEXT_MAX: usize = 500;
 pub const DURATION_MAX_S: u32 = 600;
 pub const PC_NAME_MAX: usize = 32;
-
-impl LockSetArgs {
-    pub fn check(&self) -> ArgCheck {
-        if self.text.chars().count() > LOCK_TEXT_MAX {
-            return Err("text is too long");
-        }
-        Ok(())
-    }
-}
 
 impl SiteOpenArgs {
     pub fn check(&self) -> ArgCheck {
@@ -1163,13 +1151,9 @@ pub enum HelperMsg {
     #[serde(rename = "lock")]
     Lock {
         on: bool,
+        /// What is under the lock (1.5.8).
         #[serde(default)]
-        title: String,
-        #[serde(default)]
-        text: String,
-        /// Shown in small letters at the bottom of the lock screen (1.5.8).
-        #[serde(default)]
-        pc_name: String,
+        look: LockPolicy,
     },
     /// A line for the log of the agent: the helper opens no files.
     #[serde(rename = "log")]
@@ -1306,7 +1290,10 @@ pub enum NmhMsg {
 pub enum TrayState {
     Normal,
     Lesson,
+    /// The teacher sees the screen.
     Viewing,
+    /// The teacher uses the mouse and the keyboard.
+    Control,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

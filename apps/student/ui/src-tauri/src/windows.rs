@@ -3,14 +3,16 @@
 use crate::login::Asked;
 use crate::state::{PollState, UiState};
 use linor_core::i18n::t;
-use linor_core::proto::DemoMode;
+use linor_core::proto::{DemoMode, TrayState};
 use tauri::window::Color;
 use tauri::{
     AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Assign, Audio, Demo, Install, Login, Msg, Notice, Pending, Poll};
+pub use Kind::{
+    About, Assign, Audio, Control, Demo, Install, Login, Menu, Msg, Notice, Pending, Poll,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -29,6 +31,10 @@ pub enum Kind {
     Poll,
     /// A program that the student wants to install (12.2).
     Install,
+    /// The menu of the tray icon. Hidden, not destroyed: it has to appear at once.
+    Menu,
+    /// A red frame round the screen while the teacher uses the mouse and the keyboard.
+    Control,
     /// Never visible: plays the voice of the teacher (6.7.4).
     Audio,
 }
@@ -36,6 +42,7 @@ pub enum Kind {
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 230.0);
 const ASSIGN_SIZE: LogicalSize<f64> = LogicalSize::new(380.0, 230.0);
 const NOTICE_SIZE: LogicalSize<f64> = LogicalSize::new(372.0, 140.0);
+const MENU_WIDTH: f64 = 300.0;
 const MARGIN: f64 = 12.0;
 
 impl Kind {
@@ -50,6 +57,8 @@ impl Kind {
             Assign => "assign",
             Poll => "poll",
             Install => "install",
+            Menu => "menu",
+            Control => "control",
             Audio => "audio",
         }
     }
@@ -62,7 +71,7 @@ pub fn open(app: &AppHandle, kind: Kind) {
             let _ = window.show();
             let _ = window.unminimize();
         }
-        if ![Pending, Assign, Audio, Notice].contains(&kind) {
+        if ![Pending, Assign, Audio, Notice, Control].contains(&kind) {
             let _ = window.set_focus();
         }
         return;
@@ -111,6 +120,31 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .center()
                 .build()?;
         }
+        // Both pages say when they are ready to be seen.
+        Menu => {
+            base.title(t(&lang, "app.name", &[]))
+                .inner_size(MENU_WIDTH, 200.0)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build()?;
+        }
+        Control => {
+            let window = base
+                .title(t(&lang, "tray.control", &[]))
+                .transparent(true)
+                .decorations(false)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .focusable(false)
+                .focused(false)
+                .visible(false)
+                .build()?;
+            window.set_ignore_cursor_events(true)?;
+            fill_monitor(&window)?;
+        }
         Audio => {
             base.visible(false)
                 .focused(false)
@@ -152,12 +186,17 @@ fn cover_screen(base: WebviewWindowBuilder<tauri::Wry, AppHandle>) -> tauri::Res
         .skip_taskbar(true)
         .visible(false)
         .build()?;
+    fill_monitor(&window)?;
+    window.show()?;
+    window.set_focus()
+}
+
+fn fill_monitor(window: &WebviewWindow) -> tauri::Result<()> {
     if let Some(monitor) = window.primary_monitor()? {
         window.set_position(*monitor.position())?;
         window.set_size(*monitor.size())?;
     }
-    window.show()?;
-    window.set_focus()
+    Ok(())
 }
 
 /// A small window that does not take the keyboard.
@@ -173,6 +212,8 @@ fn corner(
         .decorations(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        // `focused(false)` alone is not enough: the page inside takes the keyboard.
+        .focusable(false)
         .focused(false)
         .visible(false)
         .build()?;
@@ -233,6 +274,64 @@ pub fn update_login(app: &AppHandle) {
     }
 }
 
+/// The student clicked on the tray icon.
+pub fn toggle_menu(app: &AppHandle) {
+    let open = app.state::<UiState>().lock().menu.click();
+    match app.get_webview_window(Menu.label()) {
+        Some(window) if open => {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        Some(window) => {
+            let _ = window.hide();
+        }
+        None if open => self::open(app, Menu),
+        None => {}
+    }
+}
+
+pub fn hide_menu(app: &AppHandle) {
+    app.state::<UiState>().lock().menu.hide();
+    if let Some(window) = app.get_webview_window(Menu.label()) {
+        let _ = window.hide();
+    }
+}
+
+/// The page of the menu tells how high it is, first of all when it is ready.
+#[tauri::command]
+pub fn menu_fit(window: WebviewWindow, state: tauri::State<UiState>, height: f64) {
+    let open = state.lock().menu.open;
+    let fit = || {
+        window.set_size(LogicalSize::new(MENU_WIDTH, height))?;
+        move_to_corner(&window, false)?;
+        if open && !window.is_visible()? {
+            window.show()?;
+            window.set_focus()?;
+        }
+        tauri::Result::Ok(())
+    };
+    if let Err(e) = fit() {
+        tracing::error!("menu: {e}");
+    }
+}
+
+/// The frame round the screen is there exactly while the teacher controls the computer.
+pub fn update_control(app: &AppHandle) {
+    if app.state::<UiState>().lock().tray == TrayState::Control {
+        open(app, Control);
+    } else {
+        close(app, Control);
+    }
+}
+
+/// The page of the frame is drawn; before that it would be a white sheet over everything.
+#[tauri::command]
+pub fn control_show(window: WebviewWindow) {
+    if let Err(e) = window.show() {
+        tracing::error!("frame: {e}");
+    }
+}
+
 /// The notice window is there exactly while there are notices.
 pub fn update_notice(app: &AppHandle) {
     if app.state::<UiState>().lock().has_notice() {
@@ -252,9 +351,20 @@ pub fn update_poll(app: &AppHandle) {
 }
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
+    let menu = window.label() == Menu.label();
+    // A new window gets and loses the keyboard before it is seen.
+    let seen = window.is_visible().unwrap_or(false);
+    if menu && seen && matches!(event, WindowEvent::Focused(false)) {
+        window.state::<UiState>().lock().menu.hide();
+        let _ = window.hide();
+    }
     if let WindowEvent::CloseRequested { api, .. } = event {
         let state = window.state::<UiState>();
-        if [Pending, Login, Assign, Notice]
+        if menu {
+            api.prevent_close();
+            state.lock().menu.hide();
+            let _ = window.hide();
+        } else if [Pending, Login, Assign, Notice, Control]
             .iter()
             .any(|k| k.label() == window.label())
         {
@@ -299,6 +409,7 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             (Login, asked == Some(Login)),
             (Assign, asked == Some(Assign)),
             (Poll, state.poll.is_some()),
+            (Control, state.tray == TrayState::Control),
             (Audio, state.audio.is_some()),
         ];
         list.into_iter()

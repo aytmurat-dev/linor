@@ -118,9 +118,7 @@ async fn rules_of_the_lesson() {
     assert!(has(&pc1.app, &["a.uz"]));
     // A repeated rule changes nothing, the lock keeps the rules.
     assert!(set(app, block("A.uz")).await.unwrap().is_empty());
-    lesson::lock_set(app, &ALL, true, String::new())
-        .await
-        .unwrap();
+    lesson::lock_set(app, &ALL, true).await.unwrap();
     set(app, block("b.uz")).await.unwrap();
     assert!(has(&pc1.app, &["a.uz", "b.uz"]) && pc1.app.inner().locked);
 

@@ -49,6 +49,7 @@ pub async fn run(app: AppHandle, pipe: String, lines: &'static Lines) {
             // Nobody could answer a login now. The agent asks again when it is back.
             login::ask(&app, None);
             windows::update_poll(&app);
+            windows::update_control(&app);
             update_tray(&app);
             let _ = app.emit("changed", ());
         }
@@ -202,12 +203,14 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             let before = std::mem::replace(&mut state.tray, tray);
             state.teacher = teacher;
             state.forget_notice(WATCHED);
-            let watched = tray == TrayState::Viewing;
-            if watched && before != tray {
+            // After the control the teacher still sees the screen, which is nothing new.
+            let new = !matches!(before, TrayState::Viewing | TrayState::Control);
+            if tray == TrayState::Viewing && new {
                 state.add_notice(WATCHED, BTreeMap::new(), SHORT_S);
             }
             drop(state);
             windows::update_notice(app);
+            windows::update_control(app);
         }
         UiMsg::Msg { text, duration_s } => {
             state.lock().set_message(text, duration_s);
