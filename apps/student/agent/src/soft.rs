@@ -96,6 +96,8 @@ impl Job {
     }
 }
 
+const GATE_WAIT: Duration = Duration::from_secs(3);
+
 pub struct Soft {
     /// Held during an upload.
     gate: tokio::sync::Mutex<()>,
@@ -211,7 +213,10 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
     }
     check_ready(app)?;
     let busy = |_| CmdError::new(ErrCode::Busy, "another installer is received");
-    let _gate = app.soft.gate.try_lock().map_err(busy)?;
+    // The end of an order deletes old files under the same lock, which takes a moment.
+    let _gate = tokio::time::timeout(GATE_WAIT, app.soft.gate.lock())
+        .await
+        .map_err(busy)?;
     let target = soft_file(app, &args.sha256, args.ext);
     let (dir, there) = (soft_dir(app), target.clone());
     // An older order with the same file may be over: its end must not delete it now.
