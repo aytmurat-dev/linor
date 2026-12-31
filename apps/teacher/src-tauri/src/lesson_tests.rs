@@ -10,6 +10,7 @@ use crate::permits_tests::enter;
 use crate::testing::TempDir;
 use crate::{agents, lesson, link, org, policy, rooms, roster, saved, seats, share, students};
 use linor_agent::app::{App as AgentApp, Config};
+use linor_agent::installs::InstallTimes;
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
@@ -23,10 +24,11 @@ use linor_core::consts::{
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::freeze::{UwfCmd, UwfStatus};
+use linor_core::installs::FileInfo;
 use linor_core::policy::base::{Launcher, LoginMode, PolicySettings};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction, UiMsg};
 use linor_core::restrict::{ActiveUser, Wanted};
-use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
+use linor_core::soft::{InstalledProgram, InstallerExt, InstallerKind, Removal, Removed};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
@@ -162,6 +164,9 @@ impl Platform for FakePlatform {
     fn installed_programs(&self) -> anyhow::Result<Vec<InstalledProgram>> {
         Ok(self.installed.lock().unwrap().clone())
     }
+    fn describe_installer(&self, _: &Path, _: InstallerKind) -> anyhow::Result<FileInfo> {
+        Ok(FileInfo::default())
+    }
     fn install_program(
         &self,
         _file: &Path,
@@ -260,6 +265,11 @@ impl Pc {
                 step: Duration::from_secs(5),
                 remove_wait: Duration::from_secs(1),
                 retry: Duration::from_millis(50),
+            },
+            installs: InstallTimes {
+                request: Duration::from_secs(60),
+                code: Duration::from_secs(60),
+                pause: Duration::from_millis(500),
             },
         };
         let loaded = load(dir, now_ms()).unwrap();
@@ -369,6 +379,7 @@ impl Room {
             addr: pc.addr,
             at: Instant::now(),
             lesson_of: None,
+            asks_install: false,
         };
         self.app.engine.state().seen.insert(pc.pk.clone(), seen);
     }
@@ -985,6 +996,7 @@ async fn failed_connection_is_shown() {
             addr,
             at,
             lesson_of: None,
+            asks_install: false,
         };
         app.engine.state().seen.insert(pk.clone(), seen);
     };

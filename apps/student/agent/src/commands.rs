@@ -7,8 +7,8 @@ use crate::ops::{authorize, owner_only, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
-    audio, demo, diag, events, freeze, input, layer, login, policy, poll, relay, roster, soft,
-    templates, tools, transfer,
+    audio, demo, diag, events, freeze, input, installs, layer, login, policy, poll, relay, roster,
+    soft, templates, tools, transfer,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
@@ -157,6 +157,8 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "soft.run" => soft::run(app, ctx, args),
         "soft.jobs" => data(&soft::jobs(app)),
         "soft.cancel" => soft::cancel(app, ctx, args),
+        "installs.get" => data(&installs::get(app)),
+        "installs.answer" => installs::answer(app, ctx, args),
         "policy.get" => data(&policy::policy_get(app)),
         "roster.get" => data(&roster::get(app)),
         "roster.put" => roster::put(app, ctx, args).await,
@@ -217,6 +219,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         behind: app.behind(),
         soft_busy: app.soft.is_busy(),
         wallpaper: app.desktop.wallpaper(),
+        install_waiting: app.installs.is_waiting(),
     })
 }
 

@@ -96,6 +96,8 @@ pub struct Seen {
     pub at: Instant,
     /// The teacher of the lesson that runs there.
     pub lesson_of: Option<String>,
+    /// A student there asks to install a program.
+    pub asks_install: bool,
 }
 
 impl Seen {

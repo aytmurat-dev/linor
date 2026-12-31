@@ -128,6 +128,16 @@ impl Soft {
         *lock(&self.jobs) = other.jobs.into_inner().unwrap_or_default();
     }
 
+    /// This file comes for an order that is still on its way.
+    pub(crate) fn expect(&self, sha256: &str) {
+        lock(&self.fresh).insert(sha256.to_owned());
+    }
+
+    /// Its order is here.
+    pub(crate) fn arrived(&self, sha256: &str) {
+        lock(&self.fresh).remove(sha256);
+    }
+
     pub fn is_busy(&self) -> bool {
         self.busy.load(Ordering::SeqCst)
     }
@@ -205,7 +215,7 @@ pub async fn put(app: &Arc<App>, ctx: &ConnCtx, args: Value, recv: &mut RecvStre
     let target = soft_file(app, &args.sha256, args.ext);
     let (dir, there) = (soft_dir(app), target.clone());
     // An older order with the same file may be over: its end must not delete it now.
-    lock(&app.soft.fresh).insert(args.sha256.clone());
+    app.soft.expect(&args.sha256);
     let platform = app.platform.clone();
     let free = blocking(move || -> Result<Option<u64>> {
         std::fs::create_dir_all(&dir)?;
@@ -259,7 +269,7 @@ pub fn run(app: &App, ctx: &ConnCtx, args: Value) -> Reply {
     );
     let files: Vec<String> = job.steps.iter().filter_map(file_of).collect();
     let info = enqueue(app, doc, job, by, false)?;
-    lock(&app.soft.fresh).retain(|sha| !files.contains(sha));
+    files.iter().for_each(|sha| app.soft.arrived(sha));
     log_admin(app, ctx, "soft_order", name.as_deref());
     data(&info)
 }

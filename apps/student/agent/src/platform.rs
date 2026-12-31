@@ -5,9 +5,10 @@ use anyhow::Result;
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
+use linor_core::installs::FileInfo;
 use linor_core::proto::PowerAction;
 use linor_core::restrict::{ActiveUser, Wanted};
-use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
+use linor_core::soft::{InstalledProgram, InstallerExt, InstallerKind, Removed};
 use linor_core::updaters::{Change, Updaters};
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -66,6 +67,8 @@ pub trait Platform: Send + Sync + 'static {
     fn applocker_events(&self, after: Option<EventMarks>) -> Result<AppEvents>;
     /// Programs for everybody and the ones of the present user.
     fn installed_programs(&self) -> Result<Vec<InstalledProgram>>;
+    /// Signature and names of an installer that students cannot change; it is not started.
+    fn describe_installer(&self, file: &Path, kind: InstallerKind) -> Result<FileInfo>;
     /// Runs an installer without a window and waits for everything that it starts. Returns its
     /// exit code; `None`: it did not end in time.
     fn install_program(

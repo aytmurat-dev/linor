@@ -5,6 +5,7 @@ import { createPlayer } from "./player";
 import { AboutView } from "./views/AboutView";
 import { AssignView, ToldView } from "./views/AssignView";
 import { DemoView } from "./views/DemoView";
+import { InstallView } from "./views/InstallView";
 import { LoginView } from "./views/LoginView";
 import { MessageView } from "./views/MessageView";
 import { NoticeView } from "./views/NoticeView";
@@ -56,6 +57,8 @@ export function App() {
       return info.asked?.kind === "confirm" && <AssignView key={info.asked.student_id} name={info.asked.name} />;
     case "poll":
       return info.poll && <PollView key={info.poll.poll_id} poll={info.poll} />;
+    case "install":
+      return <InstallView install={info.install} sending={info.sending} />;
     default:
       return <AboutView info={info} />;
   }

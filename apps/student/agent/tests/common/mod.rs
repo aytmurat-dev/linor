@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 use linor_agent::app::{App, Config};
+use linor_agent::installs::InstallTimes;
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
@@ -16,9 +17,10 @@ use linor_core::crypto::{KeyPair, Pk};
 use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::freeze::{UwfCmd, UwfStatus};
+use linor_core::installs::FileInfo;
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
 use linor_core::restrict::{ActiveUser, Wanted};
-use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
+use linor_core::soft::{InstalledProgram, InstallerExt, InstallerKind, Removal, Removed};
 use linor_core::time::{now_ms, FakeClock};
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
@@ -72,6 +74,8 @@ pub struct FakePlatform {
     pub adds: Mutex<Option<InstalledProgram>>,
     /// Name of the file or of the program, with the parameters.
     pub started: Mutex<Vec<(String, String)>>,
+    /// What the next installers tell about themselves.
+    pub described: Mutex<FileInfo>,
     /// A started program does not end while this holds.
     pub hold: AtomicBool,
     pub user: Mutex<Option<ActiveUser>>,
@@ -107,6 +111,7 @@ impl Default for FakePlatform {
             exits: Mutex::default(),
             adds: Mutex::default(),
             started: Mutex::default(),
+            described: Mutex::default(),
             hold: AtomicBool::default(),
             user: Mutex::default(),
             restricted: Mutex::default(),
@@ -236,6 +241,9 @@ impl Platform for FakePlatform {
     }
     fn installed_programs(&self) -> anyhow::Result<Vec<InstalledProgram>> {
         Ok(self.installed.lock().unwrap().clone())
+    }
+    fn describe_installer(&self, _: &Path, _: InstallerKind) -> anyhow::Result<FileInfo> {
+        Ok(self.described.lock().unwrap().clone())
     }
     fn install_program(
         &self,
@@ -491,6 +499,11 @@ impl TestAgent {
                 step: Duration::from_millis(400),
                 remove_wait: Duration::from_millis(200),
                 retry: Duration::from_millis(50),
+            },
+            installs: InstallTimes {
+                request: Duration::from_secs(60),
+                code: Duration::from_secs(60),
+                pause: Duration::from_millis(500),
             },
         };
         let clock = Arc::new(FakeClock::new(now_ms()));

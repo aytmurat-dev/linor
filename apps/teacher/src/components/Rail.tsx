@@ -8,11 +8,12 @@ import { lockScreens, talk, useStore } from "../store";
 import { MessageModal, PowerModal, ShowModal } from "./ActionModals";
 import type { Act } from "./LessonParts";
 import { PowerMenu, ProgramsModal, SiteModal } from "./ToolModals";
+import { WallpaperModal } from "./WallpaperModal";
 
 /** Time for students to save their work after the notice on their screen. */
 export const POWER_DELAY_S = 30;
 
-type Sheet = "show" | "message" | "site" | "program" | "power";
+type Sheet = "show" | "message" | "site" | "program" | "power" | "wallpaper";
 interface Tool {
   icon: IconName;
   text: TextKey;
@@ -23,6 +24,8 @@ interface Tool {
   sheet?: Sheet;
   /** For one computer only. */
   single?: boolean;
+  /** For the whole room, whatever is chosen. */
+  room?: boolean;
   /** Begins a group. */
   first?: boolean;
 }
@@ -112,14 +115,17 @@ export function Rail({ snapshot, chosen, watched = false, launchers, onLaunchers
           { icon: "cursor", text: "rail.control", single: true, go: () => view(true) },
         ] satisfies Tool[])),
     { icon: "power", text: "power.menu", sheet: "power", first: true },
+    ...(watched ? [] : ([{ icon: "picture", text: "wallpaper.title", sheet: "wallpaper", room: true, first: true }] satisfies Tool[])),
   ];
   const why = (tool: Tool): string => {
     if (!mine) return errorText("no_lesson");
+    if (tool.room) return "";
     if (chosen.length === 0) return t("rail.pick");
     if (count === 0) return t(chosen.every((pc) => !pc.online) ? "rail.off" : "rail.outside");
     return tool.single && count !== 1 ? t("rail.pick_one") : "";
   };
   const sheets: Record<Sheet, ReactNode> = {
+    wallpaper: <WallpaperModal onClose={close} />,
     show: (
       <ShowModal
         whom={whom}
@@ -209,7 +215,7 @@ export function Rail({ snapshot, chosen, watched = false, launchers, onLaunchers
           </div>
         );
       })}
-      {open && count > 0 && (
+      {open && (count > 0 || (mine && open.sheet === "wallpaper")) && (
         <div className="pointer-events-none absolute inset-y-2 left-full ml-2 flex flex-col *:last:pointer-events-auto *:last:shrink-0">
           {/* Gives way where the sheet is too tall to stand beside its button. */}
           <span className="min-h-0 shrink" style={{ height: Math.max(0, open.at - 8) }} />

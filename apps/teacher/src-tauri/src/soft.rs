@@ -565,6 +565,8 @@ pub struct Program {
     /// The package that it is; `None`: nobody knows it.
     pub winget_id: Option<String>,
     pub latest: Option<String>,
+    /// Its newest installer in the store.
+    pub item_id: Option<Uuid>,
     pub protected: bool,
     pub on: Vec<OnPc>,
 }
@@ -674,19 +676,27 @@ fn ask_latest(app: &App, ids: Vec<String>) {
     memory(app).checking = false;
 }
 
+/// The newest installer of the program in the store.
+fn newest_item<'a>(items: &'a [Item], link: Option<&Link>, name: &str) -> Option<&'a Item> {
+    let same = |item: &&Item| {
+        title(&item.name, &item.version).to_lowercase() == name
+            || link.is_some_and(|l| item.winget_id.as_ref() == Some(&l.winget_id))
+    };
+    let newer = |a: &Item, b: &Item| match compare_versions(&b.version, &a.version) {
+        Some(order) => order == Ordering::Greater,
+        None => b.added_ms > a.added_ms,
+    };
+    let found = items.iter().filter(same);
+    found.reduce(|a, b| if newer(a, b) { b } else { a })
+}
+
 /// The newest known version: in the store or at winget.
-fn latest(items: &[Item], link: Option<&Link>, name: &str) -> Option<String> {
-    let mut newest = link.and_then(|l| l.latest.as_deref());
-    for item in items.iter().filter(|i| !i.version.is_empty()) {
-        let same = title(&item.name, &item.version).to_lowercase() == name
-            || link.is_some_and(|l| item.winget_id.as_ref() == Some(&l.winget_id));
-        if same
-            && newest.is_none_or(|n| compare_versions(&item.version, n) == Some(Ordering::Greater))
-        {
-            newest = Some(&item.version);
-        }
-    }
-    newest.map(Into::into)
+fn latest(item: Option<&Item>, link: Option<&Link>) -> Option<String> {
+    let known = link.and_then(|l| l.latest.as_deref());
+    let own = item.map(|i| i.version.as_str()).filter(|v| !v.is_empty());
+    let newer =
+        |own: &&str| known.is_none_or(|n| compare_versions(own, n) == Some(Ordering::Greater));
+    own.filter(newer).or(known).map(Into::into)
 }
 
 /// A program that came with the last installation.
@@ -729,13 +739,18 @@ pub async fn programs(app: &App, refresh: bool) -> Result<Programs> {
         let list = memory.lists.get(&row.agent_pk);
         for p in list.into_iter().flat_map(|l| &l.programs) {
             let key = family(p);
-            let program = programs.entry(key.clone()).or_insert_with(|| Program {
-                name: title(&p.name, &p.version),
-                publisher: p.publisher.clone(),
-                winget_id: links.get(&key).map(|l| l.winget_id.clone()),
-                latest: latest(&items, links.get(&key), &key.0),
-                protected: p.protected,
-                on: Vec::new(),
+            let program = programs.entry(key.clone()).or_insert_with(|| {
+                let link = links.get(&key);
+                let item = newest_item(&items, link, &key.0);
+                Program {
+                    name: title(&p.name, &p.version),
+                    publisher: p.publisher.clone(),
+                    winget_id: link.map(|l| l.winget_id.clone()),
+                    latest: latest(item, link),
+                    item_id: item.map(|i| i.item_id),
+                    protected: p.protected,
+                    on: Vec::new(),
+                }
             });
             let newest = program.latest.as_deref();
             let order = newest.and_then(|n| compare_versions(&p.version, n));

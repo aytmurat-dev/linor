@@ -641,6 +641,19 @@ pub const SOFT_STEPS_MAX: usize = 20;
 pub const SOFT_TARGETS_MAX: usize = 1_000;
 pub const SOFT_ARGS_MAX: usize = 2_000;
 
+// Phase 12: installers that students ask for
+/// In the data directory: the file of the present request.
+pub const INSTALLS_DIR: &str = "installs";
+/// How long a request waits for the administrator.
+pub const INSTALL_REQUEST_MS: u64 = 30 * 60_000;
+pub const INSTALL_CODE_MS: u64 = 10 * 60_000;
+/// Wrong codes that end a request.
+pub const INSTALL_TRIES: u32 = 5;
+/// Before the next request after a refusal.
+pub const INSTALL_PAUSE_MS: u64 = 60_000;
+/// Characters.
+pub const INSTALL_REASON_MAX: usize = 200;
+
 // Phase 11: restrictions of Windows
 /// Values from before the first restriction, in `STATE_DIR`.
 pub const WINDOWS_BEFORE_FILE: &str = "windows_before.json";

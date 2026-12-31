@@ -146,7 +146,7 @@ test("a long list is searched", async () => {
 });
 
 test("warnings and the table", async () => {
-  const row = { agent_pk: "a1", pc_name: "PC-01", serial: 0, lists: [], lists_error: null };
+  const row = { agent_pk: "a1", pc_name: "PC-01", serial: 0, lists: [], lists_error: null, student_admin: false };
   status = policyStatus({
     foreign: "Karim",
     serial_jump: true,
@@ -472,4 +472,32 @@ test("the language of the students is a part of the policy", async () => {
   fireEvent.change(field, { target: { value: "ru" } });
   await wait(1_000);
   expect(saved.lang).toBe("ru");
+});
+
+test("restrictions of Windows", async () => {
+  const [first] = status.pcs;
+  status = {
+    ...status,
+    published_serial: 3,
+    pcs: [
+      { ...first!, pc_name: "PC-01", state: "current", student_admin: false },
+      { ...first!, pc_name: "PC-02", state: "queued", student_admin: false },
+      { ...first!, pc_name: "PC-07", state: "current", student_admin: true },
+    ],
+  };
+  await open();
+  const windows = within(card(/Windows cheklovlari/));
+  expect(windows.queryByText("Qisman")).toBeNull();
+  fireEvent.click(windows.getByRole("button", { name: "Tavsiya etilganini yoqish" }));
+  await wait(1_000);
+  expect(Object.values(saved.windows)).toEqual([true, true, true, true, true]);
+  // Only AppLocker stops the programs that need no installation.
+  expect(windows.getByText("Qisman")).toBeInTheDocument();
+  expect(windows.getByText("kompyuter yangi qoidani olgan").previousSibling).toHaveTextContent("1");
+  expect(windows.getByText("tasi hali olmagan yoki o'chiq").previousSibling).toHaveTextContent("1");
+  expect(windows.getByText("tasida o'quvchi administrator: PC-07")).toBeInTheDocument();
+  fireEvent.click(windows.getByLabelText("Dastur o'rnatilmasin"));
+  await wait(1_000);
+  expect(saved.windows.installs_locked).toBe(false);
+  expect(windows.queryByText("Qisman")).toBeNull();
 });

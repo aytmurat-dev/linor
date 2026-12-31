@@ -1,4 +1,4 @@
-import type { AppsPolicy, BrowserPolicy, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, OverlayType, YoutubeMode } from "@linor/proto";
+import type { AppsPolicy, BrowserPolicy, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, OverlayType, WindowsPolicy, YoutubeMode } from "@linor/proto";
 import { Button, Card, Desks, Note, SelectField, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
@@ -12,6 +12,7 @@ import { Empty, PageHead, RoomSelect, useRoomChoice } from "../components/PageHe
 import { ProgramsCard } from "../components/ProgramsCard";
 import { Radios } from "../components/Radios";
 import { LISTS, RuleImport, RuleListEditor } from "../components/RuleListEditor";
+import { WindowsCard } from "../components/WindowsCard";
 import { flushDraft, saveSoon } from "../draft";
 import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
@@ -290,6 +291,8 @@ function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) 
     change({ ...draft, browser: { ...draft.browser, ...part } });
   const setApps = (part: Partial<AppsPolicy>) =>
     change({ ...draft, apps: { ...draft.apps, ...part } });
+  const setWindows = (part: Partial<WindowsPolicy>) =>
+    change({ ...draft, windows: { ...draft.windows, ...part } });
   const setLogin = (part: Partial<LoginPolicy>) =>
     change({ ...draft, login: { ...draft.login, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
@@ -416,6 +419,13 @@ function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) 
       />
       <ProgramsCard apps={draft.apps} applockerOk={options.applocker_ok} onChange={setApps} />
       <BrowserCard browser={draft.browser} ready={options.extension_ready} onChange={setBrowser} />
+      <WindowsCard
+        windows={draft.windows}
+        applocker={draft.apps.applocker}
+        pcs={status.pcs}
+        published={status.published_serial > 0}
+        onChange={setWindows}
+      />
       <Card title={t("policy.search_section")}>
         <div className="space-y-4">
           <Check

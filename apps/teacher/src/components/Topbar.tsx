@@ -80,21 +80,30 @@ function Leave({ asks }: { asks: boolean }) {
 
 /** The history, the administration for those who have it, and the settings. `large`: on the page of the rooms. */
 export function SideButtons({ large = false }: { large?: boolean }) {
-  const { status, page, openPage } = useStore();
+  const { status, page, openPage, installAsks } = useStore();
   const shown = SIDE.filter(([name]) => (name === "admin" ? status?.access !== "none" : name !== "history" || !large));
-  return shown.map(([name, icon, text]) => (
+  return shown.map(([name, icon, text]) => {
+    const asks = name === "admin" ? installAsks : 0;
+    const label = asks > 0 ? `${t(text)}: ${t("asks.title", { count: asks })}` : t(text);
+    return (
     <button
       key={name}
       type="button"
-      aria-label={t(text)}
-      title={t(text)}
+      aria-label={label}
+      title={label}
       aria-current={page === name ? "page" : undefined}
       onClick={() => openPage(name)}
-      className={`flex shrink-0 items-center justify-center rounded-md border-[1.5px] border-ink transition-colors hover:bg-sunk aria-[current=page]:bg-ink aria-[current=page]:text-white ${large ? "size-11.5" : "size-10"}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-md border-[1.5px] border-ink transition-colors hover:bg-sunk aria-[current=page]:bg-ink aria-[current=page]:text-white ${large ? "size-11.5" : "size-10"}`}
     >
       <Icon name={icon} className={`stroke-[1.8] ${large ? "size-6.5" : "size-6"}`} />
+      {asks > 0 && (
+        <span aria-hidden className="absolute -top-2 -right-2 min-w-5.5 rounded-full bg-sun px-1.5 text-center text-sm leading-5.5 font-extrabold text-ink">
+          {asks}
+        </span>
+      )}
     </button>
-  ));
+    );
+  });
 }
 
 /** Which room this is, and what does not belong to it. */

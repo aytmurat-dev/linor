@@ -152,6 +152,7 @@ fn found(app: &App, here: &Here, ip: Ipv4Addr) -> Result<()> {
         addr: SocketAddr::new(ip.into(), here.lan_port),
         at: Instant::now(),
         lesson_of: here.lesson_of.as_deref().map(clean),
+        asks_install: here.asks_install,
     };
     app.engine.state().seen.insert(pk.clone(), seen);
     Ok(())
@@ -430,6 +431,7 @@ mod tests {
             ip: "10.0.0.5".parse().unwrap(),
             sig: String::new(),
             lesson_of: None,
+            asks_install: false,
         }
     }
 

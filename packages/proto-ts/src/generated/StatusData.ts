@@ -42,4 +42,8 @@ soft_busy: boolean,
 /**
  * What its room has as the picture of the desktop.
  */
-wallpaper: Wallpaper | null, };
+wallpaper: Wallpaper | null, 
+/**
+ * A student asks the administrator to install a program.
+ */
+install_waiting: boolean, };

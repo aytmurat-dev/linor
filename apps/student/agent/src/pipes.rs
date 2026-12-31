@@ -3,6 +3,7 @@
 use crate::app::App;
 use crate::demo::{DemoOut, DemoOutput};
 use crate::files::{FromUi, ToUi};
+use crate::installs;
 use crate::screen::Thumb;
 use linor_core::consts::{AUDIO_CHANNELS, AUDIO_RATE};
 use linor_core::logging::short_text;
@@ -165,6 +166,24 @@ pub async fn serve_ui(
                 UiMsg::LoginConfirm { ok } => app.login_confirm(ok),
                 UiMsg::PollAnswer(answer) => app.poll_answer(answer),
                 UiMsg::Hand { on } => app.hand(on),
+                UiMsg::InstallAsk { rid, name, size } => {
+                    if let Some(ask) = files.begun(rid) {
+                        tokio::spawn(installs::ask(app.clone(), ask, name, size));
+                    }
+                }
+                UiMsg::InstallCode { rid, code } => {
+                    let state = app.clone();
+                    let done = tokio::task::spawn_blocking(move || installs::code(&state, &code));
+                    let refused = done.await.unwrap_or(Err("internal".into())).err();
+                    app.ui.send(UiMsg::Re {
+                        rid,
+                        ok: refused.is_none(),
+                        msg: refused.map_or("", |r| r.code).into(),
+                        count: refused.map_or(0, |r| r.wait_s),
+                        skipped: 0,
+                    });
+                }
+                UiMsg::InstallCancel => installs::cancel(app),
                 _ => {}
             }
         }

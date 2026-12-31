@@ -15,6 +15,7 @@ const DEMO: &str = "demo";
 const HAND: &str = "hand";
 const LOGOUT: &str = "logout";
 const SUBMIT: &str = "submit";
+const INSTALL: &str = "install";
 const SIZE: u32 = 32;
 
 /// The tile and the sign on it.
@@ -68,6 +69,8 @@ struct Shown {
     /// A demonstration in a window is running, so the student can open it again.
     demo: bool,
     hand: bool,
+    /// Programs are installed with a permission here.
+    installs: bool,
 }
 
 fn menu(app: &AppHandle, shown: &Shown) -> tauri::Result<Menu<tauri::Wry>> {
@@ -102,6 +105,9 @@ fn menu(app: &AppHandle, shown: &Shown) -> tauri::Result<Menu<tauri::Wry>> {
         add(HAND, text(key), true)?;
     }
     add(SUBMIT, text("tray.submit"), true)?;
+    if shown.installs {
+        add(INSTALL, text("tray.install"), true)?;
+    }
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     add(ABOUT, text("tray.about"), true)?;
     if shown.student.is_some() {
@@ -126,6 +132,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 windows::open(app, windows::Demo);
             } else if event.id() == SUBMIT {
                 files::submit(app);
+            } else if event.id() == INSTALL {
+                windows::open(app, windows::Install);
             } else if event.id() == HAND {
                 let state = app.state::<UiState>();
                 let state = state.lock();
@@ -152,6 +160,7 @@ pub fn update(app: &AppHandle) -> tauri::Result<()> {
             state: Some(inner.tray),
             demo: inner.demo_mode() == Some(DemoMode::Window),
             hand: inner.hand,
+            installs: config.is_some_and(|c| c.installs),
         };
         (inner.tray, shown)
     };

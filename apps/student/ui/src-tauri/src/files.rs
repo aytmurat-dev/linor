@@ -105,7 +105,7 @@ pub struct Files {
     out: Sender<Out>,
     /// Held while the files of one folder are sent.
     turn: Arc<Mutex<()>>,
-    /// `file.next` for the collections.
+    /// `file.next` for the collections and the installers.
     next: HashMap<Uuid, mpsc::Sender<()>>,
 }
 
@@ -125,6 +125,31 @@ impl Files {
         if self.next.get(&rid).is_some_and(|n| n.send(()).is_err()) {
             self.next.remove(&rid);
         }
+    }
+
+    /// The bytes of an installer (12.1): one `file.chunk` for every `file.next`.
+    pub fn send(&mut self, rid: Uuid, mut file: File) {
+        let (ready, next) = mpsc::channel::<()>();
+        self.next.insert(rid, ready);
+        let out = self.out.clone();
+        std::thread::spawn(move || {
+            while next.recv().is_ok() {
+                let mut bytes = Vec::with_capacity(FRAME);
+                let read = (&mut file).take(FRAME as u64).read_to_end(&mut bytes);
+                // The agent counts: a file that ends too early is refused.
+                if read.is_err() || bytes.is_empty() {
+                    return;
+                }
+                if out.blocking_send(Out::Chunk(rid, bytes)).is_err() {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The agent has all of it, or does not want it.
+    pub fn sent(&mut self, rid: Uuid) {
+        self.next.remove(&rid);
     }
 
     /// `file.save`.
@@ -463,6 +488,32 @@ mod tests {
         linor_win::fs::set_junction(link, target).unwrap();
         #[cfg(not(windows))]
         std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    #[test]
+    fn an_installer_goes_as_the_agent_asks() {
+        let root = Root::new();
+        let (mut files, mut rx) = root.files();
+        let path = root.0.join("a.exe");
+        let bytes = vec![7; FRAME + 3];
+        std::fs::write(&path, &bytes).unwrap();
+        let rid = Uuid::new_v4();
+        files.send(rid, File::open(&path).unwrap());
+        assert!(rx.try_recv().is_err());
+        let mut got = Vec::new();
+        for _ in 0..2 {
+            files.next(rid);
+            match rx.blocking_recv() {
+                Some(Out::Chunk(id, part)) if id == rid => got.extend(part),
+                _ => panic!("no chunk"),
+            }
+        }
+        assert!(got == bytes);
+        // The end of the file, and the answer of the agent.
+        files.next(rid);
+        files.sent(rid);
+        assert!(files.next.is_empty());
+        assert!(rx.try_recv().is_err());
     }
 
     fn names(dir: &Path) -> Vec<String> {

@@ -16,4 +16,8 @@ sig: string,
  * The teacher of the lesson that runs there; only shown in the list of the rooms. Not
  * signed: an application of an earlier version would refuse the whole reply.
  */
-lesson_of?: string | null, };
+lesson_of?: string | null, 
+/**
+ * A student asks to install a program (12.1). Only a hint, so it is not signed either.
+ */
+asks_install?: boolean, };

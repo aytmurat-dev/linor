@@ -167,6 +167,7 @@ mod tests {
                 addr: ([127, 0, 0, 1], 1).into(),
                 at: std::time::Instant::now(),
                 lesson_of: lesson_of.map(Into::into),
+                asks_install: false,
             };
             app.engine.state().seen.insert(pk, seen);
         }

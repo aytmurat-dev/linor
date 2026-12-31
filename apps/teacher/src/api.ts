@@ -430,6 +430,8 @@ export interface PcPolicyInfo {
   /** Category lists that the computer does not have yet. */
   lists: string[];
   lists_error: string | null;
+  /** The student is an administrator there: nothing of Windows is restricted. */
+  student_admin: boolean;
 }
 
 export interface PolicyStatus {
@@ -1187,6 +1189,8 @@ export interface Program {
   publisher: string;
   winget_id: string | null;
   latest: string | null;
+  /** Its newest installer in the store. */
+  item_id: string | null;
   protected: boolean;
   on: OnPc[];
 }
@@ -1226,6 +1230,47 @@ export const softCancel = (orderId: string, agentPk: string | null) =>
   invoke<void>("soft_cancel", { orderId, agentPk });
 export const softForget = (itemId: string) => invoke<void>("soft_forget", { itemId });
 export const chooseInstaller = () => open({ filters: [{ name: "msi, exe", extensions: ["msi", "exe"] }] });
+
+/** The code is told to the student; the computer knows only its hash. */
+export interface InstallCode {
+  code: string;
+  until_ms: number;
+}
+
+/** A student asks to install a program (12.3). */
+export interface InstallAsk {
+  agent_pk: string;
+  room_id: string;
+  pc_name: string;
+  request_id: string;
+  /** Name of the file. */
+  file: string;
+  size: number;
+  sha256: string;
+  ext: "msi" | "exe";
+  kind: InstallerKind;
+  /** What the file says about itself. */
+  name: string | null;
+  version: string | null;
+  publisher: string | null;
+  /** Null: nobody has signed the file. */
+  signer: string | null;
+  /** Null: the administrator has to say how it installs without a window. */
+  args: string | null;
+  student: string | null;
+  /** Seconds until the request is forgotten. */
+  left_s: number;
+  code: InstallCode | null;
+}
+
+export type InstallAnswer = { do: "allow"; args: string } | { do: "refuse"; reason: string } | { do: "code"; args: string };
+
+/** How many computers ask; also while the administration section is closed. */
+export const installsCount = () => invoke<number>("installs_count");
+export const installsList = () => invoke<InstallAsk[]>("installs_list");
+/** Gives the code when one was wanted. */
+export const installsAnswer = ({ agent_pk, request_id, sha256, file }: InstallAsk, answer: InstallAnswer) =>
+  invoke<InstallCode | null>("installs_answer", { asked: { agent_pk, request_id, sha256, file }, answer });
 
 /** The picture on the desktops of the room. */
 export interface WallpaperInfo {

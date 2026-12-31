@@ -29,6 +29,7 @@ pub enum DocKind {
     Takeover,
     OrgTransfer,
     SoftJob,
+    InstallGrant,
 }
 
 impl DocKind {
@@ -46,6 +47,7 @@ impl DocKind {
             Self::Takeover => "takeover",
             Self::OrgTransfer => "org_transfer",
             Self::SoftJob => "soft_job",
+            Self::InstallGrant => "install_grant",
         }
     }
 }

@@ -18,6 +18,7 @@ use linor_net::iroh::endpoint::{RecvStream, SendStream};
 use linor_net::rpc::reply_ok;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
@@ -61,6 +62,20 @@ impl Pipe {
             asks.remove(&rid);
         }
     }
+
+    /// A transfer that the student UI has begun; `None`: its number is taken.
+    pub(crate) fn begun(self: &Arc<Self>, rid: Uuid) -> Option<Ask> {
+        let (tx, rx) = mpsc::channel(QUEUE);
+        match lock(&self.asks).entry(rid) {
+            Entry::Occupied(_) => return None,
+            Entry::Vacant(place) => place.insert(tx),
+        };
+        Some(Ask {
+            pipe: self.clone(),
+            rid,
+            rx,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -99,9 +114,9 @@ impl Files {
 }
 
 /// One transfer with the student UI.
-struct Ask {
+pub(crate) struct Ask {
     pipe: Arc<Pipe>,
-    rid: Uuid,
+    pub(crate) rid: Uuid,
     rx: mpsc::Receiver<FromUi>,
 }
 
@@ -116,14 +131,14 @@ fn gone() -> CmdError {
 }
 
 impl Ask {
-    async fn send(&self, item: ToUi) -> Result<(), CmdError> {
+    pub(crate) async fn send(&self, item: ToUi) -> Result<(), CmdError> {
         match tokio::time::timeout(FRAME_WAIT, self.pipe.out.send(item)).await {
             Ok(Ok(())) => Ok(()),
             _ => Err(gone()),
         }
     }
 
-    async fn next(&mut self) -> Result<FromUi, CmdError> {
+    pub(crate) async fn next(&mut self) -> Result<FromUi, CmdError> {
         let next = async {
             tokio::select! {
                 biased;

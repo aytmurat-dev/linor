@@ -22,6 +22,7 @@ async fn responder(state: AgentState, org_pk: Option<Pk>) -> DiscoveryResponder 
         kept: Kept::default(),
         org_pk: org_pk.clone(),
         lesson_of: Some("Karim".into()),
+        asks_install: false,
     })
     .await
     .unwrap()
@@ -121,6 +122,7 @@ async fn taken(change: impl Fn(&mut Here, &KeyPair)) -> bool {
         ip: addr.ip(),
         sig: String::new(),
         lesson_of: None,
+        asks_install: false,
     };
     here.sign(&key);
     change(&mut here, &key);

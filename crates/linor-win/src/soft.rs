@@ -5,11 +5,11 @@ use crate::fs::only_admins_change;
 use crate::job::JobProcess;
 use crate::proc::{ps_quote, run_json, system_dir, system_exe};
 use crate::registry;
+use linor_core::installs::FileInfo;
 use linor_core::soft::{
     command, detect, is_program_path, is_shown, protected, removal, uninstaller, InstalledProgram,
     InstallerExt, InstallerKind, Removal, RemoveCommand, Removed, Scope, UninstallEntry,
 };
-use serde::Deserialize;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -175,17 +175,6 @@ pub fn remove(key: &str, name: &str, args: Option<&str>, limits: &Limits) -> Res
     };
     let exit = run.wait(limits.all, limits.rest)?;
     Ok(Removed::Ended { removal, exit })
-}
-
-/// What the file of an installer says about itself.
-#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct FileInfo {
-    /// `None`: nobody has signed the file or the signature is wrong.
-    pub signer: Option<String>,
-    pub name: Option<String>,
-    pub version: Option<String>,
-    pub publisher: Option<String>,
 }
 
 /// Reads the signature and the names; the file is not started.

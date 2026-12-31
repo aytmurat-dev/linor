@@ -47,6 +47,8 @@ interface Store {
   failure: ToastItem | null;
   /** New PINs. They stay when the administration section locks itself: nothing else has them. */
   pins: api.PinCard[] | null;
+  /** Computers where a student asks to install a program. */
+  installAsks: number;
 
   refresh: () => Promise<void>;
   selectRoom: (roomId: string) => Promise<void>;
@@ -99,6 +101,7 @@ export const useStore = create<Store>()((set, get) => ({
   notice: null,
   failure: null,
   pins: null,
+  installAsks: 0,
 
   refresh: async () => {
     const [status, rooms, settings] = await Promise.all([

@@ -2,6 +2,7 @@
 
 use crate::audio::Audio;
 use crate::demo::Demo;
+use crate::installs::{Install, Upload};
 use crate::login::Asked;
 use linor_core::consts::DEFAULT_LANG;
 use linor_core::proto::{
@@ -86,6 +87,12 @@ pub struct Inner {
     pub asked: Option<Asked>,
     pub student: Option<StudentState>,
     pub poll: Option<Poll>,
+    /// A program that the student wants to install (12.2).
+    pub install: Option<Install>,
+    /// Waits for the first `file.next`.
+    pub upload: Option<Upload>,
+    /// Name of the installer that goes to the agent now.
+    pub sending: Option<String>,
     /// The student calls the teacher.
     pub hand: bool,
     /// The connection to the agent.
@@ -112,6 +119,9 @@ impl Default for UiState {
             asked: None,
             student: None,
             poll: None,
+            install: None,
+            upload: None,
+            sending: None,
             hand: false,
             agent: None,
             waiting: HashMap::new(),
@@ -132,6 +142,8 @@ pub struct UiInfo {
     notice: Option<Notice>,
     asked: Option<Asked>,
     poll: Option<Poll>,
+    install: Option<Install>,
+    sending: Option<String>,
     demo: Option<DemoMode>,
     /// The teacher speaks.
     voice: bool,
@@ -179,6 +191,9 @@ impl Inner {
             }
         }
         self.hand = false;
+        // The agent tells again what it still knows.
+        self.install.take_if(|i| !i.is_over());
+        self.upload = None;
         self.waiting.clear();
     }
 
@@ -294,6 +309,8 @@ impl UiState {
             notice: inner.notices.front().cloned(),
             asked: inner.asked.clone(),
             poll: inner.poll.clone(),
+            install: inner.install.clone(),
+            sending: inner.sending.clone(),
             demo: inner.demo_mode(),
             voice: inner.audio.is_some(),
         }

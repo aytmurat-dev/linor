@@ -218,6 +218,8 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "soft.run",
     "soft.jobs",
     "soft.cancel",
+    "installs.get",
+    "installs.answer",
 ];
 
 /// What every teacher of the room may do during the lesson of another one, written here a second

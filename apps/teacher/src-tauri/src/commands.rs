@@ -17,9 +17,9 @@ use crate::quiz::{self, Quiz};
 use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
-    agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
-    permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, soft, students,
-    templates, update, view, wallpaper, winget,
+    agents, audio, demo, files, freeze, input, installs, journal, layer, lesson, link, lists, org,
+    pairing, permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, soft,
+    students, templates, update, view, wallpaper, winget,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
@@ -1161,6 +1161,26 @@ pub async fn soft_cancel(app: AppState<'_>, order_id: Uuid, agent_pk: Option<Pk>
 #[tauri::command(async)]
 pub fn soft_forget(app: AppState, item_id: Uuid) -> Result<()> {
     soft::forget(&app, item_id)
+}
+
+/// Computers where a student asks to install a program; also while the section is closed.
+#[tauri::command(async)]
+pub fn installs_count(app: AppState) -> Result<usize> {
+    installs::count(&app)
+}
+
+#[tauri::command]
+pub async fn installs_list(app: AppState<'_>) -> Result<Vec<installs::InstallAsk>> {
+    installs::list(&app).await
+}
+
+#[tauri::command]
+pub async fn installs_answer(
+    app: AppState<'_>,
+    asked: installs::Asked,
+    answer: installs::Answer,
+) -> Result<Option<installs::InstallCode>> {
+    installs::answer(&app, asked, answer).await
 }
 
 #[tauri::command]

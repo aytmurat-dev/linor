@@ -5,4 +5,9 @@ export type UiConfig = { lang: string, pc_name: string, pc_code: string, pc_code
 /**
  * How long the sites and programs are kept; 0: they are not written down.
  */
-log_days: number, };
+log_days: number, 
+/**
+ * Programs are installed only with the permission of the administrator, so the menu has a
+ * way to ask for it.
+ */
+installs: boolean, };

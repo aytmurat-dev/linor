@@ -26,6 +26,9 @@ mod freeze_tests;
 mod input;
 #[cfg(test)]
 mod input_tests;
+mod installs;
+#[cfg(test)]
+mod installs_tests;
 mod internet;
 #[cfg(test)]
 mod internet_tests;
@@ -347,6 +350,9 @@ fn main() -> anyhow::Result<()> {
             commands::soft_run,
             commands::soft_cancel,
             commands::soft_forget,
+            commands::installs_count,
+            commands::installs_list,
+            commands::installs_answer,
             commands::wallpaper_info,
             commands::wallpaper_picture,
             commands::wallpaper_set,

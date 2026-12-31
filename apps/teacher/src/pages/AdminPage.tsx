@@ -13,6 +13,7 @@ import { PcsTab } from "./PcsTab";
 import { PinsPage } from "./PinsPage";
 import { PolicyTab } from "./PolicyTab";
 import { RoomsTab } from "./RoomsTab";
+import { SoftTab } from "./SoftTab";
 import { StudentsTab } from "./StudentsTab";
 import { TeachersTab } from "./TeachersTab";
 import { UpdateTab } from "./UpdateTab";
@@ -21,7 +22,7 @@ import { UpdateTab } from "./UpdateTab";
 const GROUPS = [
   { name: "room", tabs: ["rooms", "pcs", "policy", "internet"] },
   { name: "people", tabs: ["students", "teachers"] },
-  { name: "tech", tabs: ["freeze", "update"] },
+  { name: "tech", tabs: ["freeze", "soft", "update"] },
   { name: "org", tabs: ["backup", "audit"] },
 ] as const;
 const ICONS = {
@@ -32,13 +33,14 @@ const ICONS = {
   students: "person",
   teachers: "key",
   freeze: "snow",
+  soft: "collect",
   update: "refresh",
   backup: "usb",
   audit: "log",
 } as const;
 type Tab = keyof typeof ICONS;
 /** Without the organization key (8.1.6). */
-const DEPUTY: readonly Tab[] = ["pcs", "policy", "freeze", "update", "audit"];
+const DEPUTY: readonly Tab[] = ["pcs", "policy", "freeze", "soft", "update", "audit"];
 
 const NAV = "flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-left font-semibold hover:bg-ink/8";
 
@@ -49,7 +51,9 @@ export function AdminPage() {
     (g) => g.tabs.length > 0,
   );
   const pins = useStore((s) => s.pins);
-  const [tab, setTab] = useState<Tab>(deputy ? "pcs" : "rooms");
+  // Whoever comes because of the sign in the top bar looks for them.
+  const asks = useStore((s) => s.installAsks);
+  const [tab, setTab] = useState<Tab>(deputy ? "pcs" : asks > 0 ? "soft" : "rooms");
   const [changing, setChanging] = useState(false);
   const lock = () =>
     run(async () => {
@@ -105,6 +109,7 @@ export function AdminPage() {
         {tab === "pcs" && <PcsTab />}
         {tab === "policy" && <PolicyTab />}
         {tab === "freeze" && <FreezeTab />}
+        {tab === "soft" && <SoftTab onBackup={() => setTab("backup")} />}
         {tab === "internet" && <InternetTab />}
         {tab === "students" && (pins ? <PinsPage cards={pins} /> : <StudentsTab />)}
         {tab === "teachers" && <TeachersTab />}

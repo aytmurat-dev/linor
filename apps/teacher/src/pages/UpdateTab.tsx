@@ -1,6 +1,7 @@
 import { Button, errorText, t, Tag, type Tone } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import * as api from "../api";
+import { Banner } from "../components/Banner";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Empty, PageHead } from "../components/PageHead";
 import { TD as CELL, TH as HEAD } from "../components/table";
@@ -77,19 +78,6 @@ function Minutes({ gone, all }: { gone: number; all: number }) {
         <span key={i} className={`w-2 bg-ink ${i < gone ? "h-full" : "h-1.5"}`} />
       ))}
     </div>
-  );
-}
-
-/** What is going on with all the computers, before their tiles. */
-function Banner({ tone, title, text, children }: { tone: string; title: string; text: string; children?: ReactNode }) {
-  return (
-    <section className={`mb-6 flex flex-wrap items-center gap-x-8 gap-y-4 rounded-lg px-7 py-6.5 ${tone}`}>
-      <div className="min-w-0 flex-1 basis-95">
-        <h2 className="font-tall text-5xl leading-[0.95] font-extrabold">{title}</h2>
-        <p className="mt-2.5 text-[1.0625rem] font-semibold">{text}</p>
-      </div>
-      {children}
-    </section>
   );
 }
 

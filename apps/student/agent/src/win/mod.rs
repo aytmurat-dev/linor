@@ -18,9 +18,10 @@ use linor_core::consts::{
 use linor_core::crypto::random_bytes;
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
+use linor_core::installs::FileInfo;
 use linor_core::proto::PowerAction;
 use linor_core::restrict::{ActiveUser, Wanted};
-use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
+use linor_core::soft::{InstalledProgram, InstallerExt, InstallerKind, Removed};
 use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
@@ -207,6 +208,10 @@ impl Platform for WindowsPlatform {
             None
         });
         Ok(soft::installed(sid.as_deref())?)
+    }
+
+    fn describe_installer(&self, file: &Path, kind: InstallerKind) -> Result<FileInfo> {
+        Ok(soft::describe(file, kind)?)
     }
 
     fn install_program(

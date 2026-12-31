@@ -10,7 +10,7 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Assign, Audio, Demo, Login, Msg, Notice, Pending, Poll};
+pub use Kind::{About, Assign, Audio, Demo, Install, Login, Msg, Notice, Pending, Poll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -27,6 +27,8 @@ pub enum Kind {
     Assign,
     /// A question of the teacher (7.6.1).
     Poll,
+    /// A program that the student wants to install (12.2).
+    Install,
     /// Never visible: plays the voice of the teacher (6.7.4).
     Audio,
 }
@@ -47,6 +49,7 @@ impl Kind {
             Login => "login",
             Assign => "assign",
             Poll => "poll",
+            Install => "install",
             Audio => "audio",
         }
     }
@@ -100,6 +103,12 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .center()
                 .always_on_top(true)
                 .skip_taskbar(true)
+                .build()?;
+        }
+        Install => {
+            base.title(t(&lang, "install.title", &[]))
+                .inner_size(460.0, 380.0)
+                .center()
                 .build()?;
         }
         Audio => {
@@ -258,6 +267,8 @@ pub fn on_event(window: &Window, event: &WindowEvent) {
             }
         } else if window.label() == Msg.label() {
             state.lock().message = None;
+        } else if window.label() == Install.label() {
+            state.lock().install.take_if(|i| i.is_over());
         } else if window.label() == Demo.label() {
             // The teacher ends a full screen; a window hides and the tray menu opens it.
             api.prevent_close();

@@ -118,6 +118,7 @@ async fn an_interrupted_trial_starts_again() {
                 addr,
                 at,
                 lesson_of: None,
+                asks_install: false,
             };
             state.seen.insert(pk.clone(), seen);
         }

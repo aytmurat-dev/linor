@@ -155,6 +155,9 @@ pub static OPS: &[Op] = &[
     admin("soft.run", AgentState::Active),
     admin("soft.jobs", AgentState::Active),
     admin("soft.cancel", AgentState::Active),
+    admin("installs.get", AgentState::Active),
+    // Signed like the orders.
+    admin("installs.answer", AgentState::Active),
 ];
 
 /// Caller data needed for the checks.
@@ -220,6 +223,8 @@ mod tests {
             "soft.run",
             "soft.jobs",
             "soft.cancel",
+            "installs.get",
+            "installs.answer",
         ] {
             let bad = check(ALPN_ADMIN, &teacher, Via::Lan, op, Active);
             assert_eq!(bad, ErrCode::Forbidden, "{op}");

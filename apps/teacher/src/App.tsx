@@ -64,12 +64,26 @@ function Former({ permit }: { permit: string }) {
   );
 }
 
+const ASKS_MS = 5_000;
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
   const { status, page, pins, adminUnlocked, selectedRoom, entering, openPage } = useStore();
   const openAdmin = () => openPage("admin");
   const [now] = useState(Date.now);
+  // Only the key of the organization can answer the students.
+  const owner = status?.access === "owner";
+  useEffect(() => {
+    if (!owner) return;
+    const look = () =>
+      void api.installsCount().then(
+        (installAsks) => useStore.setState({ installAsks }),
+        () => undefined,
+      );
+    look();
+    const timer = setInterval(look, ASKS_MS);
+    return () => clearInterval(timer);
+  }, [owner]);
   const until = status?.permit_until_ms ?? null;
   // The others have a way back of their own.
   const inRoom = !entering && page !== "admin" && page !== "history" && page !== "settings";

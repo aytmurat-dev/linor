@@ -60,6 +60,7 @@ const PATHS = {
   whole: "M2 3h20v15H2zM8 22h8M8.5 6l7.5 3.7-3.2 1.1-1.1 3.2z",
   full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   small: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+  picture: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.5 8.5v.6",
   report: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
 } as const;
 

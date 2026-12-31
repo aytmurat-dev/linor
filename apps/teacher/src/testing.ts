@@ -1,5 +1,5 @@
 // Sample data for the tests.
-import type { AgentInfo, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyOptions, PolicyStatus, Rights, RoomSnapshot, Status, UpdateStatus } from "./api";
+import type { AgentInfo, InstallAsk, Item, PcFreeze, PcInfo, PolicyDraft, PcUpdate, PolicyOptions, PolicyStatus, Program, Rights, RoomSnapshot, Row, SoftPc, SoftState, Status, UpdateStatus } from "./api";
 
 export const status = (over: Partial<Status> = {}): Status => ({
   configured: true,
@@ -205,5 +205,95 @@ export const pcFreeze = (
   },
   error: null,
   first: false,
+  ...over,
+});
+
+export const item = (over: Partial<Item> = {}): Item => ({
+  item_id: "i1",
+  name: "Blender",
+  version: "5.0.1",
+  publisher: "Blender Foundation",
+  winget_id: null,
+  sha256: "00",
+  size: 3 << 20,
+  ext: "msi",
+  kind: "msi",
+  args: "",
+  ok_codes: [],
+  signer: "Blender Foundation",
+  needs: [],
+  tested: true,
+  added_ms: 1,
+  ...over,
+});
+
+export const orderRow = (over: Partial<Row> = {}): Row => ({
+  order_id: "o1",
+  agent_pk: "a1",
+  action: "install",
+  item_id: "i1",
+  name: "Blender",
+  version: "5.0.1",
+  steps: [],
+  state: "done",
+  code: null,
+  exit: null,
+  percent: 0,
+  created_ms: 0,
+  changed_ms: 0,
+  ...over,
+});
+
+export const softState = (over: Partial<SoftState> = {}): SoftState => ({
+  owner: true,
+  recovery: true,
+  items: [item()],
+  rows: [],
+  fetches: [],
+  checking: false,
+  ...over,
+});
+
+export const softPc = (n: number, over: Partial<SoftPc> = {}): SoftPc => ({
+  agent_pk: `a${n}`,
+  room_id: "r1",
+  pc_name: `PC-0${n}`,
+  online: true,
+  known: true,
+  truncated: false,
+  error: null,
+  ...over,
+});
+
+/** `on`: numbers of the computers. */
+export const program = (on: number[], over: Partial<Program> = {}): Program => ({
+  name: "Blender",
+  publisher: "Blender Foundation",
+  winget_id: null,
+  latest: null,
+  item_id: null,
+  protected: false,
+  on: on.map((n) => ({ agent_pk: `a${n}`, version: "5.0.1", scope: "machine", removal: "msi", old: null })),
+  ...over,
+});
+
+export const installAsk = (over: Partial<InstallAsk> = {}): InstallAsk => ({
+  agent_pk: "a1",
+  room_id: "r1",
+  pc_name: "PC-07",
+  request_id: "q1",
+  file: "Scratch.exe",
+  size: 3 << 20,
+  sha256: "ab",
+  ext: "exe",
+  kind: "nsis",
+  name: null,
+  version: null,
+  publisher: null,
+  signer: "Scratch Foundation",
+  args: "/S",
+  student: "Madina Alieva",
+  left_s: 700,
+  code: null,
   ...over,
 });

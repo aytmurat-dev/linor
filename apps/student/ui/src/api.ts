@@ -1,5 +1,5 @@
 //! The only place that talks to the backend.
-import type { DemoMode, LoginStudent, UiConfig } from "@linor/proto";
+import type { DemoMode, InstallState, LoginStudent, UiConfig } from "@linor/proto";
 import type { TileBuffer, TileSource } from "@linor/ui-kit";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -44,6 +44,12 @@ export interface Poll {
   answer: number | null;
 }
 
+/** The request to install a program (12.2). */
+export interface Install extends InstallState {
+  /** The end of `left_s`. */
+  ends_ms: number;
+}
+
 export interface UiInfo {
   version: string;
   config: UiConfig | null;
@@ -53,12 +59,15 @@ export interface UiInfo {
   notice: Notice | null;
   asked: Asked | null;
   poll: Poll | null;
+  install: Install | null;
+  /** Name of the installer that goes to the agent now. */
+  sending: string | null;
   demo: DemoMode | null;
   /** The teacher speaks. */
   voice: boolean;
 }
 
-/** Name of the window this page runs in: `about`, `msg`, `notice`, `pending`, `demo`, `login`, `assign`, `poll` or `audio`. */
+/** Name of the window this page runs in: `about`, `msg`, `notice`, `pending`, `demo`, `login`, `assign`, `poll`, `install` or `audio`. */
 export const windowLabel = (): string => getCurrentWindow().label;
 export const getInfo = (): Promise<UiInfo> => invoke("ui_info");
 /** Closes the message window, unless a newer message has replaced this one. */
@@ -74,6 +83,13 @@ export const loginConfirm = (ok: boolean): void => void invoke("login_confirm", 
 export const pollAnswer = (pollId: string, option: number): void => void invoke("poll_answer", { pollId, option });
 /** Closes the window of a question that is not open any more. */
 export const pollClose = (pollId: string): void => void invoke("poll_close", { pollId });
+/** Lets the student choose an installer and sends it. Rejects like `loginTry`: `pause 40`. */
+export const installAsk = (): Promise<void> => invoke("install_ask");
+/** Rejects with a code; `wrong_code 3`: so many attempts are left. */
+export const installCode = (code: string): Promise<void> => invoke("install_code", { code });
+export const installCancel = (): void => void invoke("install_cancel");
+/** The request goes on without the window. */
+export const installClose = (): void => void invoke("install_close");
 /** Called after every change of the configuration or the message. */
 export const onChanged = (handler: () => void): Promise<UnlistenFn> => listen("changed", handler);
 /** Pictures of the demonstration. The newest caller gets them. */

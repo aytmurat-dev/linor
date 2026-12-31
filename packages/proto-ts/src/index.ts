@@ -42,6 +42,8 @@ export type { HelperMsg } from "./generated/HelperMsg";
 export type { Here } from "./generated/Here";
 export type { InputEvent } from "./generated/InputEvent";
 export type { InputMode } from "./generated/InputMode";
+export type { InstallState } from "./generated/InstallState";
+export type { InstallStep } from "./generated/InstallStep";
 export type { InstalledProgram } from "./generated/InstalledProgram";
 export type { InstallerKind } from "./generated/InstallerKind";
 export type { JobState } from "./generated/JobState";

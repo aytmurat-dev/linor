@@ -3,6 +3,7 @@
 use crate::consts::{AUDIO_CHANNELS, AUDIO_RATE, SITE_URL_MAX, THAW_BOOTS_MAX};
 use crate::crypto::{verify, KeyPair, Pk};
 use crate::doc::SignedDoc;
+use crate::installs::InstallState;
 use crate::policy::base::{GuardMode, OverlayType};
 use crate::policy::{valid_exe, Action, Effective, Layer, Rule};
 use crate::soft::{InstalledProgram, InstallerExt, JobState};
@@ -312,6 +313,9 @@ pub struct StatusData {
     /// What its room has as the picture of the desktop.
     #[serde(default)]
     pub wallpaper: Option<Wallpaper>,
+    /// A student asks the administrator to install a program.
+    #[serde(default)]
+    pub install_waiting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1121,6 +1125,9 @@ pub struct Here {
     /// signed: an application of an earlier version would refuse the whole reply.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lesson_of: Option<String>,
+    /// A student asks to install a program (12.1). Only a hint, so it is not signed either.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asks_install: bool,
 }
 
 impl Here {
@@ -1312,6 +1319,10 @@ pub struct UiConfig {
     /// How long the sites and programs are kept; 0: they are not written down.
     #[serde(default)]
     pub log_days: u16,
+    /// Programs are installed only with the permission of the administrator, so the menu has a
+    /// way to ask for it.
+    #[serde(default)]
+    pub installs: bool,
 }
 
 /// A student in the login window.
@@ -1470,6 +1481,22 @@ pub enum UiMsg {
         style: WallpaperStyle,
         locked: bool,
     },
+    /// The student wants to install this file. The bytes go in `file.chunk`, one for every
+    /// `file.next`; the answer is `re`, with seconds in `count` when it is too early.
+    #[serde(rename = "install.ask")]
+    InstallAsk {
+        rid: Uuid,
+        name: String,
+        #[ts(type = "number")]
+        size: u64,
+    },
+    #[serde(rename = "install.state")]
+    InstallState(InstallState),
+    /// The answer is `re`; `count` tells how many attempts are left.
+    #[serde(rename = "install.code")]
+    InstallCode { rid: Uuid, code: String },
+    #[serde(rename = "install.cancel")]
+    InstallCancel,
     /// A program of the policy. The answer is `re`; `msg` may be `NO_PROGRAM`.
     #[serde(rename = "run")]
     Run {

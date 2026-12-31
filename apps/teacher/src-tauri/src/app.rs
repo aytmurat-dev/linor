@@ -9,6 +9,7 @@ use crate::error::{AppError, Result};
 use crate::exam::Exams;
 use crate::files::Transfers;
 use crate::input::Inputs;
+use crate::installs::Codes;
 use crate::internet::Internet;
 use crate::keys::load_teacher_key;
 use crate::lists::Lists;
@@ -48,6 +49,7 @@ pub struct App {
     pub freeze_ok: bool,
     pub update: Update,
     pub soft: Soft,
+    pub install_codes: Codes,
     pub screens: Screens,
     pub views: Views,
     pub inputs: Inputs,
@@ -126,6 +128,7 @@ impl App {
             freeze_ok: UWF_OK,
             update: Update::default(),
             soft: Soft::default(),
+            install_codes: Codes::default(),
             screens: Screens::default(),
             views: Views::default(),
             inputs: Inputs::default(),

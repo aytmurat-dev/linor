@@ -128,6 +128,7 @@ impl App {
         self.resend_ui_state();
         self.login_ready();
         self.desktop.ui_ready();
+        crate::installs::resend(self);
         lock(&self.freeze.cache).ui_session = Some(session_id);
         self.tell_frozen();
     }

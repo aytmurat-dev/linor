@@ -10,6 +10,7 @@ use crate::events::Event;
 use crate::files::Files;
 use crate::freeze::Freeze;
 use crate::input::Control;
+use crate::installs::{self, InstallTimes, Installs};
 use crate::lesson::{deadline, EndReason, Lesson};
 use crate::login::Login;
 use crate::net::{NetEndpoints, RelayEndpoints};
@@ -26,9 +27,10 @@ use crate::state::{agent_state, state_file, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
-    LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, MUTED_FILE, PAGE_LOG_MAX, PAGE_LOG_MS,
-    PORT_DISCOVERY, PORT_LAN, RELEASE_PKS, REVOKED_CHECK_MS, SOFT_REMOVE_WAIT_MS, SOFT_RETRY_MS,
-    SOFT_STEP_MS, STATE_DIR, UWF_OK,
+    INSTALL_CODE_MS, INSTALL_PAUSE_MS, INSTALL_REQUEST_MS, LANGS, LESSON_TTL_MS, LISTS_DIR,
+    MAX_EVENT_STREAMS, MUTED_FILE, PAGE_LOG_MAX, PAGE_LOG_MS, PORT_DISCOVERY, PORT_LAN,
+    RELEASE_PKS, REVOKED_CHECK_MS, SOFT_REMOVE_WAIT_MS, SOFT_RETRY_MS, SOFT_STEP_MS, STATE_DIR,
+    UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
@@ -77,6 +79,7 @@ pub struct Config {
     /// The computer may be frozen.
     pub freeze: bool,
     pub soft: Times,
+    pub installs: InstallTimes,
 }
 
 impl Config {
@@ -101,6 +104,11 @@ impl Config {
                 step: Duration::from_millis(SOFT_STEP_MS),
                 remove_wait: Duration::from_millis(SOFT_REMOVE_WAIT_MS),
                 retry: Duration::from_millis(SOFT_RETRY_MS),
+            },
+            installs: InstallTimes {
+                request: Duration::from_millis(INSTALL_REQUEST_MS),
+                code: Duration::from_millis(INSTALL_CODE_MS),
+                pause: Duration::from_millis(INSTALL_PAUSE_MS),
             },
         }
     }
@@ -219,6 +227,7 @@ pub struct App {
     pub templates: Mutex<()>,
     pub update: Update,
     pub soft: Soft,
+    pub installs: Installs,
     pub freeze: Freeze,
     pub desktop: Desktop,
     pub screen: Screen,
@@ -265,6 +274,7 @@ impl App {
         let relay_host = loaded.room.as_ref().and_then(relay_host);
         let soft = Soft::load(&cfg.data_dir);
         let desktop = Desktop::load(&cfg.data_dir);
+        let installs = Installs::load(&cfg.data_dir);
         let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
             cfg,
@@ -295,6 +305,7 @@ impl App {
             templates: Mutex::new(()),
             update: Update::default(),
             soft,
+            installs,
             freeze: Freeze::default(),
             desktop,
             screen: Screen::default(),
@@ -383,6 +394,7 @@ impl App {
                 .as_ref()
                 .filter(|l| !l.expired(Instant::now()))
                 .map(|l| l.owner_name.clone()),
+            asks_install: self.installs.is_waiting(),
         }
     }
 
@@ -472,6 +484,7 @@ impl App {
         self.tick_input(&mut inner);
         self.check_problems(&mut inner);
         drop(inner);
+        installs::tick(self);
         self.log_window();
     }
 
@@ -595,6 +608,7 @@ impl App {
             pc_code: pk.pc_code(),
             pc_code_long: pk.pc_code_long(),
             state: self.state_of(&inner),
+            installs: installs::is_on(self),
         }));
         self.send_tray(&inner);
         self.ui.send(UiMsg::Hand { on: inner.hand });

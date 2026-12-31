@@ -5,6 +5,7 @@
 mod audio;
 mod demo;
 mod files;
+mod installs;
 mod link;
 mod login;
 mod state;
@@ -93,7 +94,11 @@ fn main() -> anyhow::Result<()> {
             audio::audio_open,
             login::login_try,
             login::login_confirm,
-            files::open_folder
+            files::open_folder,
+            installs::install_ask,
+            installs::install_code,
+            installs::install_cancel,
+            installs::install_close
         ])
         .on_window_event(windows::on_event)
         .setup(move |app| {

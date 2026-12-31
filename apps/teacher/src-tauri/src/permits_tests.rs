@@ -365,6 +365,7 @@ fn reply(key: &KeyPair, room: &Room, pc: Option<&Pc>) -> Here {
         ip: Ipv4Addr::LOCALHOST.into(),
         sig: String::new(),
         lesson_of: None,
+        asks_install: false,
     };
     here.sign(key);
     here

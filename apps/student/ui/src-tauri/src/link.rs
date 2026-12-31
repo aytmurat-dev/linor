@@ -3,7 +3,7 @@
 use crate::files::{Files, Out};
 use crate::login::Asked;
 use crate::state::UiState;
-use crate::{audio, demo, files, login, tray, windows};
+use crate::{audio, demo, files, installs, login, tray, windows};
 use anyhow::Result;
 use linor_core::consts::{FILE_WINDOW, LINOR_DATA_DIR};
 use linor_core::logging::Lines;
@@ -93,7 +93,14 @@ async fn serve(
             }
             match serde_json::from_value(value)? {
                 UiMsg::FileChunk { rid } => files.chunk(rid, &read_bin(&mut reader).await?),
-                UiMsg::FileNext { rid } => files.next(rid),
+                UiMsg::FileNext { rid } => {
+                    let state = app.state::<UiState>();
+                    let upload = state.lock().upload.take_if(|u| u.rid == rid);
+                    if let Some(upload) = upload {
+                        files.send(rid, upload.file);
+                    }
+                    files.next(rid);
+                }
                 UiMsg::AudioChunk => audio::play(app, read_bin(&mut reader).await?),
                 msg => handle(app, &mut files, msg),
             }
@@ -249,6 +256,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             files.collect(student(), rid, folder, more);
             return;
         }
+        UiMsg::InstallState(new) => installs::state(app, new),
         UiMsg::PollShow(poll) => {
             state.lock().poll = Some(poll.into());
             windows::update_poll(app);
@@ -306,6 +314,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
                 (false, 0) => Err(msg),
                 (false, _) => Err(format!("{msg} {wait_s}")),
             };
+            files.sent(rid);
             state.lock().answered(rid, result);
             return;
         }
@@ -313,6 +322,9 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         | UiMsg::LoginTry { .. }
         | UiMsg::LoginConfirm { .. }
         | UiMsg::PollAnswer(_)
+        | UiMsg::InstallAsk { .. }
+        | UiMsg::InstallCode { .. }
+        | UiMsg::InstallCancel
         | UiMsg::FileChunk { .. }
         | UiMsg::FileNext { .. }
         | UiMsg::Log { .. }

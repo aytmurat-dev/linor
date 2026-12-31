@@ -1,1 +1,8 @@
 @import "@linor/ui-kit/styles.css";
+
+/* An installer works, and nobody knows for how long. */
+@keyframes slide {
+  to {
+    transform: translateX(150%);
+  }
+}

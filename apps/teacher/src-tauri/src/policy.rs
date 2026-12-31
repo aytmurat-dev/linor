@@ -3,7 +3,7 @@
 use crate::agents::admin_ask;
 use crate::app::App;
 use crate::db::{ForeignPolicy, PolicyRow, Published, ACTIVE, M_ORG_NAME};
-use crate::engine::{active_rows, LAN_ONLY};
+use crate::engine::{active_rows, Link, LAN_ONLY};
 use crate::error::{AppError, Result};
 use crate::lesson::ActionResult;
 use crate::link::open;
@@ -14,7 +14,7 @@ use crate::revocations;
 use crate::screens::lock;
 use linor_core::consts::{
     ALPN_SESSION, APPLOCKER_OK, EXT_ID_CHROME, EXT_ID_EDGE, MAX_JSON_FRAME, ORG_KEY_FILE,
-    POLICY_MAX_RULES, RPC_TIMEOUT_MS, SERIAL_MAX,
+    POLICY_MAX_RULES, PROBLEM_ADMIN, RPC_TIMEOUT_MS, SERIAL_MAX,
 };
 use linor_core::crypto::Pk;
 use linor_core::doc::{check_serial, DocKind, PermitDoc, SerialError, SignedDoc};
@@ -594,6 +594,8 @@ pub struct PcPolicyInfo {
     pub lists: Vec<String>,
     /// Why they are not there.
     pub lists_error: Option<String>,
+    /// The student is an administrator there, so nothing of Windows is restricted.
+    pub student_admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -645,6 +647,12 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
     let current = published(app, room_id)?;
     let serial = row.published.as_ref().map_or(0, |p| p.serial);
     let sent = app.db.list_sync(|_| true)?;
+    let admins: HashSet<Pk> = {
+        let state = app.engine.state();
+        let is_admin = |l: &Link| l.problems.iter().any(|p| p == PROBLEM_ADMIN);
+        let links = state.links.iter().filter(|(_, l)| is_admin(l));
+        links.map(|(pk, _)| pk.clone()).collect()
+    };
     let pcs: Vec<PcPolicyInfo> = active_rows(app, room_id)?
         .into_iter()
         .map(|a| {
@@ -676,6 +684,7 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
                 lists: waiting.into_keys().collect(),
                 state,
                 serial: a.base_serial,
+                student_admin: admins.contains(&a.agent_pk),
                 error: refused.or_else(|| {
                     let away = state == PcPolicy::Offline && app.engine.over_internet(&a.agent_pk);
                     away.then(|| LAN_ONLY.to_owned())
