@@ -291,6 +291,9 @@ o'g'irlansa, zarar kattaroq: o'g'ri bir tarmoqdagi hamma kompyuterda xohlagan da
   o'rnatilmasin" hozir **qisman**: faqat bitta foydalanuvchi uchun o'rnatiladigan va flesh-diskdagi dasturlar ochilaveradi.
   Ularni AppLocker to'sadi, u esa haqiqiy kompyuterda sinalmagani uchun o'chiq. Cheklovlarning o'zi ham Windows 11
   Education'da hali odam tomonidan tekshirilmagan.
+- **Eski boshqaruv paneli to'liq yopilmaydi:** Windows Server 2025'da `RestrictCpl` "Dasturlar" va "Tarmoq markazi" sahifalarini
+  ochmadi, lekin `ncpa.cpl`, `timedate.cpl` va `inetcpl.cpl` buyruq bilan yozilsa ochiladi. Tarmoq kartasini va soatni o'zgartirish
+  uchun baribir administrator huquqi kerak.
 
 ## Zaiflik topilsa
 

@@ -1,7 +1,7 @@
 //! AppLocker: the policy of this computer and its events (5.6.6, 5.6.8, 5.6.10).
 
 use crate::error::{Result, WinError};
-use crate::proc::{ps_quote, run_hidden, run_json, run_powershell, system_exe};
+use crate::proc::{ps_quote, run_json, run_powershell};
 use linor_core::applocker::{build_xml, AppEvents, EventMarks};
 use linor_core::policy::base::ApplockerMode;
 use serde::Deserialize;
@@ -9,7 +9,39 @@ use std::path::Path;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
-const ALREADY_RUNNING: i32 = 1056;
+/// Gives the rules of `$file` to Windows, which checks programs against prepared files and not
+/// against the registry. Measured on GitHub (B-1): the service does not prepare new rules by itself
+/// for two minutes after its start, and rules that are written before it runs, or in its first
+/// seconds, count as prepared although they are not. Then new rules stop nothing, and old ones
+/// stay in force after they were removed. So the prepared file is looked at, and the rules are
+/// written again until it is new.
+///
+/// Only SYSTEM may start the program that prepares them, but Linor is removed by an
+/// administrator, hence the task.
+const SET_RULES: &str = r"
+$name = 'LinorAppLocker'
+$system = [Environment]::SystemDirectory
+$time = { (Get-Item ($system + '\AppLocker\Exe.AppLocker') -ErrorAction SilentlyContinue).LastWriteTimeUtc }
+$run = New-ScheduledTaskAction -Execute ($system + '\appidpolicyconverter.exe')
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Start-Service AppIDSvc
+$old = & $time
+$null = Register-ScheduledTask -TaskName $name -Action $run -Settings $set -User 'S-1-5-18' -Force
+try {
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    Set-AppLockerPolicy -XmlPolicy $file
+    Start-ScheduledTask -TaskName $name
+    do {
+      Start-Sleep -Milliseconds 200
+      $code = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
+      # 267011: it has not started yet, 267009: it runs.
+    } while (($code -eq 267011 -or $code -eq 267009) -and $watch.Elapsed.TotalSeconds -lt 30)
+    if ((& $time) -ne $old) { break }
+    if ($watch.Elapsed.TotalSeconds -ge 30) { throw ('the rules are not prepared: ' + $code) }
+    Start-Sleep 1
+  }
+} finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }";
 /// Events of one log that are read at once; the rest waits for the next time.
 const READ_MAX: u32 = 200;
 
@@ -22,14 +54,10 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
         "$now = Get-AppLockerPolicy -Local -Xml\n\
          if ($now -match '<File' -and $now -notmatch 'Description=\"Linor\"') \
          {{ [IO.File]::WriteAllText({before}, $now) }}\n\
-         Set-AppLockerPolicy -XmlPolicy {path}"
+         $file = {path}\n\
+         {SET_RULES}"
     );
     run_powershell(&script, TIMEOUT)?;
-    // Nothing is checked without this service.
-    let out = run_hidden(&system_exe("sc.exe"), &["start", "AppIDSvc"], TIMEOUT)?;
-    if out.code != ALREADY_RUNNING {
-        out.check("sc.exe")?;
-    }
     Ok(())
 }
 
@@ -44,7 +72,7 @@ pub fn clear(before: &Path) -> Result<()> {
          try {{\n\
          if (Test-Path -LiteralPath {before}) {{ Copy-Item -LiteralPath {before} $file }}\n\
          else {{ [IO.File]::WriteAllText($file, {off}) }}\n\
-         Set-AppLockerPolicy -XmlPolicy $file\n\
+         {SET_RULES}\n\
          }} finally {{ Remove-Item -LiteralPath $file }} }}\n\
          Remove-Item -LiteralPath {before} -ErrorAction SilentlyContinue"
     );
@@ -106,6 +134,7 @@ pub fn events(after: Option<EventMarks>) -> Result<AppEvents> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proc::system_exe;
 
     #[test]
     fn events_are_read_from_the_end() {
@@ -135,12 +164,19 @@ mod tests {
         };
         let file = std::env::temp_dir().join(format!("linor-al-{}.xml", std::process::id()));
         let before = file.with_extension("before");
+        // What Windows really follows.
+        let prepared = || {
+            let file = system_exe(r"AppLocker\Exe.AppLocker");
+            std::fs::metadata(file).and_then(|m| m.modified()).ok()
+        };
         let xml = build_xml(ApplockerMode::Audit, &[r"D:\O‘quv\".into()], false);
 
         // The folder of Linor is in the rules of the school too.
         let (ours, school) = ("Description=\"Linor\"", "Description=\"School\"");
         let other = xml.replace(ours, school);
+        let old = prepared();
         apply(&other, &file, &before).unwrap();
+        assert!(prepared().is_some() && prepared() != old);
         clear(&before).unwrap();
         assert!(text().contains(school), "{}", text());
 
@@ -149,7 +185,9 @@ mod tests {
         assert!(now.contains(ours) && now.contains("AuditOnly"), "{now}");
         assert!(now.contains(r"D:\O‘quv\"), "{now}");
 
+        let old = prepared();
         clear(&before).unwrap();
+        assert_ne!(prepared(), old);
         let now = text();
         assert!(!now.contains(ours) && now.contains(school), "{now}");
         assert!(!before.exists());
