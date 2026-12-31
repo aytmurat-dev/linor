@@ -30,7 +30,8 @@ Har kompyuterda:
 5. Masofaviy ish stolini (Remote Desktop) o'chiring: u orqali kirgan odamni Linor qulflay olmaydi va ko'rmaydi.
 6. Sana va soatni tekshiring. Soati noto'g'ri kompyuter ulanishda muammo qiladi.
 
-Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay oladi.
+Agar o'quvchi administrator huquqiga ega bo'lsa, Linor himoyasini olib tashlay oladi va Windows cheklovlari unga umuman
+ta'sir qilmaydi.
 
 ## 2. O'qituvchi ilovasini o'rnatish
 
@@ -100,7 +101,9 @@ Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinm
 4. "Xavfsiz qidiruv" va "YouTube cheklovi"ni belgilang.
 5. "Jurnal" bo'limida nima yozilishi va necha kun saqlanishini tanlang. Tanlovingizni o'quvchilar va ota-onalarga
    [yozma e'lon qiling](../privacy/notice.md).
-6. "Nashr qilish"ni bosing. Shundan keyin o'quvchi brauzerga kengaytma o'rnata olmaydi va oldin o'rnatilganlari ham o'chadi.
+6. Xohlasangiz, "Windows cheklovlari"ni yoqing: [13-bo'lim](#13-windows-cheklovlari). Buni kompyuterlardagi Linor
+   yangilangandan keyin qiling.
+7. "Nashr qilish"ni bosing. Shundan keyin o'quvchi brauzerga kengaytma o'rnata olmaydi va oldin o'rnatilganlari ham o'chadi.
    Yoniq kompyuterlar qoidalarni darhol, o'chiqlari yoqilganda oladi.
 
 "Linor ishlamay qolsa, internet ham yopilsin" belgilangan bo'lsa, Linor nosoz kompyuterda internet ham ishlamaydi. Bu ataylab
@@ -322,7 +325,59 @@ Tiklash kaliti bitta bo'ladi: fayl yoki paroli yo'qolsa, o'rniga boshqasini yara
    olganidan beri xonada ochilmagan: unda Linor Teacher'ni noldan sozlab, odatdagidek yangi ruxsatnoma bering.
 6. Yordamchi admin nashr qilgan siyosat o'tmaydi, faqat o'zingiz nashr qilgani o'tadi. Har xonaning "Xona siyosati"ni tekshirib, qayta nashr qiling.
 
-## 12. Kompyuterni chiqarish yoki ko'chirish
+## 12. Dasturlarni o'rnatish, yangilash va o'chirish
+
+> Bu bo'lim avtomatik testlardan o'tgan, lekin haqiqiy sinfda hali sinalmagan. Avval bitta kompyuterda ko'ring.
+
+Oldindan bir marta kerak: [tiklash kaliti](#tiklash-kaliti) yaratilgan va kompyuterlar uni olgan bo'lsin. O'rnatishda shu
+kalit fayli ham, Windows paroli ham so'ralmaydi: Boshqaruv paroli bilan bo'limga kirish yetarli. Kompyuterlar muzlatilmagan
+bo'lsin, aks holda dastur qayta yoqilganda yo'qoladi.
+
+1. "Boshqaruv" → "Dasturlarni o'rnatish". Dasturni qo'shing:
+   - "Internetdan izlash": nomini inglizcha yozing. Bunga ilova turgan kompyuterda Windows'ning winget vositasi kerak;
+   - "Fayl qo'shish": saytdan yuklangan `.msi` yoki `.exe` fayl. Yonida "Imzosiz" chiqsa, u rasmiy saytdan ekaniga ishonch hosil qiling.
+2. "Sinash": dastur bitta kompyuterga o'rnatiladi. O'sha kompyuterda uni ochib ko'ring.
+3. "O'rnatish": kompyuterlarni tanlang. O'chiq kompyuter yonganda oladi (7 kun kutadi), dars ketayotganida esa dars tugagach
+   o'rnatiladi. O'quvchi kompyuterlariga internet kerak emas.
+4. Natija "Topshiriqlar"da. "Xatolarini takrorlash" faqat xato bo'lganlariga qayta yuboradi.
+
+**Yangilash.** "Yangilanishlarni tekshirish"ni bosing. Yangisi chiqqan dasturda "Yangilash" tugmasi paydo bo'ladi. Fayldan
+qo'shilgan dasturni avval "Internetdan topish" bilan bog'lang yoki yangi faylini qo'shing.
+
+**O'chirish.** "Kompyuterlarda bor" varag'ida dasturni toping va "O'chirish"ni bosing. Dastur ochiq bo'lsa, yopiladi.
+
+**Oynasiz o'rnatilmaydigan dasturlar.** Linor `.msi`, NSIS, Inno Setup va Burn fayllarini o'zi biladi. Boshqasida "Parametr
+yozilmagan" deb turadi: dastur saytida "silent install" deb qidiring va topilgan parametrni yozing (masalan, `/S`). Bunday parametri
+yo'q dasturni kompyuterning o'zida, `Admin` hisobida o'rnating. Parametr noto'g'ri bo'lsa, o'rnatuvchi 30 daqiqadan keyin
+to'xtatiladi.
+
+### O'quvchi dastur so'rasa
+
+"Windows cheklovlari"da "Dastur o'rnatilmasin" yoqiq bo'lsa, o'quvchi soat yonidagi Linor belgisidan "Dastur o'rnatish"ni
+ochib, o'rnatuvchi faylni yuboradi. Boshqaruv tugmasida son chiqadi, so'rov "Dasturlarni o'rnatish" sahifasi tepasida turadi
+va 30 daqiqa kutadi:
+
+- "Ruxsat berish": dastur darhol, dars paytida ham o'rnatiladi (imtihonda emas);
+- "Kod olish": o'quvchiga 8 belgili kodni ayting. U faqat shu kompyuter va shu fayl uchun, 10 daqiqa va bir marta ishlaydi;
+- "Rad etish": sababini yozsangiz, o'quvchi uni ko'radi.
+
+Boshqaruv yoki Windows administrator parolini o'quvchi kompyuterida yozmang: bu usulda u kerak emas.
+
+## 13. Windows cheklovlari
+
+"Xona siyosati" → "Windows cheklovlari". Beshta kalit bor: fon rasmi, Sozlamalar sahifalari, Windows paroli, Microsoft Store,
+dastur o'rnatish. "Tavsiya etilganini yoqish" hammasini yoqadi, keyin siyosatni nashr qiling.
+
+- **Avval hamma kompyuterda Linor yangilangan bo'lsin.** Eski versiya cheklovli siyosatni qabul qilmaydi va oldingisi bilan
+  ishlayveradi.
+- Cheklovlar administrator hisobiga qo'yilmaydi. Qizil raqam o'quvchisi administrator bo'lgan kompyuterlarni ko'rsatadi.
+- Ba'zilari o'quvchi Windows'ga qayta kirgach ishlaydi.
+- "Qisman" degani: administrator paroli so'raladigan oyna chiqmaydi, lekin o'quvchi faqat o'zi uchun o'rnatiladigan va flesh-diskdagi
+  dasturlarni ocha oladi.
+- "Dastur o'rnatilmasin" yoqilgach, o'quvchi hisobida turib "Administrator nomidan ishga tushirish" ham ishlamaydi. Kompyuterda
+  sozlama kerak bo'lsa, `Admin` hisobiga kiring.
+
+## 14. Kompyuterni chiqarish yoki ko'chirish
 
 - **Boshqa xonaga:** o'sha kompyuterda `linor-student-setup.exe pair` ni yangi xona kodi bilan bajaring va yangi xonada tasdiqlang.
 - **Butunlay chiqarish:** kompyuterni eriting, tarmoqqa ulang va "Kompyuterlar" sahifasida uning qatoridagi savat belgisini bosib, "Olib tashlash"ni tanlang.
@@ -330,7 +385,7 @@ Tiklash kaliti bitta bo'ladi: fayl yoki paroli yo'qolsa, o'rniga boshqasini yara
   bo'lganda ilova uni o'zi chiqaradi.
 - **Dasturni o'chirish:** administrator nomidan `linor-student-setup.exe uninstall`.
 
-## 13. Internet orqali dars (ixtiyoriy)
+## 15. Internet orqali dars (ixtiyoriy)
 
 O'qituvchi maktabdan tashqarida bo'lsa, unga Linor Relay serveri kerak. Uni o'rnatish texnik mutaxassis ishi:
 `deploy/relay/README.md`. Keyin "Boshqaruv" → "Internet orqali"da manzilni saqlang va xonalarni yoqing. Bu

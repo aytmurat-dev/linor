@@ -380,7 +380,9 @@ pub(crate) fn code(app: &App, text: &str) -> Result<(), Refused> {
         let Stage::Waiting(found) = &mut request.stage else {
             return Err("no_code".into());
         };
-        let given = found.code.as_mut().filter(|c| c.until > Instant::now());
+        // Two attempts may come at the same time: the last wrong one ends the request a little later.
+        let given = found.code.as_mut();
+        let given = given.filter(|c| c.until > Instant::now() && c.tries > 0);
         let given = given.ok_or("no_code")?;
         if given.sha256 == code_hash(request.id, &code) {
             let (given, old) = (given.clone(), request.clone());

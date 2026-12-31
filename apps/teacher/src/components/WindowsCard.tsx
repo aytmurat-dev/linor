@@ -6,10 +6,12 @@ import { Check } from "./Check";
 const KEYS = ["wallpaper_locked", "settings_limited", "password_locked", "store_off", "installs_locked"] as const satisfies (keyof WindowsPolicy)[];
 
 /** What a student may not change in Windows (11.7). */
-export function WindowsCard({ windows, applocker, pcs, published, onChange }: {
+export function WindowsCard({ windows, applocker, applockerOk, pcs, published, onChange }: {
   windows: WindowsPolicy;
   /** Without it the programs that need no installation still open. */
   applocker: ApplockerMode;
+  /** It can be switched on. */
+  applockerOk: boolean;
   pcs: PcPolicyInfo[];
   /** The computers have rules already. */
   published: boolean;
@@ -57,7 +59,7 @@ export function WindowsCard({ windows, applocker, pcs, published, onChange }: {
       {partly && (
         <Note role="note" className="mt-3">
           <strong className="font-extrabold">{t("windows.partly_title")}</strong>{" "}
-          <span className="font-normal">{t("windows.partly_text")}</span>
+          <span className="font-normal">{t(applockerOk ? "windows.partly_text" : "windows.partly_later")}</span>
         </Note>
       )}
       {on && published && pcs.length > 0 && (

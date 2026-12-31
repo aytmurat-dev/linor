@@ -408,6 +408,16 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 11.6.2 | `wallpaper.set` args `sha256, size, set_ms, style, by` | bo'sh `sha256` va `size` = 0: rasm olib tashlandi | alohida buyruq kerak emas, "oxirgisi qoladi" qoidasi olib tashlashga ham amal qiladi |
 | 11.6.4 | pipe xabari `wallpaper` | `desktop` | u cheklovlar o'zgarganini ham bildiradi: UI `WM_SETTINGCHANGE` yuboradi, SYSTEM sessiyasidan u yetib bormaydi |
 | 11.6.6 | Linor o'chirilganda | ish stolidagi rasm Windows nusxasida qoladi, o'quvchi uni o'zi almashtiradi | uning o'z rasmi profilida saqlangan, SYSTEM profilga yozmaydi |
+| 11.7.3 | nechtasi qayta kirishni kutadi | o'rniga "hali olmagan yoki o'chiq" soni va umumiy izoh | qaysi cheklov qayta kirishni talab qilishi 9.3 sinovida ma'lum bo'ladi, taxminiy son ko'rsatilmaydi |
+| 12 | so'rovni bekor qilish aytilmagan | `install.cancel` xabari, rad etishda sabab matni | o'quvchi adashib tanlagan faylini 30 daqiqa kutmasin va nega rad etilganini bilsin |
+| 12 | kodning xeshi | xesh so'rov raqami bilan birga hisoblanadi | bitta so'rovning kodi boshqasiga to'g'ri kelmaydi |
+| 12 | ilova so'rovni qanday biladi | topish javobida imzosiz `asks_install` belgisi; so'rovning o'zi shifrlangan ulanishda `installs.get` bilan olinadi | 30 ta kompyuterga doimiy ulanish ochib turilmaydi; belgi soxta bo'lsa ham zarari yo'q |
+| 12 | `installs.get` javobi | `InstallsData { request }`, `null` emas | RPC `null` javobni bo'sh obyektga aylantiradi |
+| 12 | kod berilganda jurnal | kompyuterda `install_allow` | kod ham ruxsatning bir turi, imzolangan hujjat bir xil |
+| 12.3 | so'rovlar soni | Boshqaruv tugmasida ham turadi | administrator boshqa sahifada turganda ham ko'radi |
+| 10.7 | ro'yxatdagi dastur va o'rnatuvchi alohida | dastur qatorida `item_id`: do'kondagi eng yangi o'rnatuvchisi | "Yo'qlariga o'rnatish" bitta bosishda ishlaydi |
+| 12.2.5 | noma'lum turdagi `.exe` | parametrsiz ruxsatni agent ham rad etadi | u ko'rinmas oynada 30 daqiqa kutib qolar edi |
+| 10.8.1 | kichik MSI | `scripts/trial-msi.ps1` uni CI mashinasida yasaydi; `cargo xtask dev soft` topshiriq imzolaydi | repozitoriyga ikkilik fayl qo'yilmaydi |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -21,6 +21,10 @@ boshqarish faqat dars paytida bo'ladi.
 - **Dasturlar:** ishlatilgan dasturlarning nomi, oyna sarlavhasi va vaqti.
 - **Kompyuter hodisalari:** yoqilishi, qulflanishi, o'qituvchining xonaga kirishi va chiqishi, topshirilgan fayllar nomi,
   taqiqlangan dasturni ochishga urinish. O'quvchi yopiq saytga ruxsat so'rasa, bu o'qituvchiga ko'rinadi, lekin yozilmaydi.
+- **O'rnatilgan dasturlar ro'yxati:** administrator kompyuterda qaysi dasturlar borligini, nomi, versiyasi va ishlab
+  chiqaruvchisi bilan ko'radi. Unga o'quvchi faqat o'z hisobiga o'rnatgan dasturlar ham kiradi.
+- **Dastur o'rnatish so'rovi:** o'quvchi so'rov yuborsa, faylning o'zi administrator tekshirguncha shu kompyuterda turadi. Fayl nomi,
+  o'quvchi ismi va javob yoziladi.
 - **Topshirilgan ishlar:** o'qituvchi ishlarni yig'sa, topshirish papkasidagi fayllarning o'zi uning kompyuteriga ko'chiriladi va
   u o'chirmaguncha o'sha yerda turadi.
 - **Test va imtihon:** javoblar va ball. Imtihon paytida boshqa dasturga o'tilsa, dastur nomi va oyna sarlavhasi o'qituvchiga

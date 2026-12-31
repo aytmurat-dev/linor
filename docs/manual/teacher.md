@@ -64,6 +64,11 @@ bildiradi: bossangiz, ro'yxati chiqadi.
 | Bitta ekranni katta ko'rish yoki boshqarish | "Ekranni ko'rish", "Boshqarish" |
 | O'chirish, qayta yuklash | "Quvvat". O'quvchi oldindan ogohlantirish ko'radi |
 
+**Fon rasmi.** Chapdagi panelning pastidagi "Fon rasmi" butun xonaga tegishli, kompyuter tanlash shart emas. "Rasm tanlash"
+bilan `.jpg` yoki `.png` faylni tanlang: u hamma kompyuterning ish stoliga qo'yiladi, o'chiqlariga yonganda. "Avvalgi rasmga qaytarish"
+oldingisini, "Rasmni olib tashlash" har kompyuterning o'z rasmini qaytaradi. Oxirgi qo'yilgan rasm qoladi, uni boshqa o'qituvchi
+ham almashtira oladi. Buning uchun xonaga kirgan bo'lishingiz kerak.
+
 O'quvchi qo'l ko'tarsa, uning ekrani ustida qo'l belgisi chiqadi. Qizil belgi muammoni bildiradi: bossangiz, sababi va nima
 qilish kerakligi chiqadi. Hamma muammolar pastdagi "2 ta muammo" kabi tugmada yig'iladi.
 
@@ -126,6 +131,8 @@ olmaydi.
 Bu sahifa ham shunday ishlaydi: chapda kim qaysi dasturda ekani, o'ngda qoidalar. "Yopish" dasturni bir marta yopadi, o'quvchi uni
 qayta ocha oladi. "Taqiqlash"dan keyin u har ochilganda yopiladi va ro'yxatda kim ochmoqchi bo'lgani ko'rinadi. "Faqat ruxsat etilganlar" rejimida ro'yxatda yo'q dastur
 yopiladi: avval kerakli dasturlarni qo'shing. O'ngdagi dastur tugmalari uni hamma kompyuterda ochadi.
+
+Yangi dastur o'rnatishni faqat administrator qiladi. O'quvchi ruxsat so'rasa va administrator sizga kod bersa, uni o'quvchiga ayting.
 
 ## Fayllar
 

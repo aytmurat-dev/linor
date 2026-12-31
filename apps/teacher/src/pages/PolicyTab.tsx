@@ -422,6 +422,7 @@ function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) 
       <WindowsCard
         windows={draft.windows}
         applocker={draft.apps.applocker}
+        applockerOk={options.applocker_ok}
         pcs={status.pcs}
         published={status.published_serial > 0}
         onChange={setWindows}

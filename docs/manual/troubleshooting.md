@@ -193,6 +193,34 @@ Shu kunning o'zida, shu tartibda:
 - **"Bitta cheklovni maktab tarmog'i boshqaradi"** (sariq): bu qiymatni maktabning guruh siyosati qo'ygan, Linor uni o'zgartirmaydi.
   Cheklov kerak bo'lsa, uni guruh siyosatida yoqing.
 
+## Dastur o'rnatilmadi yoki o'chmadi
+
+"Boshqaruv" → "Dasturlarni o'rnatish" → "Topshiriqlar"da har kompyuter yonida sababi yozilgan.
+
+| Yozuv | Nima qilish kerak |
+| --- | --- |
+| "Xato 1603" | O'rnatuvchining umumiy xatosi. Kompyuterni qayta yoqib, takrorlang. Yana chiqsa, dasturni `Admin` hisobida qo'lda o'rnatib ko'ring: sababi oynada yoziladi |
+| "Xato 1618" | Boshqa o'rnatish ketyapti, masalan Windows yangilanishi. Keyinroq takrorlang |
+| "Xato 1625" | Uni maktabning guruh siyosati taqiqlagan |
+| "Xato 1633" | Fayl boshqa turdagi Windows uchun (masalan, ARM). 64 bitli (x64) faylni oling |
+| "Xato 1638" | Shu dasturning boshqa versiyasi bor. Avval uni o'chiring |
+| "Tayyor, qayta yoqish kerak" (1641, 3010) | Bu xato emas: kompyuterni qayta yoqing |
+| "o'rnatuvchi tugadi, lekin dastur paydo bo'lmadi" | O'rnatuvchi oynasiz ishlamagan yoki dastur faqat bitta foydalanuvchi uchun o'rnatilgan. Parametrini tekshiring |
+| "30 daqiqada tugamadi" | O'rnatuvchi javob kutib qolgan. "Parametr yozish"da oynasiz o'rnatish parametrini to'g'rilang |
+| "Kompyuterning o'zida o'chiriladi" | Linor uni oynasiz o'chira olmaydi. `Admin` hisobida: Sozlamalar, Ilovalar |
+| "Tashkilot kaliti almashgan" | Topshiriqni qaytadan yuboring |
+
+Boshqa raqam dasturning o'ziniki: uni dastur saytidan qidiring. O'rnatuvchining oxirgi yozuvlari diagnostika faylida bor
+(`soft-install.log`).
+
+- **"Avval tiklash kaliti kerak"**: [admin yo'riqnomasi](admin.md#tiklash-kaliti). Kalit yaratilgan, lekin kompyuter rad etsa, u kalitni hali
+  olmagan: uni yoqib, ilovani 5 daqiqa ochiq qoldiring.
+- **"Bu kompyuterda winget yo'q"**: bu Windows'da izlash vositasi yo'q (LTSC yoki eski Windows). "Fayl qo'shish" usiz ham ishlaydi.
+  Vosita kerak bo'lsa, Microsoft Store'dan "App Installer"ni o'rnating.
+- **"Dastur o'rnatilmasin" yonida "Qisman"**: bu nosozlik emas. Flesh-diskdagi va faqat bitta foydalanuvchi uchun o'rnatiladigan dasturlar hali
+  to'silmaydi.
+- **Kompyuterlar cheklovli siyosatni olmayapti**: ulardagi Linor eski. Avval uni yangilang.
+
 ## Muzlatilgan kompyuterda fayl yo'qoldi
 
 1. Muzlatilgan kompyuterda faqat `C:\LinorData` saqlanadi. Ish stoli, "Hujjatlar" va "Yuklamalar"dagi fayllar qayta

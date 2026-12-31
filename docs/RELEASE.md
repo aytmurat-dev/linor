@@ -61,6 +61,9 @@ Bu ro'yxat yangi versiyani chiqaradigan odam uchun. Buyruqlar repozitoriy ildizi
   bu amalni bilmaydi" deb rad etadi, eski buyruqlar esa ishlayveradi.
 - Avval o'qituvchi ilovalari, keyin o'quvchi kompyuterlari yangilanadi. Agent ilovadan yangi bo'lsa, "Kompyuterlar" sahifasi
   buni aytadi.
+- Windows cheklovlari yoqilgan siyosat 2-formatda chiqadi, 0.9.1 va undan eski agent uni rad etib, oldingisi bilan
+  ishlayveradi. Tartib: avval o'qituvchi ilovalari, keyin o'quvchi kompyuterlari, cheklovlar esa eng oxirida yoqiladi. Cheklovsiz siyosat
+  1-formatda qoladi va eski agentga ham boradi.
 - Protokolga faqat ixtiyoriy maydon qo'shiladi. Eski tomon tushunmaydigan o'zgarish bo'lsa, u reliz izohiga yoziladi.
 
 ## Nosoz relizni qaytarish

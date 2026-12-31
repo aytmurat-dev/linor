@@ -246,6 +246,51 @@ to'siq — AppLocker, u hozir **sinalmagan** (`APPLOCKER_OK` = `false`, B-1) va 
 - **Ochiq qoladi:** kod oynasi ochiq paytda uni ko'rgan odam o'z qurilmasini kutish ro'yxatiga qo'sha oladi. Shuning uchun
   tasdiqlashda ekrandagi kod solishtiriladi.
 
+## 15. Dasturlarni masofadan o'rnatish
+
+**Nima o'zgardi.** Ilgari o'quvchi kompyuteriga yangi kod faqat dastur chiqaruvchining reliz kaliti bilan kelar edi. Endi
+tashkilot kaliti ham kompyuterda SYSTEM huquqi bilan o'rnatuvchi ishga tushira oladi. Demak, kalit fayli paroli bilan birga
+o'g'irlansa, zarar kattaroq: o'g'ri bir tarmoqdagi hamma kompyuterda xohlagan dasturini ishga tushiradi.
+
+- **Kim o'rnata oladi:** topshiriqni faqat tashkilot kalitining o'zi imzolaydi. Yordamchi admin ro'yxatni ko'radi, lekin
+  uning kaliti bilan imzolangan topshiriqni kompyuter rad etadi. Imzo har qadam oldidan yana tekshiriladi: kalit almashsa,
+  navbatdagi eski topshiriq bajarilmaydi.
+- **Qayerdan:** faqat mahalliy tarmoqda; internet yo'lida bu buyruqlar yo'q. Ilovada Boshqaruv paroli kerak va u 5 daqiqa
+  harakatsizlikda yopiladi.
+- **Tiklash kaliti majburiy:** kompyuter uni bilmasa, o'rnatmaydi va o'chirmaydi. Aks holda o'g'irlangan kalitni almashtirib bo'lmasdi.
+- **Nima ishga tushadi:** o'rnatuvchi faylning xeshi imzolangan topshiriqda yozilgan va ishga tushirishdan oldin qayta
+  hisoblanadi. Fayl va uning vaqtinchalik papkasi faqat SYSTEM va administratorlarga ochiq. Topshiriqda raqam, vaqt va
+  kompyuterlar ro'yxati bor: uni boshqa kompyuterda yoki qayta ishlatib bo'lmaydi (vaqt farqi 24 soatgacha).
+- **O'chirish buyrug'i** tarmoqdan kelmaydi: u kompyuterning o'z reyestridan olinadi, faqat oddiy foydalanuvchi o'zgartira
+  olmaydigan papkadagi dastur ishga tushiriladi. Linor va Windows qismlari o'chirilmaydi.
+- **Iz:** kompyuter jurnali va ilovaning "Amallar tarixi" kim, nimani, qanday natija bilan o'rnatganini yozadi.
+- **Ochiq qoladi:** o'rnatuvchining o'zi zararli bo'lsa, Linor buni bilmaydi. Ilova imzoni ko'rsatadi va avval bitta
+  kompyuterda sinashni talab qiladi, lekin faylni rasmiy manbadan olish administratorning ishi.
+- **Nima qilish kerak:** kalit o'g'irlangan bo'lishi mumkin bo'lsa, tashkilot kalitini almashtiring
+  ([admin qo'llanmasi](manual/admin.md#tashkilot-kalitini-almashtirish)). O'g'ri undan oldin o'rnatgan narsa kompyuterda qoladi: ularni
+  tekshirish yoki Windows'ni qayta o'rnatish kerak.
+
+## 16. O'quvchining so'rovi va vaqtinchalik kod
+
+- **Nima bo'lishi mumkin:** o'quvchi ruxsat olib, faylni boshqasiga almashtiradi, kodni topmoqchi bo'ladi yoki sinfdoshiga beradi.
+- **Himoya:** so'rovdagi fayl avval faqat SYSTEM ocha oladigan nusxaga aylanadi, tekshiruv va o'rnatish shu nusxada bo'ladi.
+  Ruxsat bitta so'rovga va bitta faylga (xeshiga) imzolanadi. Kod 8 belgili, 10 daqiqa ishlaydi, 5 xatodan keyin so'rov bekor
+  bo'ladi va kod qayta ishlatilmaydi. Kompyuterda kodning o'zi emas, shu so'rovga bog'langan xeshi turadi.
+- **Boshqaruv paroli** o'quvchi kompyuterida hech qachon so'ralmaydi.
+- **Ochiq qoladi:** agent imzo va nomni ko'rsatish uchun o'quvchi bergan faylni SYSTEM huquqida **o'qiydi** (ishga
+  tushirmaydi). Windows'ning shu fayllarni o'qiydigan qismida xato topilsa, u shu yo'ldan ishlatilishi mumkin. Topish javobidagi "so'rov
+  bor" belgisi imzosiz: u faqat ilovani so'rashga undaydi, so'rovning o'zi shifrlangan ulanishda olinadi.
+
+## 17. Windows cheklovlari
+
+- **Himoya:** qiymatlar Windows'ning siyosat kalitlariga yoziladi, oddiy foydalanuvchi ularni o'zgartira olmaydi. Avvalgi
+  qiymatlar `state\windows_before.json`da turadi va Linor o'chirilganda qaytariladi. Maktabning guruh siyosati qo'ygan qiymat
+  almashtirilmaydi. Fon rasmi papkasi (`public\`) o'quvchiga faqat o'qish uchun ochiq.
+- **Ochiq qoladi:** administrator huquqli o'quvchiga cheklovlar qo'yilmaydi, ilova bu haqda ogohlantiradi. "Dastur
+  o'rnatilmasin" hozir **qisman**: faqat bitta foydalanuvchi uchun o'rnatiladigan va flesh-diskdagi dasturlar ochilaveradi.
+  Ularni AppLocker to'sadi, u esa haqiqiy kompyuterda sinalmagani uchun o'chiq. Cheklovlarning o'zi ham Windows 11
+  Education'da hali odam tomonidan tekshirilmagan.
+
 ## Zaiflik topilsa
 
 Uni ochiq "issue" qilib yozmang: avval dastur egasiga shaxsan xabar bering. Manzil: `crates/linor-core/src/consts.rs`dagi
