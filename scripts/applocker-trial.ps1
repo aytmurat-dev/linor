@@ -1,10 +1,9 @@
-# Looks for what AppLocker needs to work from the first time (Stage 5.6, B-1), on a disposable
+# Finds out what AppLocker needs to follow new rules at once (Stage 5.6, B-1), on a disposable
 # Windows machine of GitHub Actions. It changes the system, so it refuses to run anywhere else.
-#   fixture    the rules of the tests, with a folder `C:\Dars & amaliyot\`
-#   plain      the same rules without that folder
-#   gpupdate   plain, then the group policy is read again
-#   converter  plain, then the task of Windows that prepares the rules is started
-param([Parameter(Mandatory)][ValidateSet('fixture', 'plain', 'gpupdate', 'converter')][string]$Try)
+#   nothing    the service runs, and the rules are set
+#   waited     the same, but the service has been running for a minute
+#   converter  after every change SYSTEM starts the program of Windows that prepares the rules
+param([Parameter(Mandatory)][ValidateSet('nothing', 'waited', 'converter')][string]$Try)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a disposable GitHub Actions machine.' }
@@ -60,19 +59,26 @@ function Show-State {
     }
 }
 $from = Get-Date
-$text = [IO.File]::ReadAllText("$rules\enforce.xml")
-if ($Try -ne 'fixture') {
-    $text = [regex]::Replace($text, '(?s)\s*<FilePathRule Id="[^"]*" Name="C:\\Dars.*?</FilePathRule>', '')
-}
-[IO.File]::WriteAllText("$env:TEMP\rules.xml", $text)
 Show-State 'before'
+(Get-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName PolicyConverter | Export-ScheduledTask) -split "`n" |
+    Where-Object { $_ -match 'Command|Arguments|UserId|StateName|Trigger' } | ForEach-Object { Write-Host "  $($_.Trim())" }
 sc.exe start AppIDSvc | Out-Null
 foreach ($i in 1..50) { if ((Get-State) -eq 'Running') { break }; Start-Sleep -Milliseconds 200 }
+if ($Try -eq 'waited') { Start-Sleep 60 }
 Write-Host "without rules the program runs: $(Test-Runs)"
-Set-AppLockerPolicy -XmlPolicy "$env:TEMP\rules.xml"
-if ($Try -eq 'gpupdate') { gpupdate.exe /target:computer /force | Out-Host }
-if ($Try -eq 'converter') { Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' }
-$t = Wait-Runs $false 30
-Write-Host "RESULT $Try on $($os.EditionID) $($os.CurrentBuildNumber): blocked after $t s"
+# SYSTEM, like the agent of Linor.
+$action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\appidpolicyconverter.exe"
+$null = Register-ScheduledTask -TaskName TrialConverter -Action $action -User 'S-1-5-18' -Force
+$bad = 0
+# The last word: does an ordinary user start the program with these rules?
+foreach ($step in @('enforce', $false), @('dev_mode', $true), @('enforce', $false), @('off', $true), @('enforce', $false), @('audit', $true)) {
+    Set-AppLockerPolicy -XmlPolicy "$rules\$($step[0]).xml"
+    if ($Try -eq 'converter') { Start-ScheduledTask -TaskName TrialConverter }
+    $t = Wait-Runs $step[1] 25
+    if ($t -eq 'never') { $bad++ }
+    Write-Host "RESULT $Try, $($step[0]): the program $(if ($step[1]) { 'runs' } else { 'is stopped' }) after $t s"
+}
+if ($Try -eq 'converter') { Write-Host "  exit code of the converter: $((Get-ScheduledTaskInfo TrialConverter).LastTaskResult)" }
 Show-State 'after'
+Write-Host "RESULT $Try on $($os.EditionID) $($os.CurrentBuildNumber): $bad of 6 failed"
 exit 0
