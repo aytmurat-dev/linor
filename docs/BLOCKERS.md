@@ -101,3 +101,19 @@
   3. Huquqshunos `docs/privacy/notice.md`ni, ilovadagi `about.privacy` matnini va `THIRD_PARTY.md`ni ko'radi. Beshta Rust paketi
      va `lightningcss` MPL-2.0 ostida; ular o'zgartirilmagan holda ishlatiladi.
 - **Ungacha:** `cargo xtask package-*` `--unsigned`siz to'xtaydi. Litsenziya matnlari `THIRD_PARTY.md`da to'liq.
+
+## B-12. Masofadan o'rnatish, cheklovlar va fon rasmi haqiqiy kompyuterda sinalmagan (PLAN-NEXT, Phase 9–13)
+
+- **Sabab:** Windows 11 Education o'rnatilgan alohida kompyuter va odam kerak. Bular ishlab chiquvchining kompyuterida
+  yurgizilmaydi.
+- **Tayyor:** kod, soxta platforma bilan testlar, hujjatlar. `scripts/windows-smoke.ps1` CI'ning vaqtinchalik Windows Server'ida
+  kichik MSI'ni o'rnatib o'chiradi va bitta cheklovni (`ConsentPromptBehaviorUser`) qo'yib qaytaradi. O'quvchi hisobidagi
+  cheklovlar va fon rasmi hech qayerda sinalmagan.
+- **Kerak, shu tartibda:**
+  1. `scripts/windows-soft-spike.ps1` va `scripts/windows-restrict-spike.ps1` sinov kompyuterida (9.2–9.4), natija
+     `docs/spikes/next.md`ga (9.5);
+  2. 10.8, 11.8 va 12.4 ro'yxatlari, kamida 3 kompyuterda;
+  3. AppLocker o'tsa, `APPLOCKER_OK` = `true` alohida commit bilan. Ungacha "Dastur o'rnatilmasin" qisman ishlaydi;
+  4. bitta haqiqiy dars (kamida 5 kompyuter) va kalitni almashtirish sinovi (13.3), natija `docs/TESTLOG.md`ga.
+- **Ungacha:** cheklovlar sukut bo'yicha o'chiq, dastur o'rnatish esa faqat administrator tugmani bosganda ishlaydi. Avval bitta
+  kompyuterda ko'riladi.

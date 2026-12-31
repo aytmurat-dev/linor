@@ -16,6 +16,10 @@
 
 Phase 10 va 11 bir-biriga bog'liq emas. Tavsiya etilgan tartib: 9, 10, 11, 12, 13.
 
+**Holat (2026-12-31).** Phase 10–13 ning kodi, testlari va hujjatlari yozilgan (`next-phases` shoxchasi), yangi oynalar dizaynini
+foydalanuvchi tasdiqlagan. Odam va haqiqiy kompyuter kerak bo'lgan qismi bajarilmagan: 9.2–9.5, hamma "Tekshiruv" ro'yxatlari,
+13.3 ning 3 va 4-bandlari. Ular `docs/BLOCKERS.md`da, B-12.
+
 ## A. Qoidalar
 
 1. `docs/PLAN.md`ning A bo'limi (ish tartibi, kod qoidalari, xavfsizlik) to'liq amal qiladi: bitta Point, bitta commit,
