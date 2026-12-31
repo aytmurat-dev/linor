@@ -80,18 +80,3 @@ jobs:
           path: dist/trial
           if-no-files-found: ignore
           retention-days: 14
-
-  probe:
-    needs: tools
-    strategy:
-      matrix:
-        os: [windows-2025, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - run: gh run download ${{ github.run_id }} -n xtask -D target/debug
-      - shell: powershell
-        run: ./scripts/applocker-probe.ps1

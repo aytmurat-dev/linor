@@ -9,13 +9,19 @@ use std::path::Path;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
-/// Prepares the rules. Windows checks programs against prepared files, not against the registry,
-/// and for two minutes after its start the service misses every change: then new rules stop
-/// nothing, and old ones stay in force after they were removed. Only SYSTEM may start the
-/// program that prepares them, but Linor is removed by an administrator, hence the task. It has
-/// an effect only while the service runs, and `Start-Service` waits for that.
-const PREPARE: &str = r"
+/// Gives the rules of `$file` to Windows, which checks programs against prepared files and not
+/// against the registry. The order matters, and it was measured (B-1):
+/// 1. The service runs first. Rules that were written while it was stopped count as already
+///    prepared when it starts, and they never work.
+/// 2. The rules are written.
+/// 3. They are prepared. For two minutes after its start the service does not do it by itself:
+///    new rules would stop nothing, and old ones would stay in force after they were removed.
+///
+/// Only SYSTEM may start the program that prepares them, but Linor is removed by an
+/// administrator, hence the task.
+const SET_RULES: &str = r"
 Start-Service AppIDSvc
+Set-AppLockerPolicy -XmlPolicy $file
 $name = 'LinorAppLocker'
 $run = New-ScheduledTaskAction -Execute ([Environment]::SystemDirectory + '\appidpolicyconverter.exe')
 $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -42,8 +48,8 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
         "$now = Get-AppLockerPolicy -Local -Xml\n\
          if ($now -match '<File' -and $now -notmatch 'Description=\"Linor\"') \
          {{ [IO.File]::WriteAllText({before}, $now) }}\n\
-         Set-AppLockerPolicy -XmlPolicy {path}\n\
-         {PREPARE}"
+         $file = {path}\n\
+         {SET_RULES}"
     );
     run_powershell(&script, TIMEOUT)?;
     Ok(())
@@ -60,8 +66,7 @@ pub fn clear(before: &Path) -> Result<()> {
          try {{\n\
          if (Test-Path -LiteralPath {before}) {{ Copy-Item -LiteralPath {before} $file }}\n\
          else {{ [IO.File]::WriteAllText($file, {off}) }}\n\
-         Set-AppLockerPolicy -XmlPolicy $file\n\
-         {PREPARE}\n\
+         {SET_RULES}\n\
          }} finally {{ Remove-Item -LiteralPath $file }} }}\n\
          Remove-Item -LiteralPath {before} -ErrorAction SilentlyContinue"
     );

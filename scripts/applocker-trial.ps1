@@ -2,8 +2,8 @@
 # code of the agent as SYSTEM, on a disposable Windows machine of GitHub Actions. It changes the
 # system, so it refuses to run anywhere else.
 #
-# Why it is needed: for about two minutes after its start the service of Windows does not notice
-# new rules, and it never does later. Without the help of Linor they stopped nothing.
+# Why it is needed: see `SET_RULES` in crates/linor-win/src/applocker.rs. A stop of the service
+# stands for a restart of the computer.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a disposable GitHub Actions machine.' }
