@@ -296,13 +296,22 @@ if ($Part -eq 'session') { try {
         $r -match '^refused' -and -not (Get-Process consent -ErrorAction SilentlyContinue)
     }
     $own = "$($now -replace '; \[string\]\$b$', ''); `$p = New-Object Text.StringBuilder 'C:\Windows\Web\Wallpaper\Windows\img0.jpg'; `$null = [T.W]::SystemParametersInfoW(0x14, 0, `$p, 3); Start-Sleep 2; `$null = [T.W]::SystemParametersInfoW(0x73, 1024, `$b, 0); [string]`$b"
-    Write-Host "MEASURE a program of the student changes the picture: $(In-Session $own)"
-    $t = Wait-For { (In-Session $now) -match '\\public\\wallpaper-' } 45
-    Write-Host "MEASURE the picture of the room is back after $t s"
+    $null = In-Session $own
+    $pixel = Save-Session '3-own-picture'
+    Check "a program of the student cannot take the picture away (colour $pixel)" { $r, $g, $b = [int[]]($pixel -split ','); $r -gt 230 -and $g -lt 40 -and $b -gt 230 }
     $null = Save-Session '3-settings-network' "Start-Process ms-settings:network; Start-Sleep 7"
     $null = Save-Session '4-settings-display' "Start-Process ms-settings:display; Start-Sleep 5"
     $null = Save-Session '5-control-panel' "Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Process control.exe; Start-Sleep 5"
     $null = Save-Session '6-background' "Start-Process ms-settings:personalization-background; Start-Sleep 5"
+
+    # Pages of the old control panel, each with its own way in.
+    $close = "Get-Process SystemSettings, control, rundll32 -ErrorAction SilentlyContinue | Stop-Process -Force; (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { `$_.Quit() }; Start-Sleep 1"
+    $n = 0
+    foreach ($line in "control.exe '/name Microsoft.ProgramsAndFeatures'", "control.exe '/name Microsoft.NetworkAndSharingCenter'", "control.exe 'ncpa.cpl'", "control.exe 'timedate.cpl'", "rundll32.exe 'shell32.dll,Control_RunDLL inetcpl.cpl'", "explorer.exe 'shell:::{7007ACC7-3202-11D1-AAD2-00805FC1270E}'") {
+        $n++
+        Write-Host "      panel-$n is $line"
+        $null = Save-Session "panel-$n" "$close; Start-Process $line; Start-Sleep 4"
+    }
 
     # An administrator works freely.
     Check 'the console is back at the administrator' { $null -ne (Move-ToConsole $admin) }

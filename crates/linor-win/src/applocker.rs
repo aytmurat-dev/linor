@@ -1,7 +1,7 @@
 //! AppLocker: the policy of this computer and its events (5.6.6, 5.6.8, 5.6.10).
 
 use crate::error::{Result, WinError};
-use crate::proc::{ps_quote, run_hidden, run_json, run_powershell, system_exe};
+use crate::proc::{ps_quote, run_json, run_powershell};
 use linor_core::applocker::{build_xml, AppEvents, EventMarks};
 use linor_core::policy::base::ApplockerMode;
 use serde::Deserialize;
@@ -9,12 +9,13 @@ use std::path::Path;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
-const ALREADY_RUNNING: i32 = 1056;
 /// Prepares the rules. Windows checks programs against prepared files, not against the registry,
 /// and for two minutes after its start the service misses every change: then new rules stop
 /// nothing, and old ones stay in force after they were removed. Only SYSTEM may start the
-/// program that prepares them, but Linor is removed by an administrator, hence the task.
+/// program that prepares them, but Linor is removed by an administrator, hence the task. It has
+/// an effect only while the service runs, and `Start-Service` waits for that.
 const PREPARE: &str = r"
+Start-Service AppIDSvc
 $name = 'LinorAppLocker'
 $run = New-ScheduledTaskAction -Execute ([Environment]::SystemDirectory + '\appidpolicyconverter.exe')
 $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
@@ -41,15 +42,10 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
         "$now = Get-AppLockerPolicy -Local -Xml\n\
          if ($now -match '<File' -and $now -notmatch 'Description=\"Linor\"') \
          {{ [IO.File]::WriteAllText({before}, $now) }}\n\
-         Set-AppLockerPolicy -XmlPolicy {path}"
+         Set-AppLockerPolicy -XmlPolicy {path}\n\
+         {PREPARE}"
     );
     run_powershell(&script, TIMEOUT)?;
-    // Nothing is checked without this service.
-    let out = run_hidden(&system_exe("sc.exe"), &["start", "AppIDSvc"], TIMEOUT)?;
-    if out.code != ALREADY_RUNNING {
-        out.check("sc.exe")?;
-    }
-    run_powershell(PREPARE, TIMEOUT)?;
     Ok(())
 }
 
@@ -127,6 +123,7 @@ pub fn events(after: Option<EventMarks>) -> Result<AppEvents> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::proc::system_exe;
 
     #[test]
     fn events_are_read_from_the_end() {

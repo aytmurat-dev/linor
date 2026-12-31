@@ -76,14 +76,20 @@ Write-Host "without rules the program runs: $(Test-Runs)"
 $bad = 0
 # The last word: does an ordinary user start the program with these rules?
 $steps = @('enforce', $false), @('enforce --dev-mode', $true), @('enforce', $false), @('off', $true),
-    @('stop', $true), @('enforce', $false), @('audit', $true), @('enforce', $false), @('off', $true)
+    @('stop', $true), @('enforce', $false), @('stop', $true), @('audit', $true),
+    @('stop', $true), @('enforce', $false), @('stop', $true), @('off', $true)
 foreach ($step in $steps) {
-    if ($step[0] -eq 'stop') { sc.exe stop AppIDSvc | Out-Null; Start-Sleep 3; Write-Host "  AppIDSvc $(Get-State)"; continue }
+    if ($step[0] -eq 'stop') {
+        $said = (sc.exe stop AppIDSvc) -join ' '
+        foreach ($i in 1..100) { if ((Get-State) -eq 'Stopped') { break }; Start-Sleep -Milliseconds 200 }
+        Write-Host "  AppIDSvc $(Get-State)$(if ((Get-State) -ne 'Stopped') { ": $said" })"
+        continue
+    }
     Set-Rules $step[0]
     $t = Wait-Runs $step[1] 25
     if ($t -eq 'never') { $bad++; Show-State $step[0] }
     Write-Host "RESULT $($step[0]): the program $(if ($step[1]) { 'runs' } else { 'is stopped' }) after $t s"
 }
 Show-State 'after'
-Write-Host "RESULT on $($os.EditionID) $($os.CurrentBuildNumber): $bad of 8 failed"
+Write-Host "RESULT on $($os.EditionID) $($os.CurrentBuildNumber): $bad failed"
 exit $bad
