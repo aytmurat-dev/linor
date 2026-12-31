@@ -10,6 +10,10 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const ALREADY_RUNNING: i32 = 1056;
+/// Windows checks programs against prepared files, not against the rules in the registry. Its own
+/// task does not always prepare them after a change: then new rules stop nothing, and old ones
+/// stay in force after they were removed.
+const CONVERTER: &str = "appidpolicyconverter.exe";
 /// Events of one log that are read at once; the rest waits for the next time.
 const READ_MAX: u32 = 200;
 
@@ -30,6 +34,7 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
     if out.code != ALREADY_RUNNING {
         out.check("sc.exe")?;
     }
+    run_hidden(&system_exe(CONVERTER), &[], TIMEOUT)?.check(CONVERTER)?;
     Ok(())
 }
 
@@ -37,6 +42,7 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
 /// has made meanwhile stays.
 pub fn clear(before: &Path) -> Result<()> {
     let before = ps_quote(&before.display().to_string());
+    let converter = ps_quote(&system_exe(CONVERTER).display().to_string());
     let off = ps_quote(&build_xml(ApplockerMode::Off, &[], false));
     let script = format!(
         "if ((Get-AppLockerPolicy -Local -Xml) -match 'Description=\"Linor\"') {{\n\
@@ -45,6 +51,8 @@ pub fn clear(before: &Path) -> Result<()> {
          if (Test-Path -LiteralPath {before}) {{ Copy-Item -LiteralPath {before} $file }}\n\
          else {{ [IO.File]::WriteAllText($file, {off}) }}\n\
          Set-AppLockerPolicy -XmlPolicy $file\n\
+         & {converter}\n\
+         if ($LASTEXITCODE) {{ throw \"{CONVERTER}: $LASTEXITCODE\" }}\n\
          }} finally {{ Remove-Item -LiteralPath $file }} }}\n\
          Remove-Item -LiteralPath {before} -ErrorAction SilentlyContinue"
     );
@@ -135,12 +143,19 @@ mod tests {
         };
         let file = std::env::temp_dir().join(format!("linor-al-{}.xml", std::process::id()));
         let before = file.with_extension("before");
+        // What Windows really follows.
+        let prepared = || {
+            let file = system_exe(r"AppLocker\Exe.AppLocker");
+            std::fs::metadata(file).and_then(|m| m.modified()).ok()
+        };
         let xml = build_xml(ApplockerMode::Audit, &[r"D:\O‘quv\".into()], false);
 
         // The folder of Linor is in the rules of the school too.
         let (ours, school) = ("Description=\"Linor\"", "Description=\"School\"");
         let other = xml.replace(ours, school);
+        let old = prepared();
         apply(&other, &file, &before).unwrap();
+        assert!(prepared().is_some() && prepared() != old);
         clear(&before).unwrap();
         assert!(text().contains(school), "{}", text());
 
@@ -149,7 +164,9 @@ mod tests {
         assert!(now.contains(ours) && now.contains("AuditOnly"), "{now}");
         assert!(now.contains(r"D:\O‘quv\"), "{now}");
 
+        let old = prepared();
         clear(&before).unwrap();
+        assert_ne!(prepared(), old);
         let now = text();
         assert!(!now.contains(ours) && now.contains(school), "{now}");
         assert!(!before.exists());

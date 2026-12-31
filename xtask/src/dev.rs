@@ -9,7 +9,7 @@ use linor_core::doc::{
     sign_doc, DocKind, MembershipDoc, PermitDoc, RevocationsDoc, Role, RoomDoc, SignedDoc,
 };
 use linor_core::lists::CategoryList;
-use linor_core::policy::base::{needed_format, PolicySettings};
+use linor_core::policy::base::{needed_format, ApplockerMode, PolicySettings};
 use linor_core::policy::BasePolicy;
 use linor_core::proto::{
     valid_pc_name, HelloArgs, HelloData, ListPutArgs, SoftJobInfo, SoftJobsData, SoftPutArgs,
@@ -136,6 +136,9 @@ pub enum DevCmd {
         mode: String,
         #[arg(long)]
         dev_mode: bool,
+        /// Give it to this computer, like the agent does; only on a disposable one.
+        #[arg(long)]
+        set: bool,
     },
     /// Take the lesson, get pictures of the screen and show a demonstration (Phase 4).
     Screen {
@@ -252,9 +255,17 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             Alpn::Session,
             async |rpc, _| put_wallpaper(rpc, &file).await,
         ),
-        DevCmd::Applocker { mode, dev_mode } => {
+        DevCmd::Applocker {
+            mode,
+            dev_mode,
+            set,
+        } => {
             let mode = serde_json::from_value(Value::String(mode))?;
-            print!("{}", build_xml(mode, &[], dev_mode));
+            let xml = build_xml(mode, &[], dev_mode);
+            if set {
+                return set_applocker(mode, &xml);
+            }
+            print!("{xml}");
             Ok(())
         }
         DevCmd::Screen {
@@ -276,6 +287,27 @@ pub fn run(cmd: DevCmd) -> Result<()> {
         }
         DevCmd::CodeTwins => code_twins(),
     }
+}
+
+#[cfg(windows)]
+fn set_applocker(mode: ApplockerMode, xml: &str) -> Result<()> {
+    ensure!(
+        std::env::var_os("GITHUB_ACTIONS").is_some(),
+        "only for a disposable GitHub Actions machine"
+    );
+    let file = std::env::temp_dir().join("linor-applocker.xml");
+    let before = file.with_extension("before");
+    if mode == ApplockerMode::Off {
+        linor_win::applocker::clear(&before)?;
+    } else {
+        linor_win::applocker::apply(xml, &file, &before)?;
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_applocker(_: ApplockerMode, _: &str) -> Result<()> {
+    bail!("only on Windows")
 }
 
 async fn send_file(rpc: &RpcClient, op: &str, args: &impl Serialize, bytes: &[u8]) -> Result<()> {

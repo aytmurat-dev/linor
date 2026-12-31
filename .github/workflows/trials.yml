@@ -13,17 +13,20 @@ permissions:
 
 jobs:
   applocker:
+    needs: tools
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025, windows-2022, windows-11-arm]
-        try: [nothing, waited, converter]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: gh run download ${{ github.run_id }} -n xtask -D target/debug
       - shell: powershell
-        run: ./scripts/applocker-trial.ps1 -Try ${{ matrix.try }}
+        run: ./scripts/applocker-trial.ps1
 
   tools:
     runs-on: windows-2025
@@ -37,6 +40,7 @@ jobs:
             target/debug
           key: xtask-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - run: cargo build -q -p xtask
+      - run: cargo test -q -p linor-win applocker
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: xtask

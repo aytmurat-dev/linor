@@ -17,11 +17,12 @@ $windowsKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $script:failed = 0
 New-Item -ItemType Directory -Force $out, $work | Out-Null
 
+# The test sees the variables of this function, so their names are its own.
 function Check {
-    param([string]$Name, [scriptblock]$Test)
+    param([string]$CheckName, [scriptblock]$Test)
     $detail = ''
     try { $ok = [bool](& $Test) } catch { $ok = $false; $detail = " ($($_.Exception.Message))" }
-    if ($ok) { Write-Host "PASS  $Name" } else { $script:failed++; Write-Host "FAIL  $Name$detail" }
+    if ($ok) { Write-Host "PASS  $CheckName" } else { $script:failed++; Write-Host "FAIL  $CheckName$detail" }
 }
 # Seconds until the condition holds, or $null.
 function Wait-For {
