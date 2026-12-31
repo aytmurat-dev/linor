@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: read
+  # The packages come from a finished run of `windows`.
+  actions: read
 
 concurrency:
   group: trials-${{ github.ref }}
@@ -25,3 +27,52 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - shell: powershell
         run: ./scripts/applocker-trial.ps1 -Order ${{ matrix.order }}
+
+  tools:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: xtask-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - run: cargo build -q -p xtask
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: xtask
+          path: target/debug/xtask.exe
+          retention-days: 1
+
+  student:
+    needs: tools
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [programs, session]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Programs to try
+        shell: powershell
+        run: |
+          gh run download ${{ github.run_id }} -n xtask -D target/debug
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $run = gh run list --workflow windows.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+          Write-Host "packages of the run $run"
+          gh run download $run -n packages-unsigned -D dist
+          exit $LASTEXITCODE
+      - shell: powershell
+        run: ./scripts/student-trial.ps1 -Part ${{ matrix.part }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: trial-${{ matrix.part }}
+          path: dist/trial
+          if-no-files-found: ignore
+          retention-days: 14

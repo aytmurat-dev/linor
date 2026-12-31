@@ -14,8 +14,9 @@ use linor_core::policy::BasePolicy;
 use linor_core::proto::{
     valid_pc_name, HelloArgs, HelloData, ListPutArgs, SoftJobInfo, SoftJobsData, SoftPutArgs,
 };
-use linor_core::soft::{InstallerExt, InstallerKind, SoftJob, Step};
+use linor_core::soft::{detect, quiet_install, InstallerExt, InstallerKind, SoftJob, Step};
 use linor_core::time::now_ms;
+use linor_core::wallpaper::{Wallpaper, WallpaperStyle};
 use linor_net::endpoint::{build_lan_endpoint, build_net_endpoint, lan_addr, net_addr};
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::Serialize;
@@ -118,6 +119,17 @@ pub enum DevCmd {
         #[arg(long, conflicts_with = "file")]
         remove: Option<String>,
     },
+    /// Send the picture of the room; the lesson has to be taken before.
+    Wallpaper {
+        #[arg(long)]
+        org: PathBuf,
+        #[arg(long)]
+        addr: SocketAddr,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        file: PathBuf,
+    },
     /// Print the AppLocker policy.
     Applocker {
         #[arg(long)]
@@ -216,7 +228,7 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             let targets = vec![Pk::new(&agent)?];
             let order = async |rpc: &RpcClient, _: &HelloData| {
                 let step = match (file, remove) {
-                    (Some(file), _) => put_msi(rpc, &file, name).await?,
+                    (Some(file), _) => put_installer(rpc, &file, name).await?,
                     (None, Some(key)) => Step::Remove {
                         key,
                         name,
@@ -228,6 +240,18 @@ pub fn run(cmd: DevCmd) -> Result<()> {
             };
             connected(&org, Target::Lan(addr), &agent, Alpn::Admin, order)
         }
+        DevCmd::Wallpaper {
+            org,
+            addr,
+            agent,
+            file,
+        } => connected(
+            &org,
+            Target::Lan(addr),
+            &agent,
+            Alpn::Session,
+            async |rpc, _| put_wallpaper(rpc, &file).await,
+        ),
         DevCmd::Applocker { mode, dev_mode } => {
             let mode = serde_json::from_value(Value::String(mode))?;
             print!("{}", build_xml(mode, &[], dev_mode));
@@ -254,6 +278,17 @@ pub fn run(cmd: DevCmd) -> Result<()> {
     }
 }
 
+async fn send_file(rpc: &RpcClient, op: &str, args: &impl Serialize, bytes: &[u8]) -> Result<()> {
+    let mut upload = rpc.upload(op, args).await?;
+    for chunk in bytes.chunks(256 << 10) {
+        if !upload.send(chunk).await? {
+            break;
+        }
+    }
+    let _: Value = upload.finish(Duration::from_secs(60)).await?;
+    Ok(())
+}
+
 async fn put_list(rpc: &RpcClient, name: String, file: &Path) -> Result<()> {
     let bytes = fs::read(file).with_context(|| file.display().to_string())?;
     let args = ListPutArgs {
@@ -262,36 +297,43 @@ async fn put_list(rpc: &RpcClient, name: String, file: &Path) -> Result<()> {
         sha256: sha256_hex(&bytes),
         count: CategoryList::from_bytes(bytes.clone())?.len() as u64,
     };
-    let mut upload = rpc.upload("lists.put", &args).await?;
-    for chunk in bytes.chunks(256 << 10) {
-        if !upload.send(chunk).await? {
-            break;
-        }
-    }
-    let _: Value = upload.finish(Duration::from_secs(60)).await?;
+    send_file(rpc, "lists.put", &args, &bytes).await?;
     println!("lists.put: {} domains", args.count);
     Ok(())
 }
 
-async fn put_msi(rpc: &RpcClient, file: &Path, name: String) -> Result<Step> {
+async fn put_wallpaper(rpc: &RpcClient, file: &Path) -> Result<()> {
     let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let args = Wallpaper {
+        sha256: sha256_hex(&bytes),
+        size: u32::try_from(bytes.len())?,
+        set_ms: now_ms(),
+        style: WallpaperStyle::Fill,
+        by: "Trial".into(),
+    };
+    send_file(rpc, "wallpaper.set", &args, &bytes).await?;
+    println!("wallpaper.set: {}", args.sha256);
+    Ok(())
+}
+
+async fn put_installer(rpc: &RpcClient, file: &Path, name: String) -> Result<Step> {
+    let bytes = fs::read(file).with_context(|| file.display().to_string())?;
+    let kind = detect(&bytes);
+    let quiet = quiet_install(kind).context("an unknown installer")?;
     let args = SoftPutArgs {
         sha256: sha256_hex(&bytes),
         size: bytes.len() as u64,
-        ext: InstallerExt::Msi,
+        ext: match kind {
+            InstallerKind::Msi => InstallerExt::Msi,
+            _ => InstallerExt::Exe,
+        },
     };
-    let mut upload = rpc.upload("soft.put", &args).await?;
-    for chunk in bytes.chunks(256 << 10) {
-        if !upload.send(chunk).await? {
-            break;
-        }
-    }
-    let _: Value = upload.finish(Duration::from_secs(60)).await?;
+    send_file(rpc, "soft.put", &args, &bytes).await?;
     Ok(Step::Install {
         sha256: args.sha256,
         ext: args.ext,
-        kind: InstallerKind::Msi,
-        args: String::new(),
+        kind,
+        args: quiet.into(),
         name,
         version: String::new(),
         ok_codes: Vec::new(),
