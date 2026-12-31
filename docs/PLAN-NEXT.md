@@ -214,7 +214,7 @@ Har qiymat uchun: darhol ishlaydimi yoki qayta kirish kerakmi, administrator his
 
 ### Stage 9.4 — AppLocker
 
-1. `docs/PLAN.md` 5.6 ning "Tekshiruv" ro'yxati shu kompyuterda bajariladi. CI'da birinchi `enforce` 90 soniyada ishlamagan: sababi topiladi.
+1. `docs/PLAN.md` 5.6 ning "Tekshiruv" ro'yxati shu kompyuterda bajariladi. CI'da birinchi `enforce` 90 soniyada ishlamagan: sababi topildi va tuzatildi (B-1).
 2. `audit` rejimida bir kun oddiy ish: qaysi kerakli dasturlar to'silishi ro'yxati.
 3. `enforce` paytida SYSTEM nomidan `.msi` va `.exe` o'rnatiladi: Phase 10 shunga tayanadi.
 4. O'tsa, `APPLOCKER_OK` = `true` alohida commit bilan yoqiladi. O'tmasa, 11.4 cheklovi "qisman" bo'lib qoladi (E bo'lim, 2-xavf).

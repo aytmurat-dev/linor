@@ -10,8 +10,11 @@
 - **Kerak:** Stage 0.2–0.4 va 0.8 ni `LINOR-S1`da o'tkazish yoki Phase 1 "Tekshiruv" ro'yxatlarini
   to'g'ridan-to'g'ri mahsulot bilan bajarish.
 - **AppLocker (5.6):** kod to'liq, lekin o'chiq. Windows 11'da 5.6 ning "Tekshiruv" ro'yxati uchun `consts.rs`dagi
-  `APPLOCKER_OK`ni `true` qilib, ikkala paket yig'iladi. GitHub'dagi Windows Server'da (2026-12-23) birinchi `enforce`
-  90 soniyada ishlamagan, ikkinchisi 11,4 soniyada ishlagan: sababi aniqlanmaguncha yoqilmaydi.
+  `APPLOCKER_OK`ni `true` qilib, ikkala paket yig'iladi. 2026-12-23 dagi xatoning (birinchi `enforce` 90 soniyada
+  ishlamagan) sababi topildi va tuzatildi (2027-01-01): `AppIDSvc` xizmati ishga tushguncha yoki dastlabki soniyalarida
+  yozilgan qoida kuchga kirmaydi, keyingi 2 daqiqada ham xizmat yangi qoidani o'zi sezmaydi. Endi Linor qoidani o'zi tayyorlatadi va
+  tayyor fayl yangilanguncha qayta yozadi (`linor-win::applocker`, `SET_RULES`). GitHub'dagi `trials` buni Windows Server 2022, 2025 va Windows 11
+  Enterprise (ARM) da tekshiradi. Kundalik dasturlar to'silib qolmasligini hali odam ko'rmagan.
 - **Ovoz (6.7):** kod to'liq va yoqiq, avtomatik testlar o'tadi. Haqiqiy mikrofon va karnay bilan 6.7 ning "Tekshiruv"
   ro'yxati (kechikish 1 soniyadan kam, 10 daqiqada o'smaydi) bajarilishi kerak.
 - **DNS qoidasi (5.7):** qoida endi manba portiga emas, foydalanuvchiga qaraydi (`LocalUser = D:(A;;CC;;;IU)`), shuning
@@ -107,8 +110,10 @@
 - **Sabab:** Windows 11 Education o'rnatilgan alohida kompyuter va odam kerak. Bular ishlab chiquvchining kompyuterida
   yurgizilmaydi.
 - **Tayyor:** kod, soxta platforma bilan testlar, hujjatlar. `scripts/windows-smoke.ps1` CI'ning vaqtinchalik Windows Server'ida
-  kichik MSI'ni o'rnatib o'chiradi va bitta cheklovni (`ConsentPromptBehaviorUser`) qo'yib qaytaradi. O'quvchi hisobidagi
-  cheklovlar va fon rasmi hech qayerda sinalmagan.
+  kichik MSI'ni o'rnatib o'chiradi va bitta cheklovni (`ConsentPromptBehaviorUser`) qo'yib qaytaradi.
+  `scripts/student-trial.ps1` (`trials`) o'sha yerda NSIS va Inno dasturini o'rnatadi, yangilaydi va o'chiradi; oddiy
+  foydalanuvchini konsolga kiritib, sakkizta cheklov qiymatini va fon rasmini tekshiradi, ekranini suratga oladi. Bu Windows
+  Server 2025: Windows 11 Education'da, Store, Ctrl+Alt+Del va qayta yoqishdan keyingi holat sinalmagan.
 - **Kerak, shu tartibda:**
   1. `scripts/windows-soft-spike.ps1` va `scripts/windows-restrict-spike.ps1` sinov kompyuterida (9.2–9.4), natija
      `docs/spikes/next.md`ga (9.5);

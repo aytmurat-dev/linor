@@ -10,31 +10,37 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// Gives the rules of `$file` to Windows, which checks programs against prepared files and not
-/// against the registry. The order matters, and it was measured (B-1):
-/// 1. The service runs first. Rules that were written while it was stopped count as already
-///    prepared when it starts, and they never work.
-/// 2. The rules are written.
-/// 3. They are prepared. For two minutes after its start the service does not do it by itself:
-///    new rules would stop nothing, and old ones would stay in force after they were removed.
+/// against the registry. Measured on GitHub (B-1): the service does not prepare new rules by itself
+/// for two minutes after its start, and rules that are written before it runs, or in its first
+/// seconds, count as prepared although they are not. Then new rules stop nothing, and old ones
+/// stay in force after they were removed. So the prepared file is looked at, and the rules are
+/// written again until it is new.
 ///
 /// Only SYSTEM may start the program that prepares them, but Linor is removed by an
 /// administrator, hence the task.
 const SET_RULES: &str = r"
-Start-Service AppIDSvc
-Set-AppLockerPolicy -XmlPolicy $file
 $name = 'LinorAppLocker'
-$run = New-ScheduledTaskAction -Execute ([Environment]::SystemDirectory + '\appidpolicyconverter.exe')
+$system = [Environment]::SystemDirectory
+$time = { (Get-Item ($system + '\AppLocker\Exe.AppLocker') -ErrorAction SilentlyContinue).LastWriteTimeUtc }
+$run = New-ScheduledTaskAction -Execute ($system + '\appidpolicyconverter.exe')
 $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Start-Service AppIDSvc
+$old = & $time
 $null = Register-ScheduledTask -TaskName $name -Action $run -Settings $set -User 'S-1-5-18' -Force
 try {
-  Start-ScheduledTask -TaskName $name
-  # 267011: it has not started yet, 267009: it runs.
-  for ($i = 0; $i -lt 150; $i++) {
-    $code = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
-    if ($code -ne 267011 -and $code -ne 267009) { break }
-    Start-Sleep -Milliseconds 200
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  while ($true) {
+    Set-AppLockerPolicy -XmlPolicy $file
+    Start-ScheduledTask -TaskName $name
+    do {
+      Start-Sleep -Milliseconds 200
+      $code = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
+      # 267011: it has not started yet, 267009: it runs.
+    } while (($code -eq 267011 -or $code -eq 267009) -and $watch.Elapsed.TotalSeconds -lt 30)
+    if ((& $time) -ne $old) { break }
+    if ($watch.Elapsed.TotalSeconds -ge 30) { throw ('the rules are not prepared: ' + $code) }
+    Start-Sleep 1
   }
-  if ($code) { throw ('appidpolicyconverter.exe: ' + $code) }
 } finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }";
 /// Events of one log that are read at once; the rest waits for the next time.
 const READ_MAX: u32 = 200;
