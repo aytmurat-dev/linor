@@ -22,7 +22,7 @@ $sql = @(
     'CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `LastSequence` SHORT NOT NULL, `DiskPrompt` CHAR(64) LOCALIZABLE, `Cabinet` CHAR(255), `VolumeLabel` CHAR(32), `Source` CHAR(72) PRIMARY KEY `DiskId`)'
     'CREATE TABLE `InstallExecuteSequence` (`Action` CHAR(72) NOT NULL, `Condition` CHAR(255), `Sequence` SHORT PRIMARY KEY `Action`)'
     "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('ProductCode', '$product')"
-    "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('ProductName', 'Linor Trial')"
+    "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('ProductName', 'Trial Program')"
     "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('ProductVersion', '1.2.3')"
     "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('ProductLanguage', '1033')"
     "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('Manufacturer', 'Trial')"
@@ -32,7 +32,7 @@ $sql = @(
     "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``KeyPath``) VALUES ('Main', '$component', 'TARGETDIR', 260, 'Main')"
     "INSERT INTO ``Feature`` (``Feature``, ``Level``, ``Attributes``) VALUES ('Main', 1, 0)"
     "INSERT INTO ``FeatureComponents`` (``Feature_``, ``Component_``) VALUES ('Main', 'Main')"
-    "INSERT INTO ``Registry`` (``Registry``, ``Root``, ``Key``, ``Name``, ``Value``, ``Component_``) VALUES ('Main', 2, 'SOFTWARE\LinorTrial', 'Installed', 'yes', 'Main')"
+    "INSERT INTO ``Registry`` (``Registry``, ``Root``, ``Key``, ``Name``, ``Value``, ``Component_``) VALUES ('Main', 2, 'SOFTWARE\TrialProgram', 'Installed', 'yes', 'Main')"
     "INSERT INTO ``Media`` (``DiskId``, ``LastSequence``) VALUES (1, 0)"
 )
 $actions = @(

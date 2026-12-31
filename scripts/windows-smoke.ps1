@@ -573,19 +573,20 @@ Check "a computer that is not frozen refuses maintenance ($t s)" { $null -ne $t 
 $null = Call 'lesson.release'
 $msi = Join-Path $work 'trial.msi'
 & (Join-Path $PSScriptRoot 'trial-msi.ps1') -Out $msi
-$soft = @('dev', 'soft', '--org', $org, '--addr', '127.0.0.1:47801', '--agent', $script:pk, '--name', 'Linor Trial')
+# Not "Linor ...": the agent never removes a program of that name.
+$soft = @('dev', 'soft', '--org', $org, '--addr', '127.0.0.1:47801', '--agent', $script:pk, '--name', 'Trial Program')
 function Get-Trial {
     $list = Call 'soft.list' '{}' 'admin'
     $list = $list.Substring($list.IndexOf('soft.list:') + 10) | ConvertFrom-Json
-    , @($list.programs | Where-Object { $_.name -eq 'Linor Trial' })
+    , @($list.programs | Where-Object { $_.name -eq 'Trial Program' })
 }
 $r = Run $xtask ($soft + @('--file', $msi)); Write-Host $r
-Check 'an MSI is installed by an order' { $r -match '"state":"done"' -and (Get-ItemProperty 'HKLM:\SOFTWARE\LinorTrial').Installed -eq 'yes' }
+Check 'an MSI is installed by an order' { $r -match '"state":"done"' -and (Get-ItemProperty 'HKLM:\SOFTWARE\TrialProgram').Installed -eq 'yes' }
 $trial = Get-Trial
 Check 'the program is in the list with its version' { $trial.Count -eq 1 -and $trial[0].version -eq '1.2.3' -and $trial[0].removal -eq 'msi' }
 if ($trial.Count -eq 1) {
     $r = Run $xtask ($soft + @('--remove', $trial[0].key)); Write-Host $r
-    Check 'an order removes it' { $r -match '"state":"done"' -and (Get-Trial).Count -eq 0 -and -not (Test-Path 'HKLM:\SOFTWARE\LinorTrial') }
+    Check 'an order removes it' { $r -match '"state":"done"' -and (Get-Trial).Count -eq 0 -and -not (Test-Path 'HKLM:\SOFTWARE\TrialProgram') }
 }
 
 # ---- restrictions of Windows (Phase 11): here only the one of the whole computer ----
