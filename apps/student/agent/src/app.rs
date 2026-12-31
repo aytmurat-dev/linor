@@ -20,12 +20,14 @@ use crate::problems::{HelperState, Problems};
 use crate::relay::Relay;
 use crate::roster::Roster;
 use crate::screen::Screen;
+use crate::soft::{Soft, Times};
 use crate::state::{agent_state, state_file, Loaded};
 use crate::update::Update;
 use linor_core::consts::{
     ACCESS_REQUEST_MAX, ACCESS_REQUEST_MS, APPLOCKER_OK, DEFAULT_LANG, DNS_PROXY_V4, DNS_PROXY_V6,
     LANGS, LESSON_TTL_MS, LISTS_DIR, MAX_EVENT_STREAMS, MUTED_FILE, PAGE_LOG_MAX, PAGE_LOG_MS,
-    PORT_DISCOVERY, PORT_LAN, RELEASE_PKS, REVOKED_CHECK_MS, STATE_DIR, UWF_OK,
+    PORT_DISCOVERY, PORT_LAN, RELEASE_PKS, REVOKED_CHECK_MS, SOFT_REMOVE_WAIT_MS, SOFT_RETRY_MS,
+    SOFT_STEP_MS, STATE_DIR, UWF_OK,
 };
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{MembershipDoc, RoomDoc, SignedDoc};
@@ -73,6 +75,7 @@ pub struct Config {
     pub applocker: bool,
     /// The computer may be frozen.
     pub freeze: bool,
+    pub soft: Times,
 }
 
 impl Config {
@@ -93,6 +96,11 @@ impl Config {
             peers: Vec::new(),
             applocker: APPLOCKER_OK,
             freeze: UWF_OK,
+            soft: Times {
+                step: Duration::from_millis(SOFT_STEP_MS),
+                remove_wait: Duration::from_millis(SOFT_REMOVE_WAIT_MS),
+                retry: Duration::from_millis(SOFT_RETRY_MS),
+            },
         }
     }
 }
@@ -207,6 +215,7 @@ pub struct App {
     /// Held while the stored templates change.
     pub templates: Mutex<()>,
     pub update: Update,
+    pub soft: Soft,
     pub freeze: Freeze,
     pub screen: Screen,
     pub demo: Demo,
@@ -250,6 +259,7 @@ impl App {
         let layer = loaded.layer.as_ref();
         let layer_until = layer.map(|l| Instant::now() + l.left(clock.now_ms()));
         let relay_host = loaded.room.as_ref().and_then(relay_host);
+        let soft = Soft::load(&cfg.data_dir);
         let lists_dir = cfg.data_dir.join(STATE_DIR).join(LISTS_DIR);
         Arc::new(Self {
             cfg,
@@ -279,6 +289,7 @@ impl App {
             streams: Arc::new(Semaphore::new(MAX_EVENT_STREAMS)),
             templates: Mutex::new(()),
             update: Update::default(),
+            soft,
             freeze: Freeze::default(),
             screen: Screen::default(),
             demo: Demo::default(),
@@ -439,6 +450,7 @@ impl App {
         let detail = json!({"lesson_id": lesson.lesson_id, "reason": reason.as_str()});
         self.db.log_event("lesson_end", None, Some(&detail));
         self.update.wake.notify_one();
+        self.soft.wake.notify_one();
         self.changed();
     }
 

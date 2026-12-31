@@ -231,9 +231,17 @@ pub async fn switch_loop(app: Arc<App>) {
     }
 }
 
+impl Update {
+    /// The version changes now, or as soon as the lesson is over.
+    pub fn is_due(&self, lesson: bool) -> bool {
+        self.restart.load(Ordering::SeqCst) || (!lesson && lock(&self.pending).is_some())
+    }
+}
+
 fn switch(app: &App) -> Result<()> {
     let mut inner = app.inner();
-    if app.current_lesson(&mut inner).is_some() {
+    // Half an installation is worse than a later version; its end asks again.
+    if app.current_lesson(&mut inner).is_some() || app.soft.is_busy() {
         return Ok(());
     }
     let Some(next) = lock(&app.update.pending).take() else {

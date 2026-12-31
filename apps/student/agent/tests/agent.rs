@@ -102,7 +102,10 @@ async fn pending_agent_is_approved_without_restart() {
     let t = a.teacher("A", &[Teacher, Admin]).await;
     let (rpc, hello) = a.hello(&t, ALPN_SESSION).await.unwrap();
     assert_eq!(hello.state, AgentState::Pending);
-    assert_eq!(hello.caps, ["lock", "guard", "screen", "ext", "tools"]);
+    assert_eq!(
+        hello.caps,
+        ["lock", "guard", "screen", "ext", "tools", "soft"]
+    );
     assert_eq!(
         code(&rpc, "lock.set", json!({"on": true})).await,
         ErrCode::NotPaired

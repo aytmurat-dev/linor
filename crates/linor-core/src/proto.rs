@@ -5,6 +5,7 @@ use crate::crypto::{verify, KeyPair, Pk};
 use crate::doc::SignedDoc;
 use crate::policy::base::{GuardMode, OverlayType};
 use crate::policy::{valid_exe, Action, Effective, Layer, Rule};
+use crate::soft::{InstalledProgram, InstallerExt, JobState};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -179,6 +180,49 @@ pub struct FreezeGetData {
     pub disk_free_mb: u64,
 }
 
+/// Reply of `soft.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoftListData {
+    pub programs: Vec<InstalledProgram>,
+    /// More than `SOFT_LIST_MAX`: the rest is not told.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// `soft.put`; the bytes follow unless the answer comes first: the file is there already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoftPutArgs {
+    pub sha256: String,
+    pub size: u64,
+    pub ext: InstallerExt,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoftJobInfo {
+    pub job_id: Uuid,
+    pub issued_ms: i64,
+    /// `install` or `remove`, with the program of the last step.
+    pub action: String,
+    pub name: String,
+    pub version: String,
+    /// Steps that are over, and all of them.
+    pub done: u32,
+    pub steps: u32,
+    #[serde(flatten)]
+    pub state: JobState,
+}
+
+/// Reply of `soft.jobs` and `soft.run`: the newest first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoftJobsData {
+    pub jobs: Vec<SoftJobInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoftCancelArgs {
+    pub job_id: Uuid,
+}
+
 /// Reply of `diag.get`: texts for the support.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiagData {
@@ -261,6 +305,9 @@ pub struct StatusData {
     /// Programs with a window behind the one in front.
     #[serde(default)]
     pub behind: Vec<String>,
+    /// A program is being installed or removed.
+    #[serde(default)]
+    pub soft_busy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

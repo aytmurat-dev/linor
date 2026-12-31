@@ -8,10 +8,10 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW,
-    RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_SET_VALUE,
-    KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPEN_CREATE_OPTIONS, REG_OPTION_NON_VOLATILE,
-    REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_DWORD,
-    RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
+    RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS,
+    KEY_SET_VALUE, KEY_WOW64_64KEY, REG_DWORD, REG_MULTI_SZ, REG_OPEN_CREATE_OPTIONS,
+    REG_OPTION_NON_VOLATILE, REG_OPTION_VOLATILE, REG_ROUTINE_FLAGS, REG_SZ, REG_VALUE_TYPE,
+    RRF_RT_REG_DWORD, RRF_RT_REG_MULTI_SZ, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6464KEY,
 };
 
 struct Key(HKEY);
@@ -143,16 +143,40 @@ pub fn set_dword(path: &str, name: &str, value: u32) -> Result<()> {
     set(path, name, REG_DWORD, &value.to_le_bytes())
 }
 
-/// Identifiers of the people whose registry is loaded, without the accounts of Windows.
-pub fn logged_on_users() -> Result<Vec<String>> {
+/// Names of the keys below `path`; none when it is missing. `sid`: in the registry of that user.
+pub fn subkeys(sid: Option<&str>, path: &str) -> Result<Vec<String>> {
+    let (root, path) = match sid {
+        Some(sid) => (HKEY_USERS, wide(format!("{sid}\\{path}"))),
+        None => (HKEY_LOCAL_MACHINE, wide(path)),
+    };
+    let mut key = HKEY::default();
+    // SAFETY: `path` is zero-terminated and `key` receives the handle.
+    let status = unsafe {
+        RegOpenKeyExW(
+            root,
+            PCWSTR(path.as_ptr()),
+            None,
+            KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY,
+            &mut key,
+        )
+    };
+    if missing(status) {
+        return Ok(Vec::new());
+    }
+    status.ok().ctx("RegOpenKeyExW")?;
+    let key = Key(key);
+    enum_keys(key.0)
+}
+
+fn enum_keys(key: HKEY) -> Result<Vec<String>> {
     let mut found = Vec::new();
     for index in 0.. {
         let mut name = [0u16; 256];
         let mut len = name.len() as u32;
-        // SAFETY: `name` holds `len` characters; the root key is always open.
+        // SAFETY: `name` holds `len` characters and the caller keeps the key open.
         let status = unsafe {
             RegEnumKeyExW(
-                HKEY_USERS,
+                key,
                 index,
                 Some(PWSTR(name.as_mut_ptr())),
                 &mut len,
@@ -166,13 +190,17 @@ pub fn logged_on_users() -> Result<Vec<String>> {
             break;
         }
         status.ok().ctx("RegEnumKeyExW")?;
-        let sid = String::from_utf16_lossy(&name[..len as usize]);
-        // Local and domain accounts, then the ones of Entra.
-        let person = sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-");
-        if person && !sid.ends_with("_Classes") {
-            found.push(sid);
-        }
+        found.push(String::from_utf16_lossy(&name[..len as usize]));
     }
+    Ok(found)
+}
+
+/// Identifiers of the people whose registry is loaded, without the accounts of Windows.
+pub fn logged_on_users() -> Result<Vec<String>> {
+    let mut found = enum_keys(HKEY_USERS)?;
+    // Local and domain accounts, then the ones of Entra.
+    let person = |sid: &str| sid.starts_with("S-1-5-21-") || sid.starts_with("S-1-12-1-");
+    found.retain(|sid| person(sid) && !sid.ends_with("_Classes"));
     Ok(found)
 }
 

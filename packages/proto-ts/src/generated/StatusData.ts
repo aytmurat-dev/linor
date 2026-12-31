@@ -33,4 +33,8 @@ sites: Array<string>,
 /**
  * Programs with a window behind the one in front.
  */
-behind: Array<string>, };
+behind: Array<string>, 
+/**
+ * A program is being installed or removed.
+ */
+soft_busy: boolean, };

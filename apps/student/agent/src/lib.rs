@@ -33,6 +33,7 @@ pub mod relay;
 pub mod roster;
 pub mod run;
 pub mod screen;
+pub mod soft;
 pub mod state;
 pub mod supervisor;
 pub mod templates;

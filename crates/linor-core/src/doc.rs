@@ -28,6 +28,7 @@ pub enum DocKind {
     Revocations,
     Takeover,
     OrgTransfer,
+    SoftJob,
 }
 
 impl DocKind {
@@ -44,6 +45,7 @@ impl DocKind {
             Self::Revocations => "revocations",
             Self::Takeover => "takeover",
             Self::OrgTransfer => "org_transfer",
+            Self::SoftJob => "soft_job",
         }
     }
 }

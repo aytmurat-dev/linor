@@ -387,6 +387,11 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.4 | tarqatishdan oldin fayl hajmi ko'rsatilmaydi | `files_sizes` buyrug'i tanlangan fayllar hajmini beradi | juda katta fayl yuborilmasdan oldin ko'rinsin (2026-12-31) |
 | 6.3 | internet orqali Saytlar bo'limida qo'lda kiritish o'chiq holda turadi | uning o'rniga saqlangan andozalar ro'yxati va "Yoqish" tugmasi chiqadi; ostida kim qaysi saytda ekani qoladi | ishlamaydigan maydon o'rniga ishlaydigan ish ko'rinsin (2026-12-31) |
 | 2.8.7 | darsda dastur faqat taqiqlanadi | `only_exe` rejimi: `allow_exe` ro'yxatidan boshqa dastur yopiladi; eski agent bu maydonni bilmaydi | Saytlar va Dasturlar bo'limi bir xil ishlasin (2026-12-30) |
+| 10.3.3 | `soft.run` faylning borini va xeshini tekshiradi | faqat bori tekshiriladi; xesh yuklash oxirida va har ishga tushirishdan oldin hisoblanadi | 2 GiB faylni uchinchi marta o'qish javobni kechiktiradi, himoyaga hech narsa qo'shmaydi |
+| 10.1.2 | `QuietUninstallString` Inno va Burn'dan oldin turadi | avval Inno va Burn aniqlanadi | haqiqiy ro'yxatda Inno'ning o'z buyrug'i `/SILENT` (xabarda to'xtab qoladi), Burn'niki `/norestart`siz (Windows'ni qayta yuklashi mumkin) edi |
+| 10.3.1 | daraxt tugashi kutiladi, vaqt tugasa yopiladi | asosiy jarayon tugagach, bolalariga `SOFT_REMOVE_WAIT_MS` beriladi, keyin ular yopiladi | o'rnatuvchi dasturni ochib qo'yishi mumkin: u navbatni yarim soat to'xtatib turmasin |
+| 10.3.1 | vaqtinchalik fayllar joyi aytilmagan | o'rnatuvchining `TEMP`i `DATA_DIR\soft\tmp`, qadam oxirida tozalanadi | `C:\Windows\Temp`ga o'quvchi ham yoza oladi, SYSTEM esa u yerdan dastur ochadi |
+| 10.4.1 | umumiy `receive` | `update.rs`dagi `receive` va `TempFile`ning o'zi ishlatiladi | nusxa kerak emas |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -5,6 +5,7 @@ use linor_agent::app::{App, Config};
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
+use linor_agent::soft::Times;
 use linor_agent::state::{load, state_file};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
@@ -16,6 +17,7 @@ use linor_core::dnscfg::Adapter;
 use linor_core::doc::{sign_doc, DocKind, MembershipDoc, PermitDoc, Role, RoomDoc, SignedDoc};
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::{ErrCode, HelloArgs, HelloData, PowerAction};
+use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
 use linor_core::time::{now_ms, FakeClock};
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
@@ -23,9 +25,10 @@ use linor_net::iroh::Endpoint;
 use linor_net::rpc::{RpcClient, RpcError};
 use linor_store::Db;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -60,6 +63,16 @@ pub struct FakePlatform {
     pub applocker_failures: AtomicU32,
     /// Paths of all programs that AppLocker stopped.
     pub applocker_events: Mutex<Vec<String>>,
+    /// Rows of the list of programs.
+    pub installed: Mutex<Vec<InstalledProgram>>,
+    /// Exit codes of the next installers and uninstallers; `None`: not in time. Then 0.
+    pub exits: Mutex<VecDeque<Option<i32>>>,
+    /// What a successful installer adds to the list.
+    pub adds: Mutex<Option<InstalledProgram>>,
+    /// Name of the file or of the program, with the parameters.
+    pub started: Mutex<Vec<(String, String)>>,
+    /// A started program does not end while this holds.
+    pub hold: AtomicBool,
     /// A program of the student that has taken the port of the DNS server before the agent.
     pub port_holder: Mutex<Option<std::net::TcpListener>>,
 }
@@ -84,6 +97,11 @@ impl Default for FakePlatform {
             applocker: Mutex::default(),
             applocker_failures: AtomicU32::default(),
             applocker_events: Mutex::default(),
+            installed: Mutex::default(),
+            exits: Mutex::default(),
+            adds: Mutex::default(),
+            started: Mutex::default(),
+            hold: AtomicBool::default(),
             port_holder: Mutex::default(),
         }
     }
@@ -207,6 +225,51 @@ impl Platform for FakePlatform {
             paths: list[start..].to_vec(),
         })
     }
+    fn installed_programs(&self) -> anyhow::Result<Vec<InstalledProgram>> {
+        Ok(self.installed.lock().unwrap().clone())
+    }
+    fn install_program(
+        &self,
+        file: &Path,
+        _ext: InstallerExt,
+        args: &str,
+        log: &Path,
+        _times: &Times,
+    ) -> anyhow::Result<Option<i32>> {
+        let name = file.file_name().unwrap().to_str().unwrap();
+        let exit = self.start_program(name, args);
+        std::fs::write(log, "MainEngineThread is returning").unwrap();
+        if exit == Some(0) {
+            let mut list = self.installed.lock().unwrap();
+            list.extend(self.adds.lock().unwrap().take());
+        }
+        Ok(exit)
+    }
+    fn remove_program(
+        &self,
+        key: &str,
+        name: &str,
+        args: Option<&str>,
+        _tmp: &Path,
+        _times: &Times,
+    ) -> anyhow::Result<Removed> {
+        let list = self.installed_programs()?;
+        let Some(program) = list.iter().find(|p| p.key == key && p.name == name) else {
+            return Ok(Removed::Missing);
+        };
+        if program.protected {
+            return Ok(Removed::Protected);
+        }
+        let removal = program.removal;
+        if removal == Removal::Manual && args.is_none() {
+            return Ok(Removed::Manual);
+        }
+        let exit = self.start_program(name, args.unwrap_or_default());
+        if exit == Some(0) {
+            self.installed.lock().unwrap().retain(|p| p.key != key);
+        }
+        Ok(Removed::Ended { removal, exit })
+    }
     fn set_focus_keys(&self, on: bool) -> anyhow::Result<()> {
         self.keys.lock().unwrap().push(on);
         let failures = &self.key_failures;
@@ -215,6 +278,18 @@ impl Platform for FakePlatform {
             anyhow::bail!("test failure");
         }
         Ok(())
+    }
+}
+
+impl FakePlatform {
+    fn start_program(&self, name: &str, args: &str) -> Option<i32> {
+        let mut started = self.started.lock().unwrap();
+        started.push((name.into(), args.into()));
+        drop(started);
+        while self.hold.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.exits.lock().unwrap().pop_front().unwrap_or(Some(0))
     }
 }
 
@@ -285,6 +360,17 @@ impl TestAgent {
         counters: Value,
     ) -> Self {
         let org = KeyPair::generate().unwrap();
+        Self::start_as(org, None, member, lesson_ttl_ms, platform, counters).await
+    }
+
+    async fn start_as(
+        org: KeyPair,
+        recovery_pk: Option<Pk>,
+        member: bool,
+        lesson_ttl_ms: u64,
+        platform: FakePlatform,
+        counters: Value,
+    ) -> Self {
         let room = RoomDoc {
             org_pk: org.public(),
             org_name: "Org".into(),
@@ -293,7 +379,7 @@ impl TestAgent {
             relay_url: None,
             created_ms: now_ms(),
             issued_ms: 0,
-            recovery_pk: None,
+            recovery_pk,
         };
         let place = Place {
             org,
@@ -301,6 +387,21 @@ impl TestAgent {
             peers: Vec::new(),
         };
         Self::start_in(place, member, lesson_ttl_ms, platform, counters).await
+    }
+
+    /// Its room has a recovery key, so programs may be installed.
+    pub async fn with_recovery() -> Self {
+        let org = KeyPair::generate().unwrap();
+        let recovery = KeyPair::generate().unwrap().public();
+        Self::start_as(
+            org,
+            Some(recovery),
+            true,
+            120_000,
+            FakePlatform::default(),
+            json!({}),
+        )
+        .await
     }
 
     /// Another computer of the same room; it looks for others at `peers`.
@@ -366,6 +467,11 @@ impl TestAgent {
             // Its tests make the steps themselves.
             applocker: false,
             freeze: true,
+            soft: Times {
+                step: Duration::from_millis(400),
+                remove_wait: Duration::from_millis(200),
+                retry: Duration::from_millis(50),
+            },
         };
         let clock = Arc::new(FakeClock::new(now_ms()));
         let app = App::with_clock(cfg, loaded, db, platform.clone(), clock.clone());

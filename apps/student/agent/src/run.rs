@@ -9,6 +9,7 @@ use crate::dns::system::dns_guard_loop;
 use crate::freeze::freeze_loop;
 use crate::net::net_loop;
 use crate::ops::Via;
+use crate::soft::soft_loop;
 use crate::update::{clean_later, on_trial, switch_loop};
 use anyhow::{bail, Context, Result};
 use linor_core::consts::{
@@ -135,6 +136,7 @@ impl Local {
         tasks.spawn(flush_loop(app.clone()));
         tasks.spawn(switch_loop(app.clone()));
         tasks.spawn(freeze_loop(app.clone()));
+        tasks.spawn(soft_loop(app.clone()));
         tasks.spawn(clean_later(app.clone()));
         tasks.spawn(dns_loop(app.clone()));
         tasks.spawn(dns_guard_loop(app.clone()));

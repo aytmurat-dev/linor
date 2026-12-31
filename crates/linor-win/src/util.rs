@@ -1,6 +1,10 @@
+use crate::error::{Ctx, Result};
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::core::PWSTR;
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+use windows::Win32::Security::PSID;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 
 /// UTF-16 with a terminating zero.
@@ -12,6 +16,18 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 pub fn from_wide(buf: &[u16]) -> String {
     let len = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len])
+}
+
+/// `S-1-…`
+pub fn sid_string(sid: PSID) -> Result<String> {
+    let mut text = PWSTR::null();
+    // SAFETY: the caller passes a valid SID; the text is freed after the copy.
+    unsafe {
+        ConvertSidToStringSidW(sid, &mut text).ctx("ConvertSidToStringSidW")?;
+        let copy = String::from_utf16_lossy(text.as_wide());
+        LocalFree(Some(HLOCAL(text.0.cast())));
+        Ok(copy)
+    }
 }
 
 /// Owned kernel handle, closed on drop.

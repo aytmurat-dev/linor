@@ -6,8 +6,9 @@ pub mod links;
 pub mod service;
 
 use crate::platform::Platform;
+use crate::soft::Times;
 use crate::state::state_file;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
     APPLOCKER_BEFORE_FILE, APPLOCKER_FILE, DEFENDER_UPDATE_EXE, KF_FOCUS, LINOR_DATA_DIR,
@@ -17,10 +18,13 @@ use linor_core::crypto::random_bytes;
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
 use linor_core::updaters::{Change, Updaters};
 use linor_win::paths::data_dir;
 use linor_win::proc::{run_hidden, system_exe};
-use linor_win::{applocker, fs, kf, netcfg, process, registry, session, sysinfo, updaters, uwf};
+use linor_win::{
+    applocker, fs, kf, netcfg, process, registry, session, soft, sysinfo, updaters, uwf,
+};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
@@ -195,8 +199,47 @@ impl Platform for WindowsPlatform {
         Ok(applocker::events(after)?)
     }
 
+    fn installed_programs(&self) -> Result<Vec<InstalledProgram>> {
+        let sid = session::active_user_sid().unwrap_or_else(|e| {
+            tracing::warn!("programs of the user: {e}");
+            None
+        });
+        Ok(soft::installed(sid.as_deref())?)
+    }
+
+    fn install_program(
+        &self,
+        file: &Path,
+        ext: InstallerExt,
+        args: &str,
+        log: &Path,
+        times: &Times,
+    ) -> Result<Option<i32>> {
+        let tmp = log.parent().context("folder of the log")?;
+        Ok(soft::install(file, ext, args, log, &limits(times, tmp))?)
+    }
+
+    fn remove_program(
+        &self,
+        key: &str,
+        name: &str,
+        args: Option<&str>,
+        tmp: &Path,
+        times: &Times,
+    ) -> Result<Removed> {
+        Ok(soft::remove(key, name, args, &limits(times, tmp))?)
+    }
+
     fn set_focus_keys(&self, on: bool) -> Result<()> {
         set_keys(KF_FOCUS, on)
+    }
+}
+
+fn limits<'a>(times: &Times, tmp: &'a Path) -> soft::Limits<'a> {
+    soft::Limits {
+        all: times.step,
+        rest: times.remove_wait,
+        tmp,
     }
 }
 

@@ -6,8 +6,8 @@ use crate::proc::{run_hidden, system_exe};
 use crate::registry;
 use linor_core::consts::{
     BIN_DIR, DATA_DIR, DATA_DIR_ENV, DB_DIR, INSTALL_DIR, LISTS_DIR, LOGS_DIR, REG_DATA_DIR,
-    REG_INSTALL_DIR, REG_KEY, SID_ADMINS, SID_SYSTEM, SID_USERS, STATE_DIR, TEMPLATES_DIR, TMP_DIR,
-    UPDATES_DIR,
+    REG_INSTALL_DIR, REG_KEY, SID_ADMINS, SID_SYSTEM, SID_USERS, SOFT_DIR, STATE_DIR,
+    TEMPLATES_DIR, TMP_DIR, UPDATES_DIR,
 };
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -72,6 +72,7 @@ pub fn ensure_dirs_in(root: &Path) -> Result<()> {
         PathBuf::from(LOGS_DIR),
         PathBuf::from(UPDATES_DIR),
         PathBuf::from(TMP_DIR),
+        PathBuf::from(SOFT_DIR),
     ];
     for dir in dirs {
         create_inner_dir(&root.join(dir))?;

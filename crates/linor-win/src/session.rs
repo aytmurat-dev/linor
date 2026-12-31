@@ -2,13 +2,13 @@
 
 use crate::error::{Ctx, Result, WinError};
 use crate::process::ChildProcess;
-use crate::util::{from_wide, wide, OwnedHandle};
+use crate::util::{from_wide, sid_string, wide, OwnedHandle};
 use std::path::Path;
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Security::{
-    DuplicateTokenEx, SecurityImpersonation, SetTokenInformation, TokenPrimary, TokenSessionId,
-    TOKEN_ALL_ACCESS,
+    DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, SetTokenInformation,
+    TokenPrimary, TokenSessionId, TokenUser, TOKEN_ALL_ACCESS, TOKEN_USER,
 };
 use windows::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows::Win32::System::RemoteDesktop::{
@@ -56,6 +56,36 @@ pub fn active_session() -> Option<ActiveSession> {
         user
     };
     (!user.is_empty()).then_some(ActiveSession { id, user })
+}
+
+/// Registry name of the user of the active session. Only SYSTEM may ask.
+pub fn active_user_sid() -> Result<Option<String>> {
+    let Some(active) = active_session() else {
+        return Ok(None);
+    };
+    let mut token = HANDLE::default();
+    // SAFETY: `token` receives the handle, owned by the wrapper afterwards.
+    unsafe { WTSQueryUserToken(active.id, &mut token) }.ctx("WTSQueryUserToken")?;
+    user_of(&OwnedHandle(token)).map(Some)
+}
+
+fn user_of(token: &OwnedHandle) -> Result<String> {
+    // `u64` elements give the alignment that TOKEN_USER needs.
+    let mut buf = [0u64; 32];
+    let mut len = 0u32;
+    // SAFETY: the buffer is larger than TOKEN_USER with the longest SID; the SID pointer inside
+    // it stays valid while `buf` lives.
+    unsafe {
+        GetTokenInformation(
+            token.0,
+            TokenUser,
+            Some(buf.as_mut_ptr().cast()),
+            256,
+            &mut len,
+        )
+        .ctx("GetTokenInformation")?;
+        sid_string((*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid)
+    }
 }
 
 pub fn logoff(session: u32) -> Result<()> {

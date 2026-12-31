@@ -146,6 +146,12 @@ pub static OPS: &[Op] = &[
     admin("freeze.set", AgentState::Active),
     admin("roster.put", AgentState::Active),
     admin("agent.unpair", AgentState::Active),
+    admin("soft.list", AgentState::Active),
+    admin("soft.put", AgentState::Active),
+    // Only an order signed by the organization key itself does anything.
+    admin("soft.run", AgentState::Active),
+    admin("soft.jobs", AgentState::Active),
+    admin("soft.cancel", AgentState::Active),
 ];
 
 /// Caller data needed for the checks.
@@ -205,6 +211,20 @@ mod tests {
         assert_eq!(bad, ErrCode::Forbidden);
         let bad = check(ALPN_ADMIN, &[Role::Admin], Via::Net, "agent.rename", Active);
         assert_eq!(bad, ErrCode::LanOnly);
+        for op in [
+            "soft.list",
+            "soft.put",
+            "soft.run",
+            "soft.jobs",
+            "soft.cancel",
+        ] {
+            let bad = check(ALPN_ADMIN, &teacher, Via::Lan, op, Active);
+            assert_eq!(bad, ErrCode::Forbidden, "{op}");
+            let bad = check(ALPN_ADMIN, &[Role::Admin], Via::Net, op, Active);
+            assert_eq!(bad, ErrCode::LanOnly, "{op}");
+            let bad = check(ALPN_SESSION, &teacher, Via::Lan, op, Active);
+            assert_eq!(bad, ErrCode::Unsupported, "{op}");
+        }
         let caller = Caller {
             alpn: ALPN_SESSION,
             roles: &teacher,

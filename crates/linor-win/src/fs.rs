@@ -2,7 +2,7 @@
 
 use crate::error::{Ctx, Result, WinError};
 use crate::pipe::SecurityDescriptor;
-use crate::util::wide;
+use crate::util::{sid_string, wide};
 use std::fs::File;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle};
@@ -11,14 +11,16 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{LocalFree, ERROR_ALREADY_EXISTS, HANDLE, HLOCAL};
 use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
 use windows::Win32::Security::{
-    IsWellKnownSid, SetKernelObjectSecurity, WinBuiltinAdministratorsSid, WinLocalSystemSid,
-    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    GetAce, IsWellKnownSid, SetKernelObjectSecurity, WinBuiltinAdministratorsSid,
+    WinLocalSystemSid, ACCESS_ALLOWED_ACE, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
+    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
 };
 use windows::Win32::Storage::FileSystem::{
     CreateDirectoryW, CreateFileW, GetDiskFreeSpaceExW, GetFileInformationByHandle, MoveFileExW,
-    RemoveDirectoryW, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY,
-    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    RemoveDirectoryW, BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ACCESS_RIGHTS, FILE_APPEND_DATA,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DELETE_CHILD,
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_DATA,
     MOVEFILE_DELAY_UNTIL_REBOOT, OPEN_EXISTING, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
 };
 use windows::Win32::System::Ioctl::FSCTL_SET_REPARSE_POINT;
@@ -60,6 +62,87 @@ pub fn dir_owner_is_admin(path: &Path) -> Result<bool> {
         LocalFree(Some(HLOCAL(sd.0)));
         Ok(admin)
     }
+}
+
+const TRUSTED_INSTALLER: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
+
+fn is_admin_sid(sid: PSID) -> bool {
+    // SAFETY: the caller passes a SID of a descriptor that is still in memory.
+    let known = unsafe {
+        IsWellKnownSid(sid, WinLocalSystemSid).as_bool()
+            || IsWellKnownSid(sid, WinBuiltinAdministratorsSid).as_bool()
+    };
+    known || sid_string(sid).is_ok_and(|s| s == TRUSTED_INSTALLER)
+}
+
+/// Nobody but SYSTEM, the administrators and Windows itself owns the file or has one of the
+/// `rights` to it.
+fn only_admins_have(path: &Path, rights: FILE_ACCESS_RIGHTS) -> Result<bool> {
+    let path = wide(path);
+    let (mut owner, mut acl) = (PSID::default(), std::ptr::null_mut());
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `path` is zero-terminated. `owner` and `acl` point into `sd`.
+    unsafe {
+        GetNamedSecurityInfoW(
+            PCWSTR(path.as_ptr()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            Some(&mut acl),
+            None,
+            &mut sd,
+        )
+    }
+    .ok()
+    .ctx("GetNamedSecurityInfoW")?;
+    // SAFETY: `acl` is null or a valid list of `sd`; every entry begins with its header, and an
+    // entry of the kinds 0, 1, 9 and 10 has the shape of ACCESS_ALLOWED_ACE. `sd` is freed after
+    // the last use.
+    unsafe {
+        // Without a list everybody has every right.
+        let mut good = is_admin_sid(owner) && !acl.is_null();
+        for index in 0..if good { u32::from((*acl).AceCount) } else { 0 } {
+            let mut entry = std::ptr::null_mut();
+            if GetAce(acl, index, &mut entry).is_err() {
+                good = false;
+                break;
+            }
+            let ace = &*entry.cast::<ACCESS_ALLOWED_ACE>();
+            let only_below = u32::from(ace.Header.AceFlags) & INHERIT_ONLY_ACE.0 != 0;
+            let sid = PSID((&raw const ace.SidStart).cast_mut().cast());
+            good = match ace.Header.AceType {
+                _ if only_below => true,
+                // Allowed, also with a condition.
+                0 | 9 => ace.Mask & rights.0 == 0 || is_admin_sid(sid),
+                // Denied.
+                1 | 10 => true,
+                _ => false,
+            };
+            if !good {
+                break;
+            }
+        }
+        LocalFree(Some(HLOCAL(sd.0)));
+        Ok(good)
+    }
+}
+
+/// An ordinary user cannot change the program, put a library beside it or move one of its
+/// folders away. SYSTEM may start only such files.
+pub fn only_admins_change(file: &Path) -> Result<bool> {
+    const GENERIC: u32 = 0x1000_0000;
+    let folder =
+        FILE_ACCESS_RIGHTS(DELETE.0 | FILE_DELETE_CHILD.0 | WRITE_DAC.0 | WRITE_OWNER.0 | GENERIC);
+    let content = folder | FILE_WRITE_DATA | FILE_APPEND_DATA;
+    for (n, path) in file.ancestors().enumerate() {
+        // Everybody may add a file to `ProgramData`; that changes nothing below it.
+        let rights = if n < 2 { content } else { folder };
+        if !path.as_os_str().is_empty() && !only_admins_have(path, rights)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// An ordinary directory: not a file, junction or symbolic link.
@@ -248,6 +331,22 @@ mod tests {
         assert!(!is_plain_dir(&std::env::current_exe().unwrap()).unwrap());
         dir_owner_is_admin(&dir).unwrap();
         assert!(dir_owner_is_admin(&dir.join("linor-missing")).is_err());
+    }
+
+    #[test]
+    fn who_can_change_a_program() {
+        let system = system_exe("cmd.exe");
+        if system_exe("wineboot.exe").exists() {
+            eprintln!("skipped: Wine has no complete file security");
+            return;
+        }
+        assert!(only_admins_change(&system).unwrap());
+        // Everybody may write to this folder.
+        let own = std::env::temp_dir().join(format!("linor-own-{}", std::process::id()));
+        std::fs::write(&own, "1").unwrap();
+        assert!(!only_admins_change(&own).unwrap());
+        std::fs::remove_file(&own).unwrap();
+        assert!(only_admins_change(&own).is_err());
     }
 
     #[test]

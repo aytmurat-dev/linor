@@ -7,8 +7,8 @@ use crate::ops::{authorize, owner_only, Caller, OpError};
 use crate::state::{check_membership, state_file};
 use crate::unpair::unpair;
 use crate::{
-    audio, demo, diag, events, freeze, input, layer, login, policy, poll, relay, roster, templates,
-    tools, transfer,
+    audio, demo, diag, events, freeze, input, layer, login, policy, poll, relay, roster, soft,
+    templates, tools, transfer,
 };
 use linor_core::consts::{MEMBERSHIP_FILE, ROOM_FILE};
 use linor_core::doc::{DocKind, MembershipDoc, Role, SignedDoc, TakeoverDoc};
@@ -31,7 +31,7 @@ use std::time::Instant;
 use uuid::Uuid;
 
 /// Features of this version, reported by `hello`.
-const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools"];
+const CAPS: &[&str] = &["lock", "guard", "screen", "ext", "tools", "soft"];
 
 #[derive(Debug)]
 pub struct CmdError {
@@ -151,6 +151,10 @@ pub async fn dispatch(app: &Arc<App>, ctx: &ConnCtx, op: &str, args: Value) -> R
         "diag.get" => diag::get(app).await,
         "freeze.get" => freeze::get(app).await,
         "freeze.set" => freeze::set(app, ctx, args).await,
+        "soft.list" => soft::list(app).await,
+        "soft.run" => soft::run(app, ctx, args),
+        "soft.jobs" => data(&soft::jobs(app)),
+        "soft.cancel" => soft::cancel(app, ctx, args),
         "policy.get" => data(&policy::policy_get(app)),
         "roster.get" => data(&roster::get(app)),
         "roster.put" => roster::put(app, ctx, args).await,
@@ -209,6 +213,7 @@ pub(crate) async fn status_data(app: &Arc<App>) -> Result<StatusData, CmdError> 
         site,
         sites,
         behind: app.behind(),
+        soft_busy: app.soft.is_busy(),
     })
 }
 

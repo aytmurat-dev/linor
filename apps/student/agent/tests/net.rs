@@ -211,6 +211,11 @@ const ADMIN_LAN_ONLY: &[&str] = &[
     "freeze.set",
     "roster.put",
     "agent.unpair",
+    "soft.list",
+    "soft.put",
+    "soft.run",
+    "soft.jobs",
+    "soft.cancel",
 ];
 
 /// What every teacher of the room may do during the lesson of another one, written here a second

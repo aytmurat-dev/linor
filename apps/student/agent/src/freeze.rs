@@ -641,6 +641,10 @@ pub async fn is_servicing_session(app: &Arc<App>) -> bool {
 const MAINT_REQUEST_AGE: Duration = Duration::from_secs(3600);
 
 fn check_maintenance(app: &App) -> Result<()> {
+    if app.soft.is_busy() {
+        // The request stays for the next pass.
+        return Ok(());
+    }
     let request = app.cfg.data_dir.join(TMP_DIR).join(MAINT_REQUEST_FILE);
     let written = std::fs::metadata(&request).and_then(|m| m.modified());
     match std::fs::remove_file(&request) {

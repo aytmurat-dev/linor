@@ -1,10 +1,12 @@
 //! What the agent asks from the operating system.
 
+use crate::soft::Times;
 use anyhow::Result;
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::dnscfg::Adapter;
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::proto::PowerAction;
+use linor_core::soft::{InstalledProgram, InstallerExt, Removed};
 use linor_core::updaters::{Change, Updaters};
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -61,6 +63,27 @@ pub trait Platform: Send + Sync + 'static {
     fn set_applocker(&self, xml: Option<&str>) -> Result<()>;
     /// What AppLocker stopped since `after`. Without `after` only the end of the logs.
     fn applocker_events(&self, after: Option<EventMarks>) -> Result<AppEvents>;
+    /// Programs for everybody and the ones of the present user.
+    fn installed_programs(&self) -> Result<Vec<InstalledProgram>>;
+    /// Runs an installer without a window and waits for everything that it starts. Returns its
+    /// exit code; `None`: it did not end in time.
+    fn install_program(
+        &self,
+        file: &Path,
+        ext: InstallerExt,
+        args: &str,
+        log: &Path,
+        times: &Times,
+    ) -> Result<Option<i32>>;
+    /// The command comes from the registry of this computer. `tmp`: folder for temporary files.
+    fn remove_program(
+        &self,
+        key: &str,
+        name: &str,
+        args: Option<&str>,
+        tmp: &Path,
+        times: &Times,
+    ) -> Result<Removed>;
     /// Turns the Keyboard Filter keys that matter only during a lock on or off.
     fn set_focus_keys(&self, on: bool) -> Result<()>;
 }

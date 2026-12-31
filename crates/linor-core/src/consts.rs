@@ -609,3 +609,28 @@ pub const OVERLAY_CHECK_MS: u64 = 120_000;
 pub const DISK_CHECK_MS: u64 = 300_000;
 pub const DISK_LOW_MB: u64 = 5 * 1024;
 pub const DISK_LOW_END_MB: u64 = 6 * 1024;
+
+// Phase 10 programs of the student computers
+/// Installers in `DATA_DIR`; only SYSTEM and the administrators can open the folder.
+pub const SOFT_DIR: &str = "soft";
+pub const SOFT_JOBS_FILE: &str = "soft_jobs.json";
+/// Log of the last failed installation.
+pub const SOFT_LOG_FILE: &str = "soft-install.log";
+/// The waiting orders are looked at so often, also without a reason.
+pub const SOFT_TICK_MS: u64 = 60_000;
+/// Windows Installer is busy with something else: the next attempt.
+pub const SOFT_RETRY_MS: u64 = 30_000;
+/// One installer; three times as much space has to be free.
+pub const SOFT_MAX_BYTES: u64 = 2 << 30;
+/// An installer that needs longer waits for an answer in a window that nobody sees.
+pub const SOFT_STEP_MS: u64 = 30 * 60_000;
+/// Uninstallers go on after their first process has ended.
+pub const SOFT_REMOVE_WAIT_MS: u64 = 5 * 60_000;
+pub const SOFT_LIST_MAX: usize = 2_000;
+/// A file that no order names is deleted after this time.
+pub const SOFT_KEEP_MS: i64 = 24 * 3_600_000;
+/// Orders that a computer tells about.
+pub const SOFT_JOBS_MAX: usize = 50;
+pub const SOFT_STEPS_MAX: usize = 20;
+pub const SOFT_TARGETS_MAX: usize = 1_000;
+pub const SOFT_ARGS_MAX: usize = 2_000;

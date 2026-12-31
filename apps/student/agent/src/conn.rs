@@ -11,6 +11,7 @@ use crate::lists;
 use crate::ops::Via;
 use crate::relay;
 use crate::screen;
+use crate::soft;
 use crate::update;
 use linor_core::consts::{
     ALPN_ADMIN, ALPN_PEER, ALPN_SESSION, CONNECTIONS_FOR_ADMIN, HELLO_BLOCK_MS, HELLO_FAIL_LIMIT,
@@ -364,6 +365,11 @@ async fn answer(
         Some(Err(e)) => Err(e),
         None if op == "lists.put" => {
             let result = lists::put(&app, &ctx, req.args, &mut recv).await;
+            let _ = recv.stop(0u32.into());
+            result
+        }
+        None if op == "soft.put" => {
+            let result = soft::put(&app, &ctx, req.args, &mut recv).await;
             let _ = recv.stop(0u32.into());
             result
         }

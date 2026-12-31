@@ -13,6 +13,7 @@ use linor_agent::app::{App as AgentApp, Config};
 use linor_agent::net::{Building, NetEndpoints};
 use linor_agent::platform::Platform;
 use linor_agent::run::Agent;
+use linor_agent::soft::Times;
 use linor_agent::state::{load, state_file};
 use linor_core::applocker::{AppEvents, EventMarks};
 use linor_core::consts::{
@@ -24,6 +25,7 @@ use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role};
 use linor_core::freeze::{UwfCmd, UwfStatus};
 use linor_core::policy::base::{Launcher, LoginMode, PolicySettings};
 use linor_core::proto::{HelloArgs, HelloData, PowerAction, UiMsg};
+use linor_core::soft::{InstalledProgram, InstallerExt, Removal, Removed};
 use linor_core::time::now_ms;
 use linor_core::updaters::{Change, Updaters};
 use linor_net::endpoint::{bind_endpoint, lan_addr, EndpointError};
@@ -50,6 +52,10 @@ pub struct FakePlatform {
     pub power: Mutex<Vec<PowerAction>>,
     /// `None`: the state cannot be read.
     pub uwf: Mutex<Option<UwfStatus>>,
+    /// Rows of the list of programs.
+    pub installed: Mutex<Vec<InstalledProgram>>,
+    /// What an installer adds; without it an installer fails with code 2.
+    pub adds: Mutex<Option<InstalledProgram>>,
 }
 
 impl Default for FakePlatform {
@@ -57,6 +63,8 @@ impl Default for FakePlatform {
         Self {
             power: Mutex::default(),
             uwf: Mutex::new(Some(UwfStatus::off())),
+            installed: Mutex::default(),
+            adds: Mutex::default(),
         }
     }
 }
@@ -141,6 +149,39 @@ impl Platform for FakePlatform {
     fn applocker_events(&self, _: Option<EventMarks>) -> anyhow::Result<AppEvents> {
         Ok(AppEvents::default())
     }
+    fn installed_programs(&self) -> anyhow::Result<Vec<InstalledProgram>> {
+        Ok(self.installed.lock().unwrap().clone())
+    }
+    fn install_program(
+        &self,
+        _file: &Path,
+        _ext: InstallerExt,
+        _args: &str,
+        _log: &Path,
+        _times: &Times,
+    ) -> anyhow::Result<Option<i32>> {
+        let Some(new) = self.adds.lock().unwrap().clone() else {
+            return Ok(Some(2));
+        };
+        let mut list = self.installed.lock().unwrap();
+        list.retain(|p| p.key != new.key);
+        list.push(new);
+        Ok(Some(0))
+    }
+    fn remove_program(
+        &self,
+        key: &str,
+        _name: &str,
+        _args: Option<&str>,
+        _tmp: &Path,
+        _times: &Times,
+    ) -> anyhow::Result<Removed> {
+        self.installed.lock().unwrap().retain(|p| p.key != key);
+        Ok(Removed::Ended {
+            removal: Removal::Nsis,
+            exit: Some(0),
+        })
+    }
     fn set_focus_keys(&self, _: bool) -> anyhow::Result<()> {
         Ok(())
     }
@@ -205,6 +246,11 @@ impl Pc {
             peers: peers.to_vec(),
             applocker: false,
             freeze: true,
+            soft: Times {
+                step: Duration::from_secs(5),
+                remove_wait: Duration::from_secs(1),
+                retry: Duration::from_millis(50),
+            },
         };
         let loaded = load(dir, now_ms()).unwrap();
         let db = Db::open(&dir.join(AGENT_DB_FILE)).unwrap();
