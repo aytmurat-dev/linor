@@ -1,0 +1,72 @@
+PackageIdentifier: 7zip.7zip
+PackageVersion: 26.07
+Moniker: 7zip
+Documentations:
+- DocumentLabel: FAQ
+  DocumentUrl: https://7-zip.org/faq.html
+Icons:
+- IconUrl: https://cdn.winget.microsoft.com/icons/649c3c8780a116e625ee8124338642c2088b5153b4280bdf7a42b544fecf0730.ico
+  IconFileType: ico
+  IconResolution: custom
+  IconTheme: default
+  IconSha256: 649c3c8780a116e625ee8124338642c2088b5153b4280bdf7a42b544fecf0730
+Tags:
+- 7zfiles
+- archive
+- archiver
+- compress
+- compression
+- decompress
+- decompression
+- extract
+- extractor
+- rarfiles
+- targzfiles
+- unarchive
+- unarchiver
+- unzip
+- zip
+PackageLocale: en-US
+Author: Igor Pavlov
+Copyright: "Copyright \xA9 1999-2026 Igor Pavlov."
+ShortDescription: A file archiver with a high compression ratio.
+License: LGPL-2.1
+LicenseUrl: https://7-zip.org/license.txt
+PackageName: 7-Zip
+PackageUrl: https://7-zip.org/download.html
+Publisher: Igor Pavlov
+PublisherSupportUrl: https://7-zip.org/support.html
+PublisherUrl: https://7-zip.org/
+ReleaseNotes: '- Improved support for ISO, CRAMFS and CPIO archives.
+
+  - Some bugs and vulnerabilities were fixed.'
+ReleaseNotesUrl: https://github.com/ip7z/7zip/releases/tag/26.07
+Installers:
+- Architecture: x64
+  InstallerType: wix
+  InstallerSha256: 0b3eed0aafd44d1a22052d84f487ab563fc05ba46260c3181436f2b9f4c3b82b
+  InstallerUrl: https://github.com/ip7z/7zip/releases/download/26.07/7z2607-x64.msi
+  Scope: machine
+  ElevationRequirement: elevatesSelf
+  ReleaseDate: 2026-12-30
+  InstallerAbortsTerminal: false
+  InstallLocationRequired: false
+  RequireExplicitUpgrade: false
+  DisplayInstallWarnings: false
+  DownloadCommandProhibited: false
+  ArchiveBinariesDependOnPath: false
+  ProductCode: '{23170F69-40C1-2702-2607-000001000000}'
+  UpgradeBehavior: install
+  Commands:
+  - 7z
+  AppsAndFeaturesEntries:
+  - UpgradeCode: '{23170F69-40C1-2702-0000-000004000000}'
+  InstallerSwitches:
+    Silent: /quiet /norestart
+    SilentWithProgress: /passive /norestart
+    Log: /log "<LOGPATH>"
+    InstallLocation: INSTALLDIR="<INSTALLPATH>"
+  InstallationMetadata:
+    DefaultInstallLocation: '%ProgramFiles%\7-Zip'
+ManifestVersion: 1.28.0
+ManifestType: merged

@@ -152,6 +152,11 @@ impl Admin {
         org.ok_or_else(|| AppError::new("org_key_needed"))
     }
 
+    /// Like [`Admin::key`] for what goes on in the background: does not count as a use.
+    pub fn peek_key(&self) -> Option<KeyPair> {
+        self.inner().org.clone()
+    }
+
     /// For connections and signatures of an administrator. Does not count as a use.
     pub fn pass(&self) -> Result<Arc<Pass>> {
         let pass = self.inner().pass.clone();

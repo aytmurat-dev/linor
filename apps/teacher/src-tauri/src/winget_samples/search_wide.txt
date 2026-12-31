@@ -1,0 +1,7 @@
+Name           Id                     Version      Match
+------------------------------------------------------------
+MDX Notes      maqibin.MDXNotes       1.0.3        Tag: 微信
+WeChat         Tencent.WeChat         3.9.12.57    Tag: 微信
+企业微信       Tencent.WeCom          5.0.16.6016  Tag: 微信
+微信开发者工具 Tencent.WeixinDevTools 2.02.2612010 Tag: 微信
+<additional entries truncated due to result limit>

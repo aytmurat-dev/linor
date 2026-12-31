@@ -21,6 +21,7 @@ Linor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl `cargo xtask licenses
 | anyhow | 1.0.105 | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
 | arc-swap | 1.9.5 | MIT OR Apache-2.0 | https://github.com/vorner/arc-swap |
 | argon2 | 0.6.0 | MIT OR Apache-2.0 | https://github.com/RustCrypto/password-hashes |
+| arraydeque | 0.5.1 | MIT/Apache-2.0 | https://github.com/andylokandy/arraydeque |
 | arrayvec | 0.7.9 | MIT OR Apache-2.0 | https://github.com/bluss/arrayvec |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT | https://github.com/smol-rs/atomic-waker |
 | autocfg | 1.5.2 | Apache-2.0 OR MIT | https://github.com/cuviper/autocfg |
@@ -433,6 +434,7 @@ Linor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl `cargo xtask licenses
 | writeable | 0.6.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | wry | 0.58.2 | Apache-2.0 OR MIT | https://github.com/tauri-apps/wry |
 | xxhash-rust | 0.8.21 | BSL-1.0 | https://github.com/DoumanAsh/xxhash-rust |
+| yaml-rust2 | 0.13.2 | MIT OR Apache-2.0 | https://github.com/Ethiraric/yaml-rust2 |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zerofrom | 0.1.8 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
@@ -474,7 +476,7 @@ Linor quyidagi ochiq kodli qismlardan foydalanadi. Bu fayl `cargo xtask licenses
 
 ## Litsenziya matnlari
 
-Paketida matn fayli yo'q (litsenziyasi jadvalda): alloc-stdlib 0.3.0, enum-assoc 1.5.0, iroh-base 1.7.0, iroh-dns 1.7.0, iroh-metrics-derive 1.0.1, n0-error-macros 1.0.3, netwatch 0.20.3, selectors 0.41.0, tauri-plugin 2.8.1, ts-rs 12.0.1, ts-rs-macros 12.0.1, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1.
+Paketida matn fayli yo'q (litsenziyasi jadvalda): alloc-stdlib 0.3.0, enum-assoc 1.5.0, iroh-base 1.7.0, iroh-dns 1.7.0, iroh-metrics-derive 1.0.1, n0-error-macros 1.0.3, netwatch 0.20.3, selectors 0.41.0, tauri-plugin 2.8.1, ts-rs 12.0.1, ts-rs-macros 12.0.1, webview2-com 0.39.1, webview2-com-macros 0.8.1, webview2-com-sys 0.39.1, yaml-rust2 0.13.2.
 
 ### cfg_aliases 0.2.2
 
@@ -16350,6 +16352,32 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+~~~~
+
+### arraydeque 0.5.1
+
+~~~~text
+The MIT License (MIT)
+
+Copyright (c) 2018 Andy Lok <andylokandy@hotmail.com>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ~~~~
 
 ### crossbeam-channel 0.5.17, crossbeam-utils 0.8.23

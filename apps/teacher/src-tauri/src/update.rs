@@ -16,6 +16,7 @@ use linor_core::doc::SignedDoc;
 use linor_core::proto::{ErrCode, UpdatePutArgs, UpdatePutData};
 use linor_core::update::{is_newer, read_manifest, verify_package, UpdateError, UpdateManifest};
 use linor_net::rpc::{RpcClient, RpcError};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -685,14 +686,51 @@ async fn send(app: &App, job: &Job) -> Result<()> {
 
 async fn upload(app: &App, job: &Job, rpc: &RpcClient) -> Result<()> {
     let package = &job.package;
-    let mut file = File::open(&package.path).map_err(AppError::internal)?;
     let args = UpdatePutArgs {
         manifest: package.doc.clone(),
         size: package.size,
         sha256: package.sha256.clone(),
     };
-    let upload = rpc.upload("update.put", &args).await;
-    let mut upload = upload.map_err(answer_error)?;
+    let progress = |sent: u64| {
+        if stopped(app, job) {
+            return Err(AppError::new(STOPPED));
+        }
+        let percent = sent.min(package.size) * 100 / package.size.max(1);
+        let mut state = lock(&app.update.state);
+        let percent = u8::try_from(percent).unwrap_or(100);
+        state.pcs.insert(job.pk.clone(), Progress::Sending(percent));
+        drop(state);
+        #[cfg(test)]
+        if let Ok(status) = status(app) {
+            lock(&app.update.shown).extend(status.pcs.iter().map(|p| p.percent));
+        }
+        Ok(())
+    };
+    let request = ("update.put", &args);
+    let answer: Result<UpdatePutData> = send_file(
+        rpc,
+        request,
+        &package.path,
+        ANSWER_WAIT,
+        answer_error,
+        progress,
+    )
+    .await;
+    answer.map(|_| ())
+}
+
+/// Sends a file after its request. `progress` gets the bytes that are gone, and its error ends
+/// the upload.
+pub async fn send_file<T: DeserializeOwned>(
+    rpc: &RpcClient,
+    (op, args): (&str, &impl Serialize),
+    path: &Path,
+    wait: Duration,
+    answer_error: fn(RpcError) -> AppError,
+    progress: impl Fn(u64) -> Result<()>,
+) -> Result<T> {
+    let mut file = File::open(path).map_err(AppError::internal)?;
+    let mut upload = rpc.upload(op, args).await.map_err(answer_error)?;
     let mut sent = 0u64;
     loop {
         let read = move || {
@@ -704,25 +742,14 @@ async fn upload(app: &App, job: &Job, rpc: &RpcClient) -> Result<()> {
         let next = next.await.map_err(AppError::internal)?;
         let (rest, frame) = next.map_err(AppError::internal)?;
         file = rest;
+        // The computer may answer before the end.
         if frame.is_empty() || !upload.send(&frame).await.map_err(answer_error)? {
             break;
         }
-        if stopped(app, job) {
-            return Err(AppError::new(STOPPED));
-        }
         sent += frame.len() as u64;
-        let percent = sent.min(package.size) * 100 / package.size.max(1);
-        let mut state = lock(&app.update.state);
-        let percent = u8::try_from(percent).unwrap_or(100);
-        state.pcs.insert(job.pk.clone(), Progress::Sending(percent));
-        drop(state);
-        #[cfg(test)]
-        if let Ok(status) = status(app) {
-            lock(&app.update.shown).extend(status.pcs.iter().map(|p| p.percent));
-        }
+        progress(sent)?;
     }
-    let answer = upload.finish::<UpdatePutData>(ANSWER_WAIT).await;
-    answer.map(|_| ()).map_err(answer_error)
+    upload.finish(wait).await.map_err(answer_error)
 }
 
 // ---- background ----

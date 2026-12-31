@@ -18,8 +18,8 @@ use crate::reports::ReportFilter;
 use crate::students::{ImportResult, PinCard, StudentInfo};
 use crate::{
     agents, audio, demo, files, freeze, input, journal, layer, lesson, link, lists, org, pairing,
-    permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, students,
-    templates, update, view,
+    permits, policy, reports, revocations, rooms, roster, rotation, scan, seats, soft, students,
+    templates, update, view, winget,
 };
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
@@ -1075,6 +1075,91 @@ pub fn update_stop(app: AppState) -> Result<()> {
 #[tauri::command(async)]
 pub fn update_go_on(app: AppState) -> Result<()> {
     update::go_on(&app)
+}
+
+// ---- programs of the student computers ----
+
+#[tauri::command(async)]
+pub fn soft_state(app: AppState) -> Result<soft::SoftState> {
+    soft::state(&app)
+}
+
+#[tauri::command]
+pub async fn soft_programs(app: AppState<'_>, refresh: bool) -> Result<soft::Programs> {
+    soft::programs(&app, refresh).await
+}
+
+/// The version of winget; `None`: there is none here, and only own files can be installed.
+#[tauri::command]
+pub async fn soft_winget(app: AppState<'_>) -> Result<Option<String>> {
+    let version = blocking(&app, |_| Ok(winget::version())).await?;
+    if version.is_some() {
+        // The first search does not wait for the list of the programs then.
+        static RENEWED: std::sync::Once = std::sync::Once::new();
+        RENEWED.call_once(|| drop(tokio::task::spawn_blocking(winget::update_source)));
+    }
+    Ok(version)
+}
+
+#[tauri::command]
+pub async fn soft_search(app: AppState<'_>, query: String) -> Result<Vec<winget::Found>> {
+    blocking(&app, move |app| winget::search(app, &query)).await
+}
+
+/// Returns after the download, which takes minutes; `soft_state` shows it meanwhile.
+#[tauri::command]
+pub async fn soft_fetch(app: AppState<'_>, winget_id: String, name: String) -> Result<()> {
+    blocking(&app, move |app| soft::fetch(app, &winget_id, &name)).await
+}
+
+#[tauri::command(async)]
+pub fn soft_link(
+    app: AppState,
+    name: String,
+    publisher: String,
+    winget_id: Option<String>,
+) -> Result<()> {
+    soft::link(&app, &name, &publisher, winget_id.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn soft_check_latest(app: AppState) -> Result<()> {
+    soft::check_latest(&app)
+}
+
+#[tauri::command]
+pub async fn soft_add_file(app: AppState<'_>, path: PathBuf) -> Result<soft::Item> {
+    blocking(&app, move |app| {
+        soft::add_file(app, &path, soft::About::default())
+    })
+    .await
+}
+
+#[tauri::command(async)]
+pub fn soft_set_item(
+    app: AppState,
+    item_id: Uuid,
+    name: String,
+    version: String,
+    args: String,
+) -> Result<()> {
+    soft::set_item(&app, item_id, &name, &version, &args)
+}
+
+/// Returns at once; `soft_state` shows the progress.
+#[tauri::command(async)]
+pub fn soft_run(app: AppState, wanted: soft::Wanted, targets: Vec<Pk>) -> Result<()> {
+    soft::run(&app, &wanted, &targets)
+}
+
+#[tauri::command]
+pub async fn soft_cancel(app: AppState<'_>, order_id: Uuid, agent_pk: Option<Pk>) -> Result<()> {
+    soft::cancel(&app, order_id, agent_pk.as_ref()).await
+}
+
+#[tauri::command(async)]
+pub fn soft_forget(app: AppState, item_id: Uuid) -> Result<()> {
+    soft::forget(&app, item_id)
 }
 
 #[tauri::command]

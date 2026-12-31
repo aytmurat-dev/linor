@@ -1,0 +1,8 @@
+Name                               Id                        Version         Match
+------------------------------------------------------------------------------------------
+7-Zip                              7zip.7zip                 26.07           Moniker: 7zip
+Advanced Archive Password Recovery Elcomsoft.ArchivePassword 4.66.266.6965   Tag: 7zip
+NanaZip                            M2Team.NanaZip            7.0.1935.0      Tag: 7zip
+NanaZip Preview                    M2Team.NanaZip.Preview    7.0.1800.0      Tag: 7zip
+7-Zip ZS Non Darkmode              mcmilk.7zip-zstd-ndm      26.05-v1.5.7-R1 Tag: 7zip
+<additional entries truncated due to result limit>

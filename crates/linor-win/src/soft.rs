@@ -177,20 +177,49 @@ pub fn remove(key: &str, name: &str, args: Option<&str>, limits: &Limits) -> Res
     Ok(Removed::Ended { removal, exit })
 }
 
-/// Who has signed the file: `None` when nobody has or the signature is wrong.
-pub fn signer(file: &Path) -> Result<Option<String>> {
-    #[derive(Deserialize)]
-    struct Signer {
-        name: Option<String>,
-    }
+/// What the file of an installer says about itself.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct FileInfo {
+    /// `None`: nobody has signed the file or the signature is wrong.
+    pub signer: Option<String>,
+    pub name: Option<String>,
+    pub version: Option<String>,
+    pub publisher: Option<String>,
+}
+
+/// Reads the signature and the names; the file is not started.
+pub fn describe(file: &Path, kind: InstallerKind) -> Result<FileInfo> {
+    // An `.msi` is a database, an `.exe` has a table of its version.
+    let names = if kind == InstallerKind::Msi {
+        "$i = New-Object -ComObject WindowsInstaller.Installer; \
+         $db = $i.OpenDatabase($path, 0); \
+         function Read-Property($n) { \
+           $v = $db.OpenView(\"SELECT `Value` FROM `Property` WHERE `Property` = '$n'\"); \
+           $null = $v.Execute(); $r = $v.Fetch(); if ($r) { $r.StringData(1) } }; \
+         $name = Read-Property 'ProductName'; $version = Read-Property 'ProductVersion'; \
+         $publisher = Read-Property 'Manufacturer';"
+    } else {
+        "$i = (Get-Item -LiteralPath $path).VersionInfo; $name = $i.ProductName; \
+         $version = $i.ProductVersion; $publisher = $i.CompanyName;"
+    };
     let script = format!(
-        "$s = Get-AuthenticodeSignature -LiteralPath {}; $name = $null; \
-         if ($s.Status -eq 'Valid') {{ $name = $s.SignerCertificate.GetNameInfo('SimpleName', $false) }}; \
-         ConvertTo-Json -Compress @{{ name = $name }}",
+        "$path = {}; $s = Get-AuthenticodeSignature -LiteralPath $path; $signer = $null; \
+         if ($s.Status -eq 'Valid') {{ \
+           $signer = $s.SignerCertificate.GetNameInfo('SimpleName', $false) }}; \
+         $name = $null; $version = $null; $publisher = $null; try {{ {names} }} catch {{ }}; \
+         ConvertTo-Json -Compress @{{ signer = $signer; name = \"$name\"; version = \"$version\"; \
+           publisher = \"$publisher\" }}",
         ps_quote(&file.display().to_string())
     );
-    let signer: Signer = run_json(&script, Duration::from_secs(120))?;
-    Ok(signer.name)
+    let mut info: FileInfo = run_json(&script, Duration::from_secs(120))?;
+    for text in [&mut info.name, &mut info.version, &mut info.publisher] {
+        *text = text
+            .take()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty());
+    }
+    Ok(info)
 }
 
 #[cfg(test)]
@@ -257,8 +286,37 @@ mod tests {
             return;
         }
         let own = std::env::current_exe().unwrap();
-        assert_eq!(signer(&own).unwrap(), None);
-        let name = signer(&system_exe("cmd.exe")).unwrap().unwrap();
-        assert!(name.contains("Microsoft"), "{name}");
+        assert_eq!(describe(&own, InstallerKind::Unknown).unwrap().signer, None);
+        let cmd = describe(&system_exe("cmd.exe"), InstallerKind::Unknown).unwrap();
+        assert!(cmd.signer.unwrap().contains("Microsoft"));
+        assert!(cmd.name.is_some() && cmd.version.is_some());
+    }
+
+    #[test]
+    fn a_package_of_windows_installer_tells_its_name() {
+        if system_exe("wineboot.exe").exists() {
+            return;
+        }
+        let file = std::env::temp_dir().join(format!("linor-{}.msi", std::process::id()));
+        // Only the table of the names: such a package cannot be installed.
+        let script = format!(
+            "$i = New-Object -ComObject WindowsInstaller.Installer; \
+             $db = $i.OpenDatabase({}, 3); foreach ($q in \
+             'CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) LOCALIZABLE PRIMARY KEY `Property`)', \
+             \"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductName', 'Small')\", \
+             \"INSERT INTO `Property` (`Property`, `Value`) VALUES ('ProductVersion', '1.2.3')\") \
+             {{ $db.OpenView($q).Execute() }}; $db.Commit(); 'true'",
+            ps_quote(&file.display().to_string())
+        );
+        run_json::<bool>(&script, Duration::from_secs(60)).unwrap();
+        assert_eq!(kind_of(&file).unwrap(), InstallerKind::Msi);
+        let info = describe(&file, InstallerKind::Msi).unwrap();
+        let wanted = FileInfo {
+            name: Some("Small".into()),
+            version: Some("1.2.3".into()),
+            ..FileInfo::default()
+        };
+        assert_eq!(info, wanted);
+        std::fs::remove_file(&file).unwrap();
     }
 }

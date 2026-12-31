@@ -7,6 +7,7 @@ use crate::consts::{
 use crate::crypto::Pk;
 use crate::doc::{DocKind, SignedDoc};
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -485,6 +486,45 @@ pub fn is_shown(entry: &UninstallEntry) -> bool {
     !entry.name.trim().is_empty() && !entry.child && !entry.system_component
 }
 
+// ---- names and versions ----
+
+/// The name of a program without its version, so that all versions are one program:
+/// `7-Zip 24.08 (x64)` is `7-Zip (x64)`.
+pub fn title(name: &str, version: &str) -> String {
+    let is_version = |word: &str| {
+        let word = word.trim_matches(['(', ')', ',']);
+        let number = word.trim_start_matches(['v', 'V']);
+        word.eq_ignore_ascii_case("version")
+            || (!version.is_empty() && word == version)
+            || (number.contains('.') && number.split('.').all(is_number))
+    };
+    let words: Vec<&str> = name.split_whitespace().filter(|w| !is_version(w)).collect();
+    let title = words.join(" ");
+    let title = title.trim_end_matches([' ', '-', ',']);
+    if title.is_empty() { name } else { title }.to_owned()
+}
+
+fn is_number(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `None`: nobody can tell which one is newer.
+pub fn compare_versions(a: &str, b: &str) -> Option<Ordering> {
+    if a == b {
+        return Some(Ordering::Equal);
+    }
+    let parts = |text: &str| -> Option<Vec<u64>> {
+        let numbers = text.trim().trim_start_matches(['v', 'V']).split('.');
+        let mut parts: Vec<u64> = numbers.map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        // 1.2 is 1.2.0.
+        while parts.last() == Some(&0) {
+            parts.pop();
+        }
+        Some(parts)
+    };
+    Some(parts(a)?.cmp(&parts(b)?))
+}
+
 // ---- results ----
 
 /// What came of the start of an uninstaller.
@@ -526,7 +566,8 @@ pub fn is_present(list: &[InstalledProgram], name: &str, version: &str) -> bool 
         && !version.is_empty()
         && list.iter().any(|p| {
             let have = p.name.to_lowercase();
-            p.version == version && (have.contains(&name) || name.contains(&have))
+            let same = compare_versions(&p.version, version) == Some(Ordering::Equal);
+            same && (have.contains(&name) || name.contains(&have))
         })
 }
 
@@ -607,6 +648,36 @@ mod tests {
             path: path.into(),
             args: args.into(),
         })
+    }
+
+    #[test]
+    fn one_program_in_many_versions() {
+        for (name, version, wanted) in [
+            ("7-Zip 24.08 (x64)", "24.08", "7-Zip (x64)"),
+            ("7-Zip 23.01 (x64)", "23.01.00.0", "7-Zip (x64)"),
+            ("Python 3.12.1 (64-bit)", "3.12.1150.0", "Python (64-bit)"),
+            ("Inkscape version 1.3", "1.3", "Inkscape"),
+            (
+                "Microsoft Visual C++ 2015-2022",
+                "14.4",
+                "Microsoft Visual C++ 2015-2022",
+            ),
+            ("Tool - 5.1", "5.1", "Tool"),
+            ("9.20", "9.20", "9.20"),
+        ] {
+            assert_eq!(title(name, version), wanted);
+        }
+        for (a, b, wanted) in [
+            ("24.08", "23.01", Some(Ordering::Greater)),
+            ("24.8", "24.08", Some(Ordering::Equal)),
+            ("1.2", "1.2.0.0", Some(Ordering::Equal)),
+            ("1.9", "1.10", Some(Ordering::Less)),
+            ("r2", "r2", Some(Ordering::Equal)),
+            ("r2", "r3", None),
+            ("", "1", None),
+        ] {
+            assert_eq!(compare_versions(a, b), wanted, "{a} {b}");
+        }
     }
 
     #[test]

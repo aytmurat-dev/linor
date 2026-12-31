@@ -138,6 +138,20 @@ ALTER TABLE templates ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
     "
 ALTER TABLE audit ADD COLUMN who TEXT;
 ",
+    // Programs of the student computers (Phase 10). `doc` is JSON of `soft.rs`. `soft_links`:
+    // which package of winget an installed program is.
+    "
+CREATE TABLE soft_items (item_id TEXT PRIMARY KEY, doc TEXT NOT NULL);
+CREATE TABLE soft_links (
+  name TEXT NOT NULL, publisher TEXT NOT NULL, winget_id TEXT NOT NULL,
+  latest TEXT, checked_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (name, publisher)
+);
+CREATE TABLE soft_jobs (
+  order_id TEXT NOT NULL, agent_pk TEXT NOT NULL, created_ms INTEGER NOT NULL,
+  open INTEGER NOT NULL, doc TEXT NOT NULL, PRIMARY KEY (order_id, agent_pk)
+);
+CREATE INDEX soft_jobs_open ON soft_jobs (open);
+",
 ];
 
 const BACKUP_DAYS: i64 = 30;
@@ -2215,7 +2229,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("9"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("10"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -2223,7 +2237,7 @@ mod tests {
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
 
-        db.set_meta(M_SCHEMA, "10").unwrap();
+        db.set_meta(M_SCHEMA, "11").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
     }
@@ -2330,7 +2344,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("9"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("10"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);
@@ -2350,6 +2364,9 @@ mod tests {
             "attendance",
             "policies",
             "seats",
+            "soft_items",
+            "soft_jobs",
+            "soft_links",
             "students",
             "template_sync",
             "templates",

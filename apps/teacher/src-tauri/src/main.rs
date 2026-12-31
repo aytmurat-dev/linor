@@ -73,6 +73,9 @@ mod screens;
 mod screens_tests;
 mod seats;
 mod share;
+mod soft;
+#[cfg(test)]
+mod soft_tests;
 mod students;
 mod templates;
 #[cfg(test)]
@@ -82,6 +85,7 @@ mod update;
 mod update_tests;
 mod view;
 mod way;
+mod winget;
 
 use anyhow::Context;
 use app::App;
@@ -145,6 +149,7 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     tauri::async_runtime::spawn(lists::sync_loop(app.clone()));
     tauri::async_runtime::spawn(update::watch_loop(app.clone()));
     tauri::async_runtime::spawn(update::version_loop(app.clone()));
+    tauri::async_runtime::spawn(soft::soft_loop(app.clone()));
     tauri::async_runtime::spawn(screens::speed_loop(app.clone()));
     tauri::async_runtime::spawn(journal::keep_loop(app));
     Ok(())
@@ -326,6 +331,18 @@ fn main() -> anyhow::Result<()> {
             commands::update_auto_set,
             commands::update_go_on,
             commands::update_stop,
+            commands::soft_state,
+            commands::soft_programs,
+            commands::soft_winget,
+            commands::soft_search,
+            commands::soft_fetch,
+            commands::soft_link,
+            commands::soft_check_latest,
+            commands::soft_add_file,
+            commands::soft_set_item,
+            commands::soft_run,
+            commands::soft_cancel,
+            commands::soft_forget,
         ])
         .setup(|app| {
             setup(app).unwrap_or_else(|e| not_started(app, &e));

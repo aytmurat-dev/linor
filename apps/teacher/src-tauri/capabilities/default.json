@@ -158,6 +158,18 @@
     "allow-update-push",
     "allow-update-go-on",
     "allow-update-stop",
+    "allow-soft-state",
+    "allow-soft-programs",
+    "allow-soft-winget",
+    "allow-soft-search",
+    "allow-soft-fetch",
+    "allow-soft-link",
+    "allow-soft-check-latest",
+    "allow-soft-add-file",
+    "allow-soft-set-item",
+    "allow-soft-run",
+    "allow-soft-cancel",
+    "allow-soft-forget",
     "allow-update-auto-set"
   ]
 }

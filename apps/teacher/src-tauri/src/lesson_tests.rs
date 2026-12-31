@@ -307,6 +307,7 @@ impl Room {
         };
         app.internet.relays = Box::new(LocalNet);
         app.update.prove = Duration::from_millis(300);
+        app.soft.retry = Duration::from_millis(200);
         app.freeze_ok = true;
         app.release_pks = vec![release_key().public().to_string()];
         (dir, app)

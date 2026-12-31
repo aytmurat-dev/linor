@@ -18,6 +18,7 @@ use crate::quiz::Quizzes;
 use crate::refusals::Refusals;
 use crate::revocations::Revocations;
 use crate::screens::{Screens, Traffic};
+use crate::soft::Soft;
 use crate::update::Update;
 use crate::view::Views;
 use linor_core::consts::{BUILD, LOGS_DIR, RELEASE_PKS, TEACHER_DB_FILE, UWF_OK};
@@ -45,6 +46,7 @@ pub struct App {
     /// Computers may be frozen; the tests switch it on.
     pub freeze_ok: bool,
     pub update: Update,
+    pub soft: Soft,
     pub screens: Screens,
     pub views: Views,
     pub inputs: Inputs,
@@ -120,6 +122,7 @@ impl App {
             release_pks: RELEASE_PKS.iter().map(ToString::to_string).collect(),
             freeze_ok: UWF_OK,
             update: Update::default(),
+            soft: Soft::default(),
             screens: Screens::default(),
             views: Views::default(),
             inputs: Inputs::default(),

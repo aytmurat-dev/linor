@@ -392,6 +392,13 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 10.3.1 | daraxt tugashi kutiladi, vaqt tugasa yopiladi | asosiy jarayon tugagach, bolalariga `SOFT_REMOVE_WAIT_MS` beriladi, keyin ular yopiladi | o'rnatuvchi dasturni ochib qo'yishi mumkin: u navbatni yarim soat to'xtatib turmasin |
 | 10.3.1 | vaqtinchalik fayllar joyi aytilmagan | o'rnatuvchining `TEMP`i `DATA_DIR\soft\tmp`, qadam oxirida tozalanadi | `C:\Windows\Temp`ga o'quvchi ham yoza oladi, SYSTEM esa u yerdan dastur ochadi |
 | 10.4.1 | umumiy `receive` | `update.rs`dagi `receive` va `TempFile`ning o'zi ishlatiladi | nusxa kerak emas |
+| 10.5.1 | jadval ustunlari alohida sanalgan | `soft_items` va `soft_jobs`da `doc` ustuni (JSON), qidiriladigan kalitlar alohida ustunda | andozalar jadvalidagi kabi: yangi maydon uchun migratsiya kerak bo'lmaydi |
+| 10.5.3, G.2.3 | hamma yoniq kompyuter uchun boshida bir marta imzolanadi | har kompyuterga yetkazish boshlanganda imzolanadi; topshiriq raqami hammada bitta | yopiq Boshqaruvda baribir yangi yetkazish boshlanmaydi, o'chiq kompyuterlar uchun esa qayta imzo shart: ikki yo'l o'rniga bitta |
+| 10.5.4 | sinov kompyuteri qoidasi | faqat o'rnatishga tegishli, o'chirishga emas | o'chirish buyrug'i kompyuterning o'zidan olinadi, sinaladigan fayl yo'q; o'rniga tasdiq oynasi bor |
+| 10.5.7 | 5 ta buyruq | qo'shimcha `soft_programs`, `soft_set_item`, `soft_winget`, `soft_search`, `soft_fetch`, `soft_link`, `soft_check_latest` | ro'yxat katta, u har 2 soniyada emas, o'zgarganda so'raladi; qolganlari 10.6 uchun |
+| 10.6.5 | YAML kutubxonasi tanlanadi | `yaml-rust2` 0.13 (MIT/Apache-2.0, sof Rust) | `serde_yaml` qo'llab-quvvatlanmaydi; bizga hujjatdan bir nechta maydon kerak, `serde` bog'lamasi emas |
+| 10.6.6 | bog'liq paketlar winget bilan birga yuklanadi | `--skip-dependencies`, har biri alohida yuklanadi (3 pog'onagacha) | har birining manifesti va xeshi bir xil yo'l bilan tekshiriladi |
+| 10.6.7 | Linor o'rnatgan dastur o'zi bog'lanadi | o'rnatishdan keyin ro'yxatda aynan bitta yangi qator chiqsa, u shu paket deb yoziladi | winget'dagi nom Windows'dagidan farq qilishi mumkin |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 
