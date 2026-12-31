@@ -1,5 +1,5 @@
 import type { WallpaperStyle } from "@linor/proto";
-import { Button, Modal, Note, t } from "@linor/ui-kit";
+import { Button, Modal, t } from "@linor/ui-kit";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { LoadError, useLoad } from "../load";
@@ -71,7 +71,27 @@ export function WallpaperModal({ onClose }: { onClose: () => void }) {
       await api.wallpaperSet(jpeg, now?.style ?? "fill");
     });
   return (
-    <Modal title={t("wallpaper.title")} onClose={onClose}>
+    <Modal
+      title={t("wallpaper.title")}
+      onClose={onClose}
+      footer={
+        <div className="flex w-full flex-col gap-1.5">
+          <Button icon="file" disabled={!known || working} onClick={() => file.current?.click()}>
+            {working ? t("common.wait") : t(now === null ? "wallpaper.choose" : "wallpaper.choose_other")}
+          </Button>
+          {info?.previous === true && (
+            <Button kind="secondary" icon="restore" disabled={working} onClick={() => void act(api.wallpaperPrevious)}>
+              {t("wallpaper.previous")}
+            </Button>
+          )}
+          {now !== null && (
+            <Button kind="bare" icon="x" disabled={working} onClick={() => void act(api.wallpaperRemove)}>
+              {t("wallpaper.remove")}
+            </Button>
+          )}
+        </div>
+      }
+    >
       <Whom text={known ? t("wallpaper.whom", { count: info.connected }) : undefined} />
       <LoadError text={failed} onRetry={() => void load()} />
       {known && now === null && <p className="mb-4">{t("wallpaper.none")}</p>}
@@ -102,8 +122,8 @@ export function WallpaperModal({ onClose }: { onClose: () => void }) {
           </p>
         </>
       )}
-      {known && info.old > 0 && <Note className="mt-3">{t("wallpaper.old", { count: info.old })}</Note>}
-      {known && info.admins > 0 && <Note className="mt-3">{t("wallpaper.admins", { count: info.admins })}</Note>}
+      {known && info.old > 0 && <p className="mt-2.5 text-sm font-semibold text-warn">{t("wallpaper.old", { count: info.old })}</p>}
+      {known && info.admins > 0 && <p className="mt-2.5 text-sm font-semibold text-warn">{t("wallpaper.admins", { count: info.admins })}</p>}
       <input
         ref={file}
         type="file"
@@ -117,21 +137,6 @@ export function WallpaperModal({ onClose }: { onClose: () => void }) {
           if (picture) take(picture);
         }}
       />
-      <div className="mt-4 flex flex-col gap-1.5">
-        <Button icon="file" disabled={!known || working} onClick={() => file.current?.click()}>
-          {working ? t("common.wait") : t(now === null ? "wallpaper.choose" : "wallpaper.choose_other")}
-        </Button>
-        {info?.previous === true && (
-          <Button kind="secondary" icon="restore" disabled={working} onClick={() => void act(api.wallpaperPrevious)}>
-            {t("wallpaper.previous")}
-          </Button>
-        )}
-        {now !== null && (
-          <Button kind="bare" icon="x" disabled={working} onClick={() => void act(api.wallpaperRemove)}>
-            {t("wallpaper.remove")}
-          </Button>
-        )}
-      </div>
     </Modal>
   );
 }
