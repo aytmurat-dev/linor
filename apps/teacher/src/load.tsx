@@ -1,4 +1,4 @@
-import { Button, errorText, t } from "@linor/ui-kit";
+import { Button, errorText, Note, t } from "@linor/ui-kit";
 import { useCallback, useState } from "react";
 import * as api from "./api";
 
@@ -22,11 +22,17 @@ export function useLoad(ask: () => Promise<void>) {
 export function LoadError({ text, onRetry }: { text?: string; onRetry: () => void }) {
   if (text === undefined) return null;
   return (
-    <div role="alert" className="mb-4 flex items-center gap-4 rounded-md bg-danger-soft p-3 text-danger">
-      <p className="flex-1">{`${t("common.load_failed")} ${text}`}</p>
-      <Button kind="secondary" onClick={onRetry}>
-        {t("common.retry")}
-      </Button>
-    </div>
+    <Note
+      role="alert"
+      className="mb-4"
+      action={
+        <Button small kind="secondary" onClick={onRetry}>
+          {t("common.retry")}
+        </Button>
+      }
+    >
+      <strong className="font-extrabold">{t("common.load_failed")}</strong>{" "}
+      <span className="font-normal">{`${t("common.load_old")} ${text}`}</span>
+    </Note>
   );
 }

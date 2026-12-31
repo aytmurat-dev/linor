@@ -2,6 +2,7 @@
 mod common;
 
 use common::{claim, ok, wait_for, TestAgent};
+use linor_agent::events::Event;
 use linor_core::doc::Role::Teacher;
 use linor_core::proto::UiMsg;
 use serde_json::json;
@@ -19,6 +20,16 @@ async fn forbidden_programs_are_closed() {
         list.iter().map(|(pid, _)| *pid).collect::<Vec<_>>()
     };
     let mut ui = a.app.ui.attach();
+    let mut events = a.app.events.subscribe();
+    // The teacher hears at once what was closed, and whether the lesson can allow it.
+    let mut told = move || {
+        let found = std::iter::from_fn(|| events.try_recv().ok());
+        let found = found.filter_map(|event| match event {
+            Event::Blocked(b) => Some((b.host, b.rule)),
+            _ => None,
+        });
+        found.collect::<Vec<_>>()
+    };
     programs(&[
         (1, "Telegram.exe"),
         (2, "chrome.exe"),
@@ -43,6 +54,7 @@ async fn forbidden_programs_are_closed() {
     };
     assert_eq!(shown.0, "app_blocked");
     assert_eq!(shown.1["app"], "telegram.exe");
+    assert_eq!(told(), [("telegram.exe".into(), "app_base".into())]);
 
     // The lesson adds its own.
     let teacher = a.teacher("T", &[Teacher]).await;
@@ -51,6 +63,11 @@ async fn forbidden_programs_are_closed() {
     let layer = json!({"layer": {"block_exe": ["game.exe"]}});
     ok(&rpc, "guard.lesson.apply", layer).await;
     wait_for("the game stays", || running() == [2]).await;
+    let told = std::cell::RefCell::new(told);
+    wait_for("the teacher is not told", || {
+        told.borrow_mut()() == [("game.exe".to_owned(), "app".to_owned())]
+    })
+    .await;
 
     // Only some programs: the one in front that is not among them ends.
     programs(&[(1, "Paint.exe"), (2, "chrome.exe"), (3, "explorer.exe")]);

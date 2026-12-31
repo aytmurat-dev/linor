@@ -23,7 +23,6 @@ use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
 const DAY_MS: i64 = 86_400_000;
-const EXTEND_MS: i64 = 365 * DAY_MS;
 /// Far more than an organization needs.
 const MAX_FILE: u64 = 16 * 1024 * 1024;
 /// `.lnrteacher`
@@ -141,6 +140,7 @@ fn check(file: PermitFile, me: &Pk) -> Result<Checked> {
             membership_doc: None,
             last_ip: None,
             first_seen_ms: None,
+            last_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
             seat: None,
@@ -304,22 +304,22 @@ pub fn issue(app: &App, args: &IssueArgs, path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The same permit for another year.
-pub fn extend(app: &App, serial: Uuid, path: &Path) -> Result<()> {
+/// The same permit with another end.
+pub fn extend(app: &App, serial: Uuid, until_ms: i64, path: &Path) -> Result<()> {
     app.admin.key()?;
     let rows = app.db.permits()?;
     let row = rows.into_iter().find(|p| p.permit.serial == serial);
     let row = row.ok_or_else(|| AppError::new("not_found"))?;
-    if row.mine || row.revoked {
+    let now = now_ms();
+    if row.mine || row.revoked || until_ms <= now {
         return Err(AppError::new("bad_request"));
     }
-    let now = now_ms();
     let permit = PermitDoc {
         serial: Uuid::new_v4(),
         // Before 0.9.2 a deputy had the role itself, without a password.
         roles: vec![Role::Teacher],
         not_before_ms: now - DAY_MS,
-        not_after_ms: now + EXTEND_MS,
+        not_after_ms: until_ms,
         ..row.permit
     };
     give(app, &permit, path)

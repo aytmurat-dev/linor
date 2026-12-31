@@ -14,7 +14,7 @@ use linor_core::consts::{ADMIN_KEY_FILE, ADMIN_SEED_FILE, ORG_KEY_FILE, TEACHER_
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, PermitDoc, Role, SignedDoc};
 use linor_core::permit::SignerCheck;
-use linor_core::policy::base::PolicySettings;
+use linor_core::policy::base::{BasePolicy, PolicySettings};
 use linor_core::proto::{AgentState, Here, Kept};
 use linor_core::time::now_ms;
 use serde_json::{json, Value};
@@ -176,7 +176,7 @@ fn both_files() {
         .insert_agent(&new, known, "PC-2", "active")
         .unwrap();
     rooms::rename(&owner, known, "9-A").unwrap();
-    permits::extend(&owner, list[1].serial, &file).unwrap();
+    permits::extend(&owner, list[1].serial, now_ms() + 86_400_000, &file).unwrap();
     permits::renew(&app, &file).unwrap();
     permits::renew(&app, &file).unwrap();
     assert_eq!(app.db.rooms().unwrap()[0].name, "9-A");
@@ -308,6 +308,9 @@ async fn a_deputy_approves_and_publishes() {
     assert_eq!(refused.code, "policy_changed_elsewhere");
     assert_eq!(refused.params["name"], "Yordamchi");
     assert_eq!(refused.params["can_accept"], true);
+    let now = policy::status(&room.app, id).unwrap();
+    let theirs: BasePolicy = doc.payload().unwrap();
+    assert!(now.can_accept && now.foreign_ms == Some(theirs.issued_ms));
     assert_eq!(room.app.db.policy(id).unwrap().published, None);
     accept_elsewhere(&room.app, id).unwrap();
     let ours = published(&room.app, id).unwrap().unwrap();

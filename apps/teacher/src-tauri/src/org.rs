@@ -199,7 +199,7 @@ pub fn write_key_file(app: &App, file: &OrgKeyFile) -> Result<()> {
 }
 
 /// What people type first, and whoever finds the key file tries first.
-const COMMON: [&str; 12] = [
+const COMMON: [&str; 15] = [
     "password",
     "parol",
     "qwerty",
@@ -212,6 +212,10 @@ const COMMON: [&str; 12] = [
     "linor",
     "teacher",
     "uzbekistan",
+    // The example that the page of the first password shows.
+    "yomgirkitobderaza",
+    "ёмғиркитобдераза",
+    "дождькнигаокно",
 ];
 
 pub fn strong(password: &str) -> Result<()> {
@@ -390,6 +394,7 @@ pub fn restore(app: &App, path: &Path, password: &str, teacher: &str) -> Result<
             membership_doc: a.membership_doc,
             last_ip: None,
             first_seen_ms: None,
+            last_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
             seat: a.seat,
@@ -611,7 +616,14 @@ mod tests {
     fn another_password() {
         let dir = TempDir::new();
         let app = app(&dir);
-        for easy in ["12345678", "87654321", "aaaaaaaa", "Password1", "qwerty12"] {
+        for easy in [
+            "12345678",
+            "87654321",
+            "aaaaaaaa",
+            "Password1",
+            "qwerty12",
+            "yomg'ir kitob deraza",
+        ] {
             let refused = create(&app, "O", "Ega", easy).unwrap_err();
             assert_eq!(refused.code, "easy_password", "{easy}");
         }

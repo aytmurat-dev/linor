@@ -6,7 +6,7 @@ use crate::error::{AppError, Result};
 use crate::org::{class_name, student_name};
 use linor_core::crypto::{hash_pin, random_bytes};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -186,19 +186,41 @@ fn is_head(record: &[String]) -> bool {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct ImportResult {
     pub added: usize,
-    /// Class and name of the rows that are here already, or twice in the file.
-    pub duplicates: Vec<String>,
+    /// Of them, by class.
+    pub classes: BTreeMap<String, usize>,
+    /// The rows that are here already, or twice in the file.
+    pub duplicates: Vec<Named>,
     /// Are here too, but not active: perhaps they came back, perhaps it is another child.
     pub inactive: Vec<Inactive>,
     pub errors: usize,
-    /// Lines of the first wrong rows.
-    pub error_lines: Vec<usize>,
+    /// The first of them.
+    pub wrong: Vec<Wrong>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Named {
+    pub class: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Wrong {
+    pub line: usize,
+    pub why: WrongWhy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WrongWhy {
+    Columns,
+    Class,
+    Name,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Inactive {
     pub student_id: Uuid,
-    /// Class and name.
+    pub class: String,
     pub name: String,
 }
 
@@ -234,24 +256,35 @@ pub fn import_csv(app: &App, path: &Path, write: bool) -> Result<ImportResult> {
             continue;
         }
         let row = match record.as_slice() {
-            [class, name] => class_name(class).and_then(|c| Ok((c, student_name(name)?))),
-            _ => Err(AppError::new("bad_request")),
+            [class, name] => match (class_name(class), student_name(name)) {
+                (Ok(class), Ok(name)) => Ok((class, name)),
+                (Err(_), _) => Err(WrongWhy::Class),
+                _ => Err(WrongWhy::Name),
+            },
+            _ => Err(WrongWhy::Columns),
         };
-        let Ok((class, name)) = row else {
-            result.errors += 1;
-            if result.error_lines.len() < ERROR_LINES {
-                result.error_lines.push(line);
+        let (class, name) = match row {
+            Ok(row) => row,
+            Err(why) => {
+                result.errors += 1;
+                if result.wrong.len() < ERROR_LINES {
+                    result.wrong.push(Wrong { line, why });
+                }
+                continue;
             }
-            continue;
         };
         if let Some(left) = known.insert(same_key(&class, &name), None) {
-            let name = format!("{class} {name}");
             match left {
-                Some(student_id) => result.inactive.push(Inactive { student_id, name }),
-                None => result.duplicates.push(name),
+                Some(student_id) => result.inactive.push(Inactive {
+                    student_id,
+                    class,
+                    name,
+                }),
+                None => result.duplicates.push(Named { class, name }),
             }
             continue;
         }
+        *result.classes.entry(class.clone()).or_default() += 1;
         new.push(StudentRow {
             student_id: Uuid::new_v4(),
             name,
@@ -273,6 +306,7 @@ pub fn import_csv(app: &App, path: &Path, write: bool) -> Result<ImportResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::AuditFilter;
     use crate::org;
     use crate::testing::TempDir;
     use std::collections::HashSet;
@@ -396,11 +430,52 @@ mod tests {
         let others = "SELECT COUNT(*) FROM quiz_runs WHERE instr(doc, 'Hasan') > 0";
         assert_eq!(count(others), 1);
         // The audit names who it was about while the student is here.
-        let audit = app.db.audit_page(None, 100).unwrap();
+        let audit = app.db.audit_page(&AuditFilter::default(), 100).unwrap();
         assert_eq!(audit[0].action, "student_delete");
         assert_eq!(audit[0].target.as_deref(), Some(&*ali.to_string()));
         let last = audit.last().unwrap();
-        assert!(app.db.audit_page(Some(last.id), 100).unwrap().is_empty());
+        let page = |filter: AuditFilter| app.db.audit_page(&filter, 100).unwrap().len();
+        let filter = AuditFilter::default;
+        assert_eq!(
+            page(AuditFilter {
+                before: Some(last.id),
+                ..filter()
+            }),
+            0
+        );
+        // The person of the application stands in every row.
+        assert_eq!(last.who.as_deref(), Some("T"));
+        assert_eq!(
+            page(AuditFilter {
+                who: Some("T".into()),
+                ..filter()
+            }),
+            audit.len()
+        );
+        assert_eq!(
+            page(AuditFilter {
+                who: Some("X".into()),
+                ..filter()
+            }),
+            0
+        );
+        let action = Some("student_delete".to_owned());
+        assert_eq!(page(AuditFilter { action, ..filter() }), 1);
+        assert_eq!(
+            page(AuditFilter {
+                to_ms: Some(last.ts_ms),
+                ..filter()
+            }),
+            0
+        );
+        let from_ms = Some(last.ts_ms);
+        assert_eq!(
+            page(AuditFilter {
+                from_ms,
+                ..filter()
+            }),
+            audit.len()
+        );
         assert!(audit
             .iter()
             .all(|a| !a.detail.clone().unwrap_or_default().contains("Ali")));
@@ -450,13 +525,26 @@ mod tests {
         assert_eq!(import_csv(&app, &file, true).unwrap(), result);
         let want = ImportResult {
             added: 2,
-            duplicates: vec!["5-A ali".into(), "5-a VALI".into()],
+            classes: [("5-A".to_owned(), 1), ("5-B".to_owned(), 1)].into(),
+            duplicates: [("5-A", "ali"), ("5-a", "VALI")]
+                .map(|(class, name)| Named {
+                    class: class.into(),
+                    name: name.into(),
+                })
+                .into(),
             inactive: vec![Inactive {
                 student_id: left,
-                name: "5-A Olim".into(),
+                class: "5-A".into(),
+                name: "Olim".into(),
             }],
             errors: 3,
-            error_lines: vec![6, 7, 8],
+            wrong: [
+                (6, WrongWhy::Name),
+                (7, WrongWhy::Columns),
+                (8, WrongWhy::Class),
+            ]
+            .map(|(line, why)| Wrong { line, why })
+            .into(),
         };
         assert_eq!(result, want);
         assert_eq!(list(&app).unwrap().len(), 4);

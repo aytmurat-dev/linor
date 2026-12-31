@@ -4,6 +4,16 @@ import { loginConfirm } from "../api";
 
 const SILENCE_MS = 30_000;
 
+/** After "no". */
+export function ToldView({ name }: { name: string }) {
+  return (
+    <main role="status" className="h-full overflow-y-auto bg-white px-6 py-5">
+      <h1 className="text-2xl leading-tight font-extrabold">{t("login.told")}</h1>
+      <p className="mt-2 text-[1.0625rem] break-words">{t("login.told_text", { name })}</p>
+    </main>
+  );
+}
+
 /** Is it you? Silence means yes (7.3.4). */
 export function AssignView({ name }: { name: string }) {
   useEffect(() => {

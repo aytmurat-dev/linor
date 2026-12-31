@@ -8,6 +8,9 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-set-fullscreen",
+    "allow-view-turn",
     "allow-view-open",
     "allow-view-refresh",
     "allow-input-start",
@@ -15,9 +18,20 @@
     "allow-input-stop",
     "allow-room-state",
     "allow-settings-get",
+    "allow-seats-get",
+    "allow-student-assign",
     "allow-lock-set",
     "allow-msg-send",
+    "allow-power-send",
+    "allow-site-open",
+    "allow-launchers-get",
+    "allow-app-run",
+    "allow-app-close",
+    "allow-sound-mute",
+    "allow-demo-start",
     "allow-demo-stop",
+    "allow-audio-start",
+    "allow-audio-packet",
     "allow-audio-stop"
   ]
 }

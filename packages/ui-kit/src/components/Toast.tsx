@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { t } from "../i18n";
 import { Icon } from "./Icon";
 
-const SHOW_MS = 5_000;
+const SHOW_MS = 4_000;
 /** With something to press. */
 const ACTION_MS = 7_000;
 
@@ -29,7 +29,7 @@ function Toast({ item, onDone }: { item: ToastItem; onDone: (id: number) => void
   return (
     <div
       role={error ? "alert" : "status"}
-      className={`dark flex max-h-60 animate-pop items-start gap-3 overflow-y-auto rounded-md px-4 py-3 font-semibold text-white shadow-pop ${error ? "bg-danger" : "bg-accent"}`}
+      className={`dark flex max-h-60 animate-pop items-start gap-3 overflow-y-auto rounded-md px-4 py-3 font-semibold text-white shadow-pop bg-accent`}
     >
       <Icon name={error ? "warn" : "check"} className="mt-px size-5" />
       <span className="min-w-0 break-words">{text}</span>

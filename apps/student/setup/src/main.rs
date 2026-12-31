@@ -3,6 +3,7 @@
 //! Installer of the student programs (Stage 1.7).
 
 mod check;
+mod color;
 mod fail;
 mod pair;
 mod payload;
@@ -117,14 +118,14 @@ fn run(cmd: Option<Cmd>) -> i32 {
     let code = match win::run(cmd) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("{}", e.text);
+            eprintln!("\n{}", color::error(&e.text));
             tracing::error!(code = e.code, "{}", e.text);
             pause |= copy;
             e.code
         }
     };
     if pause {
-        println!("{}", fail::text("setup.press_enter", &[]));
+        println!("\n{}", fail::text("setup.press_enter", &[]));
         let _ = std::io::stdin().read_line(&mut String::new());
     }
     code

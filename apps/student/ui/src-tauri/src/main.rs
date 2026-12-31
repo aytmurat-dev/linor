@@ -13,7 +13,7 @@ mod windows;
 
 use linor_core::logging::keep_lines;
 use linor_core::proto::{PollAnswer, UiMsg};
-use state::{UiInfo, UiState};
+use state::{Poll, PollState, UiInfo, UiState};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WindowEvent};
 use uuid::Uuid;
 
@@ -24,32 +24,48 @@ fn ui_info(state: tauri::State<UiState>) -> UiInfo {
 
 #[tauri::command]
 fn close_message(window: WebviewWindow, state: tauri::State<UiState>, seq: u32) {
-    {
-        let mut state = state.lock();
-        if !state.finish_message(seq) {
-            return;
-        }
-        if state.has_message() {
-            drop(state);
-            let _ = window.emit("changed", ());
-            return;
+    if state.lock().finish_message(seq) {
+        if let Err(e) = window.destroy() {
+            tracing::error!("close: {e}");
         }
     }
-    if let Err(e) = window.destroy() {
+}
+
+#[tauri::command]
+fn close_notice(window: WebviewWindow, state: tauri::State<UiState>, seq: u32) {
+    let more = {
+        let mut state = state.lock();
+        if !state.finish_notice(seq) {
+            return;
+        }
+        state.has_notice()
+    };
+    if more {
+        let _ = window.emit("changed", ());
+    } else if let Err(e) = window.destroy() {
         tracing::error!("close: {e}");
     }
 }
 
+#[tauri::command]
+fn poll_answer(app: AppHandle, state: tauri::State<UiState>, poll_id: Uuid, option: u32) {
+    let mut inner = state.lock();
+    let open = |p: &&mut Poll| p.poll_id == poll_id && p.state == PollState::Open;
+    let Some(poll) = inner.poll.as_mut().filter(open) else {
+        return;
+    };
+    poll.state = PollState::Sent;
+    poll.answer = Some(option);
+    inner.send(UiMsg::PollAnswer(PollAnswer { poll_id, option }));
+    drop(inner);
+    let _ = app.emit("changed", ());
+}
+
 /// Async: a window cannot be destroyed inside its own request on the main thread.
 #[tauri::command]
-async fn poll_answer(app: AppHandle, poll_id: Uuid, option: u32) {
-    {
-        let state = app.state::<UiState>();
-        let mut inner = state.lock();
-        if inner.poll.take_if(|p| p.poll_id == poll_id).is_some() {
-            inner.send(UiMsg::PollAnswer(PollAnswer { poll_id, option }));
-        }
-    }
+async fn poll_close(app: AppHandle, poll_id: Uuid) {
+    let done = |p: &mut Poll| p.poll_id == poll_id && p.state != PollState::Open;
+    app.state::<UiState>().lock().poll.take_if(done);
     windows::update_poll(&app);
 }
 
@@ -69,7 +85,9 @@ fn main() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![
             ui_info,
             close_message,
+            close_notice,
             poll_answer,
+            poll_close,
             demo::demo_open,
             demo::demo_refresh,
             audio::audio_open,

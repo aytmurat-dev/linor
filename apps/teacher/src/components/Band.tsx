@@ -1,10 +1,11 @@
-import { Desks, Icon, t, type IconName, type TextKey } from "@linor/ui-kit";
-import type { ReactNode } from "react";
+import { Desks, Icon, IconButton, t, type IconName, type TextKey } from "@linor/ui-kit";
+import { useState, type ReactNode } from "react";
 import * as api from "../api";
 import { micStop, useLevel } from "../mic";
 import { useNow } from "../now";
-import { examRuns, reportResults, useStore, type Page } from "../store";
+import { examRuns, lockScreens, reportResults, useStore, type Page } from "../store";
 import { mbps, minutesLeft } from "../text";
+import { NameModal } from "./NameModal";
 
 type State = "free" | "lock" | "show" | "quiz" | "exam";
 
@@ -17,8 +18,22 @@ const LOOK: Record<State, { ground: string; text: string; on: string }> = {
   exam: { ground: "bg-ink", text: "dark text-white", on: "bg-white text-ink" },
 };
 const COLUMNS = 24;
+const MAX_LOCK_TEXT = 200;
 const BUTTON =
   "inline-flex min-h-9 items-center gap-2 rounded-md border-[1.5px] border-current px-3 text-[0.9375rem] font-bold whitespace-nowrap hover:bg-current/10";
+
+/** The new colour comes down column by column, the old one stays under it. Give it a `key`. */
+export const Ground = ({ colour }: { colour: string }) => (
+  <div aria-hidden className="absolute inset-0 flex overflow-hidden bg-sunk">
+    {Array.from({ length: COLUMNS }, (_, i) => (
+      <span
+        key={i}
+        className={`-mr-px flex-1 origin-top ${colour}`}
+        style={{ animation: `drop .42s cubic-bezier(.16,1,.3,1) ${i * 11}ms backwards` }}
+      />
+    ))}
+  </div>
+);
 
 /** What holds for the whole room now; it comes from the computers, not from the buttons. */
 export function bandState(snapshot: api.RoomSnapshot): State {
@@ -29,7 +44,7 @@ export function bandState(snapshot: api.RoomSnapshot): State {
   return snapshot.quiz?.running ? "quiz" : "free";
 }
 
-function MicLevel() {
+export function MicLevel() {
   const level = useLevel((s) => s.level);
   return (
     <span aria-hidden className="flex h-4.5 items-end gap-0.5">
@@ -60,7 +75,8 @@ function ExamLeft({ until }: { until: number }) {
 
 /** The sections of the room, and what holds for the whole class now with the way to end it. It is on every page. */
 export function Band() {
-  const { snapshot, run, openPage, page } = useStore();
+  const { snapshot, lockText, run, openPage, page } = useStore();
+  const [writing, setWriting] = useState(false);
   if (!snapshot || snapshot.lesson?.mine === false) return null;
   const { demo, quiz, exam, pcs, audio, requests } = snapshot;
   const state = bandState(snapshot);
@@ -84,16 +100,7 @@ export function Band() {
   );
   return (
     <section aria-label={t("band.label")} className={`relative z-10 shrink-0 ${look.text}`}>
-      {/* The new colour comes down column by column, the old one stays under it. */}
-      <div aria-hidden key={state} className="absolute inset-0 flex overflow-hidden bg-sunk">
-        {Array.from({ length: COLUMNS }, (_, i) => (
-          <span
-            key={i}
-            className={`-mr-px flex-1 origin-top ${look.ground}`}
-            style={{ animation: `drop .42s cubic-bezier(.16,1,.3,1) ${i * 11}ms backwards` }}
-          />
-        ))}
-      </div>
+      <Ground key={state} colour={look.ground} />
       <div className="relative flex min-h-16.5 flex-wrap items-center gap-x-4 gap-y-2 px-6 py-2 max-lg:px-4">
         <nav
           aria-label={t("nav.label")}
@@ -127,6 +134,22 @@ export function Band() {
             says(t("band.locks", { count: locked }), t("band.unlock_all"), () =>
               act(() => api.lockSet("all", { on: false, text: "" })),
             )}
+          {!demo && locked > 0 && <IconButton icon="edit" label={t("lock.text_title")} onClick={() => setWriting(true)} />}
+          {writing && (
+            <NameModal
+              title={t("lock.text_title")}
+              label={t("msg.text")}
+              initial={lockText ?? t("lock.default_text")}
+              max={MAX_LOCK_TEXT}
+              onSave={(text) => {
+                setWriting(false);
+                useStore.setState({ lockText: text });
+                const all = pcs.filter((pc) => pc.in_lesson).every((pc) => pc.locked);
+                act(() => lockScreens(all ? "all" : pcs.filter((pc) => pc.locked).map((pc) => pc.agent_pk)));
+              }}
+              onClose={() => setWriting(false)}
+            />
+          )}
           {demo &&
             says(
               <span title={t("demo.speed", { level: demo.level, speed: mbps(demo.kbps) })}>
@@ -139,7 +162,7 @@ export function Band() {
             says(<>{t("nav.exam")}: <ExamLeft until={exam.ends_ms} /></>, t("exam.show"), () => openPage("exam"))}
           {quiz?.running === true && page !== "quiz" &&
             says(
-              quiz.waiting ? t("quiz.waiting") : t("band.quiz", { count: Object.keys(quiz.answers).length, total: quiz.sent }),
+              t("band.quiz", { count: Object.keys(quiz.answers).length, total: quiz.sent }),
               t("exam.show"),
               () => openPage("quiz"),
             )}

@@ -114,6 +114,15 @@ impl App {
         });
     }
 
+    /// The computer goes off in `seconds`. `folder`: the only place where files survive.
+    pub fn leave_notice(&self, code: &str, seconds: u32) {
+        let mut params = vec![("seconds", seconds.to_string())];
+        if current(&lock(&self.freeze.cache)) == FreezeState::Frozen {
+            params.push(("folder", t(self.lang(), "freeze.folder_name", &[])));
+        }
+        self.notice(code, &params);
+    }
+
     /// The student UI of a session is connected.
     pub fn ui_ready(&self, session_id: u32) {
         self.resend_ui_state();
@@ -144,7 +153,10 @@ impl App {
         }
         cache.told = cache.ui_session;
         drop(cache);
-        self.notice("frozen_info", &[("folder", LINOR_DATA_DIR.into())]);
+        self.notice(
+            "frozen_info",
+            &[("folder", t(self.lang(), "freeze.folder_name", &[]))],
+        );
     }
 }
 
@@ -317,7 +329,7 @@ fn change(
         tracing::error!("{e:#}");
     }
     if args.reboot {
-        app.notice("reboot_soon", &[("seconds", FREEZE_REBOOT_S.to_string())]);
+        app.leave_notice("reboot_soon", FREEZE_REBOOT_S);
         app.platform.power(PowerAction::Restart, FREEZE_REBOOT_S)?;
     }
     Ok(())

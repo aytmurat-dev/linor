@@ -2,7 +2,7 @@ import { Button, t } from "@linor/ui-kit";
 import * as api from "../api";
 import { useStore } from "../store";
 
-export function BackupButton({ onSaved }: { onSaved?: () => void }) {
+export function BackupButton({ again = false, onSaved }: { again?: boolean; onSaved?: () => void }) {
   const { run, notify, refresh } = useStore();
   const save = () =>
     run(async () => {
@@ -13,5 +13,9 @@ export function BackupButton({ onSaved }: { onSaved?: () => void }) {
       onSaved?.();
       await refresh();
     });
-  return <Button icon="usb" onClick={() => void save()}>{t("backup.export")}</Button>;
+  return (
+    <Button kind={again ? "secondary" : "primary"} icon="usb" onClick={() => void save()}>
+      {t(again ? "backup.again" : "backup.export")}
+    </Button>
+  );
 }

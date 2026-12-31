@@ -34,6 +34,9 @@ pub struct AgentInfo {
     pub state: String,
     pub last_ip: Option<String>,
     pub first_seen_ms: Option<i64>,
+    pub last_seen_ms: Option<i64>,
+    /// The computer does not have the published rules of its room yet.
+    pub old_rules: bool,
     pub agent_ver: Option<String>,
     /// The computer runs a later version than this application.
     pub newer: bool,
@@ -62,11 +65,18 @@ pub fn list(app: &App) -> Result<Vec<AgentInfo>> {
     let duplicates = duplicate_codes(&rows);
     rows.retain(|r| r.state != REMOVED);
     rows.sort_by(by_name);
+    let mut serials = HashMap::new();
+    for room in app.db.rooms()? {
+        let published = app.db.policy(room.room_id)?.published;
+        serials.insert(room.room_id, published.map_or(0, |p| p.serial));
+    }
     Ok(rows
         .into_iter()
         .map(|r| {
             let short = r.agent_pk.pc_code();
             let twice = r.state != IGNORED && duplicates.contains(&short);
+            let serial = serials.get(&r.room_id).copied().unwrap_or(0);
+            let old_rules = r.state == ACTIVE && r.base_serial < serial;
             AgentInfo {
                 online: last_seen(app, &r.agent_pk),
                 code_duplicate: twice,
@@ -83,6 +93,8 @@ pub fn list(app: &App) -> Result<Vec<AgentInfo>> {
                 pc_name: r.pc_name,
                 state: r.state,
                 first_seen_ms: r.first_seen_ms,
+                last_seen_ms: r.last_seen_ms,
+                old_rules,
                 newer: (r.agent_ver.as_deref())
                     .is_some_and(|v| is_newer(v, env!("CARGO_PKG_VERSION"))),
                 agent_ver: r.agent_ver,
@@ -411,6 +423,7 @@ mod tests {
             membership_doc: None,
             last_ip: ip.map(|s| s.parse().unwrap()),
             first_seen_ms: None,
+            last_seen_ms: None,
             agent_ver: None,
             base_serial: 0,
             seat: None,

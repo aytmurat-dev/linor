@@ -184,9 +184,10 @@ async fn pin_login_and_its_lock() {
     assert_eq!(ui.refused(Uuid::new_v4(), "1234").await, "unknown_student");
     // The window learns only now that there is a PIN; this is not an attempt.
     assert_eq!(ui.refused(r.ali, "").await, "need_pin");
-    for _ in 0..5 {
+    for _ in 0..4 {
         assert_eq!(ui.refused(r.ali, "9999").await, "wrong_pin");
     }
+    assert_eq!(ui.refused(r.ali, "9999").await, "locked");
     // Also the right PIN has to wait, a minute and not less.
     assert_eq!(ui.refused(r.ali, "1234").await, "locked");
     r.a.clock.advance(59_999);
@@ -301,7 +302,7 @@ async fn pins_of_many_students_cannot_be_tried() {
     let doc = sign_doc(DocKind::Roster, &roster, &r.a.org, None).unwrap();
     let admin = r.a.admin(&r.teacher).await;
     ok(&admin, "roster.put", json!({ "doc": doc })).await;
-    let enter = |n: usize, pin: &str| r.a.app.login_try(ids[n], pin);
+    let enter = |n: usize, pin: &str| r.a.app.login_try(ids[n], pin).map_err(|e| e.code);
     for n in 0..10 {
         assert_eq!(enter(n, "9999"), Err("wrong_pin"));
     }

@@ -93,11 +93,11 @@ test("questions that are not saved are lost only after an answer", async () => {
 });
 
 test("answers while they come", () => {
-  const { rerender } = render(<QuizProgress pcs={pcs} quiz={quiz()} />);
+  const more = [...pcs, pc({ agent_pk: "a3", pc_name: "PC-03" }), pc({ agent_pk: "a4", pc_name: "PC-04" })];
+  const { rerender } = render(<QuizProgress pcs={more} quiz={quiz()} />);
   expect(screen.getByText("Javob berdi: 1 / 3")).toBeInTheDocument();
-  const tiles = within(screen.getByRole("group", { name: "Javoblar" }));
-  expect(tiles.getByText("PC-01").closest("div")).toHaveTextContent("PC-01B");
-  expect(tiles.getByText("PC-02").closest("div")).toHaveTextContent("O'chiq");
+  const silent = screen.getByRole("list", { name: "Hali kutilyapti (2):" });
+  expect(silent).toHaveTextContent("PC-03PC-04");
   fireEvent.click(button("Keyingi savol"));
   expect(invoke).toHaveBeenCalledWith("quiz_next", { at: 0 });
   expect(button("Keyingi savol")).toBeDisabled();
@@ -105,7 +105,7 @@ test("answers while they come", () => {
   expect(button("Keyingi savol")).toBeEnabled();
   fireEvent.click(button("Tugatish"));
   expect(invoke).not.toHaveBeenCalledWith("quiz_stop");
-  answer("Bekor qilish");
+  answer("Davom etsin");
   rerender(<QuizProgress pcs={pcs} quiz={quiz({ at: 1 })} />);
   expect(screen.queryByRole("button", { name: "Keyingi savol" })).not.toBeInTheDocument();
 });
@@ -118,7 +118,7 @@ test("the table at the end", async () => {
   };
   render(<QuizResults />);
   const row = (await screen.findByRole("rowheader", { name: "Ali" })).closest("tr");
-  expect(row).toHaveTextContent("Ali5-AB ✓–1");
+  expect(row).toHaveTextContent("AliB ✓–1 / 1");
   expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: null });
   await act(() => fireEvent.click(button("Yangi so'rovnoma")));
   expect(invoke).toHaveBeenCalledWith("quiz_close");
@@ -132,9 +132,9 @@ test("an earlier test is opened and deleted only after a question", async () => 
   await screen.findByRole("option", { name: /Kasrlar/ });
   await act(() => type("O'tgan testlar natijalari", "q1"));
   expect(invoke).toHaveBeenCalledWith("quiz_results", { runId: "q1" });
-  fireEvent.click(button("Natijalarni o'chirish"));
+  fireEvent.click(button("Natijani o'chirish"));
   expect(invoke).not.toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
-  await act(() => answer("Natijalarni o'chirish"));
+  await act(() => answer("O'chirish"));
   expect(invoke).toHaveBeenCalledWith("quiz_delete", { runId: "q1" });
   expect(button("1 ta kompyuterda boshlash")).toBeInTheDocument();
 });

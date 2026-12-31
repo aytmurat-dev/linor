@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, expect, test, vi } from "vitest";
 import type { IssueArgs, PermitInfo } from "../api";
 import { useStore } from "../store";
-import { status } from "../testing";
+import { agent, status } from "../testing";
 import { AdminPage } from "./AdminPage";
-import { dayStart } from "./JournalPage";
+import { dateInput, dayStart } from "../text";
 import { TeachersTab } from "./TeachersTab";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -37,6 +37,8 @@ beforeEach(() => {
     if (name === "permit_list") return Promise.resolve(permits);
     if (name === "permit_candidate")
       return Promise.resolve({ teacher_pk: "ff", admin_pk: "aa", name: "Lola", code: "ffeeddcc", known: true });
+    if (name === "agent_list")
+      return Promise.resolve([agent({ state: "active", pc_name: "PC-01" }), agent({ agent_pk: "a2", state: "active", pc_name: "PC-02" })]);
     if (name === "revocations_waiting") return Promise.resolve(waiting);
     return Promise.resolve(undefined);
   });
@@ -53,25 +55,25 @@ test("a permit for a new teacher", async () => {
   expect(await screen.findByRole("row", { name: /^Ustoz \(siz\).*Hamma xonalar/ })).toBeVisible();
   vi.mocked(open).mockResolvedValueOnce("C:\\a.lnrteacher");
   fireEvent.click(button("O'qituvchi qo'shish"));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("region", { name: "O'qituvchi qo'shish" });
   expect(dialog).toHaveTextContent("ffeeddcc");
-  expect(button("Ruxsatnomani saqlash")).toBeDisabled();
+  expect(button("Kod bir xil, ruxsatnomani saqlash")).toBeDisabled();
   fireEvent.click(within(dialog).getByLabelText("11-xona"));
-  expect(button("Ruxsatnomani saqlash")).toBeEnabled();
+  expect(button("Kod bir xil, ruxsatnomani saqlash")).toBeEnabled();
   const from = within(dialog).getByLabelText("Boshlanishi");
   const day = (from as HTMLInputElement).value;
   fireEvent.change(from, { target: { value: "2999-01-01" } });
-  expect(button("Ruxsatnomani saqlash")).toBeDisabled();
+  expect(button("Kod bir xil, ruxsatnomani saqlash")).toBeDisabled();
   fireEvent.change(from, { target: { value: day } });
 
   // The dialog of the file was cancelled: nothing is lost.
   vi.mocked(save).mockResolvedValueOnce(null);
-  fireEvent.click(button("Ruxsatnomani saqlash"));
+  fireEvent.click(button("Kod bir xil, ruxsatnomani saqlash"));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-  expect(screen.getByRole("dialog")).toBeVisible();
+  expect(dialog).toBeVisible();
   vi.mocked(save).mockResolvedValueOnce("C:\\a.lnrpermit");
-  fireEvent.click(button("Ruxsatnomani saqlash"));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(button("Kod bir xil, ruxsatnomani saqlash"));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
   const call = vi.mocked(invoke).mock.calls.find(([name]) => name === "permit_issue");
   const { args, path } = call![1] as { args: IssueArgs; path: string };
   expect(path).toBe("C:\\a.lnrpermit");
@@ -81,13 +83,30 @@ test("a permit for a new teacher", async () => {
 });
 
 test("only the permits of others are extended", async () => {
-  permits.push(permit({ serial: "s2", name: "Vali", state: "revoked" }));
+  const later = Date.now() + 90 * 86_400_000;
+  permits.push(
+    permit({ serial: "s2", name: "Vali", state: "revoked" }),
+    permit({ serial: "s3", name: "Nodira", not_after_ms: later }),
+  );
   render(<TeachersTab />);
   await screen.findByRole("row", { name: /^Karim/ });
   vi.mocked(save).mockResolvedValueOnce("C:\\k.lnrpermit");
+  expect(screen.queryByRole("button", { name: "Vali" })).toBeNull();
+  // Whose permit ends first stands ready; another one is chosen by its name.
+  expect(button("Karim")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(button("Nodira"));
   fireEvent.click(button("Uzaytirish"));
+  const date = dateInput(later);
+  fireEvent.change(screen.getByLabelText("Yangi tugash sanasi"), { target: { value: "2020-01-01" } });
+  expect(button("Faylni saqlash")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Yangi tugash sanasi"), { target: { value: date } });
+  fireEvent.click(button("Faylni saqlash"));
   await waitFor(() =>
-    expect(invoke).toHaveBeenCalledWith("permit_extend", { serial: "s1", path: "C:\\k.lnrpermit" }),
+    expect(invoke).toHaveBeenCalledWith("permit_extend", {
+      serial: "s3",
+      untilMs: dayStart(date, 1)! - 1,
+      path: "C:\\k.lnrpermit",
+    }),
   );
 });
 
@@ -99,12 +118,13 @@ test("a permit is revoked", async () => {
   permits[1] = permit({ state: "revoked" });
   fireEvent.click(button("Ha, bekor qilinsin"));
   expect(await screen.findByRole("note")).toHaveTextContent("PC-02");
+  expect(screen.getByRole("img", { name: "Yetib borgan: 1/2" })).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("permit_revoke", { serial: "s1" });
   expect(screen.queryByRole("button", { name: "Ruxsatnomani bekor qilish" })).toBeNull();
 
   fireEvent.click(button("O'z ruxsatnomamni qayta chiqarish"));
   const dialog = screen.getByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("button", { name: "O'z ruxsatnomamni qayta chiqarish" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Qayta chiqarish" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("permit_renew_mine"));
 });
 

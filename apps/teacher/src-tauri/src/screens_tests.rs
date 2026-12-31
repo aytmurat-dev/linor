@@ -4,7 +4,7 @@
 use crate::demo::tests::{fake, shown};
 use crate::lesson::Targets;
 use crate::lesson_tests::{Pc, Room, ALL};
-use crate::view::{Preset, MAX_VIEWS};
+use crate::view::MAX_VIEWS;
 use crate::{demo, lesson, view};
 use linor_agent::pipes::{serve_helper, serve_ui};
 use linor_core::crypto::KeyPair;
@@ -131,8 +131,11 @@ async fn small_pictures() {
 
 /// Writes one picture of a view.
 async fn paint(helper: &mut DuplexStream, colour: u8) {
+    paint_as(helper, vec![colour; 300 * 200 * 4]).await;
+}
+
+async fn paint_as(helper: &mut DuplexStream, bgra: Vec<u8>) {
     let mut store = TileStore::default();
-    let bgra = vec![colour; 300 * 200 * 4];
     let frame = Frame {
         w: 300,
         h: 200,
@@ -161,24 +164,24 @@ async fn view_of_one_screen() {
     let app = &room.app;
     let pc = room.add("PC-01").await;
     room.wait_pcs("connected", |p| p.connected).await;
-    let open = |preset, page| view::open(app, &pc.pk, preset, page, ended().0);
-    let error = open(Preset::Fast, page().0).await.unwrap_err();
+    let open = |page| view::open(app, &pc.pk, page, ended().0);
+    let error = open(page().0).await.unwrap_err();
     assert_eq!(error.code, "no_lesson");
     lesson::start(app, room.room_id, None).await.unwrap();
     app.views.add_window(&pc.pk).unwrap();
-    let error = open(Preset::Fast, page().0).await.unwrap_err();
+    let error = open(page().0).await.unwrap_err();
     assert_eq!(error.code, "view_no_user");
 
     let mut helper = helper(&pc).await;
     let (channel, mut from) = page();
     // The agent may not have seen the helper yet.
-    let mut result = open(Preset::Fast, channel.clone()).await;
+    let mut result = open(channel.clone()).await;
     for _ in 0..100 {
         if result.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
-        result = open(Preset::Fast, channel.clone()).await;
+        result = open(channel.clone()).await;
     }
     result.unwrap();
     let start = next_view(&mut helper).await;
@@ -195,17 +198,36 @@ async fn view_of_one_screen() {
         .any(|w| w == b"\"full\":true"));
     assert_eq!(next_view(&mut helper).await, HelperMsg::CapViewRefresh);
 
-    // Another preset: the computer has only one place, so the old stream ends first.
+    // Once more: the computer has only one place, so the old stream ends first.
     let (channel, mut from) = page();
     let (over, reasons) = ended();
-    view::open(app, &pc.pk, Preset::Sharp, channel, over)
-        .await
-        .unwrap();
+    view::open(app, &pc.pk, channel, over).await.unwrap();
     assert_eq!(next_view(&mut helper).await, HelperMsg::CapViewStop);
     let start = next_view(&mut helper).await;
-    assert!(matches!(start, HelperMsg::CapViewStart(a) if a.max_w == 1920 && a.quality == 75));
+    assert!(matches!(start, HelperMsg::CapViewStart(a) if a.max_w == 960 && a.quality == 50));
     paint(&mut helper, 50).await;
     got(&mut from).await;
+
+    // Large pictures come quickly here, so the quality goes up by itself and the page stays.
+    let mut noise = 1_u32;
+    let better = loop {
+        let mut next_byte = || {
+            noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            noise.to_be_bytes()[0]
+        };
+        let bgra = (0..300 * 200 * 4).map(|_| next_byte()).collect();
+        paint_as(&mut helper, bgra).await;
+        got(&mut from).await;
+        if let Ok(msg) = timeout(Duration::from_millis(300), next_view(&mut helper)).await {
+            break msg;
+        }
+    };
+    assert_eq!(better, HelperMsg::CapViewStop);
+    let start = next_view(&mut helper).await;
+    assert!(matches!(start, HelperMsg::CapViewStart(a) if a.max_w == 1920 && a.quality == 75));
+    paint(&mut helper, 60).await;
+    got(&mut from).await;
+    assert!(reasons.lock().unwrap().is_empty());
 
     lesson::end(app).await.unwrap();
     assert_eq!(next_view(&mut helper).await, HelperMsg::CapViewStop);
@@ -226,18 +248,16 @@ async fn closing_the_window_ends_the_view() {
     let mut helper = helper(&pc).await;
     room.wait_pcs("connected", |p| p.connected).await;
     lesson::start(app, room.room_id, None).await.unwrap();
-    app.views.add_window(&pc.pk).unwrap();
-    view::open(app, &pc.pk, Preset::Fast, page().0, ended().0)
-        .await
-        .unwrap();
+    let label = app.views.add_window(&pc.pk).unwrap().unwrap();
+    view::open(app, &pc.pk, page().0, ended().0).await.unwrap();
     assert!(matches!(
         next_view(&mut helper).await,
         HelperMsg::CapViewStart(_)
     ));
-    app.views.close(&pc.pk);
+    assert_eq!(app.views.close(&label).as_ref(), Some(&pc.pk));
     assert_eq!(next_view(&mut helper).await, HelperMsg::CapViewStop);
     // A late question of the closed page opens nothing.
-    let late = view::open(app, &pc.pk, Preset::Fast, page().0, ended().0).await;
+    let late = view::open(app, &pc.pk, page().0, ended().0).await;
     assert_eq!(late.unwrap_err().code, "not_found");
 }
 
@@ -247,25 +267,32 @@ fn four_windows() {
     let pks: Vec<_> = (0..=4)
         .map(|n| KeyPair::from_seed(&[n; 32]).public())
         .collect();
-    for pk in &pks[..MAX_VIEWS] {
-        views.add_window(pk).unwrap();
-    }
-    views.add_window(&pks[0]).unwrap();
+    let labels: Vec<_> = pks[..MAX_VIEWS]
+        .iter()
+        .map(|pk| views.add_window(pk).unwrap().unwrap())
+        .collect();
+    assert!(labels.iter().all(|l| view::is_view(l)) && !view::is_view("main"));
+    assert!(views.add_window(&pks[0]).unwrap().is_none());
     let error = views.add_window(&pks[4]).unwrap_err();
     assert_eq!(
         (error.code.as_str(), &error.params["max"]),
         ("view_limit", &4.into())
     );
-    views.close(&pks[1]);
-    views.add_window(&pks[4]).unwrap();
+    assert_eq!(views.close(&labels[1]).as_ref(), Some(&pks[1]));
+    assert!(!labels.contains(&views.add_window(&pks[4]).unwrap().unwrap()));
 }
 
 #[test]
-fn window_labels() {
-    let pk = KeyPair::from_seed(&[1; 32]).public();
-    assert_eq!(view::shown_in(&format!("view-{pk}")), Some(pk));
-    assert_eq!(view::shown_in("main"), None);
-    assert_eq!(view::shown_in("view-1"), None);
+fn a_window_turns_to_another_computer() {
+    let views = view::Views::default();
+    let [a, b, c] = [1, 2, 3].map(|n| KeyPair::from_seed(&[n; 32]).public());
+    let first = views.add_window(&a).unwrap().unwrap();
+    views.add_window(&b).unwrap();
+    // The other window has it.
+    assert_eq!(views.turn(&first, &b), None);
+    assert_eq!(views.turn(&first, &c), Some(a.clone()));
+    assert!(views.is_open(&c) && !views.is_open(&a));
+    assert_eq!(views.close(&first), Some(c));
 }
 
 /// A student UI that keeps the picture of the demonstration; `None` when none is shown.

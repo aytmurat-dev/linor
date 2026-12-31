@@ -1,5 +1,5 @@
 import type { PowerAction } from "@linor/proto";
-import { Icon, Modal, t, TextField } from "@linor/ui-kit";
+import { Button, Icon, Modal, t, TextField } from "@linor/ui-kit";
 import { useState } from "react";
 import type { LauncherInfo, PcInfo } from "../api";
 import { inUse, programName } from "../programs";
@@ -20,7 +20,7 @@ export function SiteModal({ whom, onOpen, onClose }: { whom?: string; onOpen: (u
   const url = siteUrl(text);
   return (
     <ConfirmModal
-      title={t("tools.site")}
+      title={t("tools.site_title")}
       action={t("tools.do_open")}
       disabled={url === undefined}
       onConfirm={() => url !== undefined && onOpen(url)}
@@ -47,7 +47,7 @@ export function openPrograms(pcs: PcInfo[]): { exe: string; count: number }[] {
 }
 
 const ITEM =
-  "-mx-2.5 flex min-h-11 w-[calc(100%+1.25rem)] items-center justify-between gap-3 rounded-lg px-2.5 text-left font-bold hover:bg-sunk disabled:pointer-events-none disabled:opacity-45";
+  "flex min-h-11 w-full items-center justify-between gap-3 border-b border-line px-2.5 text-left font-bold hover:bg-sunk disabled:pointer-events-none disabled:opacity-45";
 const PART = "mb-1 text-[0.9375rem] font-semibold text-muted";
 
 /** Starts a program of the policy (7.5.2) or closes one that is in use (7.5.3). */
@@ -66,7 +66,15 @@ export function ProgramsModal({ whom, launchers, pcs, onRun, onCloseProgram, onC
   if (closing !== undefined)
     return <CloseProgramModal name={named(closing)} onSend={() => onCloseProgram(closing)} onClose={onClose} />;
   return (
-    <Modal title={t("tools.run")} onClose={onClose}>
+    <Modal
+      title={t("tools.run")}
+      onClose={onClose}
+      footer={
+        <Button kind="secondary" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      }
+    >
       <Whom text={whom} />
       <section aria-label={t("tools.run")}>
         <h3 className={PART}>{t("tools.do_run")}</h3>
@@ -78,7 +86,7 @@ export function ProgramsModal({ whom, launchers, pcs, onRun, onCloseProgram, onC
           </button>
         ))}
       </section>
-      <section aria-label={t("tools.close")} className="mt-3 border-t border-line pt-3">
+      <section aria-label={t("tools.close")} className="mt-5">
         <h3 className={PART}>{t("tools.do_close")}</h3>
         {open.length === 0 && <p>{t("tools.no_programs")}</p>}
         {open.map(({ exe, count }) => (

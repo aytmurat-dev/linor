@@ -539,6 +539,8 @@ pub const COLLECT_MAX_FILES: usize = 200;
 /// Pieces of a collection on their way from the student UI to the agent.
 pub const FILE_WINDOW: usize = 4;
 pub const COLLECT_MAX_BYTES: u64 = 500 << 20;
+/// Files of one computer that stayed there and are told by name; the rest is only counted.
+pub const COLLECT_MAX_LEFT: usize = 20;
 pub const LINOR_DATA_SDDL: &str =
     "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200af;;;BU)(A;OICIIO;0x1301bf;;;BU)";
 /// Freezing has been tried on a real computer (Stage 0.6, B-5). Until then the programs refuse to

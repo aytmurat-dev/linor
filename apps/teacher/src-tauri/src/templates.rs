@@ -15,6 +15,7 @@ use linor_core::doc::{sign_doc, DocKind, SignedDoc, TemplateDoc};
 use linor_core::policy::Layer;
 use linor_core::proto::{DocArgs, ErrCode, TemplateIdArgs, TemplateInfo, TemplateListData};
 use linor_net::rpc::{RpcClient, RpcError};
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::future::Future;
 use std::sync::Arc;
@@ -51,12 +52,23 @@ pub fn signed_with(app: &App, permit: &SignedDoc) -> Result<Vec<(Uuid, SignedDoc
     .collect()
 }
 
-pub fn list(app: &App) -> Result<Vec<TemplateInfo>> {
+/// A template for the lists of the UI, with what is in it.
+#[derive(Debug, Serialize)]
+pub struct SavedTemplate {
+    #[serde(flatten)]
+    info: TemplateInfo,
+    layer: Layer,
+}
+
+pub fn list(app: &App) -> Result<Vec<SavedTemplate>> {
     let rows = app.db.templates()?.into_iter();
     Ok(rows
-        .map(|t| TemplateInfo {
-            template_id: t.template_id,
-            name: t.name,
+        .map(|t| SavedTemplate {
+            info: TemplateInfo {
+                template_id: t.template_id,
+                name: t.name,
+            },
+            layer: t.layer,
         })
         .collect())
 }

@@ -3,8 +3,9 @@ import { Button, Card, errorText, Segments, t, TextField } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
+import { Check } from "./Check";
 import { ConfirmModal } from "./ConfirmModal";
-import { TD as CELL, TH as HEAD } from "./table";
+import { categoryText } from "../text";
 
 const MAX_NAME = 32;
 const LEVELS: CategoryLevel[] = ["off", "block", "hard"];
@@ -37,8 +38,8 @@ function ImportModal({ onDone, onClose }: { onDone: () => void; onClose: () => v
   };
   return (
     <ConfirmModal
-      title={t("lists.import")}
-      action={working ? t("common.wait") : t("common.save")}
+      title={t("lists.import_title")}
+      action={working ? t("common.wait") : t("lists.import_do")}
       disabled={working || path === undefined || name.trim() === ""}
       onConfirm={() => void save()}
       onClose={onClose}
@@ -47,7 +48,7 @@ function ImportModal({ onDone, onClose }: { onDone: () => void; onClose: () => v
       <p className="mt-2 text-muted">{t("lists.sources_hint")}</p>
       <div className="mt-4 flex items-center gap-3">
         <Button kind="secondary" disabled={working} onClick={() => void choose()}>
-          {t("lists.choose")}
+          {t(path === undefined ? "lists.choose" : "students.import_other")}
         </Button>
         <span className="min-w-0 flex-1 text-muted break-all">{path ?? t("lists.no_file")}</span>
       </div>
@@ -56,7 +57,8 @@ function ImportModal({ onDone, onClose }: { onDone: () => void; onClose: () => v
         label={t("lists.name")}
         value={name}
         maxLength={MAX_NAME}
-        placeholder="adult"
+        placeholder="reklama"
+        hint={t("lists.name_hint")}
         error={error}
         onChange={(value) => {
           setName(value);
@@ -81,57 +83,39 @@ export function CategoriesCard({ lists, categories, mayOpen, onChange, onImporte
   const without = (name: string) => mayOpen.filter((n) => n !== name);
   return (
     <Card title={t("lists.title")} help={t("lists.help")}>
-      <table className="w-full">
-        <thead>
-          <tr>
-            <th className={HEAD}>{t("lists.name")}</th>
-            <th className={HEAD}>{t("lists.domains")}</th>
-            <th className={HEAD}>{t("lists.level")}</th>
-            <th className={HEAD}>{t("lists.may_open")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {names.map((name) => {
-            const list = lists.find((l) => l.name === name);
-            const level = categories[name] ?? "off";
-            return (
-              <tr key={name}>
-                <td className={`${CELL} font-bold`}>
-                  {`${name} `}
-                  {list?.builtin && (
-                    <span className="font-normal text-muted">({t("lists.builtin")})</span>
-                  )}
-                </td>
-                <td className={`${CELL} tabular-nums`}>
-                  {list ? list.domains : <span className="text-warn">{t("lists.missing")}</span>}
-                </td>
-                <td className={CELL}>
-                  <Segments
-                    label={`${t("lists.level")}: ${name}`}
-                    value={level}
-                    options={LEVELS.map((l) => ({ value: l, text: t(`lists.level_${l}`) }))}
-                    onChange={(next) =>
-                      // Only a blocked category can be opened in a lesson (F.4).
-                      onChange({ ...categories, [name]: next }, next === "block" ? mayOpen : without(name))
-                    }
-                  />
-                </td>
-                <td className={CELL}>
-                  <input
-                    type="checkbox"
-                    aria-label={`${t("lists.may_open")}: ${name}`}
-                    disabled={level !== "block"}
-                    checked={level === "block" && mayOpen.includes(name)}
-                    onChange={(e) =>
-                      onChange(categories, e.target.checked ? [...without(name), name] : without(name))
-                    }
-                  />
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      <ul className="border-t border-line">
+        {names.map((name) => {
+          const list = lists.find((l) => l.name === name);
+          const level = categories[name] ?? "off";
+          return (
+            <li key={name} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line py-2">
+              <div className="min-w-0 flex-1 basis-60">
+                <span title={list && t("lists.domains", { count: list.domains })}>{categoryText(name)}</span>
+                {!list && <span className="block text-sm text-warn">{t("lists.missing")}</span>}
+                {level === "block" && (
+                  <div className="mt-1 text-sm text-muted">
+                    <Check
+                      label={t("lists.may_open")}
+                      name={`${t("lists.may_open")}: ${categoryText(name)}`}
+                      on={mayOpen.includes(name)}
+                      onChange={(on) => onChange(categories, on ? [...without(name), name] : without(name))}
+                    />
+                  </div>
+                )}
+              </div>
+              <Segments
+                label={`${t("lists.level")}: ${categoryText(name)}`}
+                value={level}
+                options={LEVELS.map((l) => ({ value: l, text: t(`lists.level_${l}`), danger: l === "hard" }))}
+                onChange={(next) =>
+                  // Only a blocked category can be opened in a lesson (F.4).
+                  onChange({ ...categories, [name]: next }, next === "block" ? mayOpen : without(name))
+                }
+              />
+            </li>
+          );
+        })}
+      </ul>
       {lists.every((l) => l.builtin) && <p className="mt-3 text-sm text-warn">{t("lists.no_adult")}</p>}
       <Button kind="secondary" small icon="plus" className="mt-4" onClick={() => setImporting(true)}>
         {t("lists.import")}

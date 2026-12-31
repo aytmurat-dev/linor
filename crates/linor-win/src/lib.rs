@@ -6,7 +6,6 @@ pub mod browsers;
 pub mod capture;
 pub mod clipboard;
 pub mod console;
-pub mod dialog;
 pub mod dpapi;
 pub mod error;
 pub mod event;

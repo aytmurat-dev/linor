@@ -5,12 +5,10 @@ import { examRuns, reportResults, useStore, type Page } from "../store";
 import { EndExamModal } from "./ExamModals";
 
 const SIDE = [
-  ["reports", "history", "nav.history"],
+  ["history", "history", "nav.history"],
   ["admin", "admin", "admin.title"],
   ["settings", "settings", "settings.title"],
 ] as const satisfies [Page, IconName, TextKey][];
-/** The pages that need no room. */
-export const REST: Page[] = ["admin", "journal", "reports", "settings"];
 
 /** Going out gives the room back; a running exam has a question of its own. */
 export function LeaveQuestion({ onClose }: { onClose: () => void }) {
@@ -83,16 +81,14 @@ function Leave({ asks }: { asks: boolean }) {
 /** The history, the administration for those who have it, and the settings. `large`: on the page of the rooms. */
 export function SideButtons({ large = false }: { large?: boolean }) {
   const { status, page, openPage } = useStore();
-  // The journal and the reports are two views of the same section.
-  const current = page === "journal" ? "reports" : page;
-  const shown = SIDE.filter(([name]) => (name === "admin" ? status?.access !== "none" : name !== "reports" || !large));
+  const shown = SIDE.filter(([name]) => (name === "admin" ? status?.access !== "none" : name !== "history" || !large));
   return shown.map(([name, icon, text]) => (
     <button
       key={name}
       type="button"
       aria-label={t(text)}
       title={t(text)}
-      aria-current={current === name ? "page" : undefined}
+      aria-current={page === name ? "page" : undefined}
       onClick={() => openPage(name)}
       className={`flex shrink-0 items-center justify-center rounded-md border-[1.5px] border-ink transition-colors hover:bg-sunk aria-[current=page]:bg-ink aria-[current=page]:text-white ${large ? "size-11.5" : "size-10"}`}
     >
@@ -108,15 +104,19 @@ export function Topbar() {
   const lesson = snapshot?.lesson ?? null;
   const taken = lesson !== null && !lesson.mine;
   return (
-    <header className="relative z-20 flex min-h-14.5 shrink-0 flex-wrap items-center gap-2 bg-white py-1.5 pr-5 pl-6 max-lg:pr-3 max-lg:pl-4">
+    <header
+      className={`relative z-20 flex min-h-14.5 shrink-0 flex-wrap items-center gap-2 bg-white py-1.5 pr-5 pl-6 max-lg:pr-3 max-lg:pl-4 ${
+        page === "history" || page === "settings" ? "border-b border-line" : ""
+      }`}
+    >
       <Mark />
       <strong className="ml-0.75 max-w-80 truncate text-xl font-extrabold">{room?.name ?? "Linor"}</strong>
       {lesson?.mine === true && lesson.class !== null && (
         <span className="truncate font-semibold text-muted">{t("room.class", { name: lesson.class })}</span>
       )}
       <div className="ml-auto flex items-center gap-2">
-        {/* Without a room of one's own the band with the sections is not there. */}
-        {REST.includes(page) && (!room || taken) && (
+        {/* Without a room of one's own the band with the sections is not there. The other pages have an arrow. */}
+        {page === "admin" && (!room || taken) && (
           <Button kind="secondary" small icon="back" onClick={() => openPage("room")}>
             {t(room ? "common.back" : "room.choose")}
           </Button>

@@ -38,6 +38,7 @@ const click = async (element: HTMLElement) => {
   await wait(0);
 };
 const dialog = () => within(screen.getByRole("dialog"));
+const choose = (name: string) => click(screen.getByRole("checkbox", { name: `Tanlash: ${name}` }));
 const open = async (list: PcFreeze[]) => {
   rows = list;
   render(<FreezeTab />);
@@ -52,6 +53,9 @@ const cells = (name: string) =>
 test("freezing that was never tried is off, thawing is not", async () => {
   freezeOk = false;
   await open([pcFreeze({ agent_pk: "a1", pc_name: "PC-01" }, {})]);
+  // Nothing is done to a room where nobody has chosen anything.
+  expect(screen.queryByRole("button", { name: "Eritish" })).toBeNull();
+  await choose("PC-01");
   expect(button("Muzlatish")).toBeDisabled();
   expect(button("Eritish")).toBeEnabled();
   expect(screen.getByRole("note")).toHaveTextContent(/sinovdan o'tmagan/);
@@ -69,18 +73,25 @@ test("states of the table", async () => {
     pcFreeze({ agent_pk: "a6", pc_name: "PC-06", online: false, data: null }),
     pcFreeze({ agent_pk: "a7", pc_name: "PC-07", data: null, error: "timeout" }),
   ]);
-  expect(cells("PC-01")).toEqual(["Muzlatilgan", "Muzlatilgan", "-", "2.0 / 8.0 GB", "5.0 GB"]);
-  expect(screen.getAllByRole("progressbar")[0]).toHaveAttribute("value", "2048");
-  expect(cells("PC-02").slice(1, 3)).toEqual(["Eritilgan", "3"]);
-  expect(cells("PC-03")).toEqual(["Eritilgan", "Eritilgan", "doimiy", "-", "4.9 GB"]);
-  expect(cells("PC-04").slice(1, 3)).toEqual(["Muzlatilgan", "0"]);
-  expect(cells("PC-05").slice(0, 3)).toEqual(["Muzlatib bo'lmaydi", "Muzlatib bo'lmaydi", "-"]);
-  expect(cells("PC-06")).toEqual(["O'chiq"]);
-  expect(cells("PC-07")[0]).toMatch(/^Xato: /);
-  expect(screen.getByText("4.9 GB")).toHaveClass("text-danger");
-  expect(screen.getByText("5.0 GB")).not.toHaveClass("text-danger");
+  const tile = (name: string) => screen.getByRole("checkbox", { name: `Tanlash: ${name}` }).closest("label");
+  expect(tile("PC-01")).toHaveTextContent("Muzlatilgan");
+  expect(tile("PC-02")).toHaveTextContent("Keyingi yuklashda eritiladi");
+  expect(tile("PC-03")).toHaveTextContent("Eritilgan, doimiy");
+  expect(tile("PC-06")).toHaveTextContent("O'chiq");
   expect(screen.getByRole("checkbox", { name: "Tanlash: PC-06" })).toBeDisabled();
-  expect(screen.getByRole("note")).toHaveTextContent("xizmat oynasida");
+  await click(button("Har birining tafsiloti"));
+  expect(cells("PC-01")).toEqual(["Muzlatilgan", "Muzlatilgan", "2,0 / 8,0 GB", "5,0 GB"]);
+  expect(screen.getAllByRole("progressbar")[0]).toHaveAttribute("value", "2048");
+  expect(cells("PC-02")[1]).toBe("Eritiladi, 3 marta");
+  expect(cells("PC-03")).toEqual(["Eritilgan", "Eritilgan, doimiy", "–", "4,9 GB"]);
+  expect(cells("PC-04")[1]).toBe("Muzlatiladi");
+  expect(cells("PC-05").slice(0, 3)).toEqual(["Muzlatib bo'lmaydi", "–", "–"]);
+  expect(cells("PC-06")).toEqual(["O'chiq", "–", "–", "–"]);
+  expect(cells("PC-07")[0]).toMatch(/^Xato: /);
+  expect(screen.getByText("4,9 GB")).toHaveClass("text-danger");
+  expect(screen.getByText("5,0 GB")).not.toHaveClass("text-danger");
+  // Nobody is told to restart a computer that has room.
+  expect(screen.queryByRole("button", { name: /ni qayta yuklash$/ })).toBeNull();
 });
 
 test("the table is asked again every 30 seconds and by the button", async () => {
@@ -90,6 +101,7 @@ test("the table is asked again every 30 seconds and by the button", async () => 
   expect(calls("freeze_status")).toHaveLength(1);
   await wait(1_000);
   expect(calls("freeze_status")).toHaveLength(2);
+  await click(button("Har birining tafsiloti"));
   await click(button("Yangilash"));
   expect(calls("freeze_status")).toHaveLength(3);
   fireEvent.change(screen.getByLabelText("Xona"), { target: { value: "r2" } });
@@ -99,58 +111,52 @@ test("the table is asked again every 30 seconds and by the button", async () => 
 
 test("the checklist opens the button of the first freeze", async () => {
   await open([pcFreeze(), pcFreeze({ agent_pk: "a2", pc_name: "PC-02", first: true })]);
-  await click(button("Muzlatish"));
-  expect(dialog().getByText("Kompyuterlar soni: 2.")).toBeInTheDocument();
-  const list = within(dialog().getByRole("group")).getAllByRole("checkbox");
+  await click(button("Hammasini tanlash"));
+  const list = within(screen.getByRole("group")).getAllByRole("checkbox");
   expect(list).toHaveLength(5);
-  const send = dialog().getByRole("button", { name: "Muzlatish" });
   for (const item of list) {
-    expect(send).toBeDisabled();
+    expect(button("Muzlatish")).toBeDisabled();
     fireEvent.click(item);
   }
-  expect(send).toBeEnabled();
+  expect(button("Muzlatish")).toBeEnabled();
   fireEvent.click(list[2]!);
-  expect(send).toBeDisabled();
+  expect(button("Muzlatish")).toBeDisabled();
   fireEvent.click(list[2]!);
-  fireEvent.click(dialog().getByLabelText("Darhol qayta yuklash"));
-  await click(send);
+  await click(button("Muzlatish"));
+  expect(screen.getByRole("dialog", { name: /^2 ta/ })).toBeInTheDocument();
+  fireEvent.click(dialog().getByRole("checkbox"));
+  await click(dialog().getByRole("button", { name: "Muzlatish" }));
   expect(calls("freeze_set")).toEqual([
-    [
-      "freeze_set",
-      { roomId: "r1", targets: "all", args: { mode: "frozen", thaw_boots: 0, reboot: true } },
-    ],
+    ["freeze_set", { roomId: "r1", targets: ["a1", "a2"], args: { mode: "frozen", thaw_boots: 0, reboot: true } }],
   ]);
   expect(useStore.getState().notice?.text).toBe("Bajarildi: 1 ta kompyuter");
+  expect(screen.getByText("Tanlangan: 0")).toBeInTheDocument();
 });
 
 test("a computer frozen before needs no checklist", async () => {
   await open([pcFreeze(), pcFreeze({ agent_pk: "a2", pc_name: "PC-02", first: true })]);
-  await click(screen.getByRole("checkbox", { name: "Tanlash: PC-01" }));
+  await choose("PC-01");
   await click(button("Muzlatish"));
-  expect(dialog().queryByRole("group")).toBeNull();
   await click(dialog().getByRole("button", { name: "Muzlatish" }));
   expect(calls("freeze_set")[0]?.[1]).toMatchObject({ targets: ["a1"] });
 });
 
 test("a chosen computer that goes offline does not turn into the whole room", async () => {
   await open([pcFreeze(), pcFreeze({ agent_pk: "a2", pc_name: "PC-02" })]);
-  await click(screen.getByRole("checkbox", { name: "Tanlash: PC-01" }));
+  await choose("PC-01");
   await click(button("Eritish"));
   rows = [pcFreeze({ online: false, data: null }), pcFreeze({ agent_pk: "a2", pc_name: "PC-02" })];
   await wait(30_000);
   await click(dialog().getByRole("button", { name: "Eritish" }));
   expect(calls("freeze_set")[0]?.[1]).toMatchObject({ targets: [] });
-  expect(button("Eritish")).toBeDisabled();
-  await click(screen.getByRole("checkbox", { name: "Tanlash: PC-01" }));
-  expect(button("Eritish")).toBeEnabled();
 });
 
 test("thawing", async () => {
   await open([pcFreeze()]);
   let answer: (list: ActionResult[]) => void = () => undefined;
   results = new Promise((resolve) => (answer = resolve));
+  await choose("PC-01");
   await click(button("Eritish"));
-  expect(dialog().getByText(/oyiga bir marta/)).toBeInTheDocument();
   expect(dialog().getAllByRole("option")).toHaveLength(11);
   fireEvent.change(dialog().getByRole("combobox"), { target: { value: "0" } });
   await click(dialog().getByRole("button", { name: "Eritish" }));
@@ -163,13 +169,14 @@ test("thawing", async () => {
   expect(calls("freeze_status")).toHaveLength(1);
   answer([{ agent_pk: "a1", error: "freeze_unavailable" }]);
   await wait(0);
-  expect(useStore.getState().notice?.text).toMatch(/PC-01 \(.*yoqilmagan/);
+  expect(screen.getByRole("alert")).toHaveTextContent(/0 ta kompyuterda bajarildi, 1 tasida yo'q.*PC-01: .*yoqilmagan/);
   expect(calls("freeze_status")).toHaveLength(2);
   expect(button("Muzlatish")).toBeEnabled();
 });
 
 test("only the owner of the lesson restarts computers", async () => {
   await open([pcFreeze()]);
+  await choose("PC-01");
   expect(button("Qayta yuklash")).toBeDisabled();
   expect(screen.getByText(/shu xonaga kiring/)).toBeInTheDocument();
   const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: null };
@@ -179,5 +186,16 @@ test("only the owner of the lesson restarts computers", async () => {
   expect(screen.queryByText(/shu xonaga kiring/)).toBeNull();
   await click(button("Qayta yuklash"));
   await click(dialog().getByRole("button", { name: "Qayta yuklash" }));
-  expect(calls("power_send")[0]?.[1]).toEqual({ targets: "all", action: "restart", delayS: 30 });
+  expect(calls("power_send")[0]?.[1]).toEqual({ targets: ["a1"], action: "restart", delayS: 30 });
+});
+
+test("the fullest computer is restarted before it does it itself", async () => {
+  const lesson = { lesson_id: "l", mine: true, owner_name: null, started_ms: 0, class: null, asks: null };
+  useStore.setState({ snapshot: snapshot({ lesson }) });
+  await open([pcFreeze(), pcFreeze({ agent_pk: "a2", pc_name: "PC-02" }, { overlay: { type: "disk", max_mb: 1000, used_mb: 950 } })]);
+  await click(button("Har birining tafsiloti"));
+  expect(screen.getByText(/deyarli to'ldi: 95%/)).toBeInTheDocument();
+  await click(button("PC-02 ni qayta yuklash"));
+  await click(dialog().getByRole("button", { name: "Qayta yuklash" }));
+  expect(calls("power_send")[0]?.[1]).toMatchObject({ targets: ["a2"] });
 });

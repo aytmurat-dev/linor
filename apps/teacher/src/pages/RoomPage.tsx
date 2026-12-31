@@ -39,17 +39,17 @@ export function RoomPage({ roomId }: { roomId: string }) {
   const quiz = current?.quiz ?? null;
   const exam = current?.exam ?? null;
   const busyRoom = lesson !== null && !mine;
-  const busyPcs = pcs.filter((pc) => pc.busy_owner !== null);
+  /** Around the name. */
+  const busyText = t("room.busy", { owner: "|" }).split("|");
   const freePcs = busyRoom ? pcs.filter((pc) => pc.connected && pc.busy_owner === null).length : 0;
   const someFree = freePcs > 0;
-  const noRelay = current?.relay === false && pcs.length > 0 && !pcs.some((pc) => pc.online);
 
   const nameOf = (pk: string) => pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
 
   /** What waits for its answer: a second click must not send it again. */
   const sending = useRef<Dialog>(undefined);
   // What is open stays until the action has worked, so a refusal does not lose what is typed.
-  const act = async (action: () => Promise<api.ActionResult[]>, tell = false): Promise<boolean> => {
+  const act = async (action: () => Promise<api.ActionResult[]>, tell?: (count: number) => string): Promise<boolean> => {
     const from = dialog;
     if (from && sending.current === from) return false;
     sending.current = from;
@@ -57,7 +57,7 @@ export function RoomPage({ roomId }: { roomId: string }) {
       const results = await action();
       reportResults(results, nameOf);
       const good = results.filter((r) => r.error === null).length;
-      if (tell && good > 0) notify(t("action.done", { count: good }));
+      if (tell && good > 0) notify(tell(good));
     });
     if (sending.current === from) sending.current = undefined;
     if (done) setDialog((now) => (now === from ? undefined : now));
@@ -130,12 +130,13 @@ export function RoomPage({ roomId }: { roomId: string }) {
           <div className="flex min-w-0 flex-1 flex-col items-start gap-5 overflow-y-auto px-14 pt-16 pb-12 max-lg:px-6 max-lg:pt-8">
             <h1 className="font-tall text-[7rem] leading-[0.88] font-black max-lg:text-7xl">{t("room.busy_title")}</h1>
             <p role="status" className="max-w-[34em] text-xl">
-              {t("room.busy", { owner: lesson.owner_name ?? "" })}
-              {someFree && ` (${busyPcs.map((pc) => pc.pc_name).join(", ")})`}
+              {busyText[0]}
+              <strong>{lesson.owner_name}</strong>
+              {busyText[1]}
             </p>
             <div className="flex flex-wrap gap-2.5">
               <Button icon="back" onClick={() => void run(leaveRoom)}>
-                {t("room.other")}
+                {t("room.pick_other")}
               </Button>
               {someFree && (
                 <Button kind="on" disabled={working} onClick={() => setDialog({ kind: "skip" })}>
@@ -145,7 +146,9 @@ export function RoomPage({ roomId }: { roomId: string }) {
             </div>
             {admin && (
               <div className="mt-auto flex max-w-xl flex-col items-start gap-3 pt-10">
-                <p>{t("lesson.force_help", { owner: lesson.owner_name ?? "" })}</p>
+                <p>
+                  <strong>{t("lesson.admin")}</strong> {t("lesson.force_help", { owner: lesson.owner_name ?? "" })}
+                </p>
                 <Button kind="on" disabled={working} onClick={() => setDialog({ kind: "force" })}>
                   {t("lesson.force")}
                 </Button>
@@ -177,11 +180,6 @@ export function RoomPage({ roomId }: { roomId: string }) {
               }
             >
               {t("room.none")}
-            </Note>
-          )}
-          {noRelay && (
-            <Note tone="red" role="alert">
-              {t("net.relay_down")}
             </Note>
           )}
           {quiz?.running === false && (
@@ -247,8 +245,8 @@ export function RoomPage({ roomId }: { roomId: string }) {
       )}
       {dialog?.kind === "force" && (
         <ConfirmModal
-          title={t("lesson.force")}
-          action={t("lesson.force")}
+          title={t("lesson.force_title")}
+          action={t("lesson.force_do")}
           danger
           onConfirm={() => void enter("force")}
           onClose={() => setDialog(undefined)}

@@ -9,32 +9,58 @@ use linor_core::proto::{
 };
 use linor_core::time::now_ms;
 use serde::Serialize;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
 use uuid::Uuid;
 
-const MAX_MESSAGES: usize = 20;
+const MAX_NOTICES: usize = 20;
+/// The end of a question comes a little before or after its time.
+const NEAR_END_MS: i64 = 2_000;
 
+/// The words of the teacher.
 #[derive(Debug, Clone, Serialize)]
 pub struct Message {
     pub seq: u32,
-    pub text: String,
-    pub duration_s: u32,
-    /// The message is about a file in this folder.
-    pub folder: Option<PathBuf>,
-    #[serde(skip)]
-    teacher: bool,
+    text: String,
+    duration_s: u32,
+    teacher: String,
 }
 
-/// The open question.
+/// Everything else that the student has to know: text `notice.<code>` of the page.
+#[derive(Debug, Clone, Serialize)]
+pub struct Notice {
+    pub seq: u32,
+    pub code: String,
+    params: BTreeMap<String, String>,
+    duration_s: u32,
+    /// The end of the countdown.
+    ends_ms: Option<i64>,
+    /// The notice is about files in this folder.
+    folder: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PollState {
+    Open,
+    Sent,
+    Over,
+    /// The agent is gone; it asks again when it is back.
+    Lost,
+}
+
+/// The question on the screen.
 #[derive(Debug, Clone, Serialize)]
 pub struct Poll {
     pub poll_id: Uuid,
     question: String,
     options: Vec<String>,
     ends_ms: i64,
+    pub state: PollState,
+    /// What the student has chosen.
+    pub answer: Option<u32>,
 }
 
 impl From<PollStartArgs> for Poll {
@@ -44,6 +70,8 @@ impl From<PollStartArgs> for Poll {
             question: args.question,
             options: args.options,
             ends_ms: now_ms() + i64::from(args.duration_s) * 1000,
+            state: PollState::Open,
+            answer: None,
         }
     }
 }
@@ -51,6 +79,8 @@ impl From<PollStartArgs> for Poll {
 pub struct Inner {
     pub config: Option<UiConfig>,
     pub tray: TrayState,
+    /// Whose lesson it is; empty without one.
+    pub teacher: String,
     pub demo: Option<Demo>,
     pub audio: Option<Audio>,
     pub asked: Option<Asked>,
@@ -62,9 +92,10 @@ pub struct Inner {
     pub agent: Option<UnboundedSender<UiMsg>>,
     /// Requests without an answer.
     waiting: HashMap<Uuid, oneshot::Sender<Result<(), String>>>,
+    pub message: Option<Message>,
     /// The first one is on the screen; the others wait.
-    messages: VecDeque<Message>,
-    /// Number of the newest message.
+    notices: VecDeque<Notice>,
+    /// Number of the newest message or notice.
     seq: u32,
 }
 
@@ -75,6 +106,7 @@ impl Default for UiState {
         Self(Mutex::new(Inner {
             config: None,
             tray: TrayState::Normal,
+            teacher: String::new(),
             demo: None,
             audio: None,
             asked: None,
@@ -83,7 +115,8 @@ impl Default for UiState {
             hand: false,
             agent: None,
             waiting: HashMap::new(),
-            messages: VecDeque::new(),
+            message: None,
+            notices: VecDeque::new(),
             seq: 0,
         }))
     }
@@ -94,9 +127,14 @@ impl Default for UiState {
 pub struct UiInfo {
     version: &'static str,
     config: Option<UiConfig>,
+    teacher: String,
     message: Option<Message>,
+    notice: Option<Notice>,
     asked: Option<Asked>,
     poll: Option<Poll>,
+    demo: Option<DemoMode>,
+    /// The teacher speaks.
+    voice: bool,
 }
 
 impl Inner {
@@ -135,7 +173,11 @@ impl Inner {
     /// The agent is gone.
     pub fn disconnected(&mut self) {
         self.agent = None;
-        self.poll = None;
+        if let Some(poll) = &mut self.poll {
+            if poll.state == PollState::Open {
+                poll.state = PollState::Lost;
+            }
+        }
         self.hand = false;
         self.waiting.clear();
     }
@@ -144,57 +186,96 @@ impl Inner {
         self.demo.as_ref().map(Demo::mode)
     }
 
-    fn message(&mut self, text: String, duration_s: u32) -> Message {
+    fn next_seq(&mut self) -> u32 {
         self.seq = self.seq.wrapping_add(1);
-        Message {
-            seq: self.seq,
-            text,
-            duration_s,
-            folder: None,
-            teacher: false,
-        }
+        self.seq
     }
 
     /// A message of the teacher replaces the one before it.
     pub fn set_message(&mut self, text: String, duration_s: u32) {
-        let mut message = self.message(text, duration_s);
-        message.teacher = true;
-        self.messages.retain(|m| !m.teacher);
-        self.messages.push_front(message);
-    }
-
-    /// Cannot wait, for example the countdown of a restart. What was there comes back.
-    pub fn set_notice(&mut self, text: String, duration_s: u32) {
-        let message = self.message(text, duration_s);
-        self.messages.push_front(message);
-        self.messages.truncate(MAX_MESSAGES);
-    }
-
-    /// News about a file waits: it must not hide what the teacher wrote.
-    pub fn set_file_message(&mut self, text: String, duration_s: u32, folder: Option<&Path>) {
-        let mut message = self.message(text, duration_s);
-        message.folder = folder.map(Path::to_owned);
-        if self.messages.len() < MAX_MESSAGES {
-            self.messages.push_back(message);
-        }
-    }
-
-    pub fn message_folder(&self) -> Option<PathBuf> {
-        self.messages.front()?.folder.clone()
-    }
-
-    pub fn has_message(&self) -> bool {
-        !self.messages.is_empty()
-    }
-
-    /// The person closed the window, whatever it showed.
-    pub fn drop_message(&mut self) {
-        self.messages.pop_front();
+        self.message = Some(Message {
+            seq: self.next_seq(),
+            text,
+            duration_s,
+            teacher: self.teacher.clone(),
+        });
     }
 
     /// Returns false when this message is not on the screen any more.
     pub fn finish_message(&mut self, seq: u32) -> bool {
-        self.messages.pop_front_if(|m| m.seq == seq).is_some()
+        self.message.take_if(|m| m.seq == seq).is_some()
+    }
+
+    /// A countdown (`seconds` in `params`) cannot wait; what was there comes back.
+    pub fn add_notice(&mut self, code: &str, params: BTreeMap<String, String>, duration_s: u32) {
+        let seconds: Option<u32> = params.get("seconds").and_then(|s| s.parse().ok());
+        let notice = Notice {
+            seq: self.next_seq(),
+            code: code.to_owned(),
+            params,
+            duration_s: seconds.unwrap_or(duration_s),
+            ends_ms: seconds.map(|s| now_ms() + i64::from(s) * 1000),
+            folder: None,
+        };
+        if seconds.is_some() {
+            self.notices.push_front(notice);
+            self.notices.truncate(MAX_NOTICES);
+        } else if self.notices.len() < MAX_NOTICES {
+            self.notices.push_back(notice);
+        }
+    }
+
+    /// Files that come one after another to the same folder are one notice.
+    pub fn file_received(&mut self, name: &str, folder: &Path, duration_s: u32) {
+        let seq = self.next_seq();
+        let same = |n: &&mut Notice| n.folder.as_deref() == Some(folder);
+        if let Some(notice) = self.notices.iter_mut().find(same) {
+            let count = notice.params.get("count").and_then(|c| c.parse().ok());
+            let count = count.unwrap_or(1_u32) + 1;
+            notice.params.insert("count".into(), count.to_string());
+            // Its time begins again.
+            notice.seq = seq;
+        } else if self.notices.len() < MAX_NOTICES {
+            let last = folder.file_name().unwrap_or_default().to_string_lossy();
+            let params = [("name", name), ("folder", &last), ("count", "1")];
+            self.notices.push_back(Notice {
+                seq,
+                code: "file_received".into(),
+                params: params.map(|(k, v)| (k.into(), v.into())).into(),
+                duration_s,
+                ends_ms: None,
+                folder: Some(folder.to_owned()),
+            });
+        }
+    }
+
+    /// It is not true any more.
+    pub fn forget_notice(&mut self, code: &str) {
+        self.notices.retain(|n| n.code != code);
+    }
+
+    pub fn notice_folder(&self) -> Option<PathBuf> {
+        self.notices.front()?.folder.clone()
+    }
+
+    pub fn has_notice(&self) -> bool {
+        !self.notices.is_empty()
+    }
+
+    /// Returns false when this notice is not on the screen any more.
+    pub fn finish_notice(&mut self, seq: u32) -> bool {
+        self.notices.pop_front_if(|n| n.seq == seq).is_some()
+    }
+
+    /// The agent ends a question. An answer that was sent stays for its few seconds.
+    pub fn stop_poll(&mut self, poll_id: Uuid) {
+        let over = |p: &Poll| p.ends_ms - now_ms() <= NEAR_END_MS;
+        match &mut self.poll {
+            Some(p) if p.poll_id != poll_id || p.state == PollState::Sent => {}
+            Some(p) if over(p) => p.state = PollState::Over,
+            // The teacher has ended it, or the lesson.
+            _ => self.poll = None,
+        }
     }
 }
 
@@ -208,9 +289,13 @@ impl UiState {
         UiInfo {
             version: env!("CARGO_PKG_VERSION"),
             config: inner.config.clone(),
-            message: inner.messages.front().cloned(),
+            teacher: inner.teacher.clone(),
+            message: inner.message.clone(),
+            notice: inner.notices.front().cloned(),
             asked: inner.asked.clone(),
             poll: inner.poll.clone(),
+            demo: inner.demo_mode(),
+            voice: inner.audio.is_some(),
         }
     }
 }
@@ -218,6 +303,10 @@ impl UiState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn codes(inner: &Inner) -> Vec<&str> {
+        inner.notices.iter().map(|n| n.code.as_str()).collect()
+    }
 
     #[test]
     fn a_stale_close_keeps_the_newer_message() {
@@ -227,29 +316,68 @@ mod tests {
         let a = inner.seq;
         inner.set_message("B".into(), 0);
         assert!(!inner.finish_message(a));
-        assert_eq!(inner.messages[0].text, "B");
         let b = inner.seq;
         assert!(inner.finish_message(b));
         // The number never repeats, so a late second request for B cannot close C.
         inner.set_message("C".into(), 0);
         assert!(!inner.finish_message(b));
-        assert!(inner.has_message());
+        assert!(inner.message.is_some());
     }
 
     #[test]
-    fn a_file_does_not_hide_the_words_of_the_teacher() {
+    fn a_countdown_is_first_and_files_of_one_folder_are_one_notice() {
         let state = UiState::default();
         let mut inner = state.lock();
-        inner.set_message("task".into(), 0);
-        inner.set_file_message("one".into(), 8, Some(Path::new("a")));
-        inner.set_file_message("two".into(), 8, None);
-        inner.set_notice("restart".into(), 60);
-        assert_eq!(inner.message_folder(), None);
-        for text in ["restart", "task", "one", "two"] {
-            assert_eq!(inner.messages[0].text, text);
-            let seq = inner.messages[0].seq;
-            assert!(inner.finish_message(seq));
-        }
-        assert!(!inner.has_message());
+        inner.add_notice("hand_up", BTreeMap::new(), 8);
+        inner.file_received("a.txt", Path::new("Dars"), 8);
+        let first = inner.seq;
+        inner.file_received("b.txt", Path::new("Dars"), 8);
+        inner.file_received("c.txt", Path::new("Uy"), 8);
+        let params = [("seconds".to_owned(), "60".to_owned())].into();
+        inner.add_notice("power_restart", params, 30);
+        let list = ["power_restart", "hand_up", "file_received", "file_received"];
+        assert_eq!(codes(&inner), list);
+        assert_eq!(inner.notices[0].duration_s, 60);
+        assert!(inner.notices[0].ends_ms.is_some());
+        assert_eq!(inner.notices[2].params["count"], "2");
+        assert_eq!(inner.notices[3].params["name"], "c.txt");
+        // The hand is down again.
+        inner.forget_notice("hand_up");
+        let restart = inner.notices[0].seq;
+        assert!(inner.finish_notice(restart));
+        assert_eq!(inner.notice_folder(), Some("Dars".into()));
+        assert!(!inner.finish_notice(first));
+        assert!(inner.has_notice());
+    }
+
+    #[test]
+    fn a_question_ends_as_its_state_wants() {
+        let state = UiState::default();
+        let mut inner = state.lock();
+        let ask = |duration_s| {
+            Some(Poll::from(PollStartArgs {
+                poll_id: Uuid::nil(),
+                question: "?".into(),
+                options: vec!["a".into(), "b".into()],
+                duration_s,
+            }))
+        };
+        let state = |inner: &Inner| inner.poll.as_ref().map(|p| p.state);
+        inner.poll = ask(1);
+        inner.stop_poll(Uuid::new_v4());
+        assert_eq!(state(&inner), Some(PollState::Open));
+        inner.stop_poll(Uuid::nil());
+        assert_eq!(state(&inner), Some(PollState::Over));
+        inner.poll = ask(60);
+        inner.stop_poll(Uuid::nil());
+        assert_eq!(state(&inner), None);
+        inner.poll = ask(60);
+        inner.disconnected();
+        assert_eq!(state(&inner), Some(PollState::Lost));
+        inner.poll = ask(60);
+        inner.poll.as_mut().unwrap().state = PollState::Sent;
+        inner.stop_poll(Uuid::nil());
+        inner.disconnected();
+        assert_eq!(state(&inner), Some(PollState::Sent));
     }
 }

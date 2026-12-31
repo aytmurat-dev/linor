@@ -6,12 +6,12 @@ use crate::state::UiState;
 use crate::{audio, demo, files, login, tray, windows};
 use anyhow::Result;
 use linor_core::consts::{FILE_WINDOW, LINOR_DATA_DIR};
-use linor_core::i18n::t;
 use linor_core::logging::Lines;
 use linor_core::proto::{TilesHeader, TrayState, UiMsg, NO_PROGRAM};
 use linor_net::frame::{read_bin, read_json, write_bin, write_json};
 use linor_net::tiles::read_tiles;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -21,6 +21,10 @@ use uuid::Uuid;
 
 /// Duration of a notice without a countdown.
 const NOTICE_S: u32 = 30;
+/// Notices that the student only has to see.
+pub const SHORT_S: u32 = 8;
+const HAND_UP: &str = "hand_up";
+const WATCHED: &str = "watched";
 const RETRY: Duration = Duration::from_secs(1);
 /// Lines of the log go to the agent this often.
 const LOG_EVERY: Duration = Duration::from_secs(1);
@@ -37,6 +41,7 @@ pub async fn run(app: AppHandle, pipe: String, lines: &'static Lines) {
                 let state = app.state::<UiState>();
                 let mut state = state.lock();
                 state.tray = TrayState::Normal;
+                state.teacher.clear();
                 state.disconnected();
             }
             demo::stop(&app);
@@ -45,6 +50,7 @@ pub async fn run(app: AppHandle, pipe: String, lines: &'static Lines) {
             login::ask(&app, None);
             windows::update_poll(&app);
             update_tray(&app);
+            let _ = app.emit("changed", ());
         }
         tokio::time::sleep(RETRY).await;
     }
@@ -161,26 +167,45 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             state.lock().config = Some(config);
             windows::update_pending(app);
         }
-        UiMsg::Tray { state: tray } => state.lock().tray = tray,
+        UiMsg::Tray {
+            state: tray,
+            teacher,
+        } => {
+            let mut state = state.lock();
+            let before = std::mem::replace(&mut state.tray, tray);
+            state.teacher = teacher;
+            state.forget_notice(WATCHED);
+            let watched = tray == TrayState::Viewing;
+            if watched && before != tray {
+                state.add_notice(WATCHED, BTreeMap::new(), SHORT_S);
+            }
+            drop(state);
+            windows::update_notice(app);
+        }
         UiMsg::Msg { text, duration_s } => {
             state.lock().set_message(text, duration_s);
             windows::open(app, windows::Msg);
         }
         UiMsg::Notice { code, params } => {
-            let mut state = state.lock();
-            let list: Vec<_> = params.iter().map(|(k, v)| (&**k, &**v)).collect();
-            let text = t(state.lang(), &format!("notice.{code}"), &list);
-            let seconds = params.get("seconds").and_then(|s| s.parse().ok());
-            state.set_notice(text, seconds.unwrap_or(NOTICE_S));
-            drop(state);
-            windows::open(app, windows::Msg);
+            state
+                .lock()
+                .add_notice(&code, params.into_iter().collect(), NOTICE_S);
+            windows::update_notice(app);
         }
         UiMsg::DemoStart { mode, .. } => demo::start(app, mode),
         UiMsg::DemoStop => demo::stop(app),
         UiMsg::AudioStart { .. } => audio::start(app),
         UiMsg::AudioStop => audio::stop(app),
         UiMsg::LoginShow { classes, students } => {
-            login::ask(app, Some(Asked::Login { classes, students }));
+            let hello = None;
+            login::ask(
+                app,
+                Some(Asked::Login {
+                    classes,
+                    students,
+                    hello,
+                }),
+            );
         }
         UiMsg::LoginAssign { student_id, name } => {
             login::ask(app, Some(Asked::Confirm { student_id, name }));
@@ -208,9 +233,18 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             state.lock().poll = Some(poll.into());
             windows::update_poll(app);
         }
-        UiMsg::Hand { on } => state.lock().hand = on,
+        UiMsg::Hand { on } => {
+            let mut state = state.lock();
+            state.hand = on;
+            state.forget_notice(HAND_UP);
+            if on {
+                state.add_notice(HAND_UP, BTreeMap::new(), SHORT_S);
+            }
+            drop(state);
+            windows::update_notice(app);
+        }
         UiMsg::PollStop { poll_id } => {
-            state.lock().poll.take_if(|p| p.poll_id == poll_id);
+            state.lock().stop_poll(poll_id);
             windows::update_poll(app);
         }
         UiMsg::Open { rid, url } => {
@@ -229,10 +263,19 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
             drop((rid, path, args));
             return;
         }
-        UiMsg::Re { rid, ok, msg, .. } => {
-            state
-                .lock()
-                .answered(rid, if ok { Ok(()) } else { Err(msg) });
+        UiMsg::Re {
+            rid,
+            ok,
+            msg,
+            count: wait_s,
+            ..
+        } => {
+            let result = match (ok, wait_s) {
+                (true, _) => Ok(()),
+                (false, 0) => Err(msg),
+                (false, _) => Err(format!("{msg} {wait_s}")),
+            };
+            state.lock().answered(rid, result);
             return;
         }
         UiMsg::Ready { .. }
@@ -244,6 +287,7 @@ fn handle(app: &AppHandle, files: &mut Files, msg: UiMsg) {
         | UiMsg::Log { .. }
         | UiMsg::AudioChunk
         | UiMsg::FileData { .. }
+        | UiMsg::FileLeft { .. }
         | UiMsg::Unknown => return,
     }
     update_tray(app);

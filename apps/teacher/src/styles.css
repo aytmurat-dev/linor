@@ -77,3 +77,10 @@
     opacity: 1;
   }
 }
+
+/* A bar of the history. */
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}

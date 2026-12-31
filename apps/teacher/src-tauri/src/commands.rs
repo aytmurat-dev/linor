@@ -24,18 +24,45 @@ use crate::{
 use linor_core::consts::{DEFAULT_LANG, LANGS, SUPPORT_CONTACT};
 use linor_core::crypto::Pk;
 use linor_core::policy::base::PolicySettings;
-use linor_core::proto::{
-    DemoMode, FreezeSetArgs, InputEvent, InputMode, PowerAction, TemplateInfo,
-};
+use linor_core::proto::{DemoMode, FreezeSetArgs, InputEvent, InputMode, PowerAction};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::ipc::{Channel, InvokeBody, Request};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, Window};
 use uuid::Uuid;
 
 type AppState<'a> = State<'a, Arc<App>>;
+
+/// Why there is no `App`: every other command fails then.
+#[derive(Debug, Clone, Serialize)]
+pub struct StartFailure {
+    pub code: Option<String>,
+    pub error: String,
+    pub dir: PathBuf,
+}
+
+#[tauri::command]
+pub fn start_failure(handle: AppHandle) -> Option<StartFailure> {
+    handle
+        .try_state::<StartFailure>()
+        .map(|f| f.inner().clone())
+}
+
+#[tauri::command(async)]
+pub fn start_folder(handle: AppHandle) -> Result<()> {
+    let failure = start_failure(handle).ok_or_else(|| AppError::new("not_found"))?;
+    #[cfg(windows)]
+    linor_win::shell::open(&failure.dir).map_err(AppError::file)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn start_quit(handle: AppHandle) {
+    handle.exit(1);
+}
 
 /// Password functions take about a second and must not block the window.
 async fn blocking<T: Send + 'static>(
@@ -213,8 +240,8 @@ pub fn permit_issue(app: AppState, args: permits::IssueArgs, path: PathBuf) -> R
 }
 
 #[tauri::command(async)]
-pub fn permit_extend(app: AppState, serial: Uuid, path: PathBuf) -> Result<()> {
-    permits::extend(&app, serial, &path)
+pub fn permit_extend(app: AppState, serial: Uuid, until_ms: i64, path: PathBuf) -> Result<()> {
+    permits::extend(&app, serial, until_ms, &path)
 }
 
 #[tauri::command(async)]
@@ -457,6 +484,17 @@ pub async fn files_collect(
     files::collect(&app, &targets, folder, &root, &date, &time).await
 }
 
+/// Of those that can be read.
+#[tauri::command(async)]
+pub fn files_sizes(paths: Vec<String>) -> HashMap<String, u64> {
+    let size = |path: String| Some((std::fs::metadata(&path).ok()?.len(), path));
+    paths
+        .into_iter()
+        .filter_map(size)
+        .map(|(size, path)| (path, size))
+        .collect()
+}
+
 #[tauri::command(async)]
 pub fn files_status(app: AppState) -> files::Transfer {
     files::status(&app)
@@ -607,11 +645,16 @@ pub fn class_move(app: AppState, from: String, to: String) -> Result<()> {
     students::move_class(&app, &from, &to)
 }
 
-/// Rows of what people did here, 200 before the row `before`.
+/// Up to 50 rows of what people did here.
 #[tauri::command(async)]
-pub fn audit_list(app: AppState, before: Option<i64>) -> Result<Vec<db::AuditRow>> {
+pub fn audit_list(app: AppState, filter: db::AuditFilter) -> Result<db::AuditPage> {
     app.admin.check()?;
-    app.db.audit_page(before, 200)
+    let (people, actions) = app.db.audit_choices()?;
+    Ok(db::AuditPage {
+        rows: app.db.audit_page(&filter, 50)?,
+        people,
+        actions,
+    })
 }
 
 #[tauri::command(async)]
@@ -639,6 +682,13 @@ pub fn roster_info(app: AppState) -> Result<roster::RosterInfo> {
 #[tauri::command]
 pub async fn room_select(app: AppState<'_>, room_id: Option<Uuid>) -> Result<()> {
     link::select_room(&app, room_id).await
+}
+
+/// The teacher has looked at the internet and wants the relay tried now.
+#[tauri::command]
+pub async fn relay_retry(app: AppState<'_>) -> Result<()> {
+    internet::retry(&app).await;
+    Ok(())
 }
 
 /// Current state for a page that has just been opened.
@@ -896,7 +946,7 @@ pub fn template_save(app: AppState, name: String) -> Result<Uuid> {
 }
 
 #[tauri::command(async)]
-pub fn template_list(app: AppState) -> Result<Vec<TemplateInfo>> {
+pub fn template_list(app: AppState) -> Result<Vec<templates::SavedTemplate>> {
     templates::list(&app)
 }
 
@@ -921,28 +971,53 @@ pub async fn logs_query(
 
 // ---- reports ----
 
-/// Computers for the filter; it shows nothing of the logs.
 #[tauri::command]
-pub async fn report_pcs(app: AppState<'_>, room_id: Uuid) -> Result<Vec<journal::JournalPc>> {
-    blocking(&app, move |app| app.db.journal_pcs(room_id)).await
+pub async fn report_people(app: AppState<'_>, filter: ReportFilter) -> Result<reports::People> {
+    blocking(&app, move |app| reports::report_people(app, &filter)).await
 }
 
 #[tauri::command]
-pub async fn report_top_sites(app: AppState<'_>, filter: ReportFilter) -> Result<reports::Sites> {
-    blocking(&app, move |app| reports::report_top_sites(app, &filter)).await
+pub async fn report_sittings(
+    app: AppState<'_>,
+    filter: ReportFilter,
+) -> Result<Vec<reports::Sitting>> {
+    blocking(&app, move |app| reports::report_sittings(app, &filter)).await
+}
+
+#[tauri::command]
+pub async fn report_sites(
+    app: AppState<'_>,
+    filter: ReportFilter,
+    tz_offset_min: i32,
+) -> Result<reports::Sites> {
+    blocking(&app, move |app| {
+        reports::report_sites(app, &filter, tz_offset_min)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn report_apps(
+    app: AppState<'_>,
+    filter: ReportFilter,
+    tz_offset_min: i32,
+) -> Result<Vec<reports::Top>> {
+    blocking(&app, move |app| {
+        reports::report_apps(app, &filter, tz_offset_min)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn report_blocked(
     app: AppState<'_>,
     filter: ReportFilter,
-) -> Result<Vec<reports::BlockedRow>> {
-    blocking(&app, move |app| reports::report_blocked(app, &filter)).await
-}
-
-#[tauri::command]
-pub async fn report_apps(app: AppState<'_>, filter: ReportFilter) -> Result<Vec<reports::AppRow>> {
-    blocking(&app, move |app| reports::report_apps(app, &filter)).await
+    tz_offset_min: i32,
+) -> Result<Vec<reports::Top>> {
+    blocking(&app, move |app| {
+        reports::report_blocked(app, &filter, tz_offset_min)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -951,14 +1026,6 @@ pub async fn report_lessons(
     filter: ReportFilter,
 ) -> Result<Vec<reports::LessonRow>> {
     blocking(&app, move |app| reports::report_lessons(app, &filter)).await
-}
-
-#[tauri::command]
-pub async fn report_applocker(
-    app: AppState<'_>,
-    filter: ReportFilter,
-) -> Result<Vec<reports::ApplockerRow>> {
-    blocking(&app, move |app| reports::report_applocker(app, &filter)).await
 }
 
 #[tauri::command]
@@ -1050,15 +1117,20 @@ pub async fn view_window(
     view::window(&app, &handle, &agent_pk, control)
 }
 
+/// The window shows another computer. `false`: that one has a window already.
+#[tauri::command]
+pub async fn view_turn(app: AppState<'_>, window: Window, agent_pk: Pk) -> Result<bool> {
+    view::turn(&app, &window, &agent_pk)
+}
+
 #[tauri::command]
 pub async fn view_open(
     app: AppState<'_>,
     agent_pk: Pk,
-    preset: view::Preset,
     channel: Channel,
     ended: Channel<&'static str>,
 ) -> Result<()> {
-    view::open(&app, &agent_pk, preset, channel, ended).await
+    view::open(&app, &agent_pk, channel, ended).await
 }
 
 #[tauri::command]
@@ -1115,15 +1187,15 @@ pub async fn demo_stop(app: AppState<'_>) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn audio_start(app: AppState, targets: Targets) -> Result<()> {
-    audio::start(&app, &targets)
+pub fn audio_start(app: AppState, window: Window, targets: Targets) -> Result<()> {
+    audio::start(&app, window.label(), &targets)
 }
 
 /// The body is one Opus packet.
 #[tauri::command]
-pub fn audio_packet(app: AppState, request: Request) -> Result<()> {
+pub fn audio_packet(app: AppState, window: Window, request: Request) -> Result<()> {
     match request.body() {
-        InvokeBody::Raw(bytes) => audio::packet(&app, bytes),
+        InvokeBody::Raw(bytes) => audio::packet(&app, window.label(), bytes),
         InvokeBody::Json(_) => Err(AppError::internal("raw bytes expected")),
     }
 }

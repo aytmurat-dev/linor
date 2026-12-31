@@ -85,7 +85,7 @@ mod way;
 
 use anyhow::Context;
 use app::App;
-use linor_core::consts::{DEFAULT_LANG, LOGS_DIR, TEACHER_DIR};
+use linor_core::consts::{LOGS_DIR, TEACHER_DIR};
 use linor_net::endpoint::build_lan_endpoint;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -150,26 +150,15 @@ fn setup(tauri_app: &tauri::App) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// There is no window yet, and a program without a console ends without a word.
-fn not_started(app: &tauri::App, error: &anyhow::Error) -> ! {
+/// The window is there, but nothing that it could show.
+fn not_started(app: &tauri::App, error: &anyhow::Error) {
     tracing::error!("start: {error:#}");
-    let code = error.downcast_ref::<error::AppError>().map(|e| &*e.code);
-    let t = |key, params: &[(&str, &str)]| linor_core::i18n::t(DEFAULT_LANG, key, params);
-    let text = if code == Some("db_newer") {
-        t("error.db_newer", &[])
-    } else {
-        let dir = data_dir(app).unwrap_or_default();
-        let dir = dir.display().to_string();
-        t(
-            "start.failed",
-            &[("error", &format!("{error:#}")), ("dir", &dir)],
-        )
-    };
-    #[cfg(windows)]
-    linor_win::dialog::error("Linor Teacher", &text);
-    #[cfg(not(windows))]
-    eprintln!("{text}");
-    std::process::exit(1);
+    let known = error.downcast_ref::<error::AppError>();
+    app.manage(commands::StartFailure {
+        code: known.map(|e| e.code.clone()),
+        error: format!("{error:#}"),
+        dir: data_dir(app).unwrap_or_default(),
+    });
 }
 
 fn main() -> anyhow::Result<()> {
@@ -182,6 +171,9 @@ fn main() -> anyhow::Result<()> {
         }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            commands::start_failure,
+            commands::start_folder,
+            commands::start_quit,
             commands::app_status,
             commands::org_create,
             commands::org_restore,
@@ -217,6 +209,7 @@ fn main() -> anyhow::Result<()> {
             commands::settings_set,
             commands::room_select,
             commands::room_state,
+            commands::relay_retry,
             commands::lesson_start,
             commands::lesson_end,
             commands::lesson_go_on,
@@ -226,6 +219,7 @@ fn main() -> anyhow::Result<()> {
             commands::app_quit,
             commands::thumbs_open,
             commands::view_window,
+            commands::view_turn,
             commands::view_open,
             commands::view_refresh,
             commands::input_start,
@@ -268,12 +262,12 @@ fn main() -> anyhow::Result<()> {
             commands::template_delete,
             commands::template_apply,
             commands::logs_query,
-            commands::report_pcs,
-            commands::report_top_sites,
+            commands::report_people,
+            commands::report_sittings,
+            commands::report_sites,
             commands::report_blocked,
             commands::report_apps,
             commands::report_lessons,
-            commands::report_applocker,
             commands::report_export,
             commands::freeze_status,
             commands::freeze_set,
@@ -313,6 +307,7 @@ fn main() -> anyhow::Result<()> {
             commands::files_collect,
             commands::files_open,
             commands::files_status,
+            commands::files_sizes,
             commands::files_cancel,
             commands::students_list,
             commands::student_add,
@@ -337,24 +332,25 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         })
         .on_window_event(|window, event| {
-            let app = window.state::<Arc<App>>();
-            let view = view::shown_in(window.label());
+            // The start has failed.
+            let Some(app) = window.try_state::<Arc<App>>() else {
+                return;
+            };
+            let view = view::is_view(window.label());
             match event {
-                WindowEvent::CloseRequested { api, .. }
-                    if view.is_none() && app.engine.lesson_active() =>
-                {
+                WindowEvent::CloseRequested { api, .. } if !view && app.engine.lesson_active() => {
                     api.prevent_close();
                     events::ask_close(window.app_handle());
                 }
-                WindowEvent::Destroyed => match view {
-                    Some(pk) => {
-                        // In this order: `input::start` looks whether the window is open.
-                        app.views.close(&pk);
+                WindowEvent::Destroyed if view => {
+                    // In this order: `input::start` looks whether the window is open.
+                    if let Some(pk) = app.views.close(window.label()) {
                         app.inputs.stop(&pk);
                     }
-                    // The windows of the students' screens do not stay alone.
-                    None => window.app_handle().exit(0),
-                },
+                    audio::window_closed(&app, window.label());
+                }
+                // The windows of the students' screens do not stay alone.
+                WindowEvent::Destroyed => window.app_handle().exit(0),
                 _ => {}
             }
         })

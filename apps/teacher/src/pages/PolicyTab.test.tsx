@@ -40,7 +40,7 @@ beforeEach(() => {
       if ((text as string).includes(" ")) return Promise.reject({ code: "bad_rule", params: {} });
       return (text as string).toLowerCase();
     },
-    policy_import_rules: () => ({ rules: ["a.uz", "c.uz"], duplicates: 4, bad: 5 }),
+    policy_import_rules: () => ({ rules: ["a.uz", "c.uz"], duplicates: 4, bad: 5, bad_lines: [3, 9] }),
     policy_copy_from: () => {
       saved = draft({ block: ["copied.uz"] });
     },
@@ -62,19 +62,18 @@ const open = async () => {
   await wait(0);
 };
 const card = (title: RegExp) => screen.getByRole("heading", { name: title }).closest("section")!;
-const add = async (title: RegExp, rule: string) => {
-  const list = within(card(title));
-  fireEvent.change(list.getByLabelText("Sayt"), { target: { value: rule } });
-  fireEvent.click(list.getByRole("button", { name: "Qo'shish" }));
+const add = async (list: string, rule: string) => {
+  fireEvent.change(screen.getByLabelText(`${list}: sayt qo'shish`), { target: { value: rule } });
+  fireEvent.click(button(`Qo'shish: ${list}`));
   await wait(0);
 };
 
 test("a change is saved one second later and then published", async () => {
   await open();
   expect(button("Nashr qilish")).toBeDisabled();
-  expect(screen.queryByText(/Nashr qilinmagan o'zgarishlar/)).toBeNull();
+  expect(screen.getByText("Hamma o'zgarish nashr qilingan")).toBeInTheDocument();
 
-  await add(/^Bloklangan/, "A.uz");
+  await add("Yopiq", "A.uz");
   expect(screen.getByText(/Nashr qilinmagan o'zgarishlar/)).toBeInTheDocument();
   await wait(900);
   expect(calls("policy_draft_set")).toHaveLength(0);
@@ -94,8 +93,7 @@ test("a change is saved one second later and then published", async () => {
   expect(saved.guard.safe_search).toBe(false);
   const order = vi.mocked(invoke).mock.calls.map(([name]) => name);
   expect(order.lastIndexOf("policy_draft_set")).toBeLessThan(order.indexOf("policy_publish"));
-  expect(screen.getByText("Nashr raqami: 4")).toBeInTheDocument();
-  expect(screen.queryByText(/Nashr qilinmagan o'zgarishlar/)).toBeNull();
+  expect(screen.getByText("Hamma o'zgarish nashr qilingan")).toBeInTheDocument();
 });
 
 test("a failed save stops the publication", async () => {
@@ -116,25 +114,35 @@ test("a failed save stops the publication", async () => {
 
 test("wrong, repeated and imported rules", async () => {
   await open();
-  await add(/^Bloklangan/, "a b");
+  await add("Yopiq", "a b");
   expect(screen.getByText(/Qoida noto'g'ri/)).toBeInTheDocument();
-  await add(/^Bloklangan/, "b.uz");
+  await add("Yopiq", "b.uz");
   expect(screen.getByText("Bu qoida ro'yxatda bor.")).toBeInTheDocument();
-  await add(/^Ruxsat/, "a.uz/path");
+  await add("Istisno", "a.uz/path");
   expect(screen.getByText("Bu ro'yxatga sahifa manzili (/) yozilmaydi.")).toBeInTheDocument();
 
-  fireEvent.click(within(card(/^Bloklangan/)).getByRole("button", { name: "Fayldan qo'shish" }));
+  fireEvent.click(button("Fayldan qo'shish"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Faylni tanlash" }));
   await wait(0);
   expect(invoke).toHaveBeenCalledWith("policy_import_rules", {
     path: "C:\\list.txt",
     list: "block",
     existing: ["b.uz"],
   });
-  expect(useStore.getState().notice?.text).toBe("Qo'shildi: 2, takror: 4, xato qatorlar: 5");
+  const dialog = screen.getByRole("dialog", { name: "Fayldan qo'shildi" });
+  expect(within(dialog).getAllByRole("definition").map((x) => x.textContent)).toEqual(["2", "4", "5"]);
+  expect(dialog).toHaveTextContent("Xato qatorlar: 3, 9, …");
   await wait(1_000);
   expect(saved.guard.block).toEqual(["a.uz", "b.uz", "c.uz"]);
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "C.u" } });
-  expect(within(card(/^Bloklangan/)).getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("a long list is searched", async () => {
+  saved = draft({ block: Array.from({ length: 11 }, (_, i) => `s${i}.uz`) });
+  await open();
+  const search = screen.getByRole("searchbox", { name: "Yopiq: Qidirish" });
+  fireEvent.change(search, { target: { value: "S1" } });
+  const list = search.closest("section")!;
+  expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["s1.uz", "s10.uz"]);
 });
 
 test("warnings and the table", async () => {
@@ -143,8 +151,8 @@ test("warnings and the table", async () => {
     foreign: "Karim",
     serial_jump: true,
     pcs: [
-      { ...row, state: "refused", error: "forbidden" },
       { ...row, agent_pk: "a2", pc_name: "PC-02", serial: 3, state: "current", error: null },
+      { ...row, state: "refused", error: "forbidden" },
       {
         ...row,
         agent_pk: "a3",
@@ -158,26 +166,28 @@ test("warnings and the table", async () => {
     ],
   });
   await open();
-  const alerts = screen.getAllByRole("alert");
-  expect(alerts).toHaveLength(2);
-  expect(alerts[0]).toHaveTextContent("Karim");
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Karim");
   status = { ...status, foreign_revoked: true };
   await wait(2_000);
   expect(screen.getByText(/ruxsatnomasi bekor qilingan admin/)).toBeVisible();
-  expect(screen.getByRole("row", { name: /PC-01 Rad etilgan: .*\(forbidden\)/ })).toBeVisible();
-  expect(screen.getByRole("row", { name: "PC-02 Yangi qoidalarni olgan 3" })).toBeVisible();
-  const waiting = screen.getByRole("row", { name: /PC-03/ });
-  expect(waiting).toHaveTextContent(/yetib bormagan: adult: .*joy yetarli emas/);
-  fireEvent.click(within(alerts[1]!).getByRole("button", { name: "Qayta nashr qilish" }));
+  fireEvent.click(button("2 / 3 oxirgi qoidalarni olgan"));
+  expect(screen.getByRole("heading", { name: "Qoidalar nashri" })).toBeInTheDocument();
+  // What needs attention is first.
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent(/PC-01Rad etgan–.*\(forbidden\)/);
+  expect(screen.getByRole("row", { name: /^PC-02 .* 3/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /PC-03/ })).toHaveTextContent(/yetib bormagan: adult: .*joy yetarli emas/);
+  fireEvent.click(button("Tashkilot kaliti bilan qayta nashr qilish"));
   await wait(0);
   expect(calls("policy_publish")).toHaveLength(1);
 
   // An application without the organization key cannot solve it.
   status = policyStatus({ serial_jump: true, has_org_key: false });
   await wait(2_000);
-  const alert = screen.getByRole("alert");
-  expect(alert).toHaveTextContent("Tashkilot egasiga murojaat qiling");
-  expect(within(alert).queryByRole("button")).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent("Tashkilot egasiga murojaat qiling");
+  expect(screen.queryByRole("button", { name: /qayta nashr qilish/ })).toBeNull();
+  fireEvent.click(button("Siyosatga qaytish"));
+  expect(screen.getByRole("heading", { name: "Xona siyosati" })).toBeInTheDocument();
 });
 
 test("copying from another room", async () => {
@@ -185,7 +195,7 @@ test("copying from another room", async () => {
   fireEvent.click(button("Boshqa xonadan nusxalash"));
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getAllByRole("option")).toHaveLength(1);
-  fireEvent.click(dialog.getByRole("button", { name: "Boshqa xonadan nusxalash" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Nusxalash" }));
   await wait(0);
   expect(invoke).toHaveBeenCalledWith("policy_copy_from", { roomId: "r1", fromRoomId: "r2" });
   expect(screen.getByText("copied.uz")).toBeInTheDocument();
@@ -214,17 +224,17 @@ test("a wrong text never reaches the draft", async () => {
 
 test("settings of the freezing", async () => {
   await open();
-  const section = within(card(/^Muzlatish$/));
+  const section = within(screen.getByText(/^Texnik sozlamalar/).closest("details")!);
   const type = (label: string, value: string) =>
     fireEvent.change(section.getByLabelText(label), { target: { value } });
-  type("Vaqtinchalik xotira turi", "ram");
-  type("Vaqtinchalik xotira hajmi, MB", "4096");
-  type("Ogohlantirish chegarasi, %", "90");
+  type("Xotira turi", "ram");
+  type("Vaqtinchalik xotira, MB", "4096");
+  type("Xotira to'lganda ogohlantirish, %", "90");
   expect(section.getByText("1 dan 89 gacha son kiriting.")).toBeInTheDocument();
-  type("Ogohlantirish chegarasi, %", "60");
-  type("Qayta yuklash chegarasi, %", "99");
+  type("Xotira to'lganda ogohlantirish, %", "60");
+  type("Shu foizda qayta yuklash, %", "99");
   expect(section.queryByLabelText("Kun")).toBeNull();
-  fireEvent.click(section.getByRole("checkbox"));
+  fireEvent.click(section.getByRole("checkbox", { name: /^Xizmat oynasi/ }));
   type("Kun", "7");
   type("Soat", "0");
   await wait(1_000);
@@ -240,21 +250,21 @@ test("settings of the freezing", async () => {
 test("levels of the categories", async () => {
   saved = draft({ categories: { foreign: "hard" } });
   await open();
-  const section = within(card(/^Kategoriyalar$/));
-  expect(section.getByRole("row", { name: /^games \(ichki\) 40/ })).toBeVisible();
-  expect(section.getByRole("row", { name: /^foreign Bu ro'yxat ushbu dasturda yo'q/ })).toBeVisible();
-  const mark = section.getByLabelText("O'qituvchi ocha oladi: games");
+  const section = within(card(/^Toifalar/));
+  expect(section.getByText(/^Bu ro'yxat ushbu dasturda yo'q/).closest("li")).toHaveTextContent(/^foreign/);
+  const mark = () => section.queryByRole("checkbox", { name: "O'qituvchi ocha oladi: O'yinlar" });
   const level = (value: string) =>
-    fireEvent.click(within(section.getByRole("group", { name: "Daraja: games" })).getByRole("button", { name: value }));
-  expect(mark).toBeDisabled();
-  level("Bloklangan");
-  fireEvent.click(mark);
-  expect(mark).toBeChecked();
+    fireEvent.click(within(section.getByRole("group", { name: "Daraja: O'yinlar" })).getByRole("button", { name: value }));
+  // Only a closed one can be opened by a teacher.
+  expect(mark()).toBeNull();
+  level("Yopiq");
+  fireEvent.click(mark()!);
+  expect(mark()).toBeChecked();
   await wait(1_000);
   expect(saved.guard.categories).toEqual({ foreign: "hard", games: "block" });
   expect(saved.lesson.may_open_categories).toEqual(["games"]);
   // A category that a lesson cannot open loses the mark.
-  level("Qat'iy bloklangan");
+  level("Doim yopiq");
   await wait(1_000);
   expect(saved.lesson.may_open_categories).toEqual([]);
 });
@@ -268,9 +278,9 @@ test("importing a list", async () => {
   fireEvent.click(button("Ro'yxat import qilish"));
   const dialog = within(screen.getByRole("dialog"));
   expect(dialog.getByText(/^Tavsiya etiladigan manbalar/)).toBeInTheDocument();
-  const save = dialog.getByRole("button", { name: "Saqlash" });
+  const save = dialog.getByRole("button", { name: "Import qilish" });
   const name = (value: string) =>
-    fireEvent.change(dialog.getByLabelText("Nomi"), { target: { value } });
+    fireEvent.change(dialog.getByLabelText("Ro'yxat nomi"), { target: { value } });
   name("games");
   expect(save).toBeDisabled();
   fireEvent.click(dialog.getByRole("button", { name: "Faylni tanlash" }));
@@ -286,18 +296,18 @@ test("importing a list", async () => {
   expect(calls("list_import").at(-1)?.[1]).toEqual({ path: "C:\\list.txt", name: "adult" });
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(useStore.getState().notice?.text).toMatch(/Domenlar: 100000, xato qatorlar: 2/);
-  const adult = within(screen.getByRole("group", { name: "Daraja: adult" }));
-  expect(adult.getByRole("button", { pressed: true })).toHaveTextContent("O'chiq");
+  const adult = within(screen.getByRole("group", { name: "Daraja: Kattalar saytlari" }));
+  expect(adult.getByRole("button", { pressed: true })).toHaveTextContent("Ochiq");
 });
 
 test("settings of the browsers", async () => {
   await open();
-  const force = () => screen.getByLabelText(/kengaytmasini majburiy/);
+  const force = () => screen.getByLabelText(/kengaytmasi majburiy/);
   // An old draft may have it on; after switching it off it stays off.
   fireEvent.click(force());
   expect(force()).not.toBeChecked();
   expect(force()).toBeDisabled();
-  expect(screen.getByText(/do'konlari hali tasdiqlamagan/)).toBeInTheDocument();
+  expect(screen.getByText(/Do'konlar uni hali tasdiqlamagan/)).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText(/^Inkognito/));
   fireEvent.click(screen.getByLabelText(/^Dasturchi vositalariga/));
   await wait(1_000);
@@ -308,46 +318,50 @@ test("a published extension can be required", async () => {
   options = policyOptions({ extension_ready: true });
   saved = { ...saved, browser: { ...saved.browser, force_extension: false } };
   await open();
-  expect(screen.queryByText(/do'konlari hali tasdiqlamagan/)).toBeNull();
-  expect(screen.getByLabelText(/kengaytmasini majburiy/)).toBeEnabled();
+  expect(screen.queryByText(/Do'konlar uni hali tasdiqlamagan/)).toBeNull();
+  expect(screen.getByLabelText(/kengaytmasi majburiy/)).toBeEnabled();
 });
 
 test("programs", async () => {
   await open();
-  const section = within(card(/^Dasturlar$/));
-  expect(screen.getByText(/AppLocker o'chiq/)).toBeVisible();
-  for (const mode of within(section.getByRole("radiogroup", { name: "AppLocker rejimi" })).getAllByRole("radio")) expect(mode).toBeDisabled();
-  expect(section.getByText(/hali o'quvchi kompyuterlarida sinovdan o'tmagan/)).toBeInTheDocument();
+  const section = within(card(/^Dasturlar/));
+  // What was never tried cannot be chosen; what is on already can be switched off.
+  const modes = within(screen.getByRole("radiogroup", { name: "Noma'lum dasturlar" })).getAllByRole("radio");
+  expect(modes.map((mode) => (mode as HTMLInputElement).disabled)).toEqual([false, true, true]);
+  expect(screen.getByText(/hali o'quvchi kompyuterlarida sinalmagan/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Papkaning to'liq manzili")).toBeNull();
   expect(section.getByText(/cmd.exe yoki powershell.exe kerak/)).toBeInTheDocument();
 
-  fireEvent.click(section.getByLabelText("Messenjerlar"));
+  fireEvent.click(section.getByLabelText(/^Messenjerlar/));
   const add = async (label: string, value: string) => {
     const field = section.getByLabelText(label);
     fireEvent.change(field, { target: { value } });
     fireEvent.submit(field);
     await wait(0);
   };
-  await add("Dastur fayli nomi", "Game.exe");
-  await add("Dastur fayli nomi", "Telegram.exe");
+  await add("Yana bir dastur", "Game.exe");
+  await add("Yana bir dastur", "Telegram.exe");
   expect(section.getByText("Bu nom ro'yxatda bor.")).toBeInTheDocument();
-  await add("Papkaning to'liq manzili", "Apps");
-  expect(section.getByText(/^Papkaning to'liq manzilini kiriting/)).toBeInTheDocument();
   await wait(1_000);
   expect(saved.apps.deny_exe).toEqual(["discord.exe", "game.exe", "telegram.exe", "whatsapp.exe"]);
-  // Without one program the set is not complete; a click adds it again.
-  fireEvent.click(section.getByRole("button", { name: "O'chirish: discord.exe" }));
-  expect(section.getByLabelText("Messenjerlar")).not.toBeChecked();
-  fireEvent.click(section.getByLabelText("Messenjerlar"));
-  fireEvent.click(section.getByLabelText("Messenjerlar"));
+  // A whole set stands as one mark, a part of it as names.
+  expect(section.getAllByRole("listitem").map((x) => x.textContent)).toEqual(["game.exe"]);
+  fireEvent.click(section.getByLabelText(/^Messenjerlar/));
+  await add("Yana bir dastur", "Telegram.exe");
+  expect(section.getByLabelText(/^Messenjerlar/)).not.toBeChecked();
   await wait(1_000);
-  expect(saved.apps.deny_exe).toEqual(["game.exe"]);
+  expect(saved.apps.deny_exe).toEqual(["game.exe", "telegram.exe"]);
 });
 
 test("AppLocker is switched on when the computers apply it", async () => {
   options = policyOptions({ applocker_ok: true });
   await open();
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "AppLocker rejimi" })).getAllByRole("radio")[1]!);
-  expect(screen.queryByText(/AppLocker o'chiq/)).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "Kuzatiladi" }));
+  const folder = screen.getByLabelText("Papkaning to'liq manzili");
+  fireEvent.change(folder, { target: { value: "Apps" } });
+  fireEvent.submit(folder);
+  await wait(0);
+  expect(screen.getByText(/^Papkaning to'liq manzilini kiriting/)).toBeInTheDocument();
   await wait(1_000);
   expect(saved.apps.applocker).toBe("audit");
 });
@@ -376,18 +390,18 @@ test("login of the students and the programs of the teacher", async () => {
   fireEvent.change(minutes, { target: { value: "15" } });
   fireEvent.blur(minutes);
 
-  const list = within(screen.getByRole("region", { name: "O'qituvchi ishga tushiradigan dasturlar" }));
-  fireEvent.change(list.getByLabelText("Nomi"), { target: { value: " Scratch " } });
-  fireEvent.change(list.getByLabelText("Dastur faylining to'liq manzili"), {
-    target: { value: "scratch.exe" },
-  });
-  fireEvent.click(list.getByRole("button", { name: "Qo'shish" }));
-  expect(list.getByText(/To'liq manzil kiriting/)).toBeInTheDocument();
-  fireEvent.change(list.getByLabelText("Dastur faylining to'liq manzili"), {
-    target: { value: "C:\\Scratch\\Scratch.exe" },
-  });
-  fireEvent.change(list.getByLabelText("Parametrlar (ixtiyoriy)"), { target: { value: "-f" } });
-  fireEvent.click(list.getByRole("button", { name: "Qo'shish" }));
+  const list = within(card(/^O'qituvchi ochadigan dasturlar/));
+  fireEvent.click(list.getByRole("button", { name: "Dastur qo'shish" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const type = (label: string, value: string) =>
+    fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+  type("Nomi", " Scratch ");
+  type("Dastur faylining to'liq manzili", "scratch.exe");
+  fireEvent.click(dialog.getByRole("button", { name: "Qo'shish" }));
+  expect(dialog.getByText(/To'liq manzil kiriting/)).toBeInTheDocument();
+  type("Dastur faylining to'liq manzili", "C:\\Scratch\\Scratch.exe");
+  type("Parametrlar (ixtiyoriy)", "-f");
+  fireEvent.click(dialog.getByRole("button", { name: "Qo'shish" }));
   expect(list.getByText("C:\\Scratch\\Scratch.exe -f")).toBeInTheDocument();
   await wait(1_000);
   expect(saved.login).toEqual({ mode: "pin", auto_logout_min: 15 });
@@ -410,38 +424,50 @@ test("paths of the programs", async () => {
 });
 
 test("another administrator was faster", async () => {
-  status = policyStatus({ foreign: "Karim" });
   const works = answers.policy_publish!;
-  let canAccept = true;
-  answers.policy_publish = (args) =>
-    args.force === true
-      ? works(args)
-      : Promise.reject({ code: "policy_changed_elsewhere", params: { name: "Karim", can_accept: canAccept } });
+  answers.policy_publish = (args) => {
+    if (args.force === true) return works(args);
+    status = policyStatus({
+      foreign: "Karim",
+      foreign_ms: new Date(2026, 0, 5, 17, 20).getTime(),
+      can_accept: true,
+      unpublished: true,
+      changes: 2,
+    });
+    return Promise.reject({ code: "policy_changed_elsewhere", params: { name: "Karim", can_accept: true } });
+  };
   answers.policy_accept = () => {
     saved = draft({ block: ["theirs.uz"] });
+    status = policyStatus();
   };
+  status = policyStatus({ unpublished: true });
   await open();
-  fireEvent.click(button("Qayta nashr qilish"));
+  fireEvent.click(button("Nashr qilish"));
   await wait(0);
-  expect(screen.getByRole("dialog")).toHaveTextContent("Karim");
-  fireEvent.click(button("Ularnikini qabul qilish"));
+  expect(screen.getByRole("alert")).toHaveTextContent(/Karim shu xona qoidalarini nashr qildi \(.*17:20\)\./);
+  expect(button(/^Ularnikini qabul qilish/)).toHaveTextContent("nashr qilinmagan 2 ta o'zgarishingiz");
+  fireEvent.click(button(/^Ularnikini qabul qilish/));
   await wait(0);
-  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByText("theirs.uz")).toBeInTheDocument();
 
-  canAccept = false;
-  fireEvent.click(button("Qayta nashr qilish"));
+  // Now the own rules win.
+  status = policyStatus({ unpublished: true });
+  await wait(2_000);
+  fireEvent.click(button("Nashr qilish"));
   await wait(0);
-  expect(screen.queryByRole("button", { name: "Ularnikini qabul qilish" })).toBeNull();
-  fireEvent.click(button("O'zimnikini nashr qilish"));
+  status = { ...status, can_accept: false };
+  await wait(2_000);
+  expect(screen.queryByRole("button", { name: /^Ularnikini/ })).toBeNull();
+  fireEvent.click(button(/^O'zimnikini nashr qilish/));
   await wait(0);
+  expect(invoke).toHaveBeenLastCalledWith("policy_status", { roomId: "r1" });
   expect(invoke).toHaveBeenCalledWith("policy_publish", { roomId: "r1", force: true });
-  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("the language of the students is a part of the policy", async () => {
   await open();
-  const field = screen.getByLabelText("O'quvchi kompyuteridagi til");
+  const field = screen.getByLabelText("O'quvchi ekranidagi til");
   expect(within(field).queryByText("Qaraqalpaqsha")).toBeNull();
   fireEvent.change(field, { target: { value: "ru" } });
   await wait(1_000);

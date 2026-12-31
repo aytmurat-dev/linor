@@ -1,4 +1,4 @@
-import { Button, Icon, IconButton, SelectField, t } from "@linor/ui-kit";
+import { Button, Icon, IconButton, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
@@ -109,10 +109,21 @@ export function AssignModal({ pc, seating, cls: first, onAssign, onLogout, onClo
   const classes = classesOf(seating);
   const [cls, setCls] = useState(classes.find((name) => name === first) ?? classes[0] ?? "");
   const [id, setId] = useState("");
+  const [text, setText] = useState("");
+  const pcs = useStore((s) => s.snapshot?.pcs) ?? [];
+  const wanted = text.trim().toLowerCase();
+  const listed = seating.students.filter((s) => s.class === cls && s.name.toLowerCase().includes(wanted));
+  /** Where a student is now, or where the seat is. */
+  const place = (student: string) => {
+    if (pc.student?.id === student) return t("student.here");
+    const seat = Object.entries(seating.seats[cls] ?? {}).find(([, who]) => who === student)?.[0];
+    const at = pcs.find((x) => x.student?.id === student) ?? pcs.find((x) => x.agent_pk === seat);
+    return at ? t("student.at", { name: at.pc_name }) : t("student.no_seat");
+  };
   return (
     <ConfirmModal
-      title={`${t("student.assign")}: ${pc.pc_name}`}
-      action={t("student.assign")}
+      title={t("student.who", { name: pc.pc_name })}
+      action={t("student.mark")}
       disabled={id === ""}
       onConfirm={() => onAssign(id)}
       onClose={onClose}
@@ -129,26 +140,34 @@ export function AssignModal({ pc, seating, cls: first, onAssign, onLogout, onClo
         <p className="text-muted">{t("seats.no_students")}</p>
       ) : (
         <div className="flex flex-col gap-3">
-          <SelectField
-            label={t("students.class")}
-            value={cls}
-            onChange={(next) => {
-              setCls(next);
-              setId("");
-            }}
-            options={classes.map((name) => ({ value: name, text: name }))}
-          />
-          <SelectField
-            label={t("students.name")}
-            value={id}
-            onChange={setId}
-            options={[
-              { value: "", text: t("login.choose") },
-              ...seating.students
-                .filter((s) => s.class === cls)
-                .map((s) => ({ value: s.student_id, text: s.name })),
-            ]}
-          />
+          {classes.length > 1 && (
+            <SelectField
+              label={t("students.class")}
+              value={cls}
+              onChange={(next) => {
+                setCls(next);
+                setId("");
+              }}
+              options={classes.map((name) => ({ value: name, text: name }))}
+            />
+          )}
+          <TextField label={t("student.name")} placeholder={t("student.type_name")} autoFocus value={text} onChange={setText} />
+          {listed.length === 0 && <p className="text-muted">{t("history.no_student")}</p>}
+          <ul aria-label={`${t("students.class")} ${cls}`} className="max-h-64 overflow-y-auto">
+            {listed.map((s) => (
+              <li key={s.student_id}>
+                <button
+                  type="button"
+                  aria-pressed={id === s.student_id}
+                  onClick={() => setId(s.student_id)}
+                  className="flex min-h-11 w-full items-center justify-between gap-3 border-b border-line px-2.5 text-left font-bold hover:bg-sunk aria-pressed:bg-ink aria-pressed:text-white"
+                >
+                  <span className="min-w-0 break-words">{s.name}</span>
+                  <span className="shrink-0 text-sm font-medium opacity-75">{place(s.student_id)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </ConfirmModal>
@@ -218,13 +237,14 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
   const [held] = split(drag.holds ?? "");
   const aim = drag.aim;
 
-  const person = (id: string, name: string, onKeyDown: (e: KeyboardEvent) => void, look: string) => (
+  const person = (id: string, name: string, onKeyDown: (e: KeyboardEvent) => void, look: string, icon = false) => (
     <button
       type="button"
       {...drag.props(`student:${id}`)}
       onKeyDown={onKeyDown}
-      className={`relative cursor-grab text-left leading-tight font-bold break-words ${look}`}
+      className={`relative max-w-full cursor-grab text-left leading-tight font-bold break-words ${look}`}
     >
+      {icon && <Icon name="person" className="size-4.5" />}
       {name}
     </button>
   );
@@ -249,7 +269,7 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
           </>
         )}
       </PageHead>
-      <div className="flex items-start gap-6">
+      <div className="flex items-start gap-6 max-xl:flex-col max-xl:items-stretch">
         <div className="min-w-0 flex-1 rounded-lg bg-white p-6 max-lg:p-4">
           <ClassGrid label={t("seats.title")}>
             {room.list.map((pc, i) => {
@@ -262,7 +282,7 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
                 <div
                   key={pk}
                   {...drag.props(`pc:${pk}`)}
-                  className={`relative flex min-h-28 min-w-0 cursor-grab flex-col justify-between gap-2 rounded-lg border-[1.5px] px-3 py-2.5 ${column(i)} ${
+                  className={`relative flex min-h-28 min-w-0 cursor-grab flex-col justify-between gap-2 rounded-lg border-[1.5px] px-3 py-2.5 max-lg:px-2 ${column(i)} ${
                     over ? "border-ink bg-sun-soft" : who ? "border-transparent bg-sunk" : "border-dashed border-field bg-white"
                   }`}
                 >
@@ -271,7 +291,7 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
                       type="button"
                       aria-label={t("seats.move_pc", { name: pc.pc_name })}
                       onKeyDown={(e) => room.keyDown(e, pk, false)}
-                      className="min-w-0 flex-1 cursor-grab text-left font-tall text-[1.75rem] leading-none font-extrabold"
+                      className="min-w-0 flex-1 cursor-grab text-left font-tall text-[1.75rem] leading-none font-extrabold max-lg:text-[1.375rem]"
                     >
                       <CutName text={pc.pc_name} />
                     </button>
@@ -284,7 +304,7 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
                       />
                     )}
                   </span>
-                  <span className="min-w-0 text-[0.9375rem]">
+                  <span className="min-w-0 text-[0.9375rem] max-lg:text-sm">
                     {who ? (
                       person(
                         who.student_id,
@@ -308,9 +328,9 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
           </ClassGrid>
         </div>
         {cls !== undefined && (
-          <section aria-label={t("seats.left", { count: left.length })} data-drop="left" className="min-h-40 w-65 shrink-0 max-lg:w-44">
+          <section aria-label={t("seats.left", { count: left.length })} data-drop="left" className="min-h-40 w-65 shrink-0 max-xl:w-full">
             <h2 className="mb-3 text-lg font-extrabold">{t("seats.left", { count: left.length })}</h2>
-            <ul className="space-y-2.5">
+            <ul className="space-y-2.5 max-xl:grid max-xl:grid-cols-3 max-xl:gap-2.5 max-xl:space-y-0">
               {left.map((s) => (
                 <li key={s.student_id}>
                   {person(
@@ -322,7 +342,8 @@ export function SeatsPage({ roomId, pcs, cls: now, onAssign }: {
                       e.preventDefault();
                       seat(s.student_id, free.agent_pk);
                     },
-                    "flex min-h-12 w-full items-center rounded-lg bg-white px-4",
+                    "flex min-h-12 w-full items-center gap-2.5 rounded-lg bg-white px-3.5",
+                    true,
                   )}
                 </li>
               ))}

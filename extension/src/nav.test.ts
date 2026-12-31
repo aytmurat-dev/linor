@@ -50,7 +50,8 @@ test("path rules work without the agent and in spite of the cache", async () => 
   await nav.check(1, "https://a.uz/");
   await nav.check(1, "https://a.uz/shorts/1");
   expect(ask).toHaveBeenCalledTimes(1);
-  expect(update).toHaveBeenCalledTimes(1);
+  const url = "chrome-extension://id/blocked.html?h=a.uz&r=path%3Ashorts";
+  expect(update).toHaveBeenCalledExactlyOnceWith(1, { url });
 });
 
 test("without an answer the page stays open and is not remembered", async () => {

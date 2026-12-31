@@ -1,5 +1,6 @@
 // The only place that talks to the backend.
 import type {
+  LeftFile,
   ActiveApp,
   BasePolicy,
   DemoMode,
@@ -23,7 +24,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
-export type { DemoMode, FreezeSetArgs };
+export type { DemoMode, FreezeSetArgs, LeftFile };
 
 export interface AppError {
   code: string;
@@ -222,8 +223,6 @@ export interface DemoInfo {
   kbps: number;
 }
 
-export type Preset = "economy" | "fast" | "sharp";
-
 export interface InternetInfo {
   relay_url: string;
   rooms: {
@@ -254,6 +253,8 @@ export type EventGroup = "sites" | "blocks" | "apps" | "system";
 export interface LogFilter {
   room_id: string;
   agent_pk: string | null;
+  /** An empty id: what was done without a name. */
+  student: string | null;
   from_ms: number | null;
   to_ms: number | null;
   group: EventGroup | null;
@@ -265,17 +266,18 @@ export interface LogFilter {
 export interface JournalRow {
   id: number;
   ts_ms: number;
+  agent_pk: string;
   pc_name: string;
   kind: string;
   host: string | null;
   detail: string | null;
+  student_id: string | null;
   student: string | null;
 }
 
 export interface JournalPage {
   rows: JournalRow[];
   more: boolean;
-  pcs: { agent_pk: string; pc_name: string }[];
   /** For the next pages: rows that came after the first one do not move them. */
   max_id: number;
 }
@@ -283,6 +285,8 @@ export interface JournalPage {
 export interface ReportFilter {
   room_id: string;
   agent_pk: string | null;
+  /** An empty id: what was done without a name. */
+  student: string | null;
   from_ms: number | null;
   to_ms: number | null;
 }
@@ -292,19 +296,67 @@ export interface SiteRow {
   count: number;
 }
 
-export interface Reports {
-  top_sites: { pages: boolean; rows: SiteRow[] };
-  blocked: { host: string; pc_name: string; count: number }[];
-  apps: { exe: string; ms: number }[];
-  lessons: {
-    lesson_id: string;
-    started_ms: number;
-    ended_ms: number | null;
-    pcs: number;
-    sites: SiteRow[];
-    blocked: number;
-  }[];
-  applocker: { exe: string; pcs: number; count: number; last_ms: number }[];
+/** What one student has of a number. */
+export interface Who {
+  /** Null: nobody has said a name there. */
+  student_id: string | null;
+  /** Null with an id: the student was deleted. */
+  name: string | null;
+  class: string | null;
+  pcs: string[];
+  value: number;
+}
+
+/** A site or a program with its number: openings, milliseconds or attempts. */
+export interface Top {
+  name: string;
+  app: boolean;
+  /** Why a site is closed (F.4), or the folder of a forbidden program. */
+  note: string | null;
+  value: number;
+  students: number;
+  /** Empty when one student was asked for. */
+  who: Who[];
+  /** Only for one student, newest first. */
+  days: { day_ms: number; value: number }[];
+}
+
+export interface LessonRow {
+  lesson_id: string;
+  started_ms: number;
+  /** Null while the lesson runs or when nobody knows its end. */
+  ended_ms: number | null;
+  running: boolean;
+  class: string | null;
+  who: Who[];
+  sites: SiteRow[];
+  blocked: number;
+}
+
+/** One stay of somebody at one computer. */
+export interface Sitting {
+  agent_pk: string;
+  pc_name: string;
+  student_id: string | null;
+  name: string | null;
+  class: string | null;
+  start_ms: number;
+  /** The last thing that is known. */
+  end_ms: number;
+  /** Nobody has said that it is over. */
+  open: boolean;
+  sites: number;
+  apps: number;
+  blocked: number;
+  acts: { ts_ms: number; kind: string; name: string; count: number }[];
+  /** There were more than `acts` holds. */
+  more: boolean;
+}
+
+/** Everybody whose history can be opened, with the number of the blocked attempts. */
+export interface People {
+  pcs: { agent_pk: string; pc_name: string; blocked: number }[];
+  students: { student_id: string; name: string; class: string; blocked: number }[];
 }
 
 export interface AgentInfo {
@@ -314,6 +366,9 @@ export interface AgentInfo {
   state: "pending" | "active" | "ignored";
   last_ip: string | null;
   first_seen_ms: number | null;
+  last_seen_ms: number | null;
+  /** The computer does not have the published rules of its room yet. */
+  old_rules: boolean;
   agent_ver: string | null;
   /** The computer runs a later version than this application. */
   newer: boolean;
@@ -355,6 +410,8 @@ export interface Imported {
   rules: string[];
   duplicates: number;
   bad: number;
+  /** Numbers of the first of them. */
+  bad_lines: number[];
 }
 
 export interface PcPolicyInfo {
@@ -370,10 +427,17 @@ export interface PcPolicyInfo {
 
 export interface PolicyStatus {
   published_serial: number;
+  published_ms: number | null;
+  /** Places where the draft differs from the published policy. */
+  changes: number;
   unpublished: boolean;
   foreign: string | null;
+  /** When it was published; known while that policy can be taken. */
+  foreign_ms: number | null;
   /** That administrator has lost the permit. */
   foreign_revoked: boolean;
+  /** That policy can be taken instead of ours. */
+  can_accept: boolean;
   serial_jump: boolean;
   has_org_key: boolean;
   pcs: PcPolicyInfo[];
@@ -398,6 +462,7 @@ export interface PcUpdate {
   state: PcUpdateState;
   percent: number;
   error: string | null;
+  last_seen_ms: number | null;
 }
 
 export interface UpdateStatus {
@@ -407,6 +472,9 @@ export interface UpdateStatus {
   rolled_back: boolean;
   /** The package may go to all computers. */
   tested: boolean;
+  /** The first computer with the new version is still being watched. */
+  proving: { pc_name: string; for_s: number; left_s: number } | null;
+  size: number;
   pcs: PcUpdate[];
 }
 
@@ -447,6 +515,15 @@ export const backupExport = (path: string) => invoke<void>("backup_export", { pa
 /** `left`: computers that still obey the key before the current one. */
 export interface OrgKeyInfo {
   recovery: boolean;
+  recovery_ms: number | null;
+  /** What the last backup does not have. */
+  backup: {
+    saved_ms: number | null;
+    changed: boolean;
+    /** Rooms whose rules were published since. */
+    policies: number;
+    permits: number;
+  };
   left: string[];
 }
 export const orgKeyInfo = () => invoke<OrgKeyInfo>("org_key_info");
@@ -505,7 +582,8 @@ export const permitJoin = (path: string) => invoke<void>("permit_join", { path }
 export const permitRenew = (path: string) => invoke<void>("permit_renew", { path });
 export const permitCandidate = (path: string) => invoke<Candidate>("permit_candidate", { path });
 export const permitIssue = (args: IssueArgs, path: string) => invoke<void>("permit_issue", { args, path });
-export const permitExtend = (serial: string, path: string) => invoke<void>("permit_extend", { serial, path });
+export const permitExtend = (serial: string, untilMs: number, path: string) =>
+  invoke<void>("permit_extend", { serial, untilMs, path });
 export const permitList = () => invoke<PermitInfo[]>("permit_list");
 /** Revokes every permit of this teacher. */
 export const permitRevoke = (serial: string) => invoke<void>("permit_revoke", { serial });
@@ -707,6 +785,9 @@ export interface PcFiles {
   skipped: number;
   /** Collected without the mark that makes Windows warn. */
   unmarked: number;
+  bytes: number;
+  /** The first of the files that stayed on the computer. */
+  left: LeftFile[];
 }
 
 /** The present transfer or the last one of the lesson. */
@@ -717,12 +798,17 @@ export interface Transfer {
   size: number;
   /** Bytes of all computers together. */
   bytes: number;
+  /** The folder of the students, and when it was collected. */
+  folder: string;
+  at_ms: number;
   dir: string | null;
   doubled: string[];
   pcs: PcFiles[];
 }
 
 export const chooseFiles = () => open({ multiple: true });
+/** Of those that can be read. */
+export const filesSizes = (paths: string[]) => invoke<Record<string, number>>("files_sizes", { paths });
 export const filesPush = (targets: Targets, paths: string[], folder: string) =>
   invoke<Transfer>("files_push", { targets, paths, folder });
 export const filesCollect = (targets: Targets, folder: string, date: string, time: string) =>
@@ -755,25 +841,35 @@ export const classMove = (from: string, to: string) => invoke<void>("class_move"
 
 export interface ImportResult {
   added: number;
-  /** Class and name. */
-  duplicates: string[];
-  inactive: { student_id: string; name: string }[];
+  /** Of them, by class. */
+  classes: Record<string, number>;
+  duplicates: { class: string; name: string }[];
+  inactive: Pupil[];
   errors: number;
   /** The first of them. */
-  error_lines: number[];
+  wrong: { line: number; why: "columns" | "class" | "name" }[];
 }
 
 /** What a person did in this application. */
 export interface AuditRow {
   id: number;
   ts_ms: number;
+  who: string | null;
   action: string;
   target: string | null;
   /** JSON or a name. */
   detail: string | null;
 }
-/** 200 rows before the row `before`, newest first. */
-export const auditList = (before: number | null) => invoke<AuditRow[]>("audit_list", { before });
+export interface AuditFilter {
+  before: number | null;
+  who: string | null;
+  action: string | null;
+  from_ms: number | null;
+  to_ms: number | null;
+}
+/** Up to 50 rows, newest first, and what the filters can choose. */
+export const auditList = (filter: AuditFilter) =>
+  invoke<{ rows: AuditRow[]; people: string[]; actions: string[] }>("audit_list", { filter });
 
 export interface PinCard {
   name: string;
@@ -787,6 +883,8 @@ export interface RosterInfo {
   stale: boolean;
   /** The students or their seats changed after the publication. */
   unpublished: boolean;
+  /** Students that the publication does not have. */
+  added: number;
   total: number;
   synced: number;
   refused: { pc_name: string; code: string }[];
@@ -799,6 +897,8 @@ export const studentsImport = (path: string, write: boolean) =>
   invoke<ImportResult>("students_import", { path, write });
 
 export const roomSelect = (roomId: string | null) => invoke<void>("room_select", { roomId });
+/** Makes a new connection to the relay. */
+export const relayRetry = () => invoke<void>("relay_retry");
 export const roomState = () => invoke<RoomSnapshot | null>("room_state");
 /** Computers in the lesson of another teacher: `force` takes them, only for administrators. */
 export type Busy = "refuse" | "skip" | "force";
@@ -813,6 +913,16 @@ export const msgSend = (targets: Targets, text: string, durationS: number) =>
   invoke<ActionResult[]>("msg_send", { targets, text, durationS });
 export const powerSend = (targets: Targets, action: PowerAction, delayS: number) =>
   invoke<ActionResult[]>("power_send", { targets, action, delayS });
+/** The application could not open its data; nothing else works then. */
+export interface StartFailure {
+  code: string | null;
+  error: string;
+  dir: string;
+}
+export const startFailure = () => invoke<StartFailure | null>("start_failure");
+export const startFolder = () => invoke<void>("start_folder");
+export const startQuit = () => invoke<void>("start_quit");
+
 export const appQuit = () => invoke<void>("app_quit");
 
 /** 32 bytes of the key and the JPEG, or both as text when `channel_mode` is `base64`. */
@@ -836,16 +946,18 @@ export const viewWindow = (agentPk: string, control = false) => invoke<void>("vi
 /** Resolves when the stream is open. `onEnd` gets an error code. */
 export const viewOpen = (
   agentPk: string,
-  preset: Preset,
   push: (buffer: TileBuffer) => void,
   onEnd: (code: string) => void,
 ) =>
   invoke<void>("view_open", {
     agentPk,
-    preset,
     channel: new Channel(push),
     ended: new Channel(onEnd),
   });
+/** This window shows another computer. False: that one has a window, which comes forward. */
+export const viewTurn = (agentPk: string) => invoke<boolean>("view_turn", { agentPk });
+export const windowClose = () => getCurrentWindow().close();
+export const windowFull = (on: boolean) => getCurrentWindow().setFullscreen(on);
 export const viewRefresh = (agentPk: string) => invoke<void>("view_refresh", { agentPk });
 /** Control of a student's computer. Resolves when it has begun; `onEnd`: it stopped by itself. */
 export const inputStart = (agentPk: string, mode: InputMode, onEnd: () => void) =>
@@ -881,9 +993,12 @@ export const audioStart = (targets: Targets) => invoke<void>("audio_start", { ta
 export const audioPacket = (packet: Uint8Array) => invoke<void>("audio_packet", packet);
 export const audioStop = () => invoke<void>("audio_stop");
 
-/** Computer whose screen this window shows; undefined in the main window. */
-export const viewedPc = (): string | undefined =>
-  /^view-(.+)$/.exec(getCurrentWindow().label)?.[1];
+/** Computer whose screen this window shows first; undefined in the main window. */
+export function viewedPc(): { agentPk: string; control: boolean } | undefined {
+  if (!getCurrentWindow().label.startsWith("view-")) return undefined;
+  const [agentPk = "", wish] = location.hash.slice(1).split("+");
+  return { agentPk, control: wish === "control" };
+}
 
 export const agentList = () => invoke<AgentInfo[]>("agent_list");
 export const agentApprove = (agentPk: string, pcName: string, codeTail: string | null) =>
@@ -935,17 +1050,27 @@ export const policyCopyFrom = (roomId: string, fromRoomId: string) =>
 export const layerSet = (change: LayerChange) => invoke<ActionResult[]>("layer_set", { change });
 export const layerClear = () => invoke<ActionResult[]>("layer_clear");
 export const templateSave = (name: string) => invoke<string>("template_save", { name });
-export const templateList = () => invoke<TemplateInfo[]>("template_list");
+export interface SavedTemplate extends TemplateInfo {
+  layer: Layer;
+}
+export const templateList = () => invoke<SavedTemplate[]>("template_list");
 export const templateDelete = (templateId: string) =>
   invoke<void>("template_delete", { templateId });
 export const templateApply = (templateId: string) =>
   invoke<ActionResult[]>("template_apply", { templateId });
-export const reportPcs = (roomId: string) =>
-  invoke<JournalPage["pcs"]>("report_pcs", { roomId });
-export const report = <K extends keyof Reports>(name: K, filter: ReportFilter) =>
-  invoke<Reports[K]>(`report_${name}`, { filter });
+const tzOffsetMin = () => -new Date().getTimezoneOffset();
+export const reportPeople = (filter: ReportFilter) => invoke<People>("report_people", { filter });
+export const reportSittings = (filter: ReportFilter) => invoke<Sitting[]>("report_sittings", { filter });
+/** `no_pages`: computers whose browser does not tell about pages. */
+export const reportSites = (filter: ReportFilter) =>
+  invoke<{ no_pages: string[]; rows: Top[] }>("report_sites", { filter, tzOffsetMin: tzOffsetMin() });
+export const reportApps = (filter: ReportFilter) =>
+  invoke<Top[]>("report_apps", { filter, tzOffsetMin: tzOffsetMin() });
+export const reportBlocked = (filter: ReportFilter) =>
+  invoke<Top[]>("report_blocked", { filter, tzOffsetMin: tzOffsetMin() });
+export const reportLessons = (filter: ReportFilter) => invoke<LessonRow[]>("report_lessons", { filter });
 export const reportExport = (filter: ReportFilter, path: string) =>
-  invoke<void>("report_export", { filter, tzOffsetMin: -new Date().getTimezoneOffset(), path });
+  invoke<void>("report_export", { filter, tzOffsetMin: tzOffsetMin(), path });
 export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query", { filter });
 
 export const updateLoadPackage = (path: string) => invoke<void>("update_load_package", { path });
@@ -976,7 +1101,8 @@ export const onTakenOver = (f: (owner: string) => void) =>
   listen<string>("taken_over", (e) => f(e.payload));
 export const onCloseAsked = (f: () => void) => listen("close_asked", f);
 
-const BACKUP = { name: "linor-org-backup.lnrkey", ext: "lnrkey" };
+export const BACKUP_NAME = "linor-org-backup.lnrkey";
+const BACKUP = { name: BACKUP_NAME, ext: "lnrkey" };
 
 export const chooseBackupTarget = () =>
   save({ defaultPath: BACKUP.name, filters: [{ name: BACKUP.ext, extensions: [BACKUP.ext] }] });

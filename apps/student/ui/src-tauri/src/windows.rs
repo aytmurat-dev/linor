@@ -1,7 +1,7 @@
 //! The windows of the student UI. They are created on demand and destroyed when closed.
 
 use crate::login::Asked;
-use crate::state::UiState;
+use crate::state::{PollState, UiState};
 use linor_core::i18n::t;
 use linor_core::proto::DemoMode;
 use tauri::window::Color;
@@ -10,12 +10,15 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
-pub use Kind::{About, Assign, Audio, Demo, Login, Msg, Pending, Poll};
+pub use Kind::{About, Assign, Audio, Demo, Login, Msg, Notice, Pending, Poll};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     About,
+    /// The words of the teacher.
     Msg,
+    /// Everything else, in the corner.
+    Notice,
     Pending,
     Demo,
     /// Who are you? Over the whole screen (7.3.3).
@@ -30,6 +33,7 @@ pub enum Kind {
 
 const PENDING_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 230.0);
 const ASSIGN_SIZE: LogicalSize<f64> = LogicalSize::new(380.0, 230.0);
+const NOTICE_SIZE: LogicalSize<f64> = LogicalSize::new(372.0, 140.0);
 const MARGIN: f64 = 12.0;
 
 impl Kind {
@@ -37,6 +41,7 @@ impl Kind {
         match self {
             About => "about",
             Msg => "msg",
+            Notice => "notice",
             Pending => "pending",
             Demo => "demo",
             Login => "login",
@@ -54,7 +59,7 @@ pub fn open(app: &AppHandle, kind: Kind) {
             let _ = window.show();
             let _ = window.unminimize();
         }
-        if ![Pending, Assign, Audio].contains(&kind) {
+        if ![Pending, Assign, Audio, Notice].contains(&kind) {
             let _ = window.set_focus();
         }
         return;
@@ -86,32 +91,9 @@ fn create(app: &AppHandle, kind: Kind) -> tauri::Result<()> {
                 .skip_taskbar(true)
                 .build()?;
         }
-        Pending => {
-            let window = base
-                .title(t(&lang, "pending.title", &[]))
-                .inner_size(PENDING_SIZE.width, PENDING_SIZE.height)
-                .decorations(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .focused(false)
-                .visible(false)
-                .build()?;
-            move_to_corner(&window, false)?;
-            window.show()?;
-        }
-        Assign => {
-            let window = base
-                .title(t(&lang, "login.title", &[]))
-                .inner_size(ASSIGN_SIZE.width, ASSIGN_SIZE.height)
-                .decorations(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .focused(false)
-                .visible(false)
-                .build()?;
-            move_to_corner(&window, true)?;
-            window.show()?;
-        }
+        Pending => corner(base, &t(&lang, "pending.title", &[]), PENDING_SIZE, false)?,
+        Notice => corner(base, &t(&lang, "app.name", &[]), NOTICE_SIZE, false)?,
+        Assign => corner(base, &t(&lang, "login.title", &[]), ASSIGN_SIZE, true)?,
         Poll => {
             base.title(t(&lang, "poll.title", &[]))
                 .inner_size(500.0, 500.0)
@@ -144,7 +126,7 @@ fn create_demo(
         base.resizable(true)
             .maximizable(true)
             .minimizable(true)
-            .inner_size(960.0, 540.0)
+            .inner_size(960.0, 586.0)
             .center()
             .build()?;
         return Ok(());
@@ -167,6 +149,26 @@ fn cover_screen(base: WebviewWindowBuilder<tauri::Wry, AppHandle>) -> tauri::Res
     }
     window.show()?;
     window.set_focus()
+}
+
+/// A small window that does not take the keyboard.
+fn corner(
+    base: WebviewWindowBuilder<tauri::Wry, AppHandle>,
+    title: &str,
+    size: LogicalSize<f64>,
+    top: bool,
+) -> tauri::Result<()> {
+    let window = base
+        .title(title)
+        .inner_size(size.width, size.height)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .visible(false)
+        .build()?;
+    move_to_corner(&window, top)?;
+    window.show()
 }
 
 /// Right corner of the primary monitor: the upper one, or the lower one above the taskbar.
@@ -205,7 +207,7 @@ pub fn update_pending(app: &AppHandle) {
 fn asked_window(app: &AppHandle) -> Option<Kind> {
     match app.state::<UiState>().lock().asked {
         Some(Asked::Login { .. }) => Some(Login),
-        Some(Asked::Confirm { .. }) => Some(Assign),
+        Some(Asked::Confirm { .. } | Asked::Told { .. }) => Some(Assign),
         None => None,
     }
 }
@@ -222,7 +224,16 @@ pub fn update_login(app: &AppHandle) {
     }
 }
 
-/// The question is on the screen exactly while it waits for an answer.
+/// The notice window is there exactly while there are notices.
+pub fn update_notice(app: &AppHandle) {
+    if app.state::<UiState>().lock().has_notice() {
+        open(app, Notice);
+    } else {
+        close(app, Notice);
+    }
+}
+
+/// The question, and for a moment what became of it.
 pub fn update_poll(app: &AppHandle) {
     if app.state::<UiState>().lock().poll.is_some() {
         open(app, Poll);
@@ -233,17 +244,24 @@ pub fn update_poll(app: &AppHandle) {
 
 pub fn on_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
-        if [Pending, Login, Assign, Poll]
+        let state = window.state::<UiState>();
+        if [Pending, Login, Assign, Notice]
             .iter()
             .any(|k| k.label() == window.label())
         {
             api.prevent_close();
+        } else if window.label() == Poll.label() {
+            let mut state = state.lock();
+            state.poll.take_if(|p| p.state != PollState::Open);
+            if state.poll.is_some() {
+                api.prevent_close();
+            }
         } else if window.label() == Msg.label() {
-            window.state::<UiState>().lock().drop_message();
+            state.lock().message = None;
         } else if window.label() == Demo.label() {
             // The teacher ends a full screen; a window hides and the tray menu opens it.
             api.prevent_close();
-            let mode = window.state::<UiState>().lock().demo_mode();
+            let mode = state.lock().demo_mode();
             if mode != Some(DemoMode::Full) {
                 let _ = window.hide();
             }
@@ -264,7 +282,8 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
         let state = app.state::<UiState>();
         let state = state.lock();
         let list = [
-            (Msg, state.has_message()),
+            (Msg, state.message.is_some()),
+            (Notice, state.has_notice()),
             (Demo, state.demo_mode().is_some()),
             (Login, asked == Some(Login)),
             (Assign, asked == Some(Assign)),

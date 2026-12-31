@@ -12,14 +12,12 @@ test("the sections; the administration only for those who have it", () => {
   const item = (name: string) => screen.queryByRole("button", { name });
   expect(item("Boshqaruv")).toBeNull();
   fireEvent.click(item("Tarix")!);
-  expect(useStore.getState().page).toBe("reports");
+  expect(useStore.getState().page).toBe("history");
   expect(item("Tarix")).toHaveAttribute("aria-current", "page");
-  act(() => useStore.setState({ status: status({ access: "owner" }), adminUnlocked: false }));
+  act(() => useStore.setState({ status: status({ access: "owner" }) }));
   rerender(<Topbar />);
-  // The password comes first.
   fireEvent.click(item("Boshqaruv")!);
-  expect(useStore.getState().page).toBe("reports");
-  expect(useStore.getState().unlocking).not.toBeNull();
+  expect(useStore.getState().page).toBe("admin");
 });
 
 test("the room of another teacher has no sections, and every other room has a way out", async () => {
@@ -29,8 +27,10 @@ test("the room of another teacher has no sections, and every other room has a wa
   render(<Topbar />);
   const item = (name: string) => screen.queryByRole("button", { name });
   expect(item("Xonadan chiqish")).toBeNull();
-  // The settings must not become a dead end.
-  fireEvent.click(item("Sozlamalar")!);
+  // The administration must not become a dead end; the other pages have an arrow of their own.
+  act(() => useStore.setState({ page: "settings" }));
+  expect(item("Orqaga")).toBeNull();
+  act(() => useStore.setState({ page: "admin" }));
   fireEvent.click(item("Orqaga")!);
   expect(useStore.getState().page).toBe("room");
   act(() => useStore.setState({ page: "room", snapshot: snapshot() }));

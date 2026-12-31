@@ -26,8 +26,8 @@ use linor_core::proto::{DocArgs, ErrCode, PolicyGetData, SerialData};
 use linor_core::time::now_ms;
 use linor_net::rpc::{RpcClient, RpcError};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use std::collections::{BTreeMap, HashSet};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::Duration;
@@ -149,12 +149,16 @@ pub struct Imported {
     pub rules: Vec<String>,
     pub duplicates: usize,
     pub bad: usize,
+    /// Numbers of the first of them.
+    pub bad_lines: Vec<usize>,
 }
+
+const BAD_LINES: usize = 10;
 
 fn import(text: &str, list: List, existing: &[String]) -> Result<Imported> {
     let mut known: HashSet<String> = existing.iter().cloned().collect();
     let mut done = Imported::default();
-    for rule in parse_rules(text) {
+    for (line, rule) in parse_rules(text) {
         match rule {
             // Rules of the allow list have no path (F.1).
             Ok(rule) if list != List::Allow || !rule.is_path() => {
@@ -165,7 +169,12 @@ fn import(text: &str, list: List, existing: &[String]) -> Result<Imported> {
                     done.duplicates += 1;
                 }
             }
-            _ => done.bad += 1,
+            _ => {
+                done.bad += 1;
+                if done.bad_lines.len() < BAD_LINES {
+                    done.bad_lines.push(line);
+                }
+            }
         }
     }
     if known.len() > POLICY_MAX_RULES {
@@ -590,16 +599,44 @@ pub struct PcPolicyInfo {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PolicyStatus {
     pub published_serial: u64,
+    pub published_ms: Option<i64>,
+    /// Places where the draft differs from the published policy; 0 before the first one.
+    pub changes: usize,
     /// The draft differs from the published policy.
     pub unpublished: bool,
     /// Name of another administrator whose policy is newer than ours.
     pub foreign: Option<String>,
+    /// When it was published; known while that policy is at hand.
+    pub foreign_ms: Option<i64>,
     /// That administrator has lost the permit (8.2.4).
     pub foreign_revoked: bool,
+    /// That policy is at hand after a publication that it stopped.
+    pub can_accept: bool,
     /// A computer accepts only a policy signed with the organization key.
     pub serial_jump: bool,
     pub has_org_key: bool,
     pub pcs: Vec<PcPolicyInfo>,
+}
+
+/// How many values are different; in a list the ones that were added or taken away.
+fn differences(old: &Value, new: &Value) -> usize {
+    match (old, new) {
+        (Value::Object(old), Value::Object(new)) => {
+            let keys: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+            let of = |map: &serde_json::Map<String, Value>, key| map.get(key).cloned();
+            keys.into_iter()
+                .map(|k| {
+                    let (old, new) = (of(old, k), of(new, k));
+                    differences(&old.unwrap_or_default(), &new.unwrap_or_default())
+                })
+                .sum()
+        }
+        (Value::Array(old), Value::Array(new)) => {
+            let gone = old.iter().filter(|v| !new.contains(v)).count();
+            gone + new.iter().filter(|v| !old.contains(v)).count()
+        }
+        _ => usize::from(old != new),
+    }
 }
 
 pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
@@ -652,11 +689,23 @@ pub fn status(app: &App, room_id: Uuid) -> Result<PolicyStatus> {
     let foreign = app.db.foreign_policy(room_id)?;
     let foreign = foreign.filter(|f| f.serial >= serial);
     let revoked = foreign.as_ref().map(|f| signer_revoked(app, f));
+    let settings = |s: &PolicySettings| serde_json::to_value(s);
+    let at_hand = match lock(&app.engine.elsewhere).get(&room_id) {
+        Some(doc) if foreign.is_some() => Some(doc.payload::<BasePolicy>()?.issued_ms),
+        _ => None,
+    };
     Ok(PolicyStatus {
+        published_ms: current.as_ref().map(|p| p.issued_ms),
+        changes: match &current {
+            Some(p) => differences(&settings(&p.settings)?, &settings(&row.draft)?),
+            None => 0,
+        },
         published_serial: serial,
         // Also when a list was imported again: only the signed one goes to the computers.
         unpublished: current
             .is_none_or(|p| p.settings != row.draft || p.lists != app.lists.used(&row.draft)),
+        can_accept: at_hand.is_some(),
+        foreign_ms: at_hand,
         foreign_revoked: revoked.transpose()?.unwrap_or(false),
         foreign: foreign.map(|f| f.name),
         serial_jump: pcs.iter().any(|p| p.error.as_deref() == Some(SERIAL_JUMP)),
@@ -685,6 +734,7 @@ mod tests {
         ];
         assert_eq!(done.rules, rules);
         assert_eq!((done.duplicates, done.bad), (2, 3));
+        assert_eq!(done.bad_lines, [10, 11, 12]);
 
         // The allow list takes no paths.
         let done = import(text, List::Allow, &known).unwrap();
@@ -703,6 +753,14 @@ mod tests {
         );
         let error = import(&text, List::Hard, &["one.more".into()]).unwrap_err();
         assert_eq!(error.code, "too_many_rules");
+    }
+
+    #[test]
+    fn changes_are_counted() {
+        let old = json!({"a": 1, "list": ["x", "y"], "in": {"b": true}});
+        let new = json!({"a": 2, "list": ["y", "z"], "in": {"b": true, "c": 1}});
+        assert_eq!(differences(&old, &new), 4);
+        assert_eq!(differences(&old, &old), 0);
     }
 
     #[test]

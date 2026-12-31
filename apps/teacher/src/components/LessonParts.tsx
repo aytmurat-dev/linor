@@ -2,17 +2,24 @@
 import { Button, errorText, Icon, IconButton, Note, t, TextField, type IconName } from "@linor/ui-kit";
 import { useId, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
+import { categoryText } from "../text";
 import { ConfirmModal } from "./ConfirmModal";
 
-/** Runs a command and tells which computers refused it; `tell`: also how many took it. */
-export type Act = (action: () => Promise<api.ActionResult[]>, tell?: boolean) => Promise<boolean>;
+/** Runs a command and tells which computers refused it; `tell`: what to say about those that took it. */
+export type Act = (action: () => Promise<api.ActionResult[]>, tell?: (count: number) => string) => Promise<boolean>;
 
 /** Computers of the lesson that take no rules written by hand (6.3.7). */
 export const overInternet = (snapshot: api.RoomSnapshot): boolean =>
   snapshot.pcs.some((pc) => pc.path === "net");
 
+/** Stopped attempts that are in sight; the rest opens. */
+export const ATTEMPTS = 3;
+
 /** The name of a part at the side of a page. */
 export const HEAD = "mb-2.5 text-lg leading-tight font-extrabold";
+
+/** A closed program, not a refused site: `base` where the lesson cannot allow it. */
+export const isProgram = ({ rule }: api.BlockedInfo): boolean => rule === "app" || rule === "app_base";
 
 export const nameOf = (pc: api.PcInfo): string => pc.student?.name ?? pc.pc_name;
 
@@ -168,10 +175,11 @@ export function AddRule({ title, label, placeholder, options, noAllow, noBlock =
   };
   return (
     <section aria-label={title}>
-      <h2 className={HEAD}>{title}</h2>
       <form onSubmit={submit}>
         <TextField
-          label={label}
+          label={title}
+          aria-label={label}
+          className="[&>label]:mb-2.5 [&>label]:text-lg [&>label]:leading-tight [&>label]:font-extrabold"
           value={text}
           list={list}
           disabled={disabled}
@@ -287,7 +295,6 @@ export function RulesEnd({ snapshot, act, onClear }: { snapshot: api.RoomSnapsho
 export function LayerProblems({ pcs }: { pcs: api.PcInfo[] }) {
   // Without a policy published here the answers of the computers tell what works.
   const parts = [...new Set(pcs.flatMap((pc) => pc.partial))];
-  const failed = pcs.filter((pc) => pc.layer_error !== null);
   return (
     <>
       {parts.length > 0 && (
@@ -301,14 +308,21 @@ export function LayerProblems({ pcs }: { pcs: api.PcInfo[] }) {
           ))}
         </Note>
       )}
-      {failed.length > 0 && (
-        <Note tone="red" role="alert" className="mt-4">
-          {t("layer.failed", {
-            list: failed.map((pc) => `${pc.pc_name} (${errorText(pc.layer_error ?? "")})`).join(", "),
-          })}
-        </Note>
-      )}
+      <FailedLayers pcs={pcs} />
     </>
+  );
+}
+
+/** Computers that took none of the rules. */
+export function FailedLayers({ pcs }: { pcs: api.PcInfo[] }) {
+  const failed = pcs.filter((pc) => pc.layer_error !== null);
+  if (failed.length === 0) return null;
+  return (
+    <Note tone="red" role="alert" className="mt-4">
+      {t("layer.failed", {
+        list: failed.map((pc) => `${pc.pc_name} (${errorText(pc.layer_error ?? "")})`).join(", "),
+      })}
+    </Note>
   );
 }
 
@@ -316,7 +330,7 @@ export function LayerProblems({ pcs }: { pcs: api.PcInfo[] }) {
 export function layerTexts(layer: api.LayerInfo["layer"] | undefined): [IconName, string][] {
   if (!layer) return [];
   const closed = [...layer.block, ...layer.block_exe];
-  const opened = [...layer.allow, ...layer.open_categories];
+  const opened = [...layer.allow, ...layer.open_categories.map(categoryText)];
   const only = layer.mode === "allowlist";
   const all: [IconName, string | false][] = [
     ["web", only && `${t("layer.only")}: ${layer.allow.join(", ") || "0"}`],

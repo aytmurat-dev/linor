@@ -2,6 +2,7 @@ import { errorText, setLang, t, type ToastItem } from "@linor/ui-kit";
 import { create } from "zustand";
 import * as api from "./api";
 import type { TileLook } from "./components/PcCard";
+import { micStart } from "./mic";
 import { busyText, dateText, personText } from "./text";
 
 /** How the screens of the room are looked at; stays while the application runs. */
@@ -13,7 +14,7 @@ export interface Look extends TileLook {
 }
 
 /** The first seven are about the chosen room; `quiz` and `exam` are two halves of one section. */
-export type Page = "room" | "seats" | "web" | "apps" | "quiz" | "exam" | "files" | "journal" | "reports" | "admin" | "settings";
+export type Page = "room" | "seats" | "web" | "apps" | "quiz" | "exam" | "files" | "history" | "admin" | "settings";
 
 interface Store {
   status: api.Status | null;
@@ -37,6 +38,10 @@ interface Store {
   /** Set while the password is asked. */
   unlocking: { done: () => void; cancelled: () => void } | null;
   closeAsked: boolean;
+  /** An administrator who has taken the room away. */
+  takenBy: string | null;
+  /** Whom the microphone was for when it stopped by itself. */
+  micLost: api.Targets | null;
   notice: ToastItem | null;
   /** An error that `notice` has replaced; it stays until somebody closes it. */
   failure: ToastItem | null;
@@ -49,7 +54,6 @@ interface Store {
   leaveRoom: () => Promise<void>;
   /** Forgets a lesson that broke off on an earlier day and begins like a new start. */
   dropLesson: () => Promise<void>;
-  openAdmin: () => void;
   openPage: (page: Page) => void;
   notify: (text: string, kind?: ToastItem["kind"], action?: ToastItem["action"]) => void;
   /**
@@ -71,6 +75,9 @@ export function resume({ lesson, layer, exam }: api.RoomSnapshot): "ask" | "go_o
   return lesson.asks.locked > 0 || layer !== null ? "ask" : "go_on";
 }
 
+/** What does not go with the teacher to another room. */
+const FRESH = { selection: [], lockText: null, keptSites: null, takenBy: null, micLost: null };
+
 export const useStore = create<Store>()((set, get) => ({
   status: null,
   settings: { lang: "uz-Latn", my_name: "", demo_mbps: null, net_mbps: null },
@@ -87,6 +94,8 @@ export const useStore = create<Store>()((set, get) => ({
   keptSites: null,
   unlocking: null,
   closeAsked: false,
+  takenBy: null,
+  micLost: null,
   notice: null,
   failure: null,
   pins: null,
@@ -116,13 +125,13 @@ export const useStore = create<Store>()((set, get) => ({
     // A running exam is not ended by a click: the change of the room is refused then.
     if (selectedRoom !== null && selectedRoom !== roomId && !examRuns(snapshot)) await leaveRoom();
     await api.roomSelect(roomId);
-    set({ selectedRoom: roomId, page: "room", selection: [], lockText: null, keptSites: null, snapshot: await api.roomState() });
+    set({ ...FRESH, selectedRoom: roomId, page: "room", snapshot: await api.roomState() });
   },
 
   leaveRoom: async () => {
     const { snapshot, notify } = get();
     // First: the page of a free room would take it again.
-    set({ selectedRoom: null, leftRoom: true, page: "room", selection: [], lockText: null, keptSites: null });
+    set({ selectedRoom: null, leftRoom: true, page: "room", ...FRESH });
     if (snapshot?.lesson?.mine) {
       const silent = await api.lessonEnd();
       const name = (pk: string) => snapshot.pcs.find((pc) => pc.agent_pk === pk)?.pc_name ?? pk;
@@ -138,13 +147,7 @@ export const useStore = create<Store>()((set, get) => ({
     await get().refresh();
   },
 
-  openAdmin: () => {
-    const show = () => set({ page: "admin" });
-    if (get().adminUnlocked) show();
-    else set({ unlocking: { done: show, cancelled: () => undefined } });
-  },
-
-  openPage: (page) => (page === "admin" ? get().openAdmin() : set({ page })),
+  openPage: (page) => set({ page }),
 
   notify: (text, kind = "info", action) =>
     set((s) => {
@@ -209,10 +212,19 @@ export function lockScreens(targets: api.Targets): Promise<api.ActionResult[]> {
   return api.lockSet(targets, { on: true, text });
 }
 
-/** Tells which computers refused an action. */
+/** Begins to talk; a microphone that stops by itself is told until it is on again. */
+export function talk(targets: api.Targets): Promise<void> {
+  useStore.setState({ micLost: null });
+  return micStart(targets, () => useStore.setState({ micLost: targets }));
+}
+
+/** Tells which computers refused an action, by the reason. */
 export function reportResults(results: api.ActionResult[], name: (pk: string) => string): void {
   const failed = results.filter((r) => r.error !== null);
   if (failed.length === 0) return;
-  const list = failed.map((r) => `${name(r.agent_pk)} (${errorText(r.error ?? "")})`).join(", ");
-  useStore.getState().notify(t("action.failed", { count: failed.length, list }), "error");
+  const text = [...new Set(failed.map((r) => r.error ?? ""))].map((code) => {
+    const names = failed.filter((r) => r.error === code).map((r) => name(r.agent_pk));
+    return `${t("action.failed", { count: names.length, list: names.join(", ") })}. ${errorText(code)}`;
+  });
+  useStore.getState().notify(text.join(" "), "error");
 }

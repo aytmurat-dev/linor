@@ -18,7 +18,8 @@ export function cardState(pc: PcInfo): CardState {
 /** What the teacher can do about it at once. */
 export type Help = "relock" | "restart" | "history" | "assign";
 export interface PcNote {
-  text: string;
+  /** Its words: `problem.<code>`, `_help` what to do, and `_short` for the card. */
+  code: PcInfo["problems"][number] | "exam" | "memory" | "memory_full" | "clock" | "disk";
   tone: "bad" | "care";
   help?: Help;
 }
@@ -41,15 +42,15 @@ export function pcNotes(pc: PcInfo, exam: ExamInfo | null = null): PcNote[] {
     // Its rules are not in force there (7.9.3).
     exam?.ended_ms === null &&
       pc.connected &&
-      (pc.layer_error !== null || pc.partial.includes("mode")) && { tone: "bad", text: t("exam.not_enforced") },
+      (pc.layer_error !== null || pc.partial.includes("mode")) && { tone: "bad", code: "exam" },
     ...pc.problems.map((code): PcNote => {
       const help = HELP[code];
-      return { tone: "bad", text: t(`problem.${code}`), ...(help && { help }) };
+      return { tone: "bad", code, ...(help && { help }) };
     }),
-    pc.overlay === "critical" && { tone: "bad", text: t("pc.overlay_critical") },
-    pc.clock_bad && { tone: "care", text: t("pc.clock_bad") },
-    pc.overlay === "warning" && { tone: "care", text: t("pc.overlay_warning"), help: "restart" },
-    pc.disk_low && { tone: "care", text: t("pc.disk_low") },
+    pc.overlay === "critical" && { tone: "bad", code: "memory_full" },
+    pc.clock_bad && { tone: "care", code: "clock" },
+    pc.overlay === "warning" && { tone: "care", code: "memory", help: "restart" },
+    pc.disk_low && { tone: "care", code: "disk" },
   ];
   return all.filter((note) => note !== false);
 }
@@ -79,7 +80,8 @@ export function doing(pc: PcInfo, exam: ExamInfo | null, launchers: LauncherInfo
   const name = active && programName(active.exe, launchers);
   if (wrong && name !== null) return t("exam.opened", { name });
   const worst = pcNotes(pc, exam)[0];
-  if (worst) return worst.text;
+  // Many computers may have no extension: what the student does is of more use there.
+  if (worst && worst.code !== "extension") return t(`problem.${worst.code}_short`);
   if (pc.user === null) return pc.connected ? t("tile.no_user") : "";
   if (!pc.in_lesson) return t("tile.outside");
   return programs ? (name ?? t("tile.desktop")) : "";
@@ -183,10 +185,11 @@ export function PcCard({ pc, quiz = null, exam = null, launchers = [], look, sel
   const delay = Math.round(Math.hypot(row * 1.6 + 1, column) * 34);
   const place = `absolute z-8 text-[0.9375rem] ${column < 3 ? "left-0" : "right-0"} ${rows < 2 || row < rows - 1 ? UNDER : OVER}`;
   // The colour is of the words that are shown.
-  const note = notes[0]?.text === text ? notes[0] : undefined;
+  const note = notes[0] && t(`problem.${notes[0].code}_short`) === text ? notes[0] : undefined;
+  const worst = notes[0] && t(`problem.${notes[0].code}`);
   const bad = (wrong && state === "online") || note?.tone === "bad" || state === "error";
   const tone = bad ? "font-bold text-danger" : note ? "font-bold text-warn" : "text-muted";
-  const hint = [name, pc.pc_name, text, pc.active?.title, hosts.join(", "), pc.frozen && t("pc.frozen"), drag && t("tile.move_hint")];
+  const hint = [name, pc.pc_name, note ? worst : text, pc.active?.title, hosts.join(", "), pc.frozen && t("pc.frozen"), drag && t("tile.move_hint")];
   const badge = (color: string, icon: IconName, title: string): ReactNode => (
     <span title={title} className={`${BADGE} ${color}`}>
       <Icon name={icon} className="size-4.5" />
@@ -291,8 +294,8 @@ export function PcCard({ pc, quiz = null, exam = null, launchers = [], look, sel
           <button
             type="button"
             aria-expanded={open === "notes"}
-            aria-label={`${pc.pc_name}: ${notes[0]?.text ?? ""}`}
-            title={notes[0]?.text}
+            aria-label={`${pc.pc_name}: ${worst ?? ""}`}
+            title={worst}
             onClick={() => onOpen(open === "notes" ? undefined : "notes")}
             className={`${BADGE} ${notes[0]?.tone === "bad" ? "bg-danger text-white" : "bg-sun text-ink"}`}
           >
@@ -334,12 +337,13 @@ export function PcCard({ pc, quiz = null, exam = null, launchers = [], look, sel
           </Button>
         </Pop>
       )}
-      {open === "notes" && notes.length > 0 && (
-        <Pop title={pc.pc_name} onClose={() => onOpen(undefined)} className={`w-71.5 ${place}`}>
+      {open === "notes" && worst !== undefined && (
+        <Pop title={worst} onClose={() => onOpen(undefined)} className={`w-71.5 ${place}`}>
           <ul>
-            {notes.map(({ text: note, help }) => (
-              <li key={note} className="border-t border-line py-2.5">
-                <p>{note}</p>
+            {notes.map(({ code, help }, i) => (
+              <li key={code} className={i === 0 ? "" : "mt-3 border-t border-line pt-3"}>
+                {i > 0 && <strong>{t(`problem.${code}`)}</strong>}
+                <p>{t(`problem.${code}_help`)}</p>
                 {help && (
                   <Button kind="secondary" small className="mt-2" onClick={() => onHelp(help)}>
                     {t(`tile.do_${help}`)}

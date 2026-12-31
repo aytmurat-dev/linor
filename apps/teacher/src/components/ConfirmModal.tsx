@@ -1,12 +1,15 @@
-import { Button, Modal, t } from "@linor/ui-kit";
+import { Button, Modal, t, type IconName } from "@linor/ui-kit";
 import type { ReactNode } from "react";
 
-export function ConfirmModal({ title, children, action, danger = false, disabled = false, onConfirm, onClose }: {
+export function ConfirmModal({ title, children, action, icon, danger = false, disabled = false, stay = t("common.cancel"), onConfirm, onClose }: {
   title: string;
   children: ReactNode;
   action: string;
+  icon?: IconName;
   danger?: boolean;
   disabled?: boolean;
+  /** The button that changes nothing. */
+  stay?: string;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -16,11 +19,11 @@ export function ConfirmModal({ title, children, action, danger = false, disabled
       onClose={onClose}
       footer={
         <>
-          <Button kind={danger ? "danger" : "primary"} disabled={disabled} onClick={onConfirm}>
+          <Button kind={danger ? "danger" : "primary"} icon={icon} disabled={disabled} onClick={onConfirm}>
             {action}
           </Button>
           <Button kind="secondary" onClick={onClose}>
-            {t("common.cancel")}
+            {stay}
           </Button>
         </>
       }
@@ -30,11 +33,32 @@ export function ConfirmModal({ title, children, action, danger = false, disabled
   );
 }
 
-/** Asks before changes are lost. */
-export function UnsavedModal({ onLeave, onClose }: { onLeave: () => void; onClose: () => void }) {
+/** Asks before changes are lost. `text`: whose changes; without `onSave` they cannot be saved yet. */
+export function UnsavedModal({ text, onSave, onLeave, onClose }: {
+  text: string;
+  onSave: (() => void) | undefined;
+  onLeave: () => void;
+  onClose: () => void;
+}) {
   return (
-    <ConfirmModal title={t("common.unsaved")} action={t("common.discard")} danger onConfirm={onLeave} onClose={onClose}>
-      <p>{t("common.unsaved_text")}</p>
-    </ConfirmModal>
+    <Modal
+      title={t("common.unsaved")}
+      onClose={onClose}
+      footer={
+        <>
+          <Button disabled={!onSave} onClick={onSave}>
+            {t("common.save_leave")}
+          </Button>
+          <Button kind="secondary" onClick={onLeave}>
+            {t("common.discard")}
+          </Button>
+          <Button kind="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+        </>
+      }
+    >
+      <p>{text}</p>
+    </Modal>
   );
 }

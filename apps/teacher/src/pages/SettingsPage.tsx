@@ -1,10 +1,11 @@
-import { Button, Icon, Licenses, t, TextField } from "@linor/ui-kit";
+import { Button, t, TextField } from "@linor/ui-kit";
 import { useState, type ReactNode } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { dateText } from "../text";
 import { LangField } from "../components/LangField";
-import { PAGE, PageHead } from "../components/PageHead";
+import { BackArrow, PAGE } from "../components/PageHead";
+import { LicensesPage } from "./LicensesPage";
 
 /** An empty field is the usual limit. */
 const wrong = (speed: string) =>
@@ -12,7 +13,7 @@ const wrong = (speed: string) =>
 
 function Row({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="grid gap-x-10 gap-y-3 border-t border-line py-6 lg:grid-cols-[14rem_minmax(0,32rem)]">
+    <section aria-label={title} className="grid gap-x-10 gap-y-3 border-t border-line py-7 lg:max-w-245 lg:grid-cols-[16.25rem_minmax(0,35rem)]">
       <h2 className="text-xl leading-tight font-extrabold">{title}</h2>
       <div className="flex flex-col items-start gap-4 *:w-full">{children}</div>
     </section>
@@ -27,6 +28,8 @@ export function SettingsPage() {
 
   const [speed, setSpeed] = useState(settings.demo_mbps?.toString() ?? "");
   const [netSpeed, setNetSpeed] = useState(settings.net_mbps?.toString() ?? "");
+
+  const [licenses, setLicenses] = useState(false);
 
   const save = async () => {
     await run(async () => {
@@ -61,9 +64,13 @@ export function SettingsPage() {
     });
 
   const version = status?.version ?? "";
+  if (licenses) return <LicensesPage version={version} onBack={() => setLicenses(false)} />;
   return (
     <main className={PAGE}>
-      <PageHead title={t("settings.title")} />
+      <header className="mb-6 flex items-center gap-1.5">
+        <BackArrow />
+        <h1 className="text-[2rem] leading-tight font-extrabold tracking-tight">{t("settings.title")}</h1>
+      </header>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -81,10 +88,26 @@ export function SettingsPage() {
           />
           <LangField label={t("settings.lang")} value={lang} onChange={setLang} />
         </Row>
+        {!owner && (
+          <Row title={t("settings.permit")}>
+            <div>
+              {typeof status?.permit_until_ms === "number" && (
+                <p className="font-semibold">{t("settings.permit_until", { date: dateText(status.permit_until_ms) })}</p>
+              )}
+              <p className="text-sm text-muted">{t("settings.permit_help")}</p>
+            </div>
+            <div>
+              <Button kind="secondary" icon="key" onClick={() => void renew()}>
+                {t("settings.permit_renew")}
+              </Button>
+            </div>
+          </Row>
+        )}
         <Row title={t("settings.speed")}>
           <TextField
             label={t("settings.demo_mbps")}
             value={speed}
+            placeholder={t("settings.speed_auto")}
             onChange={(text) => setSpeed(text.trim())}
             inputMode="numeric"
             hint={t("settings.demo_mbps_hint")}
@@ -93,6 +116,7 @@ export function SettingsPage() {
           <TextField
             label={t("settings.net_mbps")}
             value={netSpeed}
+            placeholder={t("settings.speed_auto")}
             onChange={(text) => setNetSpeed(text.trim())}
             inputMode="numeric"
             hint={t("settings.net_mbps_hint")}
@@ -105,35 +129,24 @@ export function SettingsPage() {
           </div>
         </Row>
       </form>
-      {!owner && (
-        <Row title={t("settings.permit")}>
-          {typeof status?.permit_until_ms === "number" && (
-            <p>{t("settings.permit_until", { date: dateText(status.permit_until_ms) })}</p>
-          )}
-          <div>
-            <Button kind="secondary" icon="key" onClick={() => void renew()}>
-              {t("settings.permit_renew")}
-            </Button>
-          </div>
-        </Row>
-      )}
       <Row title={t("settings.help")}>
         <div>
           <Button kind="secondary" icon="file" onClick={() => void saveDiag()}>
             {t("settings.diag")}
           </Button>
-          <p className="mt-2 text-xs text-muted">{t("settings.diag_hint")}</p>
+          <p className="mt-3 text-sm text-muted">{t("settings.diag_hint")}</p>
         </div>
-      </Row>
-      <Row title={t("about.title")}>
-        <div>
-          <p className="flex items-center gap-2 font-semibold">
-            <Icon name="shield" />
-            {`Linor Teacher. ${t("about.version", { version })}`}
-          </p>
-          {status?.contact && <p className="mt-2 select-text">{t("about.contact", { contact: status.contact })}</p>}
-          <Licenses load={() => import("../../../../THIRD_PARTY.md?raw")} />
-        </div>
+        {status?.contact && <p className="select-text">{t("about.contact", { contact: status.contact })}</p>}
+        <p>
+          {`Linor Teacher ${version}. `}
+          <button
+            type="button"
+            className="inline-flex min-h-10 items-center font-bold underline"
+            onClick={() => setLicenses(true)}
+          >
+            {t("settings.licenses")}
+          </button>
+        </p>
       </Row>
     </main>
   );

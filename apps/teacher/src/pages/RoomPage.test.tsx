@@ -91,7 +91,7 @@ test("a lesson begins without the computers of another teacher", async () => {
     }),
   });
   render(<Room />);
-  expect(screen.getByText(/Karimov.*PC-07/)).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("Xonada Karimov ishlayapti");
   fireEvent.click(button("1 ta bo'sh kompyuter bilan ishlash"));
   expect(screen.getByRole("dialog")).toHaveTextContent("Karimov chiqqach");
   expect(invoke).not.toHaveBeenCalledWith("lesson_start", expect.anything());
@@ -184,8 +184,11 @@ test("a student is assigned and logged out from the page of the seats", async ()
   await open();
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Sinf")).toHaveValue("5-B");
-  fireEvent.change(within(dialog).getByLabelText("Ism"), { target: { value: "s2" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "O'quvchini belgilash" }));
+  fireEvent.change(within(dialog).getByLabelText("Ism"), { target: { value: "ali" } });
+  const row = within(dialog).getByRole("button", { name: /Vali/ });
+  expect(row).toHaveTextContent("Valijoysiz");
+  fireEvent.click(row);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Belgilash" }));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("student_assign", { agentPk: "a1", studentId: "s2" }),
   );
@@ -349,7 +352,8 @@ test("the demonstration", async () => {
   patch({ pcs: [pc(), pc({ agent_pk: "a2", pc_name: "PC-02" })] });
   fireEvent.click(button(/^PC-01/));
   fireEvent.click(tool("Ekranimni ko'rsatish"));
-  fireEvent.click(inDialog("Alohida oynada"));
+  fireEvent.click(screen.getByRole("radio", { name: "Oynada" }));
+  fireEvent.click(inDialog("Boshlash"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_start", { targets: ["a1"], mode: "window" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(invoke).not.toHaveBeenCalledWith("demo_stop");
@@ -359,7 +363,7 @@ test("the demonstration", async () => {
   expect(tool("Ko'rsatishni to'xtatish")).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(button(/^PC-02/));
   fireEvent.click(tool("Ekranimni ko'rsatish"));
-  fireEvent.click(inDialog("Butun ekranda"));
+  fireEvent.click(inDialog("Boshlash"));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("demo_start", { targets: "all", mode: "full" }));
   expect(invoke).toHaveBeenCalledWith("demo_stop");
 });
@@ -374,11 +378,6 @@ test("computers on the internet", () => {
   expect(screen.getByRole("dialog")).toHaveTextContent(/internet orqali ulangan/);
   expect(screen.queryByText(/Linor Relay/)).toBeNull();
   unmount();
-
-  const away = pc({ online: false, connected: false, path: null });
-  useStore.setState({ snapshot: snapshot({ pcs: [away], relay: false }) });
-  render(<Room />);
-  expect(screen.getByRole("alert")).toHaveTextContent("Linor Relay serveri ham javob bermayapti");
 });
 
 test("the other sections, and a form that waits while the room is open", async () => {
@@ -452,7 +451,7 @@ test("an administrator takes a busy room after a question", async () => {
   fireEvent.click(button("Majburiy egallash"));
   const dialog = screen.getByRole("dialog");
   expect(dialog).toHaveTextContent("Karimov");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Majburiy egallash" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Egallash" }));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("lesson_start", { roomId: "r1", class: null, busy: "force" }),
   );

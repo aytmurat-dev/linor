@@ -137,8 +137,28 @@ fn can_enter(student: &RosterStudent, class: Option<&str>) -> bool {
     class.is_none_or(|class| student.class == class)
 }
 
-/// Why a login failed; the text goes to the student UI.
-type Refused = &'static str;
+/// Why a login failed; it goes to the student UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    pub code: &'static str,
+    /// After so many seconds the PIN may be tried again.
+    pub wait_s: u32,
+}
+
+impl From<&'static str> for Refused {
+    fn from(code: &'static str) -> Self {
+        Self { code, wait_s: 0 }
+    }
+}
+
+/// `left`: milliseconds.
+fn locked(left: i64) -> Refused {
+    let wait_s = u32::try_from((left + 999) / 1000).unwrap_or(0).max(1);
+    Refused {
+        code: "locked",
+        wait_s,
+    }
+}
 
 impl App {
     fn login_mode(&self) -> LoginMode {
@@ -386,10 +406,10 @@ impl App {
         if let Some(stored) = &student.pin {
             let mut inner = self.inner();
             if !inner.login.window {
-                return Err("closed");
+                return Err("closed".into());
             }
             if pin.is_empty() {
-                return Err("need_pin");
+                return Err("need_pin".into());
             }
             let all = &mut inner.login.wrong;
             if !within(all.last_ms, now, PIN_LOCK_MAX_MS) {
@@ -398,18 +418,19 @@ impl App {
             let over = i64::from((all.wrong + 1).saturating_sub(PIN_TRIES_ALL));
             let pause = (over * PIN_LOCK_MS).min(PIN_LOCK_MAX_MS);
             if within(all.last_ms, now, pause) {
-                return Err("locked");
+                return Err(locked(all.last_ms + pause - now));
             }
             let tries = inner.login.tries.entry(id).or_default();
             if tries.wrong >= PIN_TRIES {
                 if within(tries.last_ms, now, PIN_LOCK_MS) {
-                    return Err("locked");
+                    return Err(locked(tries.last_ms + PIN_LOCK_MS - now));
                 }
                 tries.wrong = 0;
             }
             // Counted before the slow check, so parallel attempts are counted as well.
             tries.wrong += 1;
             tries.last_ms = now;
+            let last = tries.wrong >= PIN_TRIES;
             drop(inner);
             if !verify_pin(pin, &stored.salt, &stored.hash) {
                 let mut inner = self.inner();
@@ -418,16 +439,20 @@ impl App {
                 drop(inner);
                 let detail = json!({"student_id": id, "name": student.name});
                 self.db.log_event("login_fail", None, Some(&detail));
-                return Err("wrong_pin");
+                return Err(if last {
+                    locked(PIN_LOCK_MS)
+                } else {
+                    "wrong_pin".into()
+                });
             }
         }
         let mut inner = self.inner();
         inner.login.tries.remove(&id);
         if !inner.login.window {
-            return Err("closed");
+            return Err("closed".into());
         }
         if !can_enter(student, inner.login.shown.as_deref()) {
-            return Err("unknown_student");
+            return Err("unknown_student".into());
         }
         let state = state_of(student);
         self.set_student(&mut inner, Some(Student { state, mode: "pin" }));

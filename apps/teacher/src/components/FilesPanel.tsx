@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 import { ClassGrid, seatOrder, SeatTile } from "./ClassGrid";
+import { FilesResult, lacks } from "./FilesResult";
 import { HEAD } from "./LessonParts";
 import { Split } from "./PageHead";
 
@@ -14,6 +15,7 @@ const today = () => {
 /** A name for a folder, so without a colon. */
 const timeOf = (ms: number) => `${pad(new Date(ms).getHours())}-${pad(new Date(ms).getMinutes())}`;
 const POLL_MS = 1000;
+const sizeText = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : `${(bytes / 1e6).toFixed(1)} MB`);
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 function resultText({ done, error, files, skipped, unmarked }: api.PcFiles): string {
@@ -39,11 +41,16 @@ export function FilesPanel({ snapshot, active }: {
   const [side, setSide] = useState<"push" | "collect">("push");
   const [folders, setFolders] = useState({ push: "Dars", collect: "Topshiriq" });
   const [paths, setPaths] = useState<string[]>([]);
+  const [sizes, setSizes] = useState<Record<string, number>>({});
   /** Computers that are left out. */
   const [out, setOut] = useState<string[]>([]);
   const [starting, setStarting] = useState(false);
   /** It goes on without this page, and the page finds it again. */
   const [transfer, setTransfer] = useState<api.Transfer>();
+  /** What earlier collections brought that the present one repeats in part. */
+  const [kept, setKept] = useState<api.PcFiles[]>([]);
+  /** The result in full: opens by itself when something has not come. */
+  const [detail, setDetail] = useState(false);
   /** Grows with every answer of a command: an older state must not replace it. */
   const answered = useRef(0);
   useEffect(() => {
@@ -64,7 +71,14 @@ export function FilesPanel({ snapshot, active }: {
   const collect = side === "collect";
   const running = transfer?.running === true;
   const working = starting || running;
-  const add = useCallback((more: string[]) => setPaths((now) => [...new Set([...now, ...more])]), []);
+  const add = useCallback((more: string[]) => {
+    setPaths((now) => [...new Set([...now, ...more])]);
+    // A size that is not known is not shown; sending tells what is wrong with the file.
+    void api.filesSizes(more).then(
+      (found) => setSizes((now) => ({ ...now, ...found })),
+      () => undefined,
+    );
+  }, []);
   const takes = active && !collect && !working;
   useEffect(() => {
     if (!takes) return;
@@ -80,16 +94,29 @@ export function FilesPanel({ snapshot, active }: {
   /** The transfer that belongs to this side. */
   const shown = transfer?.collect === collect && transfer.pcs.length > 0 ? transfer : undefined;
 
-  const start = async () => {
+  const collectFrom = async (from: api.Targets, name: string) => {
+    const done = await api.filesCollect(from, name, today(), timeOf(lesson?.started_ms ?? 0));
+    if (done.doubled.length > 0 || done.pcs.some(lacks)) setDetail(true);
+    return done;
+  };
+  const begin = async (work: () => Promise<api.Transfer>) => {
     setStarting(true);
     await run(async () => {
-      const done = await (collect
-        ? api.filesCollect(targets, folder, today(), timeOf(lesson?.started_ms ?? 0))
-        : api.filesPush(targets, paths, folder));
+      const done = await work();
       answered.current += 1;
       setTransfer(done);
     });
     setStarting(false);
+  };
+  const start = () => {
+    setKept([]);
+    return begin(() => (collect ? collectFrom(targets, folder) : api.filesPush(targets, paths, folder)));
+  };
+  const rows = [...kept.filter((old) => !transfer?.pcs.some((pc) => pc.agent_pk === old.agent_pk)), ...(transfer?.pcs ?? [])];
+  const missing = chosen.map((pc) => pc.agent_pk).filter((pk) => rows.find((r) => r.agent_pk === pk && !lacks(r)) === undefined);
+  const again = (name: string) => {
+    setKept(rows);
+    return begin(() => collectFrom(missing, name));
   };
   const choose = () =>
     run(async () => {
@@ -125,6 +152,17 @@ export function FilesPanel({ snapshot, active }: {
   };
   /** Where the works are. */
   const dir = collect && !working && shown?.pcs.some((pc) => pc.files > 0) ? shown.dir : null;
+  if (detail && shown && collect)
+    return (
+      <FilesResult
+        transfer={shown}
+        rows={rows}
+        pcs={seatOrder(pcs)}
+        missing={mine && !starting ? missing.length : 0}
+        onAgain={() => void again(shown.folder)}
+        onBack={() => setDetail(false)}
+      />
+    );
   return (
     <Split
       title={t("nav.files")}
@@ -156,6 +194,7 @@ export function FilesPanel({ snapshot, active }: {
                   <li key={path} title={path} className="flex min-h-11.5 animate-in items-center gap-2.5 border-b border-line">
                     <Icon name="file" />
                     <span className="min-w-0 flex-1 font-semibold break-words">{fileName(path)}</span>
+                    {sizes[path] !== undefined && <span className="shrink-0 text-sm text-muted">{sizeText(sizes[path])}</span>}
                     <IconButton
                       icon="x"
                       label={`${t("apps.remove")}: ${fileName(path)}`}
@@ -169,6 +208,7 @@ export function FilesPanel({ snapshot, active }: {
             </section>
           )}
           <TextField
+            className="[&>label]:text-lg [&>label]:font-extrabold"
             label={t(collect ? "files.folder_from" : "files.folder")}
             hint={t(collect ? "files.collect_hint" : "files.push_hint")}
             maxLength={120}
@@ -183,7 +223,6 @@ export function FilesPanel({ snapshot, active }: {
               </Button>
             ) : (
               <Button
-                icon={collect ? "collect" : "send"}
                 className="min-h-13 text-lg"
                 disabled={!mine || starting || chosen.length === 0 || folder.trim() === "" || (!collect && paths.length === 0)}
                 onClick={() => void start()}
@@ -194,6 +233,11 @@ export function FilesPanel({ snapshot, active }: {
             {dir !== null && (
               <Button kind="secondary" icon="folder" title={dir} onClick={() => void run(() => api.filesOpen(dir))}>
                 {t("files.open_folder")}
+              </Button>
+            )}
+            {collect && shown && !starting && (
+              <Button kind="secondary" icon="list" onClick={() => setDetail(true)}>
+                {t("files.show_result")}
               </Button>
             )}
           </div>

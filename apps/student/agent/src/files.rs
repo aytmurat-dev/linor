@@ -6,11 +6,12 @@ use crate::commands::{check_caller, data, parse, CmdError, Reply};
 use crate::conn::ConnCtx;
 use crate::update::FRAME_WAIT;
 use linor_core::consts::{
-    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES, FILE_WINDOW,
+    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COLLECT_MAX_LEFT, DISK_MIN_FREE, FILE_MAX_BYTES,
+    FILE_WINDOW,
 };
 use linor_core::files::{valid_name, valid_rel_path};
 use linor_core::proto::{
-    CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, UiMsg, NO_PROGRAM, NO_UI,
+    CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, LeftFile, UiMsg, NO_PROGRAM, NO_UI,
 };
 use linor_net::frame::{read_bin, write_bin, write_json, FrameError};
 use linor_net::iroh::endpoint::{RecvStream, SendStream};
@@ -37,6 +38,7 @@ pub enum ToUi {
 pub enum FromUi {
     File { rel_path: String, size: u64 },
     Bytes(Vec<u8>),
+    Left(LeftFile),
     Re { ok: bool, msg: String, skipped: u32 },
 }
 
@@ -264,6 +266,7 @@ async fn pass_files(
     answered: &mut bool,
 ) -> Result<(), CmdError> {
     let (mut count, mut total) = (0, 0u64);
+    let mut left_here = Vec::new();
     loop {
         // The student can change everything that comes from the UI.
         let event = match ask.next().await? {
@@ -280,7 +283,16 @@ async fn pass_files(
             }
             FromUi::Re {
                 ok: true, skipped, ..
-            } => CollectEvent::Done { skipped },
+            } => CollectEvent::Done {
+                skipped,
+                left: std::mem::take(&mut left_here),
+            },
+            FromUi::Left(file) => {
+                if left_here.len() < COLLECT_MAX_LEFT {
+                    left_here.push(file);
+                }
+                continue;
+            }
             FromUi::Re { msg, .. } => return Err(refused(&msg)),
             FromUi::Bytes(_) => return Err(CmdError::internal("unexpected bytes")),
         };

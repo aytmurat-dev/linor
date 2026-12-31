@@ -5,7 +5,8 @@ use std::sync::OnceLock;
 use windows::core::BOOL;
 use windows::Win32::System::Console::{
     GetConsoleMode, GetStdHandle, SetConsoleCtrlHandler, SetConsoleMode, CONSOLE_MODE,
-    ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
+    ENABLE_ECHO_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+    STD_OUTPUT_HANDLE,
 };
 
 /// One line of the input without its end. What is typed is not shown; without a console the
@@ -29,6 +30,20 @@ pub fn read_hidden() -> io::Result<String> {
     read?;
     line.truncate(line.trim_end_matches(['\r', '\n']).len());
     Ok(line)
+}
+
+/// Whether colour codes may be printed: the output and the errors go to a console that knows them.
+pub fn colors() -> bool {
+    [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].into_iter().all(|id| {
+        let mut mode = CONSOLE_MODE::default();
+        // SAFETY: no pointers are kept; the handle belongs to the process and is not closed.
+        unsafe {
+            GetStdHandle(id).is_ok_and(|out| {
+                GetConsoleMode(out, &mut mode).is_ok()
+                    && SetConsoleMode(out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING).is_ok()
+            })
+        }
+    })
 }
 
 static ON_END: OnceLock<fn()> = OnceLock::new();

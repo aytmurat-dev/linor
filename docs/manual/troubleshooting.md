@@ -30,15 +30,15 @@ Loglar: `C:\ProgramData\Linor\Student\logs` (`agent.log.<sana>`, `launcher.log.<
    - holati "tasdiqlanishini kutmoqda": "Boshqaruv" → "Kompyuterlar"da tasdiqlang. U yerda faol bo'lib tursa, Boshqaruvni
      1 daqiqa ochiq qoldiring: ilova tasdiq hujjatini qayta yuboradi. Yordam bermasa, kompyuterni ro'yxatdan olib tashlab,
      qayta paydo bo'lgach tasdiqlang.
-5. Kompyuter soati to'g'rimi? Kartochkada "Soati noto'g'ri" chiqsa, soatni tuzating. Har yoqilganda adashsa, BIOS batareyasini
+5. Kompyuter soati to'g'rimi? Kompyuterda "Kompyuter soati noto'g'ri" belgisi chiqsa, soatni tuzating. Har yoqilganda adashsa, BIOS batareyasini
    almashtiring.
 
 ## Kompyuterlar umuman ko'rinmayapti
 
 1. O'qituvchi kompyuteri shu maktab tarmog'idami? Telefon tarqatgan yoki mehmonlar uchun ochilgan Wi-Fi mos kelmaydi.
 2. **Boshqa subnet yoki VLAN.** O'qituvchi va o'quvchi kompyuterlarining IP manzillarini solishtiring (`ipconfig`). Boshlari
-   farq qilsa (masalan `10.1.5.x` va `10.1.9.x`), "Boshqaruv" → "Kompyuterlar" → "Manzillar"ga o'quvchi kompyuterlari
-   manzilini yozing, masalan `10.1.5.0/24`, saqlang va "Qidirish"ni bosing. Bu ham yordam bermasa, tarmoq mutaxassisi ikki tarmoq
+   farq qilsa (masalan `10.1.5.x` va `10.1.9.x`), "Boshqaruv" → "Kompyuterlar" → "Boshqa tarmoqdagi kompyuterlar"ga
+   o'quvchi kompyuterlari manzilini yozing, masalan `10.1.5.0/24`, saqlang va "Qidirish"ni bosing. Bu ham yordam bermasa, tarmoq mutaxassisi ikki tarmoq
    orasida UDP ulanishga ruxsat berishi kerak.
 3. **Wi-Fi'da qurilmalar bir-biridan ajratilgan.** Bunday tarmoqda internet ishlaydi, lekin kompyuterlar bir-birini
    ko'rmaydi. O'qituvchi kompyuterini kabel bilan ulang yoki routerda "client isolation" ("AP isolation") sozlamasini
@@ -53,7 +53,7 @@ Loglar: `C:\ProgramData\Linor\Student\logs` (`agent.log.<sana>`, `launcher.log.<
    Misoldagi manzil o'rniga o'z tarmog'ingiznikini yozing. Bu buyruq avvalgi ro'yxatni almashtiradi.
 5. **Antivirus yoki begona firewall.** Uni o'qituvchi kompyuterida vaqtincha o'chirib tekshiring. Sabab shu bo'lsa, Linor
    Teacher'ga ruxsat qo'shing va himoyani qayta yoqing.
-6. "Internet orqali ulangan" yozuvi ko'rinsa, siz mahalliy tarmoqda emassiz: siyosat, muzlatish va yangilash ishlamaydi.
+6. Xona internet orqali ulangan bo'lsa, siz mahalliy tarmoqda emassiz: siyosat, muzlatish va yangilash ishlamaydi.
 
 ## Kod bilan ulanmayapti
 
@@ -74,21 +74,21 @@ Bitta sayt yopiq bo'lsa:
 1. Sahifada "yopiq" degan Linor yozuvi bormi yoki "Saytlar" → "Bloklangan urinishlar"da sabab ko'rinadimi? Sabab dars
    qoidasi bo'lsa, uni panelda olib tashlang. Xona qoidasi bo'lsa, administrator "Xona siyosati"da ruxsat beradi.
 2. Sahifaning bir qismi (rasm, video) yuklanmasa, u boshqa domenda turadi. "Bloklangan urinishlar"dan o'sha nomni toping.
-3. "Faqat shu saytlar" rejimi yoqilib qolmaganmi?
+3. "Faqat ruxsat etilganlar" rejimi yoqilib qolmaganmi?
 4. Ruxsatdan keyin ham ochilmasa, brauzerni to'liq yopib oching.
 
 Hech qaysi sayt ochilmasa:
 
 1. Boshqa kompyuterda internet bormi? Yo'q bo'lsa, muammo maktab internetida.
-2. Faqat bitta kompyuterda bo'lsa, uni qayta yoqing. Agent ishlamayotgan bo'lsa, "Internet yopiladi" sozlamasi internetni
-   ataylab to'xtatadi: holat buyrug'ini bajaring, keyin o'rnatuvchini qayta ishga tushiring.
-3. Hamma kompyuterda bo'lsa, "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni tekshiring. Bo'sh qoldirib, qayta nashr qiling.
+2. Faqat bitta kompyuterda bo'lsa, uni qayta yoqing. Agent ishlamayotgan bo'lsa, "Linor ishlamay qolsa, internet ham
+   yopilsin" sozlamasi internetni ataylab to'xtatadi: holat buyrug'ini bajaring, keyin o'rnatuvchini qayta ishga tushiring.
+3. Hamma kompyuterda bo'lsa, "Xona siyosati" → "Texnik sozlamalar" → "DNS serverlar"ni tekshiring. Bo'sh qoldirib, qayta nashr qiling.
 
 ## Butun sinf internetsiz qoldi
 
 1. O'qituvchi kompyuterida internet bormi? Unga Linor qoidalari ta'sir qilmaydi. Yo'q bo'lsa, muammo maktab internetida.
-2. Kartochkalar "Onlayn" bo'lsa, agentlar ishlayapti. Xonadan chiqing: vaqtinchalik qoidalar ("Faqat shu saytlar") olib
-   tashlanadi. Yordam bermasa, administrator "Xona siyosati" → "Qo'shimcha" → "DNS serverlar"ni bo'sh qoldirib, qayta nashr
+2. Kartochkalar "Onlayn" bo'lsa, agentlar ishlayapti. Xonadan chiqing: vaqtinchalik qoidalar ("Faqat ruxsat etilganlar") olib
+   tashlanadi. Yordam bermasa, administrator "Xona siyosati" → "Texnik sozlamalar" → "DNS serverlar"ni bo'sh qoldirib, qayta nashr
    qiladi. Bular internetsiz ham, maktab tarmog'ida ishlaydi.
 3. Kartochkalar oflayn bo'lsa, bitta kompyuterda holat buyrug'ini bajaring va
    [keyingi bo'limga](#agent-ishga-tushmayapti) qarang.
@@ -109,7 +109,7 @@ Hech qaysi sayt ochilmasa:
 
    Maktabda DNS serverlar qo'lda yoziladigan bo'lsa, keyin ularni qayta yozing.
 
-Bu xavf maktabga to'g'ri kelmasa, "Xona siyosati" → "Qo'shimcha"da "Agent ishlamay qolsa" sozlamasini "Internet ochiladi" qiling:
+Bu xavf maktabga to'g'ri kelmasa, "Xona siyosati"da "Linor ishlamay qolsa, internet ham yopilsin" belgisini olib tashlang:
 nosoz agent internetni to'xtatmaydi, lekin uni ishdan chiqargan o'quvchi qoidalardan qutuladi.
 
 ## Agent ishga tushmayapti
@@ -168,15 +168,15 @@ Shu kunning o'zida, shu tartibda:
   o'quvchi o'zi olib kelgan dasturni yoping. Takrorlansa, kompyuterni qayta yoqing.
 - **"Linor yordamchi dasturi ishlamayapti"**: antivirus `linor-helper.exe` faylini to'xtatmaganini tekshiring, keyin
   o'rnatuvchini qayta ishga tushiring.
-- **"53-portni boshqa dastur band qilgan"**: o'quvchi ochgan dasturni Linor o'zi yopadi va jurnalga "Dastur bloklandi" deb yozadi.
+- **"Sayt cheklovi ishlamayapti", 53-portni boshqa dastur band qilgan**: o'quvchi ochgan dasturni Linor o'zi yopadi va jurnalga "Dastur bloklandi" deb yozadi.
   Yozuv qolsa, portni Windows xizmati yoki boshqa foydalanuvchisiz ishlaydigan dastur ushlab turibdi: o'sha kompyuterda `netstat -abno | findstr :53` buyrug'ini administrator
   nomidan bajaring. Ko'ringan dasturni (boshqa DNS dasturi, "Mobil tarmoq nuqtasi") o'chiring.
-- **"O'quvchi ekran ko'rinmaydigan boshqa ish stoliga o'tdi"**: o'quvchi maxsus dastur bilan o'qituvchidan yashirinmoqchi
+- **"O'quvchi boshqa ish stoliga o'tdi"**: o'quvchi maxsus dastur bilan o'qituvchidan yashirinmoqchi
   bo'lgan. Dastur uni qaytaradi; takrorlansa, o'sha dasturni toping va yoping.
-- **"Bir dastur o'z oynasini ekran rasmidan yashiryapti"**: siz ko'rayotgan rasmda bu oyna yo'q. Dastur nomini kompyuter
+- **"Bitta dastur oynasini yashiryapti"**: siz ko'rayotgan rasmda bu oyna yo'q. Dastur nomini kompyuter
   jurnalidan oling va ekranga o'zingiz borib qarang.
 - **"Nusxalangan matn tozalanmayapti"**: imtihonda boshqa dastur buferni band qilib turibdi, uni yoping.
-- **"Brauzerda Linor kengaytmasi yo'q"**: sayt bo'limlari (`youtube.com/shorts` kabi) bu brauzerda yopilmaydi. Butun saytni
+- **"Sayt cheklovi to'liq ishlamaydi"**: brauzerda Linor kengaytmasi yo'q, sayt bo'limlari (`youtube.com/shorts` kabi) bu brauzerda yopilmaydi. Butun saytni
   yoping yoki kengaytmasi bor Chrome va Edge'dan foydalaning.
 - **"Proksi sozlamasi ochiq"**: maktab proksisi faqat Windows foydalanuvchisida yozilgan, shuning uchun Linor uni qulflamadi.
   Proksini kompyuter darajasida yozing (`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings`), keyin qulf
@@ -191,7 +191,7 @@ Shu kunning o'zida, shu tartibda:
 
 1. Muzlatilgan kompyuterda faqat `C:\LinorData` saqlanadi. Ish stoli, "Hujjatlar" va "Yuklamalar"dagi fayllar qayta
    yuklanganda o'chadi va **tiklanmaydi**.
-2. `C:\LinorData` ichini va o'qituvchi kompyuteridagi "Ishlarni yig'ish" papkasini qarang.
+2. `C:\LinorData` ichini va o'qituvchi kompyuteridagi yig'ilgan ishlar papkasini (`Hujjatlar\Linor`) qarang.
 3. Takrorlanmasligi uchun o'quvchilarga ish stolidagi "Linor - saqlanadigan fayllar" yorlig'ini ko'rsating va dars oxirida
    ishlarni yig'ing.
 4. O'rnatilgan dastur ham yo'qolgan bo'lsa, kompyuter eritilmagan holda o'rnatilgan. Avval eriting, keyin qayta o'rnating.
@@ -221,7 +221,7 @@ Shu kunning o'zida, shu tartibda:
 "Vaqtinchalik xotira to'lib bormoqda" yozuvi chiqsa (faqat muzlatilgan kompyuterda):
 
 1. Ishni saqlab, kompyuterni qayta yuklang: xotira bo'shaydi.
-2. Tez-tez takrorlansa, "Xona siyosati" → "Muzlatish"da hajmini oshiring. U keyingi muzlatishda qo'llanadi: kompyuterni eritib,
+2. Tez-tez takrorlansa, "Xona siyosati" → "Texnik sozlamalar"da hajmini oshiring. U keyingi muzlatishda qo'llanadi: kompyuterni eritib,
    qayta muzlating.
 
 ## Ruxsatnoma muddati tugagan
@@ -229,14 +229,14 @@ Shu kunning o'zida, shu tartibda:
 O'qituvchi:
 
 1. Administratordan yangi `.lnrpermit` faylini so'raydi.
-2. "Sozlamalar" → "Ruxsatnomani yangilash"da shu faylni yuklaydi.
+2. "Sozlamalar" → "Yangi ruxsatnomani yuklash"da shu faylni yuklaydi.
 
 Administrator: "Boshqaruv" → "O'qituvchilar"da o'qituvchi yonidagi "Uzaytirish"ni bosadi va yangi faylni beradi.
 
 Muddat tugamagan, lekin ulanish rad etilsa: ruxsatnoma bekor qilinganmi yoki o'qituvchi kompyuterining soati noto'g'rimi,
 tekshiring.
 
-"Windows bu ilovaning eski kalitini ochmadi" deyilsa: Windows parolini boshqa administrator majburan tiklagan yoki profil boshqa
+"Windows eski kalitni ochmadi" deyilsa: Windows parolini boshqa administrator majburan tiklagan yoki profil boshqa
 kompyuterga ko'chirilgan. Egasi Boshqaruvni parol bilan ochsa, yangi ruxsatnoma o'zi chiqadi. O'qituvchi yozuvdagi tugma bilan
 so'rov faylini saqlab, administratorga beradi. Eski kalit fayli o'chirilmaydi, papkada `.bad` nomi bilan turadi.
 
@@ -253,12 +253,12 @@ o'z paroli bilan siyosatni o'zgartiradi, kompyuterlarni eritadi va band xonani e
 
 ## Ilova ishga tushmayapti
 
-Linor Teacher o'rniga xato oynasi chiqadi.
+Linor Teacher o'rniga "Linor ishga tushmadi" oynasi chiqadi.
 
-1. "Yangiroq Linor Teacher bilan ochilgan" deyilsa, ilovaning oxirgi versiyasini o'rnating. Eski versiya bu bazani ochmaydi.
+1. "Ma'lumotlar fayli yangiroq Linor bilan ochilgan" deyilsa, ilovaning oxirgi versiyasini o'rnating. Eski versiya bu bazani ochmaydi.
 2. Aks holda kompyuterni qayta yoqing va diskda bo'sh joy borligini tekshiring.
-3. Yordam bermasa, oynada ko'rsatilgan ma'lumotlar papkasining nomini o'zgartiring (o'chirmang), ilovani oching va "Zaxiradan
-   tiklash"ni tanlang. Eski papkani yordam so'raganda saqlab turing: jurnal va davomat faqat o'sha yerda.
+3. Yordam bermasa, "Papkani ochish"ni bosing, oynani yoping va o'sha papkaning nomini o'zgartiring (o'chirmang), ilovani oching va "Zaxiram bor"ni
+   tanlang. Eski papkani yordam so'raganda saqlab turing: jurnal va davomat faqat o'sha yerda.
 
 ## "Baza fayli buzilgan"
 
@@ -278,7 +278,7 @@ Diagnostika faylini oling va muammo qachon, qaysi kompyuterda chiqqanini yozing:
 - **ilovada ko'rinmayotgan kompyuter:** o'sha yerda `linor-student-setup.exe diag`;
 - **"brauzer kengaytmasi agentni topmayapti":** o'quvchi hisobidagi `%LOCALAPPDATA%\Linor\nmh-error.txt` oxirgi sababni aytadi.
 
-Fayl yuboriladigan manzil: Linor Teacher'da chap pastdagi versiya raqamini bosing ("Dastur haqida").
+Fayl yuboriladigan manzil: Linor Teacher'da "Sozlamalar" → "Yordam" bo'limida yozilgan.
 
 Yordamchi batafsil log so'rasa: o'sha kompyuterning loglar papkasida `log-level` nomli (kengaytmasiz) fayl yarating, ichiga `debug` deb
 yozing va kompyuterni qayta yoqing. Muammo takrorlangach diagnostika faylini oling va `log-level`ni o'chiring.

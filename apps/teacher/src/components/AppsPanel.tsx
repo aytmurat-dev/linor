@@ -2,16 +2,19 @@ import { Button, Icon, Note, Segments, t } from "@linor/ui-kit";
 import { useState } from "react";
 import * as api from "../api";
 import { inUse, programFile, programName } from "../programs";
+import { clock } from "../text";
 import { CloseProgramModal } from "./ActionModals";
 import { Check } from "./Check";
 import {
   AddRule,
+  ATTEMPTS,
   HEAD,
   LayerProblems,
   More,
   nameOf,
   overInternet,
   RuleList,
+  isProgram,
   RulesEnd,
   Rows,
   Tabs,
@@ -30,6 +33,7 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
   const { lesson, layer: info, rights, pcs } = snapshot;
   const [view, setView] = useState<"who" | "what">("who");
   const [rest, setRest] = useState(false);
+  const [all, setAll] = useState(false);
   const [closing, setClosing] = useState<{ exe: string; pcs: api.PcInfo[] }>();
   const mine = lesson?.mine === true;
   // Over the internet a computer takes only templates (6.3.7).
@@ -44,10 +48,10 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
   const closed = (exe: string) => (only ? !allow.includes(exe.toLowerCase()) : block.includes(exe.toLowerCase()));
 
   const permit = (exe: string) => () => api.layerSet({ t: "allow_exe", name: exe, allow: true });
-  const start = async ({ id, exe }: api.LauncherInfo) => {
+  const start = async ({ id, exe, name }: api.LauncherInfo) => {
     // Else it would be closed at once.
     if (only && closed(exe) && !(await act(permit(exe)))) return;
-    await act(() => api.appRun("all", id), true);
+    await act(() => api.appRun("all", id), (count) => t("tools.ran", { name, count }));
   };
   const buttons = (exe: string, on: api.PcInfo[]): RowButton[] =>
     closed(exe)
@@ -115,6 +119,33 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
       tone: "quiet",
       ...(pc.behind.length > 0 && { also: t("rules.behind", { list: behind(pc) }) }),
     }));
+  /** The newest attempt of every computer at every program that is still closed. */
+  const attempts = snapshot.blocked
+    .filter((b) => isProgram(b) && (b.rule === "app_base" || closed(b.host)))
+    .filter((b, i, all) => all.findIndex((x) => x.pc_name === b.pc_name && x.host === b.host) === i)
+    .map((b): RowData => {
+      const pc = pcs.find((x) => x.pc_name === b.pc_name);
+      const base = b.rule === "app_base";
+      return {
+        key: `stop ${b.pc_name} ${b.host}`,
+        who: pc ? nameOf(pc) : b.pc_name,
+        where: pc?.student ? b.pc_name : "",
+        what: named(b.host),
+        says: t("rules.tried_app", { time: clock(b.ts_ms).slice(0, 5) }),
+        title: base ? t("reason.base") : b.host,
+        icon: "ban",
+        tone: "stopped",
+        buttons: [
+          {
+            text: t("layer.add_allow"),
+            label: t("rules.allow_app", { name: named(b.host) }),
+            kind: "secondary",
+            disabled: !manual || base,
+            onClick: () => void act(permit(b.host)),
+          },
+        ],
+      };
+    });
   const item = (exe: string) => ({ rule: exe, text: named(exe) });
   return (
     <Split
@@ -137,12 +168,12 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
           <section aria-label={t("apps.run_all")}>
             <h2 className={HEAD}>{t("apps.run_all")}</h2>
             {launchers.length === 0 && <p className="text-[0.90625rem] text-muted">{t("tools.no_launchers")}</p>}
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {launchers.map((launcher) => (
                 <Button
                   key={launcher.id}
                   kind="secondary"
-                  className="max-w-full"
+                  className="px-2!"
                   title={launcher.name}
                   disabled={!mine || (only && closed(launcher.exe) && !manual)}
                   onClick={() => void start(launcher)}
@@ -191,6 +222,7 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
           <section className="border-t border-line pt-4">
             <Check
               label={t("rules.own_programs")}
+              title={t("rules.own_programs_where")}
               on={devMode}
               disabled={!manual || (noDevMode && !devMode)}
               onChange={(on) => void act(() => api.layerSet({ t: "dev_mode", on }))}
@@ -219,6 +251,10 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
         ]}
         onChange={setView}
       />
+      <Rows label={t("layer.attempts")} rows={all ? attempts : attempts.slice(0, ATTEMPTS)} />
+      {attempts.length > ATTEMPTS && (
+        <More text={t("rules.more_attempts", { count: attempts.length - ATTEMPTS })} open={all} onToggle={() => setAll(!all)} />
+      )}
       <Rows label={t("apps.open_now")} rows={rows} />
       {quiet.length > 0 && (
         <More text={t("rules.idle_count", { count: quiet.length })} open={rest} onToggle={() => setRest(!rest)} />
@@ -230,7 +266,9 @@ export function AppsPanel({ snapshot, launchers = [], act }: {
           name={named(closing.exe)}
           onSend={() => {
             setClosing(undefined);
-            void act(() => api.appClose(closing.pcs.map((pc) => pc.agent_pk), closing.exe), true);
+            void act(() => api.appClose(closing.pcs.map((pc) => pc.agent_pk), closing.exe), (count) =>
+              t("tools.closed", { name: named(closing.exe), count }),
+            );
           }}
           onClose={() => setClosing(undefined)}
         />

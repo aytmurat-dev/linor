@@ -64,6 +64,9 @@ export function ruleFilter(rule: string): string {
   return `||${rule.slice(0, slash)}${path}^`;
 }
 
+/** The reason of a rule with a path, for example `path:shorts`. */
+export const pathReason = (rule: string): string => `path:${rule.slice(rule.indexOf("/") + 1)}`;
+
 export function blockedPage(host: string, reason: string): string {
   return `/blocked.html?${new URLSearchParams({ h: host, r: reason })}`;
 }
@@ -83,7 +86,7 @@ export async function installRules(block: string[]): Promise<void> {
       id: i + 1,
       action: {
         type: "redirect",
-        redirect: { extensionPath: blockedPage(rule.slice(0, rule.indexOf("/")), "path") },
+        redirect: { extensionPath: blockedPage(rule.slice(0, rule.indexOf("/")), pathReason(rule)) },
       },
       condition: {
         ...(usable[i]?.isSupported

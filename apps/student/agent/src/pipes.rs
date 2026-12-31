@@ -133,12 +133,14 @@ pub async fn serve_ui(
                     let state = app.clone();
                     let done =
                         tokio::task::spawn_blocking(move || state.login_try(student_id, &pin));
-                    let result = done.await.unwrap_or(Err("internal"));
+                    let result = done.await.unwrap_or(Err("internal".into()));
+                    let refused = result.err();
                     app.ui.send(UiMsg::Re {
                         rid,
-                        ok: result.is_ok(),
-                        msg: result.err().unwrap_or_default().into(),
-                        count: 0,
+                        ok: refused.is_none(),
+                        msg: refused.map_or("", |r| r.code).into(),
+                        // Seconds until the next attempt.
+                        count: refused.map_or(0, |r| r.wait_s),
                         skipped: 0,
                     });
                 }
@@ -154,6 +156,7 @@ pub async fn serve_ui(
                     rel_path,
                     size,
                 } => files.answer(rid, FromUi::File { rel_path, size }),
+                UiMsg::FileLeft { rid, file } => files.answer(rid, FromUi::Left(file)),
                 UiMsg::FileChunk { rid } => {
                     let bytes = read_bin(&mut reader).await?;
                     files.answer(rid, FromUi::Bytes(bytes));

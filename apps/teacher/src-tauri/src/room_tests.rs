@@ -396,6 +396,7 @@ fn filter(room: &Room) -> LogFilter {
     LogFilter {
         room_id: room.room_id,
         agent_pk: None,
+        student: None,
         from_ms: None,
         to_ms: None,
         group: None,
@@ -533,7 +534,8 @@ async fn journal_filters_and_audit() {
     let mut f = filter(&room);
     let first = query(app, &f).unwrap();
     assert!(first.rows.len() == PAGE_ROWS && first.more);
-    let names: Vec<_> = first.pcs.iter().map(|p| p.pc_name.as_str()).collect();
+    let pcs = app.db.journal_pcs(room.room_id).unwrap();
+    let names: Vec<_> = pcs.iter().map(|p| p.pc_name.as_str()).collect();
     assert_eq!(names, ["PC-2", "PC-10"]);
     // Rows that come meanwhile do not move the next page.
     let late: Vec<_> = (400..450).map(|id| row(id, "dns_ok", None)).collect();

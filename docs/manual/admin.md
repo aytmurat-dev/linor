@@ -90,11 +90,11 @@ Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinm
 
 1. "Boshqaruv" → "Xona siyosati" varag'ida xonani tanlang.
 2. Saytlar:
-   - "Qat'iy bloklangan saytlar": o'qituvchi ham ocha olmaydi;
-   - "Bloklangan saytlar": o'qituvchi dars vaqtida ochishi mumkin;
-   - "Ruxsat berilgan saytlar": bloklangan domen ichidagi istisnolar.
-3. "Kategoriyalar"da kerakli ro'yxatlarni yoqing. **Kattalar saytlari ro'yxatini "Ro'yxat import qilish" bilan albatta
-   qo'shing** va "Qat'iy bloklangan" qiling: ilovaning o'zida u yo'q. `bypass` (veb-proksi va VPN) va `doh` yoqiq tursin.
+   - "Doim yopiq": o'qituvchi ham ocha olmaydi;
+   - "Yopiq": o'qituvchi dars vaqtida ochishi mumkin;
+   - "Istisno": yopiq sayt ichidagi ochiq qism.
+3. "Toifalar"da kerakli ro'yxatlarni yoqing. **Kattalar saytlari ro'yxatini "Ro'yxat import qilish" bilan albatta
+   qo'shing** va "Doim yopiq" qiling: ilovaning o'zida u yo'q. `bypass` (veb-proksi va VPN) va `doh` yoqiq tursin.
    "Dasturlar"da "Boshqa brauzerlar" to'plami ham yoqiq tursin: Opera'ning ichki VPN'i cheklovni chetlab o'tadi.
    Fleshkadan ishga tushirilgan notanish dastur ham qoidalarni chetlab o'tishi mumkin; Linor buni hozircha to'smaydi.
 4. "Xavfsiz qidiruv" va "YouTube cheklovi"ni belgilang.
@@ -103,7 +103,7 @@ Siyosat — xonada doim ishlaydigan internet va dastur qoidalari. U nashr qilinm
 6. "Nashr qilish"ni bosing. Shundan keyin o'quvchi brauzerga kengaytma o'rnata olmaydi va oldin o'rnatilganlari ham o'chadi.
    Yoniq kompyuterlar qoidalarni darhol, o'chiqlari yoqilganda oladi.
 
-"Agent ishlamay qolsa" sozlamasi "Internet yopiladi" bo'lsa, Linor nosoz kompyuterda internet ham ishlamaydi. Bu ataylab
+"Linor ishlamay qolsa, internet ham yopilsin" belgilangan bo'lsa, Linor nosoz kompyuterda internet ham ishlamaydi. Bu ataylab
 shunday: aks holda o'quvchi dasturni ishdan chiqarib, qoidalarni chetlab o'tadi.
 
 ### Tekshirish
@@ -172,7 +172,7 @@ Rollar:
 ruxsatnoma endi administrator huquqini bermaydi.
 
 Shu o'qituvchining amaldagi ruxsatnomasi bo'lsa (masalan rolini yoki xonalarini kamaytirsangiz), yangi fayl saqlanishi bilan
-eskisi bekor qilinadi. O'qituvchi yangi faylni "Sozlamalar" → "Ruxsatnomani yangilash"da yuklaydi.
+eskisi bekor qilinadi. O'qituvchi yangi faylni "Sozlamalar" → "Yangi ruxsatnomani yuklash"da yuklaydi.
 
 O'qituvchi ketsa yoki kompyuteri yo'qolsa, shu varaqda "Ruxsatnomani bekor qilish"ni bosing. Bekor qilish kompyuterlarga siz yoki
 boshqa o'qituvchi ular bilan bog'langanda yetib boradi.
@@ -235,15 +235,15 @@ o'quvchining ish stolida unga yorliq bor.
 
 > Muzlatishni avval bitta kompyuterda yoqing va bir necha kun kuzating.
 
-1. "Boshqaruv" → "Muzlatish"da kompyuterni tanlab, "Muzlatish"ni bosing.
-2. Tekshiruv ro'yxatidagi har bandni haqiqatan bajarib, belgilang.
-3. "Darhol qayta yuklash"ni belgilang yoki kompyuterni keyin o'zingiz qayta yuklang.
+1. "Boshqaruv" → "Muzlatish"da "Birinchi muzlatishdan oldin" ro'yxatidagi har bandni haqiqatan bajarib, belgilang.
+2. Kompyuterlarni bosib tanlang va "Muzlatish"ni bosing. "Har birining tafsiloti" disk va xotira holatini ko'rsatadi.
+3. "30 soniyadan keyin qayta yuklansin"ni belgilang (buning uchun shu xonaga kirgan bo'lishingiz kerak) yoki kompyuterni keyin o'zingiz qayta yuklang.
 4. Tekshiring: ish stoliga fayl qo'ying, qayta yuklang. Fayl yo'qolishi, `C:\LinorData` ichidagisi qolishi kerak.
 
 Dastur o'rnatish yoki sozlamani o'zgartirish uchun "Eritish"ni tanlang, necha marta yuklanguncha erigan turishini belgilang.
 Tugagach kompyuter o'zi yana muzlaydi.
 
-Windows yangilanishlari uchun "Xona siyosati" → "Muzlatish"da "Xizmat oynasi"ni yoqing: haftaning bir soatida kompyuterlar
+Windows yangilanishlari uchun "Xona siyosati" → "Texnik sozlamalar"da xizmat oynasini yoqing: haftaning bir soatida kompyuterlar
 yangilanadi. O'sha vaqtda ular yoqilgan bo'lishi kerak. Brauzer va boshqa dasturlarni oyiga bir marta "doimiy" eritib yangilang,
 keyin qayta muzlating.
 
@@ -261,7 +261,7 @@ Paket nosoz bo'lsa, kompyuter o'zi eski versiyaga qaytadi va ilova buni ko'rsata
 `linor-student-setup.exe` faylini har kompyuterda ishga tushiring: sozlamalar va xona saqlanib qoladi. Muzlatilgan kompyuterni
 avval "doimiy" eriting.
 Bitta kompyuter orqaga qaytsa, tarqatish hamma uchun to'xtaydi. Boshqa kompyuterda yangi versiya yaxshi ishlayotgan
-bo'lsa, "Bu kompyuterlarsiz davom etish"ni bosing: o'sha kompyuter chetda qoladi.
+bo'lsa, "Shu ... tasisiz davom etish"ni bosing: o'sha kompyuter chetda qoladi.
 
 ### O'qituvchi ilovasi
 
@@ -280,8 +280,8 @@ tushiring. Yangi versiyada kiritilgan davomat va jurnal eski bazada bo'lmaydi.
 Ilova zaxira eskirganini yoki oxirgi zaxiradan 30 kun o'tganini aytsa, "Boshqaruv" → "Zaxira" → "Zaxira faylini saqlash"ni
 bosing. Fayl kompyuterdan tashqarida tursin. Unda tashkilot kaliti, xonalar, kompyuterlar, ruxsatnomalar, siyosatlar, andozalar,
 o'quvchilar ro'yxati va davomat bor, hammasi parol bilan shifrlangan. Jurnal, so'rovnoma natijalari va fayldan yuklangan sayt
-ro'yxatlari zaxiraga kirmaydi. O'sha ro'yxatlarning fayllarini saqlab qo'ying: tiklashdan keyin "Xona siyosati"da "ro'yxat yo'q"
-deb turgan kategoriyani qayta yuklab, siyosatni nashr qilasiz.
+ro'yxatlari zaxiraga kirmaydi. O'sha ro'yxatlarning fayllarini saqlab qo'ying: tiklashdan keyin "Xona siyosati"da "Bu ro'yxat
+ushbu dasturda yo'q" deb turgan toifani qayta yuklab, siyosatni nashr qilasiz.
 
 Parolni almashtirsangiz ("Boshqaruv" → "Parolni almashtirish"), eski zaxiralar eski parol bilan ochiladi. Yangisini saqlab,
 eskilarini o'chiring.
@@ -290,7 +290,7 @@ Kompyuteringiz almashganda:
 
 1. Yangi kompyuterda Linor Teacher'ni o'rnating va "Zaxiram bor"ni tanlang.
 2. Zaxira fayli va boshqaruv parolini kiriting.
-3. Eski kompyuter yo'qolgan yoki o'g'irlangan bo'lsa, so'ralganda "ha" deb javob bering: uning ruxsatnomasi bekor qilinadi.
+3. Eski kompyuter yo'qolgan yoki o'g'irlangan bo'lsa, "Eski kompyuter yo'qolganmi?" savoliga "Ha, yo'qolgan" deb javob bering: uning ruxsatnomasi bekor qilinadi.
    Parolni boshqa birov bilishi mumkin bo'lsa, tashkilot kalitini ham almashtiring (pastda).
 
 ### Tiklash kaliti
@@ -325,7 +325,7 @@ Tiklash kaliti bitta bo'ladi: fayl yoki paroli yo'qolsa, o'rniga boshqasini yara
 ## 12. Kompyuterni chiqarish yoki ko'chirish
 
 - **Boshqa xonaga:** o'sha kompyuterda `linor-student-setup.exe pair` ni yangi xona kodi bilan bajaring va yangi xonada tasdiqlang.
-- **Butunlay chiqarish:** kompyuterni eriting, tarmoqqa ulang va "Kompyuterlar" varag'ida "Ro'yxatdan olib tashlash"ni bosing.
+- **Butunlay chiqarish:** kompyuterni eriting, tarmoqqa ulang va "Kompyuterlar" sahifasida uning qatoridagi savat belgisini bosib, "Olib tashlash"ni tanlang.
   Kompyuter xonani unutadi, internet qoidalari olib tashlanadi. U o'chiq bo'lsa, keyin tarmoqda ko'ringanda va Boshqaruv ochiq
   bo'lganda ilova uni o'zi chiqaradi.
 - **Dasturni o'chirish:** administrator nomidan `linor-student-setup.exe uninstall`.

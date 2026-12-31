@@ -1,5 +1,5 @@
-import { Button, t } from "@linor/ui-kit";
-import { useEffect, useId, useState } from "react";
+import { Button, IconButton, t } from "@linor/ui-kit";
+import { useEffect, useId, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useStore } from "../store";
 
@@ -7,62 +7,64 @@ import { useStore } from "../store";
 export function ScanRanges({ roomId }: { roomId: string }) {
   const { run, notify } = useStore();
   const id = useId();
-  const [saved, setSaved] = useState("");
+  const [ranges, setRanges] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [working, setWorking] = useState(false);
 
   useEffect(() => {
-    void run(async () => {
-      const lines = (await api.scanRangesGet(roomId)).join("\n");
-      setSaved(lines);
-      setText(lines);
-    });
+    void run(async () => setRanges(await api.scanRangesGet(roomId)));
   }, [roomId, run]);
 
-  const save = () => {
-    const ranges = text.split(/[\n,;]/).map((s) => s.trim()).filter((s) => s !== "");
-    return run(async () => {
-      await api.scanRangesSet(roomId, ranges);
-      setSaved(ranges.join("\n"));
-      setText(ranges.join("\n"));
-    });
+  const save = async (next: string[]) => {
+    await api.scanRangesSet(roomId, next);
+    setRanges(next);
   };
-  const scan = async () => {
+  const scan = async (e: SyntheticEvent) => {
+    e.preventDefault();
     setWorking(true);
     await run(async () => {
+      const more = text.split(/[\s,;]+/).filter((s) => s !== "" && !ranges.includes(s));
+      if (more.length > 0) await save([...ranges, ...more]);
+      setText("");
       await api.scanNow(roomId);
       notify(t("pcs.scan_done"));
     });
     setWorking(false);
   };
-  const changed = text !== saved;
   return (
-    <div className="mt-7 max-w-xl">
-      <label htmlFor={id} className="mb-1.5 block font-bold">
-        {t("pcs.addresses")}
-      </label>
-      <textarea
-        id={id}
-        rows={2}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        className="w-full rounded-md border-[1.5px] border-field bg-white px-3 py-2 font-mono"
-      />
-      <p className="mb-2 text-xs text-muted">{t("pcs.addresses_hint")}</p>
-      <div className="flex gap-2">
-        <Button kind="secondary" small disabled={!changed} onClick={() => void save()}>
-          {t("common.save")}
-        </Button>
-        <Button
-          kind="secondary"
-          small
-          icon="search"
-          disabled={changed || saved === "" || working}
-          onClick={() => void scan()}
-        >
+    <section>
+      <h2 className="text-lg font-extrabold">
+        <label htmlFor={id}>{t("pcs.addresses")}</label>
+      </h2>
+      <p id={`${id}-note`} className="mt-1 mb-2.5 text-[0.9375rem] text-muted">
+        {t("pcs.addresses_text")}
+      </p>
+      <form onSubmit={(e) => void scan(e)} className="flex gap-2">
+        <input
+          id={id}
+          aria-describedby={`${id}-note`}
+          placeholder="10.0.5.0/24"
+          title={t("pcs.addresses_hint")}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="h-11 min-w-0 flex-1 rounded-md border-[1.5px] border-field bg-white px-3"
+        />
+        <Button type="submit" kind="secondary" icon="search" disabled={working || (text.trim() === "" && ranges.length === 0)}>
           {working ? t("common.wait") : t("pcs.scan")}
         </Button>
-      </div>
-    </div>
+      </form>
+      <ul className="mt-2">
+        {ranges.map((range) => (
+          <li key={range} className="flex items-center justify-between border-b border-line py-0.5 font-mono text-[0.9375rem]">
+            {range}
+            <IconButton
+              icon="x"
+              label={t("pcs.addresses_remove", { range })}
+              onClick={() => void run(() => save(ranges.filter((r) => r !== range)))}
+            />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

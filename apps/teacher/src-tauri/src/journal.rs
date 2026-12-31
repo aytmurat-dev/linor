@@ -5,6 +5,7 @@ use crate::db;
 use crate::error::{AppError, Result};
 use crate::known;
 use crate::link::CLOCK_LIMIT_MS;
+use crate::reports::NOBODY;
 use linor_core::crypto::Pk;
 use linor_core::logging::short_text;
 use linor_core::policy::base::LogsPolicy;
@@ -92,12 +93,15 @@ pub enum EventGroup {
 pub struct LogFilter {
     pub room_id: Uuid,
     pub agent_pk: Option<Pk>,
+    /// One student, or [`crate::reports::NOBODY`].
+    #[serde(default)]
+    pub student: Option<String>,
     /// First moment of the period.
     pub from_ms: Option<i64>,
     /// First moment after the period.
     pub to_ms: Option<i64>,
     pub group: Option<EventGroup>,
-    /// Part of the host name.
+    /// Part of the name of a site or a program, or of the title of its window.
     #[serde(default)]
     pub host: String,
     #[serde(default)]
@@ -111,12 +115,14 @@ pub struct LogFilter {
 pub struct JournalRow {
     pub id: i64,
     pub ts_ms: i64,
+    pub agent_pk: String,
     pub pc_name: String,
     pub kind: String,
     pub host: Option<String>,
     /// JSON text.
     pub detail: Option<String>,
-    /// Name of the student who worked then.
+    /// The student who worked then; the name is not there when the student was deleted.
+    pub student_id: Option<String>,
     pub student: Option<String>,
 }
 
@@ -132,8 +138,6 @@ pub struct JournalPage {
     pub rows: Vec<JournalRow>,
     /// There is another page behind this one.
     pub more: bool,
-    /// Computers of the room for the filter, also the removed ones.
-    pub pcs: Vec<JournalPc>,
     /// The newest row at the time of the first page.
     pub max_id: i64,
 }
@@ -141,9 +145,11 @@ pub struct JournalPage {
 /// Open to the teacher too, so every look is written to the audit.
 pub fn query(app: &App, filter: &LogFilter) -> Result<JournalPage> {
     app.db.room(filter.room_id)?;
-    let target = match &filter.agent_pk {
-        Some(pk) => pk.to_string(),
-        None => filter.room_id.to_string(),
+    let student = filter.student.as_ref().filter(|s| *s != NOBODY);
+    let target = match (student, &filter.agent_pk) {
+        (Some(student), _) => student.clone(),
+        (None, Some(pk)) => pk.to_string(),
+        (None, None) => filter.room_id.to_string(),
     };
     let detail = serde_json::to_string(filter)?;
     app.db.audit("logs_view", Some(&target), Some(&detail))?;
@@ -158,12 +164,7 @@ pub fn query(app: &App, filter: &LogFilter) -> Result<JournalPage> {
     let mut rows = app.db.events(&still, PAGE_ROWS + 1)?;
     let more = rows.len() > PAGE_ROWS;
     rows.truncate(PAGE_ROWS);
-    Ok(JournalPage {
-        rows,
-        more,
-        pcs: app.db.journal_pcs(filter.room_id)?,
-        max_id,
-    })
+    Ok(JournalPage { rows, more, max_id })
 }
 
 /// Checks the database once and deletes the old rows now and then, also when the application is

@@ -14,7 +14,7 @@ test("the classes of a room", async () => {
   const save = vi.spyOn(api, "roomClasses").mockResolvedValue();
   useStore.setState({ rooms: [{ room_id: "r1", name: "9-xona", active: 1, classes: ["3-B"], online: 0, busy: null }] });
   render(<RoomsTab />);
-  fireEvent.click(screen.getByText("Sinflar: 1"));
+  fireEvent.click(screen.getByRole("button", { name: "Sinflar" }));
   await screen.findByLabelText("5-A");
   const names = screen.getAllByRole("checkbox").map((c) => c.closest("label")?.textContent);
   expect(names).toEqual(["3-B", "5-A", "10-A"]);

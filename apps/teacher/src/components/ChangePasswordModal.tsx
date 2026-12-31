@@ -31,8 +31,8 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
   return (
     <ConfirmModal
-      title={t("admin.change_password")}
-      action={working ? t("common.wait") : t("common.save")}
+      title={t("admin.change_title")}
+      action={working ? t("common.wait") : t("admin.change")}
       disabled={!ready}
       onConfirm={() => void save()}
       onClose={onClose}
@@ -55,7 +55,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
           error={wrongNew ? text : undefined}
         />
         <TextField
-          label={t("wizard.password_repeat")}
+          label={t("admin.new_repeat")}
           type="password"
           value={repeat}
           onChange={setRepeat}

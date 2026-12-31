@@ -38,19 +38,20 @@ test("troubles: the worst is on the card, and all of them open with what to do",
   const { rerender } = render(show({}, over));
   expect(screen.getAllByRole("button")).toHaveLength(1);
   rerender(show({ clock_bad: true }, over));
-  expect(card()).toHaveAccessibleName(/Soati noto'g'ri/);
+  expect(card()).toHaveAccessibleName(/soati noto'g'ri/);
   const data = { overlay: "warning" as const, disk_low: true, problems: ["lock" as const] };
-  expect(pcNotes(pc(data)).map((n) => n.text)).toEqual([
-    expect.stringContaining("Qulf ekrani ko'rinmayapti"),
-    "Vaqtinchalik xotira to'lib bormoqda",
-    "Diskda joy kam",
-  ]);
+  expect(pcNotes(pc(data)).map((n) => n.code)).toEqual(["lock", "memory", "disk"]);
   rerender(show(data, over));
   fireEvent.click(screen.getAllByRole("button")[1]!);
   expect(open).toHaveBeenCalledWith("notes");
   rerender(show(data, { ...over, open: "notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Qayta qulflash" }));
   expect(help).toHaveBeenCalledWith("relock");
+  expect(screen.getByText("Diskda joy kam")).toBeInTheDocument();
+  // Without the extension it is of more use what the student does.
+  rerender(show({ problems: ["extension"], user: "u", active: { exe: "mspaint.exe", title: "" } }, over));
+  expect(card()).toHaveAccessibleName(/Paint/);
+  expect(screen.getByRole("button", { name: "PC-01: Sayt cheklovi to'liq ishlamaydi" })).toBeInTheDocument();
   // What cannot be reached has no troubles to repair.
   expect(pcNotes(pc({ ...data, online: false }))).toEqual([]);
 });

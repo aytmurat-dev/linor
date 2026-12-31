@@ -1,10 +1,11 @@
 import type { PowerAction } from "@linor/proto";
-import { Button, errorText, Icon, Modal, ModalPlace, t, type IconName, type TextKey } from "@linor/ui-kit";
+import { errorText, Icon, ModalPlace, t, type IconName, type TextKey } from "@linor/ui-kit";
 import { useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
-import { micStart, micStop } from "../mic";
-import { lockScreens, useStore } from "../store";
-import { MessageModal, PowerModal } from "./ActionModals";
+import { micStop } from "../mic";
+import { programName } from "../programs";
+import { lockScreens, talk, useStore } from "../store";
+import { MessageModal, PowerModal, ShowModal } from "./ActionModals";
 import type { Act } from "./LessonParts";
 import { PowerMenu, ProgramsModal, SiteModal } from "./ToolModals";
 
@@ -27,16 +28,18 @@ interface Tool {
 }
 
 /** All that is done with the chosen computers. Without them the tools rest. */
-export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
+export function Rail({ snapshot, chosen, watched = false, launchers, onLaunchers, send }: {
   snapshot: api.RoomSnapshot;
   /** The chosen computers, also those that take no commands now. */
   chosen: api.PcInfo[];
+  /** In the window that shows the screen of the chosen computer already. */
+  watched?: boolean;
   launchers: api.LauncherInfo[] | undefined;
   /** The list of the programs is needed. */
   onLaunchers: () => void;
   send: Act;
 }) {
-  const { run, notify } = useStore();
+  const run = useStore((s) => s.run);
   /** `at`: how far from the top its button is. */
   const [open, setOpen] = useState<{ sheet: Sheet; at: number }>();
   const [power, setPower] = useState<PowerAction>();
@@ -62,7 +65,7 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
     if (sheet === "program") onLaunchers();
   };
   /** The sheet stays until the command has worked, so a refusal does not lose what is typed. */
-  const sheetSend = async (action: () => Promise<api.ActionResult[]>, tell = true) => {
+  const sheetSend = async (action: () => Promise<api.ActionResult[]>, tell: (count: number) => string) => {
     // A second click must not send it again.
     if (sending.current === open) return;
     sending.current = open;
@@ -83,8 +86,8 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
   const view = (control: boolean) => one && void run(() => api.viewWindow(one.agent_pk, control));
 
   const tools: Tool[] = [
-    { icon: "lock", text: "rail.lock", on: all((pc) => pc.locked), color: "bg-sun text-ink", go: () => void send(() => lockScreens(targets)) },
-    { icon: "unlock", text: "rail.unlock", go: () => void send(() => api.lockSet(targets, { on: false, text: "" })) },
+    { icon: "lock", text: "rail.lock", on: all((pc) => pc.locked), color: "bg-sun text-ink", go: () => void send(() => lockScreens(targets), (n) => t("rail.locked", { count: n })) },
+    { icon: "unlock", text: "rail.unlock", go: () => void send(() => api.lockSet(targets, { on: false, text: "" }), (n) => t("rail.unlocked", { count: n })) },
     shows
       ? { icon: "show", text: "rail.show_stop", on: true, color: "bg-link text-white", go: () => void run(api.demoStop) }
       : { icon: "show", text: "band.show", sheet: "show" },
@@ -92,7 +95,7 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
       icon: "mic",
       text: talks ? "audio.stop" : "audio.button",
       on: talks,
-      go: () => void run(() => (talks ? micStop() : micStart(targets, () => notify(t("audio.lost"), "error")))),
+      go: () => void run(() => (talks ? micStop() : talk(targets))),
     },
     { icon: "message", text: "msg.dialog_title", sheet: "message", first: true },
     { icon: "site", text: "tools.site", sheet: "site" },
@@ -100,10 +103,14 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
     {
       icon: mute ? "mute" : "sound",
       text: mute ? "tools.mute" : "tools.unmute",
-      go: () => void send(() => api.soundMute(targets, mute), true),
+      go: () => void send(() => api.soundMute(targets, mute), (n) => t(mute ? "tools.muted" : "tools.unmuted", { count: n })),
     },
-    { icon: "eye", text: "view.open", single: true, first: true, go: () => view(false) },
-    { icon: "cursor", text: "rail.control", single: true, go: () => view(true) },
+    ...(watched
+      ? []
+      : ([
+          { icon: "eye", text: "view.open", single: true, first: true, go: () => view(false) },
+          { icon: "cursor", text: "rail.control", single: true, go: () => view(true) },
+        ] satisfies Tool[])),
     { icon: "power", text: "power.menu", sheet: "power", first: true },
   ];
   const why = (tool: Tool): string => {
@@ -114,31 +121,35 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
   };
   const sheets: Record<Sheet, ReactNode> = {
     show: (
-      <Modal title={t("band.show")} onClose={close}>
-        <p className="mb-3 text-muted">{`${whom}. ${t("demo.unlocks")}`}</p>
-        <div className="flex flex-col gap-2">
-          <Button onClick={() => show("full")}>{t("demo.mode_full")}</Button>
-          <Button kind="secondary" onClick={() => show("window")}>
-            {t("rail.show_window")}
-          </Button>
-        </div>
-      </Modal>
+      <ShowModal
+        whom={whom}
+        locked={pcs.filter((pc) => pc.locked).length}
+        others={snapshot.pcs.some((pc) => pc.locked && !pcs.includes(pc))}
+        onShow={show}
+        onClose={close}
+      />
     ),
     message: (
       <MessageModal
         whom={whom}
-        onSend={(text, duration) => void sheetSend(() => api.msgSend(targets, text, duration))}
+        onSend={(text, duration) => void sheetSend(() => api.msgSend(targets, text, duration), (n) => t("msg.sent", { count: n }))}
         onClose={close}
       />
     ),
-    site: <SiteModal whom={whom} onOpen={(url) => void sheetSend(() => api.siteOpen(targets, url))} onClose={close} />,
+    site: <SiteModal whom={whom} onOpen={(url) => void sheetSend(() => api.siteOpen(targets, url), (n) => t("tools.site_opened", { site: new URL(url).host, count: n }))} onClose={close} />,
     program: (
       <ProgramsModal
         whom={whom}
         launchers={launchers}
         pcs={pcs}
-        onRun={(id) => void sheetSend(() => api.appRun(targets, id))}
-        onCloseProgram={(exe) => void sheetSend(() => api.appClose(targets, exe))}
+        onRun={(id) => void sheetSend(
+            () => api.appRun(targets, id),
+            (n) => t("tools.ran", { name: launchers?.find((l) => l.id === id)?.name ?? "", count: n }),
+          )}
+        onCloseProgram={(exe) => void sheetSend(
+            () => api.appClose(targets, exe),
+            (n) => t("tools.closed", { name: programName(exe, launchers ?? []), count: n }),
+          )}
         onClose={close}
       />
     ),
@@ -149,7 +160,7 @@ export function Rail({ snapshot, chosen, launchers, onLaunchers, send }: {
         <PowerModal
           action={power}
           count={count}
-          onSend={() => void sheetSend(() => api.powerSend(targets, power, POWER_DELAY_S))}
+          onSend={() => void sheetSend(() => api.powerSend(targets, power, POWER_DELAY_S), (n) => t(`power.sent_${power}`, { count: n }))}
           onClose={close}
         />
       ),

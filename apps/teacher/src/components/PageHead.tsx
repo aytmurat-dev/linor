@@ -1,4 +1,23 @@
-import type { ReactNode } from "react";
+import { Icon, SelectField, t, type IconName } from "@linor/ui-kit";
+import { useState, type ReactNode } from "react";
+import { useStore } from "../store";
+
+/** From a page that is about no room to the room, or to the list of the rooms. */
+export function BackArrow({ text, onClick }: { text?: string; onClick?: () => void }) {
+  const { selectedRoom, openPage } = useStore();
+  const label = text ?? t(selectedRoom === null ? "room.choose" : "nav.to_room");
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick ?? (() => openPage("room"))}
+      className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-sunk"
+    >
+      <Icon name="back" className="size-6.5" />
+    </button>
+  );
+}
 
 /** The name of a page, one sentence about it, and at the right what is done with all of it. */
 export function PageHead({ title, help, children }: { title: string; help?: string; children?: ReactNode }) {
@@ -47,5 +66,48 @@ export function Split({ title, choice, side, dark = false, sideLabel, children }
         </aside>
       </div>
     </main>
+  );
+}
+
+/** Nothing is here yet: what it will be, and how to begin. */
+export function Empty({ icon, title, text, children }: {
+  icon: IconName;
+  title: string;
+  text: string;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="max-w-md rounded-lg bg-ground px-7 py-7">
+      <Icon name={icon} className="size-8" />
+      <h2 className="mt-2.5 text-[1.375rem] leading-tight font-extrabold">{title}</h2>
+      <p className="mt-2.5">{text}</p>
+      {children !== undefined && <div className="mt-4.5 flex flex-wrap gap-2">{children}</div>}
+    </section>
+  );
+}
+
+/** Sections that are about one room begin with the room that is open. */
+export function useRoomChoice() {
+  const { rooms, selectedRoom } = useStore();
+  const [chosen, setRoomId] = useState(selectedRoom);
+  const room = rooms.find((r) => r.room_id === chosen) ?? rooms[0];
+  return { rooms, room, setRoomId };
+}
+
+/** `note`: what is said about a room beside its name. */
+export function RoomSelect({ value, onChange, note }: {
+  value: string;
+  onChange: (roomId: string) => void;
+  note?: (roomId: string) => string;
+}) {
+  const rooms = useStore((s) => s.rooms);
+  return (
+    <SelectField
+      className="w-52"
+      label={t("policy.room")}
+      value={value}
+      onChange={onChange}
+      options={rooms.map((r) => ({ value: r.room_id, text: r.name + (note?.(r.room_id) ?? "") }))}
+    />
   );
 }

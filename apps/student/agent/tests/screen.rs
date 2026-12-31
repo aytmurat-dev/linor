@@ -139,7 +139,9 @@ async fn ui_until(ui: &mut DuplexStream, wanted: &UiMsg) {
 }
 
 fn tray(state: TrayState) -> UiMsg {
-    UiMsg::Tray { state }
+    let teacher = if state == TrayState::Normal { "" } else { "T" };
+    let teacher = teacher.into();
+    UiMsg::Tray { state, teacher }
 }
 
 /// A picture of one colour.

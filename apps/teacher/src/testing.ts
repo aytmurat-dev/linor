@@ -90,6 +90,8 @@ export const agent = (over: Partial<AgentInfo> = {}): AgentInfo => ({
   state: "pending",
   last_ip: "10.0.0.5",
   first_seen_ms: 0,
+  last_seen_ms: null,
+  old_rules: false,
   agent_ver: "0.1.0",
   newer: false,
   online: true,
@@ -136,9 +138,13 @@ export const policyOptions = (over: Partial<PolicyOptions> = {}): PolicyOptions 
 
 export const policyStatus = (over: Partial<PolicyStatus> = {}): PolicyStatus => ({
   published_serial: 3,
+  published_ms: null,
+  changes: 0,
   unpublished: false,
   foreign: null,
+  foreign_ms: null,
   foreign_revoked: false,
+  can_accept: false,
   serial_jump: false,
   has_org_key: true,
   pcs: [],
@@ -154,6 +160,7 @@ export const pcUpdate = (over: Partial<PcUpdate> = {}): PcUpdate => ({
   state: "outdated",
   percent: 0,
   error: null,
+  last_seen_ms: null,
   ...over,
 });
 
@@ -168,6 +175,8 @@ export const updateStatus = (over: Partial<UpdateStatus> = {}): UpdateStatus => 
   auto: false,
   rolled_back: false,
   tested: false,
+  proving: null,
+  size: 12_582_912,
   pcs: [pcUpdate()],
   ...over,
 });

@@ -134,6 +134,10 @@ ALTER TABLE rooms ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
     "
 ALTER TABLE templates ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';
 ",
+    // Who used the application then: the name can change.
+    "
+ALTER TABLE audit ADD COLUMN who TEXT;
+",
 ];
 
 const BACKUP_DAYS: i64 = 30;
@@ -181,6 +185,8 @@ pub const M_ROSTER_DOC: &str = "roster_doc";
 const M_ROSTER_SYNC: &str = "roster_sync";
 /// Public half of the recovery key of the organization (H01-04).
 pub const M_RECOVERY_PK: &str = "recovery_pk";
+/// When it was made.
+pub const M_RECOVERY_MS: &str = "recovery_ms";
 /// JSON of `rotation::Former`; empty when every computer has the new key.
 pub const M_FORMER_ORG: &str = "former_org";
 /// Permit of the computer whose backup was restored, until somebody decides about it.
@@ -214,6 +220,7 @@ pub struct AgentRow {
     pub membership_doc: Option<SignedDoc>,
     pub last_ip: Option<Ipv4Addr>,
     pub first_seen_ms: Option<i64>,
+    pub last_seen_ms: Option<i64>,
     pub agent_ver: Option<String>,
     /// Serial of the policy that the computer is known to have; 0 when unknown.
     pub base_serial: u64,
@@ -264,10 +271,43 @@ pub struct TemplateRow {
 pub struct AuditRow {
     pub id: i64,
     pub ts_ms: i64,
+    /// `None`: a row from before version 9 of the database.
+    pub who: Option<String>,
     pub action: String,
     pub target: Option<String>,
     /// JSON or a name.
     pub detail: Option<String>,
+}
+
+/// Which rows of the audit are asked for.
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct AuditFilter {
+    /// Rows older than this one.
+    pub before: Option<i64>,
+    pub who: Option<String>,
+    pub action: Option<String>,
+    pub from_ms: Option<i64>,
+    pub to_ms: Option<i64>,
+}
+
+/// A page of the audit, and what its filters can choose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuditPage {
+    pub rows: Vec<AuditRow>,
+    pub people: Vec<String>,
+    pub actions: Vec<String>,
+}
+
+/// What the last backup does not have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupInfo {
+    /// `None`: there was no backup.
+    pub saved_ms: Option<i64>,
+    pub changed: bool,
+    /// Rooms whose rules were published since.
+    pub policies: i64,
+    pub permits: i64,
 }
 
 /// SQLite has found damage in the file. There is one database in the application.
@@ -315,7 +355,7 @@ fn sql_serial(serial: u64) -> Result<i64> {
 
 const AGENT_COLUMNS: &str =
     "agent_pk, room_id, pc_name, state, membership_doc, last_ip, first_seen_ms, agent_ver, \
-     base_serial, seat_x, seat_y";
+     base_serial, seat_x, seat_y, last_seen_ms";
 
 fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
     let doc: Option<String> = row.get(4)?;
@@ -328,6 +368,7 @@ fn agent_row(row: &Row) -> rusqlite::Result<AgentRow> {
         membership_doc: doc.and_then(|d| serde_json::from_str(&d).ok()),
         last_ip: ip.and_then(|ip| ip.parse().ok()),
         first_seen_ms: row.get(6)?,
+        last_seen_ms: row.get(11)?,
         agent_ver: row.get(7)?,
         base_serial: read_serial(row, 8)?,
         seat: row.get::<_, Option<i64>>(9)?.zip(row.get(10)?),
@@ -786,16 +827,47 @@ impl Db {
         Ok(old || self.meta_ms(M_CHANGED_MS)? > saved)
     }
 
+    pub fn backup_info(&self) -> Result<BackupInfo> {
+        let saved = self.meta_ms(M_BACKUP_MS)?;
+        let changed = self.meta_ms(M_CHANGED_MS)? > saved;
+        let (policies, permits) = self.conn().query_row(
+            "SELECT COUNT(DISTINCT CASE WHEN action = 'policy_publish' THEN target END),
+               COUNT(DISTINCT CASE WHEN action LIKE 'permit_%' THEN COALESCE(detail, id) END)
+             FROM audit WHERE ts_ms > ?1",
+            [saved],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(BackupInfo {
+            saved_ms: (saved > 0).then_some(saved),
+            changed,
+            policies,
+            permits,
+        })
+    }
+
     pub fn audit(&self, action: &str, target: Option<&str>, detail: Option<&str>) -> Result<()> {
         self.conn().execute(
-            "INSERT INTO audit (ts_ms, action, target, detail) VALUES (?1, ?2, ?3, ?4)",
-            params![now_ms(), action, target, detail],
+            "INSERT INTO audit (ts_ms, action, target, detail, who)
+             VALUES (?1, ?2, ?3, ?4, (SELECT value FROM meta WHERE key = ?5))",
+            params![now_ms(), action, target, detail, M_MY_NAME],
         )?;
         Ok(())
     }
 
-    /// Newest first, before the row `before`. The names are looked up: the audit has none.
-    pub fn audit_page(&self, before: Option<i64>, limit: u32) -> Result<Vec<AuditRow>> {
+    /// The names and the actions that the audit has.
+    pub fn audit_choices(&self) -> Result<(Vec<String>, Vec<String>)> {
+        let conn = self.conn();
+        let all = |column: &str| -> rusqlite::Result<Vec<String>> {
+            let sql = format!(
+                "SELECT DISTINCT {column} FROM audit WHERE {column} <> '' ORDER BY {column}"
+            );
+            conn.prepare(&sql)?.query_map([], |r| r.get(0))?.collect()
+        };
+        Ok((all("who")?, all("action")?))
+    }
+
+    /// Newest first. The names of the targets are looked up: the audit has none.
+    pub fn audit_page(&self, filter: &AuditFilter, limit: u32) -> Result<Vec<AuditRow>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT u.id, u.ts_ms, u.action, COALESCE(
@@ -803,16 +875,27 @@ impl Db {
                (SELECT name FROM rooms WHERE room_id = u.target),
                (SELECT name FROM students WHERE student_id = u.target),
                (SELECT class FROM lessons WHERE lesson_id = u.target),
-               (SELECT title FROM quiz_runs WHERE run_id = u.target), u.target), u.detail
-             FROM audit u WHERE ?1 IS NULL OR u.id < ?1 ORDER BY u.id DESC LIMIT ?2",
+               (SELECT title FROM quiz_runs WHERE run_id = u.target), u.target), u.detail, u.who
+             FROM audit u WHERE (?1 IS NULL OR u.id < ?1) AND (?2 IS NULL OR u.who = ?2)
+               AND (?3 IS NULL OR u.action = ?3) AND (?4 IS NULL OR u.ts_ms >= ?4)
+               AND (?5 IS NULL OR u.ts_ms < ?5) ORDER BY u.id DESC LIMIT ?6",
         )?;
-        let rows = stmt.query_map(params![before, limit], |row| {
+        let args = params![
+            filter.before,
+            filter.who,
+            filter.action,
+            filter.from_ms,
+            filter.to_ms,
+            limit
+        ];
+        let rows = stmt.query_map(args, |row| {
             Ok(AuditRow {
                 id: row.get(0)?,
                 ts_ms: row.get(1)?,
                 action: row.get(2)?,
                 target: row.get(3)?,
                 detail: row.get(4)?,
+                who: row.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1855,20 +1938,25 @@ impl Db {
             None => "",
             Some(EventGroup::Sites) => "AND +e.kind IN ('dns_ok', 'page')",
             Some(EventGroup::Blocks) => "AND +e.kind IN ('dns_block', 'app_block')",
-            Some(EventGroup::Apps) => "AND +e.kind IN ('app', 'app_end')",
+            Some(EventGroup::Apps) => "AND +e.kind = 'app'",
             Some(EventGroup::System) => {
                 "AND e.kind NOT IN ('dns_ok', 'page', 'dns_block', 'app_block', 'app', 'app_end')"
             }
         };
         let conn = self.read();
+        // shortcut: `lower` knows only Latin letters; a title in Cyrillic is found by its small ones.
         // `instr` takes the text as it is, without the wildcards of LIKE.
         let mut stmt = conn.prepare(&format!(
-            "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail, s.name
+            "SELECT e.id, e.ts_ms, a.pc_name, e.kind, e.host, e.detail, s.name, e.agent_pk, e.student_id
              FROM events e JOIN agents a ON a.agent_pk = e.agent_pk
              LEFT JOIN students s ON s.student_id = e.student_id
              WHERE e.room_id = ?1 AND (?2 IS NULL OR e.agent_pk = ?2)
              AND (?3 IS NULL OR e.ts_ms >= ?3) AND (?4 IS NULL OR e.ts_ms < ?4)
-             AND (?5 = '' OR instr(e.host, ?5) > 0) AND (?8 IS NULL OR e.id <= ?8) {kinds}
+             AND (?5 = '' OR instr(lower(COALESCE(e.host, '')
+               || CASE WHEN json_valid(e.detail) THEN COALESCE(e.detail ->> '$.path', '')
+               || ' ' || COALESCE(e.detail ->> '$.exe', '')
+               || ' ' || COALESCE(e.detail ->> '$.title', '') ELSE '' END), ?5) > 0)
+             AND (?9 IS NULL OR COALESCE(e.student_id, '') = ?9) AND (?8 IS NULL OR e.id <= ?8) {kinds}
              ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?6 OFFSET ?7"
         ))?;
         let rows = stmt.query_map(
@@ -1880,7 +1968,8 @@ impl Db {
                 filter.host.trim().to_lowercase(),
                 i64::try_from(limit).map_err(AppError::internal)?,
                 filter.offset,
-                filter.max_id
+                filter.max_id,
+                filter.student
             ],
             |row| {
                 Ok(JournalRow {
@@ -1891,6 +1980,8 @@ impl Db {
                     host: row.get(4)?,
                     detail: row.get(5)?,
                     student: row.get(6)?,
+                    agent_pk: row.get(7)?,
+                    student_id: row.get(8)?,
                 })
             },
         )?;
@@ -2124,7 +2215,7 @@ mod tests {
         let dir = TempDir::new();
         let path = dir.path().join("t.sqlite");
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("8"));
+        assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("9"));
         db.set_meta("a", "1").unwrap();
         db.set_meta("a", "2").unwrap();
         drop(db);
@@ -2132,7 +2223,7 @@ mod tests {
         assert_eq!(db.meta("a").unwrap().as_deref(), Some("2"));
         assert!(db.rooms().unwrap().is_empty() && db.agents().unwrap().is_empty());
 
-        db.set_meta(M_SCHEMA, "9").unwrap();
+        db.set_meta(M_SCHEMA, "10").unwrap();
         drop(db);
         assert_eq!(Db::open(&path).err().unwrap().code, "db_newer");
     }
@@ -2239,7 +2330,7 @@ mod tests {
         // The second opening finds nothing to do.
         for _ in 0..2 {
             let db = Db::open(&path).unwrap();
-            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("8"));
+            assert_eq!(db.meta(M_SCHEMA).unwrap().as_deref(), Some("9"));
             let policy = db.policy(room).unwrap();
             assert_eq!(policy.draft, PolicySettings::default());
             assert_eq!(policy.published, None);

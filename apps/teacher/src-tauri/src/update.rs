@@ -367,6 +367,7 @@ pub struct PcUpdate {
     pub pc_name: String,
     pub version: Option<String>,
     pub online: bool,
+    pub last_seen_ms: Option<i64>,
     pub state: PcState,
     pub percent: u8,
     pub error: Option<String>,
@@ -380,18 +381,38 @@ pub struct UpdateStatus {
     pub rolled_back: bool,
     /// The package may go to all computers.
     pub tested: bool,
+    pub proving: Option<Proving>,
+    pub size: u64,
     pub pcs: Vec<PcUpdate>,
+}
+
+/// The first computer with the new version is still being watched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Proving {
+    pub pc_name: String,
+    pub for_s: u64,
+    pub left_s: u64,
 }
 
 pub fn status(app: &App) -> Result<UpdateStatus> {
     app.admin.check()?;
     let rows = rows(app)?;
     watch(app, &rows);
-    let (package, progress, tested) = {
+    let (package, size, progress, tested, first) = {
         let state = lock(&app.update.state);
         let package = state.package.as_ref().map(|p| p.manifest.clone());
-        (package, state.pcs.clone(), state.tested)
+        let size = state.package.as_ref().map_or(0, |p| p.size);
+        let first = state.updated.iter().min_by_key(|(_, since)| **since);
+        let first = first.map(|(pk, since)| (pk.clone(), since.elapsed()));
+        (package, size, state.pcs.clone(), state.tested, first)
     };
+    let proving = first.filter(|_| !tested).and_then(|(pk, time)| {
+        Some(Proving {
+            pc_name: rows.iter().find(|r| r.agent_pk == pk)?.pc_name.clone(),
+            for_s: time.as_secs(),
+            left_s: app.update.prove.saturating_sub(time).as_secs(),
+        })
+    });
     let bad = match &package {
         Some(p) => bad(app, &p.version)?,
         None => None,
@@ -422,6 +443,7 @@ pub fn status(app: &App) -> Result<UpdateStatus> {
             room_id: row.room_id,
             pc_name: row.pc_name,
             version: row.agent_ver,
+            last_seen_ms: row.last_seen_ms,
             online,
             state,
             percent,
@@ -433,6 +455,8 @@ pub fn status(app: &App) -> Result<UpdateStatus> {
         auto: auto(app)?,
         rolled_back: broken,
         tested: tested && !broken,
+        proving,
+        size,
         package,
     })
 }

@@ -434,6 +434,7 @@ async fn students_come_to_their_seats() {
     let filter = LogFilter {
         room_id: room.room_id,
         agent_pk: Some(pc2.pk.clone()),
+        student: None,
         from_ms: None,
         to_ms: None,
         group: None,

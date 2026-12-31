@@ -28,18 +28,19 @@ fn hosts_line(line: &str) -> Option<&str> {
 const COSMETIC: [&str; 4] = ["##", "#@#", "#?#", "#$#"];
 
 /// The rules of a text file in the three formats of 2.7.4: plain domains, `hosts` and
-/// `||domain^`. Empty lines and comments are left out.
-pub fn parse_rules(text: &str) -> impl Iterator<Item = Result<Rule, RuleError>> + '_ {
+/// `||domain^`, each with the number of its line. Empty lines and comments are left out.
+pub fn parse_rules(text: &str) -> impl Iterator<Item = (usize, Result<Rule, RuleError>)> + '_ {
     text.trim_start_matches('\u{feff}')
         .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with(['#', '!']))
-        .map(|line| {
+        .zip(1..)
+        .map(|(line, n)| (n, line.trim()))
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with(['#', '!']))
+        .map(|(n, line)| {
             // "Hide this part of the site" of an Adblock list says nothing about the site.
             if COSMETIC.iter().any(|mark| line.contains(mark)) {
-                return Err(RuleError::Domain);
+                return (n, Err(RuleError::Domain));
             }
-            normalize_rule(hosts_line(line).unwrap_or(line))
+            (n, normalize_rule(hosts_line(line).unwrap_or(line)))
         })
 }
 
@@ -52,7 +53,7 @@ pub struct DomainList {
 
 pub fn parse_domain_list(text: &str) -> DomainList {
     let mut list = DomainList::default();
-    for rule in parse_rules(text) {
+    for (_, rule) in parse_rules(text) {
         match rule {
             Ok(Rule::Domain(domain)) => list.domains.push(domain),
             _ => list.bad += 1,

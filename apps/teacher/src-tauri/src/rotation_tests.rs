@@ -6,6 +6,7 @@ use crate::{agents, internet, org, permits, policy, rooms, roster, rotation, stu
 use crate::{app::App, error::Result};
 use linor_core::crypto::{KeyPair, Pk};
 use linor_core::doc::{sign_doc, DocKind, RevocationsDoc};
+use linor_core::time::now_ms;
 use std::path::{Path, PathBuf};
 
 const PASSWORD: &str = "olma-anor-1";
@@ -32,7 +33,7 @@ fn give(room: &Room, name: &str) -> PathBuf {
     let rows = app.db.permits().unwrap();
     let row = rows.iter().rfind(|r| r.permit.holder_name == name).unwrap();
     let file = room.dir.path().join("again.lnrpermit");
-    permits::extend(app, row.permit.serial, &file).unwrap();
+    permits::extend(app, row.permit.serial, now_ms() + 86_400_000, &file).unwrap();
     file
 }
 

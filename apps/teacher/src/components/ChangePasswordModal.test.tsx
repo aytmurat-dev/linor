@@ -13,11 +13,11 @@ test("an easy password is refused at its own field", async () => {
   render(<ChangePasswordModal onClose={onClose} />);
   const type = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
-  const save = screen.getByRole("button", { name: "Saqlash" });
+  const save = screen.getByRole("button", { name: "Almashtirish" });
   type("Hozirgi parol", "eski-parol");
   type("Yangi parol", "12345678");
   expect(save).toBeDisabled();
-  type("Parolni takrorlang", "12345678");
+  type("Yangi parolni takrorlang", "12345678");
   vi.mocked(invoke).mockRejectedValueOnce({ code: "easy_password", params: {} });
   fireEvent.click(save);
   expect(await screen.findByText(/juda oson/)).toBeVisible();

@@ -1,21 +1,23 @@
 import type { TemplateInfo } from "@linor/proto";
-import { Button, IconButton, Note, Segments, t, Tag } from "@linor/ui-kit";
+import { Button, IconButton, Segments, t, Tag } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "../api";
 import { isBrowser, programName } from "../programs";
 import { covers } from "../sites";
 import { useStore } from "../store";
-import { clock, reasonText } from "../text";
+import { categoryText, clock, reasonText } from "../text";
 import { Check } from "./Check";
 import { ConfirmModal } from "./ConfirmModal";
 import {
   AddRule,
+  ATTEMPTS,
   Fold,
   LayerProblems,
   More,
   nameOf,
   overInternet,
   RuleList,
+  isProgram,
   RulesEnd,
   Rows,
   Tabs,
@@ -24,12 +26,11 @@ import {
   type RowData,
 } from "./LessonParts";
 import { NameModal } from "./NameModal";
-import { Split } from "./PageHead";
+import { PAGE, PageHead, Split } from "./PageHead";
 import { SiteSets } from "./SiteSets";
+import { TemplateList } from "./TemplateList";
 
 const MAX_TEMPLATE_NAME = 40;
-/** Stopped attempts that are in sight; the rest opens. */
-const ATTEMPTS = 3;
 
 function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) {
   const { run, notify } = useStore();
@@ -62,7 +63,7 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
     await load();
   };
   return (
-    <Fold title={t("template.title")} says={used?.name ?? String(templates.length)}>
+    <Fold title={t("template.title")} says={used?.name ?? t("template.count", { count: templates.length })}>
       {templates.length === 0 && <p className="text-muted">{t("template.none")}</p>}
       <ul>
         {templates.map((template) => (
@@ -107,6 +108,7 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
           title={t("template.save")}
           label={t("template.name")}
           max={MAX_TEMPLATE_NAME}
+          taken={templates.map((x) => x.name)}
           onSave={(name) => void save(name)}
           onClose={() => setNaming(false)}
         />
@@ -126,13 +128,14 @@ function Templates({ snapshot, act }: { snapshot: api.RoomSnapshot; act: Act }) 
       )}
       {deleting && (
         <ConfirmModal
-          title={t("template.delete")}
+          title={t("template.delete_title", { name: deleting.name })}
+          icon="trash"
           action={t("template.delete")}
           danger
           onConfirm={() => void remove(deleting.template_id)}
           onClose={() => setDeleting(undefined)}
         >
-          <p>{t("template.delete_confirm", { name: deleting.name })}</p>
+          <p>{t("template.delete_confirm")}</p>
         </ConfirmModal>
       )}
     </Fold>
@@ -150,7 +153,7 @@ function Categories({ snapshot, disabled, act }: { snapshot: api.RoomSnapshot; d
         {names.map((name) => (
           <Check
             key={name}
-            label={name}
+            label={categoryText(name)}
             on={opened.includes(name)}
             disabled={disabled}
             onChange={(open) => void act(() => api.layerSet({ t: "category", name, open }))}
@@ -237,6 +240,7 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
   });
   /** The newest attempt of every computer at every site that is still closed. */
   const attempts = blocked
+    .filter((b) => !isProgram(b))
     .filter((b, i) => blocked.findIndex((x) => x.pc_name === b.pc_name && x.host === b.host) === i)
     .filter((b) => !allow.some((rule) => covers(rule, b.host)))
     .map((b): RowData => {
@@ -290,10 +294,11 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
     key: `hidden ${pc.agent_pk}`,
     who: nameOf(pc),
     where: pc.student ? pc.pc_name : "",
-    what: programName(pc.active?.exe ?? "", []),
-    says: t("rules.site_hidden"),
+    what: t("rules.site_hidden"),
+    says: t("rules.site_hidden_why"),
+    title: programName(pc.active?.exe ?? "", []),
     icon: "warn",
-    tone: "quiet",
+    tone: "closed",
   }));
   const quiet = away.map((pc): RowData => ({
     key: pc.agent_pk,
@@ -306,6 +311,37 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
   const says = { usual: "rules.sites_usual", only: "rules.sites_only", shut: "rules.sites_shut" } as const;
   const item = (rule: string) => ({ rule, text: rule });
   const remove = (list: api.LayerList) => (rule: string) => void act(() => api.layerSet({ t: "remove", list, rule }));
+  const table = (
+    <>
+      <Tabs
+        value={view}
+        options={[
+          ["who", t("rules.by_student")],
+          ["what", t("rules.by_site")],
+        ]}
+        onChange={setView}
+      />
+      <Rows label={t("access.title")} rows={asks} />
+      <Rows label={t("layer.attempts")} rows={all ? attempts : attempts.slice(0, ATTEMPTS)} />
+      {attempts.length > ATTEMPTS && (
+        <More text={t("rules.more_attempts", { count: attempts.length - ATTEMPTS })} open={all} onToggle={() => setAll(!all)} />
+      )}
+      <Rows label={t("rules.live_sites")} rows={[...unseen, ...live]} />
+      {quiet.length > 0 && (
+        <More text={t("rules.no_browser_count", { count: quiet.length })} open={rest} onToggle={() => setRest(!rest)} />
+      )}
+      {rest && <Rows label={t("rules.no_browser")} rows={quiet} />}
+      {online.length === 0 && <p className="py-4 text-muted">{t("rules.nobody")}</p>}
+    </>
+  );
+  if (mine && templatesOnly)
+    return (
+      <main className={PAGE}>
+        <PageHead title={t("nav.sites")} help={t("net.templates_only")} />
+        <TemplateList snapshot={snapshot} act={act} />
+        <div className="mt-10">{table}</div>
+      </main>
+    );
   return (
     <Split
       title={t("nav.sites")}
@@ -373,31 +409,8 @@ export function InternetPanel({ snapshot, act }: { snapshot: api.RoomSnapshot; a
         {t(says[mode])}
         {noAllowlist && ` ${t("layer.no_allowlist")}`}
       </p>
-      {mine && templatesOnly && (
-        <Note tone="blue" icon="wifi" role="note" className="mt-4">
-          {t("net.templates_only")}
-        </Note>
-      )}
       <LayerProblems pcs={pcs} />
-      <Tabs
-        value={view}
-        options={[
-          ["who", t("rules.by_student")],
-          ["what", t("rules.by_site")],
-        ]}
-        onChange={setView}
-      />
-      <Rows label={t("access.title")} rows={asks} />
-      <Rows label={t("layer.attempts")} rows={all ? attempts : attempts.slice(0, ATTEMPTS)} />
-      {attempts.length > ATTEMPTS && (
-        <More text={t("rules.more_attempts", { count: attempts.length - ATTEMPTS })} open={all} onToggle={() => setAll(!all)} />
-      )}
-      <Rows label={t("rules.live_sites")} rows={[...live, ...unseen]} />
-      {quiet.length > 0 && (
-        <More text={t("rules.no_browser_count", { count: quiet.length })} open={rest} onToggle={() => setRest(!rest)} />
-      )}
-      {rest && <Rows label={t("rules.no_browser")} rows={quiet} />}
-      {online.length === 0 && <p className="py-4 text-muted">{t("rules.nobody")}</p>}
+      {table}
     </Split>
   );
 }

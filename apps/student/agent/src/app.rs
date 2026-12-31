@@ -555,7 +555,11 @@ impl App {
         } else {
             TrayState::Normal
         };
-        self.ui.send(UiMsg::Tray { state });
+        let teacher = inner.lesson.as_ref();
+        self.ui.send(UiMsg::Tray {
+            state,
+            teacher: teacher.map_or_else(String::new, |l| l.owner_name.clone()),
+        });
     }
 
     /// Sends the complete current state to the UI. A running demonstration comes from
@@ -564,7 +568,10 @@ impl App {
     pub fn resend_ui_state(&self) {
         let inner = self.inner();
         let pk = self.agent_pk();
+        let logs = self.guard.policy().map(|p| p.base.settings.logs.clone());
+        let logs = logs.filter(|l| l.sites || l.apps);
         self.ui.send(UiMsg::Config(UiConfig {
+            log_days: logs.map_or(0, |l| l.retention_days),
             lang: self.lang().into(),
             pc_name: inner.pc_name.clone(),
             pc_code: pk.pc_code(),

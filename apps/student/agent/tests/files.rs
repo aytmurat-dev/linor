@@ -80,7 +80,7 @@ impl Room {
                     }
                     files.push((rel_path, bytes));
                 }
-                Ok(CollectEvent::Done { skipped }) => return Ok((files, Some(skipped))),
+                Ok(CollectEvent::Done { skipped, .. }) => return Ok((files, Some(skipped))),
                 Err(FrameError::Eof) => return Ok((files, None)),
                 Err(e) => panic!("{e}"),
             }

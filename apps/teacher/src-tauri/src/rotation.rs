@@ -5,8 +5,8 @@
 use crate::agents::ask;
 use crate::app::App;
 use crate::db::{
-    AgentRow, NewPermit, Switch, ACTIVE, M_FORMER_ORG, M_MY_NAME, M_RECOVERY_PK, M_ROSTER_DOC,
-    PENDING,
+    AgentRow, BackupInfo, NewPermit, Switch, ACTIVE, M_FORMER_ORG, M_MY_NAME, M_RECOVERY_MS,
+    M_RECOVERY_PK, M_ROSTER_DOC, PENDING,
 };
 use crate::error::{AppError, Result};
 use crate::keys::{decrypt, save_password_key, OrgKeyFile};
@@ -101,6 +101,7 @@ pub fn create(app: &App, path: &Path, password: &str) -> Result<()> {
     }
     atomic_write(path, &file).map_err(AppError::file)?;
     app.db.set_recovery(&key.public(), &rooms)?;
+    app.db.set_meta(M_RECOVERY_MS, &now_ms().to_string())?;
     app.db.mark_changed()?;
     app.db.audit("recovery_create", None, None)
 }
@@ -314,6 +315,9 @@ pub async fn sync_loop(app: Arc<App>) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KeyInfo {
     pub recovery: bool,
+    /// Not known for a key of an earlier version.
+    pub recovery_ms: Option<i64>,
+    pub backup: BackupInfo,
     /// Computers that still know the former key.
     pub left: Vec<String>,
 }
@@ -331,6 +335,8 @@ pub fn info(app: &App) -> Result<KeyInfo> {
     left.sort_by(|a, b| crate::engine::natural_cmp(a, b));
     Ok(KeyInfo {
         recovery: recovery_pk(app)?.is_some(),
+        recovery_ms: app.db.meta(M_RECOVERY_MS)?.and_then(|v| v.parse().ok()),
+        backup: app.db.backup_info()?,
         left,
     })
 }

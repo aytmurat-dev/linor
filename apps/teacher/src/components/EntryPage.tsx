@@ -6,9 +6,8 @@ import { RoomPicture } from "./RoomPicture";
 export const TITLE = "text-[2.5rem] leading-[1.1] font-extrabold tracking-tight text-balance";
 
 /** A page on the way into a room. It has its own head, so the top bar goes away meanwhile. */
-export function EntryPage({ scene, about, side, children }: {
+export function EntryPage({ scene, side, children }: {
   scene: ComponentProps<typeof RoomPicture>["scene"];
-  about?: ReactNode;
   /** The buttons at the right end of the head. */
   side: ReactNode;
   children: ReactNode;
@@ -26,7 +25,6 @@ export function EntryPage({ scene, about, side, children }: {
         <div className="mb-15 flex min-h-11.5 flex-wrap items-center gap-3 max-lg:mb-8">
           <Mark className="size-7" />
           <span className="text-[1.375rem] font-extrabold">Linor</span>
-          {about}
           <div className="ml-auto flex gap-2.5">{side}</div>
         </div>
         {children}

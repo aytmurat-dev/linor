@@ -14,6 +14,7 @@ use linor_core::time::now_ms;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::hash_map::{Entry, HashMap};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::MissedTickBehavior;
@@ -236,6 +237,8 @@ pub struct RosterInfo {
     pub stale: bool,
     /// The students or their seats changed after the publication (7.2.3).
     pub unpublished: bool,
+    /// Students that the publication does not have.
+    pub added: usize,
     pub total: usize,
     pub synced: usize,
     pub refused: Vec<RosterRefusal>,
@@ -273,7 +276,13 @@ pub fn info(app: &App) -> Result<RosterInfo> {
         .filter(|a| a.state == ACTIVE)
         .collect();
     let has = |pk: &Pk| sync.get(pk.as_str()).is_some_and(|&s| s >= serial);
+    let old: HashSet<Uuid> = (published.iter().flat_map(|r| &r.students))
+        .map(|s| s.id)
+        .collect();
     Ok(RosterInfo {
+        added: (students(app)?.iter())
+            .filter(|s| !old.contains(&s.id))
+            .count(),
         serial,
         stale: self::serial(app)? > serial,
         unpublished: unpublished(app, published.as_ref())?,

@@ -157,6 +157,14 @@ async fn keep(app: &App) -> Result<()> {
     Ok(())
 }
 
+/// Drops the connection to the relay; the loop below makes a new one at once.
+pub async fn retry(app: &App) {
+    let old = lock(&app.internet.up).take();
+    if let Some(old) = old {
+        old.endpoint.close().await;
+    }
+}
+
 /// Keeps the endpoint equal to the room documents.
 pub async fn keep_loop(app: Arc<App>) {
     loop {

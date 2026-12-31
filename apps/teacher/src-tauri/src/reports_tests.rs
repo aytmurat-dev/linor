@@ -3,8 +3,8 @@
 use crate::app::App;
 use crate::journal::{EventGroup, LogFilter};
 use crate::reports::{
-    base_domain, export, report_applocker, report_apps, report_blocked, report_lessons,
-    report_top_sites, AppRow, BlockedRow, ReportFilter, SiteRow,
+    base_domain, export, report_apps, report_blocked, report_lessons, report_people, report_sites,
+    report_sittings, ReportFilter, SiteRow, Sitting, Top, NOBODY,
 };
 use crate::testing::TempDir;
 use linor_core::crypto::{KeyPair, Pk};
@@ -70,6 +70,14 @@ fn event(ts_ms: i64, kind: &str, host: Option<&str>, detail: Option<Value>) -> E
 }
 
 impl Data {
+    fn student(&self, name: &str, class: &str) -> String {
+        let id = Uuid::new_v4().to_string();
+        let sql = "INSERT INTO students (student_id, name, class) VALUES (?1, ?2, ?3)";
+        let row = params![id, name, class];
+        self.app.db.conn().execute(sql, row).unwrap();
+        id
+    }
+
     fn add(&self, pc: usize, mut events: Vec<EventRow>) {
         let pk = &self.pcs[pc];
         let last = self.app.db.log_cursor(pk).unwrap().0;
@@ -84,8 +92,16 @@ impl Data {
         ReportFilter {
             room_id: self.room,
             agent_pk: None,
+            student: None,
             from_ms: None,
             to_ms: None,
+        }
+    }
+
+    fn of(&self, student: &str) -> ReportFilter {
+        ReportFilter {
+            student: Some(student.into()),
+            ..self.filter()
         }
     }
 
@@ -100,6 +116,17 @@ impl Data {
 
 fn sites(rows: &[SiteRow]) -> Vec<(&str, i64)> {
     rows.iter().map(|r| (r.site.as_str(), r.count)).collect()
+}
+
+fn values(rows: &[Top]) -> Vec<(&str, i64)> {
+    rows.iter().map(|r| (r.name.as_str(), r.value)).collect()
+}
+
+fn by(student: &str, event: EventRow) -> EventRow {
+    EventRow {
+        student_id: Some(student.into()),
+        ..event
+    }
 }
 
 #[test]
@@ -133,56 +160,227 @@ fn sites_by_domain() {
     );
     d.add(1, vec![dns(3, "a.uz")]);
     d.add(2, vec![dns(3, "other-room.uz")]);
-    let got = report_top_sites(&d.app, &d.filter()).unwrap();
-    assert!(!got.pages);
-    assert_eq!(sites(&got.rows), [("a.uz", 3), ("b.uz", 1)]);
+    let got = report_sites(&d.app, &d.filter(), 0).unwrap();
+    assert_eq!(got.no_pages, ["PC-1", "PC-2"]);
+    assert_eq!(values(&got.rows), [("a.uz", 3), ("b.uz", 1)]);
     let some = ReportFilter {
         agent_pk: Some(d.pcs[0].clone()),
         from_ms: Some(2),
         to_ms: Some(9),
         ..d.filter()
     };
-    let got = report_top_sites(&d.app, &some).unwrap();
-    assert_eq!(sites(&got.rows), [("b.uz", 1)]);
+    let got = report_sites(&d.app, &some, 0).unwrap();
+    assert_eq!(values(&got.rows), [("b.uz", 1)]);
 
     // Pages say more than questions of the DNS.
     d.add(1, vec![event(5, "page", Some("www.c.uz"), Some(json!({})))]);
-    let got = report_top_sites(&d.app, &d.filter()).unwrap();
+    let got = report_sites(&d.app, &d.filter(), 0).unwrap();
     // The other computer has no extension, and it does not disappear.
-    assert!(!got.pages);
-    assert_eq!(sites(&got.rows), [("a.uz", 2), ("b.uz", 1), ("c.uz", 1)]);
+    assert_eq!(got.no_pages, ["PC-1"]);
+    assert_eq!(values(&got.rows), [("a.uz", 2), ("b.uz", 1), ("c.uz", 1)]);
     d.add(0, vec![event(6, "page", Some("d.uz"), Some(json!({})))]);
-    let got = report_top_sites(&d.app, &d.filter()).unwrap();
-    assert!(got.pages);
-    assert_eq!(sites(&got.rows), [("c.uz", 1), ("d.uz", 1)]);
+    let got = report_sites(&d.app, &d.filter(), 0).unwrap();
+    assert!(got.no_pages.is_empty());
+    assert_eq!(values(&got.rows), [("c.uz", 1), ("d.uz", 1)]);
 
     let sql = "SELECT COUNT(*) FROM audit WHERE action = 'logs_view'";
     let looks: i64 = d.app.db.conn().query_row(sql, [], |r| r.get(0)).unwrap();
     assert_eq!(looks, 4);
 }
 
+/// One number is read by student, by computer and by day.
 #[test]
-fn blocked_by_host_and_computer() {
+fn numbers_of_a_student() {
     let d = data();
-    let block = |ts, host| event(ts, "dns_block", Some(host), Some(json!({"rule": "base"})));
+    let (ali, guli) = (d.student("Ali", "8-A"), d.student("Guli", "8-B"));
+    let day = 24 * 60 * MINUTE;
+    let page = |ts, host| event(ts, "page", Some(host), Some(json!({})));
     d.add(
         0,
-        vec![block(1, "x.uz"), block(2, "y.uz"), block(3, "x.uz")],
+        vec![
+            by(&ali, page(0, "a.uz")),
+            by(&ali, page(day - MINUTE, "www.a.uz")),
+            by(&guli, page(day, "a.uz")),
+            page(day + 1, "a.uz"),
+        ],
     );
-    d.add(1, vec![block(1, "x.uz")]);
-    let row = |host: &str, pc: &str, count| BlockedRow {
-        host: host.into(),
-        pc_name: pc.into(),
-        count,
-    };
+    // The name does not change where the numbers of a computer come from.
+    let asked = event(day + 2, "dns_ok", Some("update.uz"), None);
+    d.add(0, vec![by(&guli, asked)]);
+    d.add(1, vec![by(&ali, page(day, "a.uz"))]);
+
+    let got = report_sites(&d.app, &d.filter(), 0).unwrap().rows;
+    assert_eq!(values(&got), [("a.uz", 5)]);
+    assert_eq!((got[0].students, got[0].days.len()), (2, 0));
+    let who = got[0].who.iter();
+    let who: Vec<_> = who
+        .map(|w| {
+            (
+                w.name.as_deref(),
+                w.class.as_deref(),
+                w.pcs.join(" "),
+                w.value,
+            )
+        })
+        .collect();
     assert_eq!(
-        report_blocked(&d.app, &d.filter()).unwrap(),
+        who,
         [
-            row("x.uz", "PC-1", 2),
-            row("x.uz", "PC-2", 1),
-            row("y.uz", "PC-1", 1)
+            (Some("Ali"), Some("8-A"), "PC-1 PC-2".into(), 3),
+            (None, None, "PC-1".into(), 1),
+            (Some("Guli"), Some("8-B"), "PC-1".into(), 1),
         ]
     );
+
+    // The day begins in the place of the teacher: with five hours the second visit is in the next.
+    let got = report_sites(&d.app, &d.of(&ali), 300).unwrap().rows;
+    let days: Vec<_> = got[0].days.iter().map(|d| (d.day_ms, d.value)).collect();
+    assert_eq!(days, [(day - 300 * MINUTE, 2), (-300 * MINUTE, 1)]);
+    assert!(got[0].who.is_empty());
+    let got = report_sites(&d.app, &d.of(&guli), 0).unwrap();
+    assert_eq!(values(&got.rows), [("a.uz", 1)]);
+    assert!(got.no_pages.is_empty());
+    let got = report_sites(&d.app, &d.of(NOBODY), 0).unwrap().rows;
+    assert_eq!(values(&got), [("a.uz", 1)]);
+
+    let looks = d.app.db.audit_rows("logs_view");
+    assert_eq!(looks[1].0, ali);
+    assert!(looks[1].1.contains("top_sites"), "{}", looks[1].1);
+}
+
+#[test]
+fn blocked_sites_and_programs() {
+    let d = data();
+    let ali = d.student("Ali", "8-A");
+    let block = |ts, host| event(ts, "dns_block", Some(host), Some(json!({"rule": "base"})));
+    let run = |ts, exe: &str, source: &str| {
+        let detail = json!({"exe": exe, "source": source});
+        event(ts, "app_block", None, Some(detail))
+    };
+    d.add(
+        0,
+        vec![
+            by(&ali, block(1, "x.uz")),
+            block(2, "y.uz"),
+            by(&ali, block(3, "cdn.x.uz")),
+            run(4, r"C:\Users\S\Game.exe", "applocker"),
+            by(&ali, run(5, r"C:\Users\S\game.exe", "applocker")),
+            run(6, "telegram.exe", "guard"),
+        ],
+    );
+    d.add(1, vec![block(1, "x.uz")]);
+    let got = report_blocked(&d.app, &d.filter(), 0).unwrap();
+    let rows: Vec<_> = got
+        .iter()
+        .map(|r| {
+            (
+                r.name.as_str(),
+                r.app,
+                r.note.as_deref(),
+                r.value,
+                r.students,
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("x.uz", false, Some("base"), 3, 1),
+            ("game.exe", true, Some(r"c:\users\s"), 2, 1),
+            ("telegram.exe", true, None, 1, 0),
+            ("y.uz", false, Some("base"), 1, 0),
+        ]
+    );
+    let got = report_people(&d.app, &d.filter()).unwrap();
+    let pcs: Vec<_> = got.pcs.iter().map(|p| (&*p.pc_name, p.blocked)).collect();
+    assert_eq!(pcs, [("PC-1", 6), ("PC-2", 1)]);
+    let students = got.students.iter();
+    let students: Vec<_> = students.map(|s| (&*s.name, s.blocked)).collect();
+    assert_eq!(students, [("Ali", 3)]);
+}
+
+#[test]
+fn who_sat_at_a_computer() {
+    let d = data();
+    let (ali, guli) = (d.student("Ali", "8-A"), d.student("Guli", "8-B"));
+    let app = |ts, exe: &str, title: &str| {
+        event(ts, "app", None, Some(json!({"exe": exe, "title": title})))
+    };
+    let page = |ts, host, path: &str| event(ts, "page", Some(host), Some(json!({"path": path})));
+    let block = |ts, host| event(ts, "dns_block", Some(host), Some(json!({"rule": "base"})));
+    let plain = |ts, kind| event(ts, kind, None, None);
+    d.add(
+        0,
+        vec![
+            // Windows asks by itself: nobody sits there yet.
+            event(1, "dns_ok", Some("update.uz"), None),
+            block(2, "ads.uz"),
+            by(&ali, plain(10 * MINUTE, "login")),
+            by(&ali, page(11 * MINUTE, "www.a.uz", "/x/")),
+            by(&ali, page(12 * MINUTE, "a.uz", "/")),
+            by(&ali, block(13 * MINUTE, "x.uz")),
+            by(&ali, block(13 * MINUTE + 1, "x.uz")),
+            by(&ali, app(14 * MINUTE, "Code.exe", "main.py")),
+            by(&ali, plain(20 * MINUTE, "logout")),
+            // The next one comes at once, and the computer is switched off without a word.
+            by(&guli, plain(21 * MINUTE, "login")),
+            by(&guli, app(25 * MINUTE, "chrome.exe", "")),
+            by(&guli, plain(500 * MINUTE, "login")),
+            by(&guli, plain(501 * MINUTE, "logout")),
+            // Without a name, twice, and once only for a moment.
+            app(600 * MINUTE, "chrome.exe", ""),
+            app(610 * MINUTE, "word.exe", ""),
+            app(700 * MINUTE, "word.exe", ""),
+            app(702 * MINUTE, "word.exe", ""),
+            app(900 * MINUTE, "word.exe", ""),
+        ],
+    );
+    d.add(1, vec![by(&ali, plain(30 * MINUTE, "login"))]);
+    let told = |s: &Sitting| {
+        let name = s.name.clone().unwrap_or_default();
+        let times = (s.start_ms / MINUTE, s.end_ms / MINUTE, s.open);
+        (s.pc_name.clone(), name, times)
+    };
+    let all = report_sittings(&d.app, &d.filter()).unwrap();
+    let rows: Vec<_> = all.iter().map(told).collect();
+    let row = |pc: &str, name: &str, times| (pc.to_owned(), name.to_owned(), times);
+    assert_eq!(
+        rows,
+        [
+            row("PC-1", "", (700, 702, true)),
+            row("PC-1", "", (600, 610, true)),
+            row("PC-1", "Guli", (500, 501, false)),
+            row("PC-2", "Ali", (30, 30, true)),
+            row("PC-1", "Guli", (21, 25, true)),
+            row("PC-1", "Ali", (10, 20, false)),
+        ]
+    );
+    let first = all.last().unwrap();
+    assert_eq!((first.sites, first.apps, first.blocked), (1, 1, 2));
+    assert_eq!(first.class.as_deref(), Some("8-A"));
+    let acts: Vec<_> = first
+        .acts
+        .iter()
+        .map(|a| (a.kind.as_str(), a.name.as_str(), a.count))
+        .collect();
+    assert_eq!(
+        acts,
+        [
+            ("page", "www.a.uz/x", 1),
+            ("page", "a.uz", 1),
+            ("dns_block", "x.uz", 2),
+            ("app", "Code.exe, main.py", 1),
+        ]
+    );
+    let of_ali = report_sittings(&d.app, &d.of(&ali)).unwrap();
+    assert_eq!(of_ali.len(), 2);
+    let nobody = report_sittings(&d.app, &d.of(NOBODY)).unwrap();
+    assert_eq!(nobody.len(), 2);
+    let pc = ReportFilter {
+        agent_pk: Some(d.pcs[1].clone()),
+        ..d.filter()
+    };
+    assert_eq!(report_sittings(&d.app, &pc).unwrap().len(), 1);
 }
 
 #[test]
@@ -213,26 +411,33 @@ fn time_in_programs() {
             app(90 * MINUTE, "word.exe"),
         ],
     );
-    let row = |exe: &str, ms| AppRow {
-        exe: exe.into(),
-        ms,
-    };
-    let got = report_apps(&d.app, &d.filter()).unwrap();
+    let got = report_apps(&d.app, &d.filter(), 0).unwrap();
     assert_eq!(
-        got,
+        values(&got),
         [
-            row("word.exe", 10 * MINUTE),
-            row("code.exe", 5 * MINUTE),
-            row("chrome.exe", 3 * MINUTE)
+            ("word.exe", 10 * MINUTE),
+            ("code.exe", 5 * MINUTE),
+            ("chrome.exe", 3 * MINUTE)
         ]
     );
+    // The window of the next student ends the time of the one before.
+    let ali = d.student("Ali", "8-A");
+    d.add(1, vec![by(&ali, app(1000 * MINUTE, "paint.exe"))]);
+    d.add(1, vec![app(1002 * MINUTE, "word.exe")]);
+    let got = report_apps(&d.app, &d.of(&ali), 0).unwrap();
+    assert_eq!(values(&got), [("paint.exe", 2 * MINUTE)]);
 }
 
 #[test]
-fn lessons_and_applocker() {
+fn lessons_and_the_file() {
     let d = data();
     let first = d.lesson(100, Some(200));
     let second = d.lesson(300, None);
+    let ali = d.student("Ali", "8-A");
+    let sql = "INSERT INTO attendance (lesson_id, student_id, agent_pk, ts_ms, present)
+               VALUES (?1, ?2, ?3, 100, 1)";
+    let row = params![first.to_string(), ali, d.pcs[0].as_str()];
+    d.app.db.conn().execute(sql, row).unwrap();
     let start = |ts, id: Uuid| {
         let detail = json!({"lesson_id": id, "owner_pk": "k", "owner_name": "O"});
         event(ts, "lesson_start", None, Some(detail))
@@ -249,7 +454,7 @@ fn lessons_and_applocker() {
             dns(50, "before.uz"),
             start(100, first),
             dns(110, "a.uz"),
-            block(120),
+            by(&ali, block(120)),
             block(130),
             dns(210, "after.uz"),
             run(220, r"C:\Users\S\Game.exe", "applocker"),
@@ -263,15 +468,24 @@ fn lessons_and_applocker() {
     let got = report_lessons(&d.app, &d.filter()).unwrap();
     assert_eq!(got.len(), 2);
     assert_eq!((got[0].lesson_id, got[0].ended_ms), (second, None));
-    assert_eq!((got[0].pcs, got[0].blocked), (1, 0));
+    // Nobody has said a name in the second one.
+    assert_eq!((got[0].who.len(), got[0].blocked), (1, 0));
+    assert_eq!(
+        (&got[0].who[0].name, &*got[0].who[0].pcs[0]),
+        (&None, "PC-1")
+    );
     assert_eq!((got[1].lesson_id, got[1].ended_ms), (first, Some(200)));
-    assert_eq!((got[1].pcs, got[1].blocked), (1, 2));
+    assert_eq!((got[1].who.len(), got[1].blocked), (1, 2));
+    assert_eq!(got[1].who[0].name.as_deref(), Some("Ali"));
     assert_eq!(sites(&got[1].sites), [("a.uz", 1)]);
     let other = ReportFilter {
         agent_pk: Some(d.pcs[1].clone()),
         ..d.filter()
     };
     assert!(report_lessons(&d.app, &other).unwrap().is_empty());
+    let of = |student: &str| report_lessons(&d.app, &d.of(student)).unwrap();
+    assert_eq!((of(&ali).len(), of(&ali)[0].lesson_id), (1, first));
+    assert_eq!((of(NOBODY).len(), of(NOBODY)[0].lesson_id), (1, second));
 
     // The application fell down in the second one; the computer tells its end.
     let detail = json!({"lesson_id": second, "reason": "expired"});
@@ -281,10 +495,6 @@ fn lessons_and_applocker() {
     );
     let got = report_lessons(&d.app, &d.filter()).unwrap();
     assert_eq!((got[0].ended_ms, got[0].blocked), (Some(400), 1));
-
-    let got = report_applocker(&d.app, &d.filter()).unwrap();
-    assert_eq!(got.len(), 1);
-    assert_eq!((got[0].pcs, got[0].count, got[0].last_ms), (1, 2, 230));
 
     // The file holds one sheet for every report.
     let path = d.dir.path().join("report.xlsx");
@@ -298,8 +508,8 @@ fn lessons_and_applocker() {
     let mut text = String::new();
     let mut strings = zip.by_name("xl/sharedStrings.xml").unwrap();
     strings.read_to_string(&mut text).unwrap();
-    assert!(text.contains("before.uz") && text.contains("a.uz (1)"));
-    assert!(!text.contains("report."), "a text without a translation");
+    assert!(text.contains("before.uz") && text.contains("a.uz (1)") && text.contains("Ali"));
+    assert!(!text.contains("history."), "a text without a translation");
 }
 
 /// Stage 5.8: every report of a full database comes in two seconds. A debug build of this
@@ -347,15 +557,25 @@ fn half_a_million_rows() {
     };
     let app = &d.app;
     time("sites", &|| {
-        report_top_sites(app, &filter).unwrap().rows.len()
+        report_sites(app, &filter, 0).unwrap().rows.len()
     });
-    time("blocked", &|| report_blocked(app, &filter).unwrap().len());
-    time("apps", &|| report_apps(app, &filter).unwrap().len());
+    time("blocked", &|| {
+        report_blocked(app, &filter, 0).unwrap().len()
+    });
+    time("apps", &|| report_apps(app, &filter, 0).unwrap().len());
+    time("people", &|| report_people(app, &filter).unwrap().pcs.len());
+    // The page asks about one computer or one student.
+    let pc = ReportFilter {
+        agent_pk: Some(d.pcs[0].clone()),
+        ..d.filter()
+    };
+    time("sittings", &|| report_sittings(app, &pc).unwrap().len());
     time("lessons", &|| report_lessons(app, &filter).unwrap().len());
     for group in [EventGroup::Sites, EventGroup::Blocks, EventGroup::Apps] {
         let filter = LogFilter {
             room_id: d.room,
             agent_pk: None,
+            student: None,
             from_ms: None,
             to_ms: None,
             group: Some(group),
@@ -384,8 +604,10 @@ fn wrong_rows_of_a_computer_stop_nothing() {
     // An old row from before the check.
     let sql = "UPDATE events SET detail = 'broken' WHERE detail IS NULL";
     assert_eq!(data.app.db.conn().execute(sql, []).unwrap(), 1);
-    let rows = report_apps(&data.app, &data.filter()).unwrap();
-    assert!(rows.iter().any(|r| r.exe == "a.exe"), "{rows:?}");
+    let rows = report_apps(&data.app, &data.filter(), 0).unwrap();
+    assert!(rows.iter().any(|r| r.name == "a.exe"), "{rows:?}");
+    report_sittings(&data.app, &data.filter()).unwrap();
+    report_blocked(&data.app, &data.filter(), 0).unwrap();
     let sql = "SELECT MAX(ts_ms), COUNT(student_id) FROM events";
     let (last, students): (i64, i64) = (data.app.db.conn())
         .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))

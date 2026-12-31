@@ -1,42 +1,104 @@
-import { Button, errorText, IconButton, Modal, Note, t, TextField } from "@linor/ui-kit";
+import { Button, errorText, IconButton, Note, SelectField, t, Tag, TextField } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { Check } from "../components/Check";
 import { ConfirmModal } from "../components/ConfirmModal";
-import { NameModal } from "../components/NameModal";
-import { PageHead } from "../components/PageHead";
+import { Empty, PageHead } from "../components/PageHead";
 import { TD as CELL, TH as HEAD } from "../components/table";
 import { useStore } from "../store";
-
+import { FileShape, ImportPage } from "./ImportPage";
 
 type Edit = { student?: api.StudentInfo; cls: string };
 
-function StudentModal({ edit, onSave, onClose }: {
+/** The choice that lets a class be written. */
+const NEW_CLASS = "";
+
+function StudentModal({ edit, classes, onSave, onClose }: {
   edit: Edit;
-  onSave: (name: string, cls: string) => void;
+  classes: string[];
+  onSave: (name: string, cls: string, active: boolean) => void;
   onClose: () => void;
 }) {
-  const [name, setName] = useState(edit.student?.name ?? "");
-  const [cls, setCls] = useState(edit.student?.class ?? edit.cls);
-  const ready = name.trim() !== "" && cls.trim() !== "";
-  const save = () => ready && onSave(name.trim(), cls.trim());
+  const { student } = edit;
+  const [name, setName] = useState(student?.name ?? "");
+  const [cls, setCls] = useState(student?.class ?? (edit.cls || classes[0]) ?? NEW_CLASS);
+  const [other, setOther] = useState("");
+  const [active, setActive] = useState(student?.active ?? true);
+  const value = (cls === NEW_CLASS ? other : cls).trim();
+  const ready = name.trim() !== "" && value !== "";
+  const save = () => ready && onSave(name.trim(), value, active);
   const submit = (e: SyntheticEvent) => {
     e.preventDefault();
     save();
   };
   return (
     <ConfirmModal
-      title={t(edit.student ? "students.edit" : "students.add")}
-      action={t("common.save")}
+      title={student?.name ?? t("students.add")}
+      action={t(student ? "common.save" : "students.add_one")}
       disabled={!ready}
       onConfirm={save}
       onClose={onClose}
     >
       <form onSubmit={submit} className="flex flex-col gap-3">
         <TextField label={t("students.name")} value={name} onChange={setName} maxLength={80} autoFocus />
-        <TextField label={t("students.class")} value={cls} onChange={setCls} maxLength={20} placeholder="5-A" />
+        <SelectField
+          label={t("students.class")}
+          value={cls}
+          onChange={setCls}
+          options={[...classes.map((c) => ({ value: c, text: c })), { value: NEW_CLASS, text: t("students.new_class") }]}
+        />
+        {cls === NEW_CLASS && (
+          <TextField label={t("students.new_class")} value={other} onChange={setOther} maxLength={20} placeholder="5-A" />
+        )}
+        {student ? (
+          <div>
+            <Check label={t("students.active")} on={active} onChange={setActive} />
+            <p className="mt-1 ml-7 text-sm text-muted">{t("students.off_note")}</p>
+          </div>
+        ) : (
+          <p className="text-muted">{t("students.publish_later")}</p>
+        )}
         <button type="submit" hidden />
       </form>
+    </ConfirmModal>
+  );
+}
+
+function MoveModal({ cls, count, taken, onSave, onClose }: {
+  cls: string;
+  count: number;
+  /** Classes with active students. */
+  taken: string[];
+  onSave: (to: string) => void;
+  onClose: () => void;
+}) {
+  const [to, setTo] = useState(cls);
+  const name = to.trim();
+  const full = name !== cls && taken.includes(name);
+  const ready = name !== "" && name !== cls && !full;
+  const submit = (e: SyntheticEvent) => {
+    e.preventDefault();
+    if (ready) onSave(name);
+  };
+  return (
+    <ConfirmModal
+      title={t("students.move_title", { class: cls })}
+      action={t("students.move_do")}
+      disabled={!ready}
+      onConfirm={() => onSave(name)}
+      onClose={onClose}
+    >
+      <form onSubmit={submit}>
+        <TextField
+          label={t("students.move_to")}
+          value={to}
+          onChange={setTo}
+          maxLength={20}
+          error={full ? t("students.move_full", { class: name }) : undefined}
+          autoFocus
+        />
+      </form>
+      <p className="mt-3 text-muted">{t("students.move_note", { count })}</p>
     </ConfirmModal>
   );
 }
@@ -44,7 +106,7 @@ function StudentModal({ edit, onSave, onClose }: {
 const ROSTER_EVERY_MS = 5000;
 
 /** The signed roster and its way to the computers (7.1.5, 7.1.6). */
-function Roster() {
+function useRoster() {
   const { run, notify } = useStore();
   const [info, setInfo] = useState<api.RosterInfo>();
   const load = useCallback(() => run(async () => setInfo(await api.rosterInfo())), [run]);
@@ -53,7 +115,6 @@ function Roster() {
     const timer = setInterval(() => void load(), ROSTER_EVERY_MS);
     return () => clearInterval(timer);
   }, [load]);
-  if (!info) return null;
   const publish = async () => {
     await run(async () => {
       const serial = await api.rosterPublish();
@@ -61,26 +122,23 @@ function Roster() {
     });
     await load();
   };
+  return { info: info ?? undefined, load, publish };
+}
+
+function RosterState({ info }: { info: api.RosterInfo }) {
+  const news = info.stale
+    ? t("roster.stale")
+    : info.unpublished
+      ? info.added > 0
+        ? t("roster.added", { count: info.added })
+        : t("roster.unpublished")
+      : undefined;
   return (
-    <div className="mb-7 space-y-3">
-      <Note
-        role="note"
-        tone={info.unpublished || info.stale ? "yellow" : "grey"}
-        icon={info.unpublished || info.stale ? "warn" : "send"}
-        action={
-          <Button small kind={info.stale || info.unpublished ? "primary" : "secondary"} onClick={() => void publish()}>
-            {t(info.stale ? "roster.publish_again" : "roster.publish")}
-          </Button>
-        }
-      >
-        {info.unpublished && <p>{t("roster.unpublished")}</p>}
-        <p className={info.unpublished ? "font-normal" : ""}>
-          {info.serial === 0
-            ? t("roster.none")
-            : t("roster.state", { serial: info.serial, count: info.synced, total: info.total })}
-        </p>
-        {info.stale && <p>{t("roster.stale")}</p>}
-      </Note>
+    <div className="mb-6 space-y-2">
+      {news !== undefined && <Note role="note">{news}</Note>}
+      {info.serial > 0 && (
+        <p className="text-muted">{t("roster.state", { serial: info.serial, count: info.synced, total: info.total })}</p>
+      )}
       {info.refused.length > 0 && (
         <ul className="text-danger">
           {info.refused.map((r) => (
@@ -92,69 +150,16 @@ function Roster() {
   );
 }
 
-const importText = (key: "students.imported" | "students.import_plan", result: api.ImportResult) =>
-  t(key, {
-    added: result.added,
-    duplicates: result.duplicates.length + result.inactive.length,
-    errors: result.errors,
-  });
-
-/** What the file would change; nothing is written before the answer. */
-function ImportModal({ result, onAdd, onActivate, onClose }: {
-  result: api.ImportResult;
-  onAdd: () => void;
-  onActivate: () => void;
-  onClose: () => void;
-}) {
-  const list = (note: string, names: string[]) =>
-    names.length > 0 && (
-      <>
-        <p className="mt-3">{note}</p>
-        <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5 text-muted select-text">
-          {names.map((name, i) => (
-            <li key={i}>{name}</li>
-          ))}
-        </ul>
-      </>
-    );
-  return (
-    <Modal
-      title={t("students.import")}
-      onClose={onClose}
-      footer={
-        <>
-          {result.added > 0 && <Button onClick={onAdd}>{t("students.import_add", { count: result.added })}</Button>}
-          {result.inactive.length > 0 && (
-            <Button kind="secondary" onClick={onActivate}>
-              {t("students.activate", { count: result.inactive.length })}
-            </Button>
-          )}
-          <Button kind={result.added > 0 ? "secondary" : "primary"} onClick={onClose}>
-            {t(result.added > 0 ? "common.cancel" : "common.close")}
-          </Button>
-        </>
-      }
-    >
-      <p>{importText("students.import_plan", result)}</p>
-      {result.error_lines.length > 0 && (
-        <p className="mt-3">{t("students.import_lines", { list: result.error_lines.join(", ") })}</p>
-      )}
-      {list(t("students.import_inactive"), result.inactive.map((s) => s.name))}
-      {list(t("students.import_same"), result.duplicates)}
-    </Modal>
-  );
-}
-
 /** Classes and students of the organization (7.1.2). */
 export function StudentsTab() {
   const { run, notify } = useStore();
+  const roster = useRoster();
   const [students, setStudents] = useState<api.StudentInfo[]>();
   const [cls, setCls] = useState<string>();
   const [edit, setEdit] = useState<Edit>();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<
-    { kind: "pins" } | { kind: "move" } | { kind: "delete"; student: api.StudentInfo } | { kind: "import"; path: string; result: api.ImportResult }
-  >();
+  const [dialog, setDialog] = useState<"pins" | "move" | "off" | "delete">();
+  const [file, setFile] = useState<{ path: string; result: api.ImportResult }>();
   const [working, setWorking] = useState(false);
 
   const load = useCallback(() => run(async () => setStudents(await api.studentsList())), [run]);
@@ -167,22 +172,25 @@ export function StudentsTab() {
     setDialog(undefined);
     setWorking(true);
     await run(async () => void (await action()));
-    await load();
+    await Promise.all([load(), roster.load()]);
     setWorking(false);
   };
-  const save = (name: string, value: string) => {
+  const save = (name: string, value: string, active: boolean) => {
     const student = edit?.student;
     setEdit(undefined);
-    void act(() =>
-      student ? api.studentEdit(student.student_id, name, value) : api.studentAdd(name, value),
-    );
+    void act(async () => {
+      if (!student) return void (await api.studentAdd(name, value));
+      if (name !== student.name || value !== student.class) await api.studentEdit(student.student_id, name, value);
+      if (active !== student.active) await api.studentSetActive(student.student_id, active);
+    });
   };
 
   const picked = shown.filter((s) => chosen.has(s.student_id));
-  const choose = (ids: string[], on: boolean) =>
+  const ids = picked.map((s) => s.student_id);
+  const choose = (which: string[], on: boolean) =>
     setChosen((old) => {
       const next = new Set(old);
-      for (const id of ids) {
+      for (const id of which) {
         if (on) next.add(id);
         else next.delete(id);
       }
@@ -190,35 +198,77 @@ export function StudentsTab() {
     });
   const makePins = () =>
     act(async () => {
-      useStore.setState({ pins: await api.studentsMakePins(picked.map((s) => s.student_id)) });
+      useStore.setState({ pins: await api.studentsMakePins(ids) });
       setChosen(new Set());
     });
-  const setActive = (ids: string[], active: boolean) =>
+  const each = (what: (id: string) => Promise<unknown>) =>
     act(async () => {
-      for (const id of ids) await api.studentSetActive(id, active);
+      for (const id of ids) await what(id);
       setChosen(new Set());
     });
+  const allOff = picked.length > 0 && picked.every((s) => !s.active);
   const importCsv = () =>
     act(async () => {
       const path = await api.chooseCsv();
-      if (path === null) return;
-      setDialog({ kind: "import", path, result: await api.studentsImport(path, false) });
+      if (path !== null) setFile({ path, result: await api.studentsImport(path, false) });
     });
-  const addFrom = (path: string) =>
-    act(async () => notify(importText("students.imported", await api.studentsImport(path, true))));
+  const addFrom = (path: string, back: string[]) =>
+    act(async () => {
+      const { added } = await api.studentsImport(path, true);
+      for (const id of back) await api.studentSetActive(id, true);
+      setFile(undefined);
+      notify(t("students.imported", { count: added + back.length }));
+    });
 
+  if (file)
+    return (
+      <ImportPage
+        key={file.path}
+        name={file.path.split(/[\\/]/).pop() ?? file.path}
+        result={file.result}
+        working={working}
+        onOther={() => void importCsv()}
+        onAdd={(back) => void addFrom(file.path, back)}
+        onClose={() => setFile(undefined)}
+      />
+    );
+
+  const modal = edit && <StudentModal edit={edit} classes={classes} onSave={save} onClose={() => setEdit(undefined)} />;
+  if (students.length === 0)
+    return (
+      <>
+        <PageHead title={t("admin.tab_students")} />
+        <Empty icon="person" title={t("students.empty_title")} text={t("students.empty_text")}>
+          <Button icon="file" disabled={working} onClick={() => void importCsv()}>
+            {t("students.import")}
+          </Button>
+          <Button kind="secondary" icon="plus" onClick={() => setEdit({ cls: "" })}>
+            {t("students.add_single")}
+          </Button>
+        </Empty>
+        <FileShape />
+        {modal}
+      </>
+    );
+
+  const only = picked.length === 1 ? picked[0] : undefined;
   return (
     <>
-      <PageHead title={t("admin.tab_students")} help={t("students.import_hint")}>
-        <Button kind="secondary" icon="file" disabled={working} onClick={() => void importCsv()}>
-          {t("students.import")}
-        </Button>
-        <Button icon="plus" onClick={() => setEdit({ cls: cls ?? "" })}>
-          {t("students.add")}
-        </Button>
+      <PageHead title={t("admin.tab_students")}>
+        <div className="flex flex-wrap gap-2">
+          <Button kind="secondary" icon="file" disabled={working} onClick={() => void importCsv()}>
+            {t("students.import")}
+          </Button>
+          <Button kind="secondary" icon="plus" onClick={() => setEdit({ cls: cls ?? "" })}>
+            {t("students.add")}
+          </Button>
+          <Button icon="send" onClick={() => void roster.publish()}>
+            {t("roster.publish")}
+          </Button>
+        </div>
       </PageHead>
-      <Roster />
-      <div className="flex items-start gap-8 max-lg:gap-5">
+      {roster.info && <RosterState info={roster.info} />}
+      <div className="flex items-start gap-9 max-lg:gap-5">
         <section aria-label={t("students.classes")} className="w-40 shrink-0 max-lg:w-28">
           <ul>
             {[undefined, ...classes].map((name) => (
@@ -239,113 +289,105 @@ export function StudentsTab() {
           </ul>
         </section>
         <div className="min-w-0 flex-1">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <strong className="mr-2 tabular-nums">{t("students.chosen", { count: picked.length })}</strong>
             <Button
               kind="secondary"
               small
               icon="key"
               disabled={working || picked.length === 0}
-              onClick={() => (picked.some((s) => s.has_pin) ? setDialog({ kind: "pins" }) : void makePins())}
+              onClick={() => (picked.some((s) => s.has_pin) ? setDialog("pins") : void makePins())}
             >
-              {working ? t("common.wait") : t("students.make_pins", { count: picked.length })}
-            </Button>
-            <Button
-              kind="secondary"
-              small
-              disabled={working || !picked.some((s) => s.active)}
-              onClick={() => void setActive(picked.filter((s) => s.active).map((s) => s.student_id), false)}
-            >
-              {t("students.deactivate", { count: picked.filter((s) => s.active).length })}
+              {working ? t("common.wait") : t("students.make_pins")}
             </Button>
             {cls !== undefined && (
-              <Button kind="secondary" small disabled={working} onClick={() => setDialog({ kind: "move" })}>
+              <Button kind="secondary" small disabled={working} onClick={() => setDialog("move")}>
                 {t("students.move")}
               </Button>
             )}
-            <span className="ml-auto text-muted tabular-nums">
-              {t("students.count", { count: shown.length })}
-            </span>
+            <Button
+              kind="secondary"
+              small
+              disabled={working || picked.length === 0}
+              onClick={() => (allOff ? void each((id) => api.studentSetActive(id, true)) : setDialog("off"))}
+            >
+              {t(allOff ? "students.activate" : "students.deactivate")}
+            </Button>
+            <Button
+              kind="bare"
+              small
+              icon="trash"
+              className="text-danger!"
+              disabled={working || picked.length === 0}
+              onClick={() => setDialog("delete")}
+            >
+              {t("students.delete")}
+            </Button>
           </div>
-          {shown.length === 0 ? (
-            <p className="text-muted">{t("students.none")}</p>
-          ) : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <th className={HEAD}>
+          <table className="w-full">
+            <thead>
+              <tr>
+                <th className={`${HEAD} w-12 pl-2`}>
+                  <input
+                    type="checkbox"
+                    aria-label={t("students.choose_all")}
+                    checked={picked.length === shown.length && shown.length > 0}
+                    onChange={(e) => choose(shown.map((s) => s.student_id), e.target.checked)}
+                  />
+                </th>
+                <th className={HEAD}>{t("students.name")}</th>
+                <th className={HEAD}>{t("students.class")}</th>
+                <th className={HEAD}>{t("students.pin")}</th>
+                <th className={HEAD}>{t("pcs.state")}</th>
+                <th className={HEAD} />
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((s) => (
+                <tr key={s.student_id}>
+                  <td className={`${CELL} pl-2`}>
                     <input
                       type="checkbox"
-                      aria-label={t("students.choose_all")}
-                      checked={picked.length === shown.length}
-                      onChange={(e) => choose(shown.map((s) => s.student_id), e.target.checked)}
+                      aria-label={t("students.choose", { name: s.name })}
+                      checked={chosen.has(s.student_id)}
+                      onChange={(e) => choose([s.student_id], e.target.checked)}
                     />
-                  </th>
-                  <th className={HEAD}>{t("students.name")}</th>
-                  <th className={HEAD}>{t("students.class")}</th>
-                  <th className={HEAD}>{t("students.pin")}</th>
-                  <th className={HEAD}>{t("students.active")}</th>
-                  <th className={HEAD} />
+                  </td>
+                  <td className={`${CELL} font-semibold`}>{s.name}</td>
+                  <td className={CELL}>{s.class}</td>
+                  <td className={`${CELL} ${s.has_pin ? "" : "text-muted"}`}>
+                    {t(s.has_pin ? "students.pin_yes" : "students.pin_no")}
+                  </td>
+                  <td className={CELL}>
+                    <Tag tone={s.active ? "green" : "grey"}>{t(s.active ? "students.active" : "students.inactive")}</Tag>
+                  </td>
+                  <td className={`${CELL} text-right`}>
+                    <IconButton
+                      icon="edit"
+                      label={t("students.edit", { name: s.name })}
+                      onClick={() => setEdit({ student: s, cls: s.class })}
+                    />
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {shown.map((s) => (
-                  <tr key={s.student_id} className={s.active ? "" : "text-muted"}>
-                    <td className={CELL}>
-                      <input
-                        type="checkbox"
-                        aria-label={t("students.choose", { name: s.name })}
-                        checked={chosen.has(s.student_id)}
-                        onChange={(e) => choose([s.student_id], e.target.checked)}
-                      />
-                    </td>
-                    <td className={`${CELL} font-bold`}>{s.name}</td>
-                    <td className={CELL}>{s.class}</td>
-                    <td className={CELL}>{t(s.has_pin ? "students.pin_yes" : "students.pin_no")}</td>
-                    <td className={CELL}>
-                      <Check
-                        label={t("students.active")}
-                        on={s.active}
-                        onChange={(on) => void setActive([s.student_id], on)}
-                      />
-                    </td>
-                    <td className={`${CELL} text-right`}>
-                      {!s.active && (
-                        <IconButton
-                          icon="trash"
-                          label={t("students.delete")}
-                          className="text-danger"
-                          onClick={() => setDialog({ kind: "delete", student: s })}
-                        />
-                      )}
-                      <IconButton
-                        icon="edit"
-                        label={t("students.edit")}
-                        onClick={() => setEdit({ student: s, cls: s.class })}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+              ))}
+            </tbody>
+          </table>
         </div>
-        {dialog?.kind === "pins" && (
+        {dialog === "pins" && (
           <ConfirmModal
-            title={t("students.make_pins", { count: picked.length })}
-            action={t("students.pins_replace")}
-            danger
+            title={t("students.pins_ask", { count: picked.length })}
+            action={t("students.make_pins")}
             onConfirm={() => void makePins()}
             onClose={() => setDialog(undefined)}
           >
             <p>{t("students.pins_old", { count: picked.filter((s) => s.has_pin).length })}</p>
           </ConfirmModal>
         )}
-        {dialog?.kind === "move" && cls !== undefined && (
-          <NameModal
-            title={t("students.move")}
-            label={t("students.move_to", { class: cls })}
-            initial={cls}
-            max={20}
+        {dialog === "move" && cls !== undefined && (
+          <MoveModal
+            cls={cls}
+            count={shown.length}
+            taken={students.filter((s) => s.active).map((s) => s.class)}
             onSave={(to) =>
               void act(async () => {
                 await api.classMove(cls, to);
@@ -355,26 +397,29 @@ export function StudentsTab() {
             onClose={() => setDialog(undefined)}
           />
         )}
-        {dialog?.kind === "delete" && (
+        {dialog === "off" && (
           <ConfirmModal
-            title={t("students.delete")}
-            action={t("students.delete")}
-            danger
-            onConfirm={() => void act(() => api.studentDelete(dialog.student.student_id))}
+            title={t("students.off_ask", { count: picked.length })}
+            action={t("students.deactivate")}
+            onConfirm={() => void each((id) => api.studentSetActive(id, false))}
             onClose={() => setDialog(undefined)}
           >
-            <p>{t("students.delete_confirm", { name: dialog.student.name })}</p>
+            <p>{t("students.off_text")}</p>
           </ConfirmModal>
         )}
-        {dialog?.kind === "import" && (
-          <ImportModal
-            result={dialog.result}
-            onAdd={() => void addFrom(dialog.path)}
-            onActivate={() => void setActive(dialog.result.inactive.map((s) => s.student_id), true)}
+        {dialog === "delete" && (
+          <ConfirmModal
+            title={only ? t("students.delete_ask", { name: only.name }) : t("students.delete_many", { count: picked.length })}
+            action={t("students.delete")}
+            danger
+            onConfirm={() => void each(api.studentDelete)}
             onClose={() => setDialog(undefined)}
-          />
+          >
+            <p>{t("students.delete_confirm")}</p>
+            <p className="mt-2 font-bold">{t("org_key.no_way_back")}</p>
+          </ConfirmModal>
         )}
-        {edit && <StudentModal edit={edit} onSave={save} onClose={() => setEdit(undefined)} />}
+        {modal}
       </div>
     </>
   );

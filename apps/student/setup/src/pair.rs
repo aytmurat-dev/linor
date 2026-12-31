@@ -1,10 +1,10 @@
 //! Gets the room document from the teacher's computer with a code (8.4.3–8.4.7).
 
+use crate::color;
 use crate::fail::{text, Fail, OrFail, Result, PAIR_FAILED};
 use crate::room::{self, RoomFile};
 use linor_core::crypto::Pk;
 use linor_core::pair::{parse_code, Asker, PAIR_MAX_BYTES};
-use std::io::Write;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
@@ -14,10 +14,8 @@ const ASK_FOR: Duration = Duration::from_secs(120);
 /// Asks the person until the text can be a code.
 pub fn read_code() -> Result<String> {
     loop {
-        print!("{}", text("setup.pair_code", &[]));
-        let _ = std::io::stdout().flush();
         let mut line = String::new();
-        if std::io::stdin().read_line(&mut line).or_fail("input")? == 0 {
+        if color::ask("setup.pair_code", &mut line).or_fail("input")? == 0 {
             return Err(failed());
         }
         if let Some(code) = parse_code(&line) {

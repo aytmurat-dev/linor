@@ -19,7 +19,7 @@ function RoomRow({ room, onOpen }: { room: api.Room; onOpen: () => void }) {
       className="group -mx-6 flex min-h-29 w-[calc(100%+3rem)] flex-wrap items-center gap-x-8 gap-y-3.5 px-6 py-4.5 text-left transition-colors hover:bg-link hover:text-white"
     >
       <span
-        className={`min-w-0 flex-1 basis-56 font-tall text-[3.125rem] leading-[0.95] font-extrabold break-words ${busy ? "text-muted group-hover:text-white" : ""}`}
+        className={`min-w-0 flex-1 basis-56 font-tall text-[3.125rem] leading-[0.95] font-extrabold max-lg:text-[2.5rem] break-words ${busy ? "text-muted group-hover:text-white" : ""}`}
       >
         {room.name}
       </span>
@@ -61,7 +61,6 @@ export function RoomChooser() {
   return (
     <EntryPage
       scene={none ? "empty" : "room"}
-      about={<span className="truncate text-muted">{status?.org_name}</span>}
       side={<SideButtons large />}
     >
       <h1 className={TITLE}>{t(none ? "room.no_rooms_title" : "room.choose")}</h1>

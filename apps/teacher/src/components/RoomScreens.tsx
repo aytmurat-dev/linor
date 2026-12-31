@@ -104,11 +104,12 @@ export function RoomScreens({ snapshot, launchers, onLaunchers, send, onAssign, 
   };
   const help = (pc: api.PcInfo, what: Help) => {
     setOpen(undefined);
-    if (what === "history") return openPage("journal");
+    if (what === "history") return openPage("history");
     if (what === "assign") return onAssign(pc);
+    if (what === "relock") return void send(() => lockScreens([pc.agent_pk]), (count) => t("rail.locked", { count }));
     void send(
-      () => (what === "relock" ? lockScreens([pc.agent_pk]) : api.powerSend([pc.agent_pk], "restart", POWER_DELAY_S)),
-      true,
+      () => api.powerSend([pc.agent_pk], "restart", POWER_DELAY_S),
+      (count) => t("power.sent_restart", { count }),
     );
   };
   const zoom = (by: number) =>
@@ -251,7 +252,7 @@ export function RoomScreens({ snapshot, launchers, onLaunchers, send, onAssign, 
             {troubled.length > 0 && (
               <Aside
                 icon="warn"
-                color="text-danger"
+                color="text-danger!"
                 text={t("look.troubles", { count: troubled.length })}
                 open={open === "trouble"}
                 onToggle={() => toggle("trouble")}
@@ -269,7 +270,7 @@ export function RoomScreens({ snapshot, launchers, onLaunchers, send, onAssign, 
                   >
                     <Icon name="warn" className={`size-5 ${note?.tone === "bad" ? "text-danger" : "text-warn"}`} />
                     <span className="min-w-0 break-words">
-                      <strong>{pc.pc_name}:</strong> {note?.text}
+                      <strong>{pc.pc_name}:</strong> {note && t(`problem.${note.code}`)}
                     </span>
                   </button>
                 ))}
@@ -278,7 +279,7 @@ export function RoomScreens({ snapshot, launchers, onLaunchers, send, onAssign, 
             {far > 0 && (
               <Aside
                 icon="wifi"
-                color="text-link"
+                color="text-link!"
                 text={t("look.far", { count: far })}
                 open={open === "far"}
                 onToggle={() => toggle("far")}

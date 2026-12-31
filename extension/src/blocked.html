@@ -5,27 +5,33 @@
     <meta name="viewport" content="width=device-width" />
     <title>Linor</title>
     <style>
-      body { margin: 0; font: 1.25rem/1.4 "Segoe UI", system-ui, sans-serif; background: #fff; color: #17171c; }
+      @font-face { font-family: "Sofia Sans"; font-weight: 1 1000; src: url("sofia-sans-latin.woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+      @font-face { font-family: "Sofia Sans"; font-weight: 1 1000; src: url("sofia-sans-cyrillic.woff2"); unicode-range: U+0400-045F, U+0490-0491, U+2116; }
+      @font-face { font-family: "Sofia Tall"; font-weight: 1 1000; src: url("sofia-sans-extra-condensed-latin.woff2"); unicode-range: U+0000-00FF, U+2000-206F; }
+      @font-face { font-family: "Sofia Tall"; font-weight: 1 1000; src: url("sofia-sans-extra-condensed-cyrillic.woff2"); unicode-range: U+0400-045F, U+0490-0491, U+2116; }
+      html { --sans: "Sofia Sans", "Segoe UI", system-ui, sans-serif; --tall: "Sofia Tall", "Bahnschrift", "Arial Narrow", sans-serif; }
+      /* Sofia Sans has no Қ, Ғ and Ҳ. */
+      html:lang(uz-Cyrl) { --sans: "Segoe UI", system-ui, sans-serif; --tall: "Bahnschrift", "Arial Narrow", sans-serif; }
+      body { margin: 0; font: 1.25rem/1.4 var(--sans); background: #fff; color: #17171c; }
       /* Whole rows of the pattern: one computer is 92 x 86. */
       #room { height: 172px; background: #c4125a url("blocked.svg") repeat-x; }
       main { box-sizing: border-box; max-width: 56rem; margin: 0 auto; padding: clamp(1.5rem, 8vh, 4.5rem) 2rem 2rem; }
       h1 {
-        margin: 0 0 1.25rem; font: 700 clamp(3rem, 10vw, 7rem)/0.95 "Bahnschrift", "Arial Narrow", "Segoe UI", sans-serif;
+        margin: 0 0 1.25rem; font: 900 clamp(3rem, 10vw, 7rem)/0.95 var(--tall);
         font-stretch: condensed; text-wrap: balance;
       }
-      p { margin: 0; max-width: 34em; }
-      #host { font-weight: 700; overflow-wrap: anywhere; }
+      p { margin: 0; max-width: 34em; overflow-wrap: anywhere; }
       button {
-        min-height: 3.5rem; padding: 0 1.5rem; border: 2px solid #17171c; border-radius: 6px;
+        display: inline-flex; align-items: center; gap: 0.625rem; min-height: 3.5rem; padding: 0 1.5rem; border: 2px solid #17171c; border-radius: 6px;
         font: inherit; font-size: 1.125rem; font-weight: 600; background: #17171c; color: #fff; cursor: pointer;
       }
-      button:hover { background: #33343c; }
+      button svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; }
+      button:hover { background: #3b3b45; }
       .second { background: #fff; border-color: #80818a; color: #17171c; }
-      .second:hover { background: #f1f2ef; }
+      .second:hover { background: #e5e6e2; }
       button:disabled { opacity: 0.55; cursor: default; }
       #buttons { display: flex; flex-wrap: wrap; gap: 0.625rem; margin-top: 1.75rem; }
-      #requested { margin-top: 1.25rem; padding: 1rem 1.25rem; border-radius: 4px; background: #e5e6e2; }
-      #requested.sent { background: #daf0e5; }
+      #buttons.sent { padding: 1rem 1.25rem; border-radius: 4px; background: #daf0e5; }
       button:focus-visible { outline: 3px solid #2438c4; outline-offset: 2px; }
       @media (max-height: 34rem), (max-width: 30rem) { #room { height: 86px; } }
       [hidden] { display: none !important; }
@@ -35,14 +41,12 @@
     <div id="room"></div>
     <main>
       <h1 id="title"></h1>
-      <p id="host"></p>
-      <p id="reason"></p>
+      <p id="reason" role="status"></p>
       <div id="buttons">
         <button id="request" type="button" hidden></button>
-        <button id="back" class="second" type="button" hidden></button>
         <button id="retry" class="second" type="button" hidden></button>
+        <button id="back" class="second" type="button" hidden></button>
       </div>
-      <p id="requested" role="status" hidden></p>
     </main>
     <script src="blocked.js"></script>
   </body>

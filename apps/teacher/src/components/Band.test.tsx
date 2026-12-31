@@ -38,6 +38,16 @@ test("everything that holds for the class ends in the band", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("audio_stop"));
 });
 
+test("the text on the locked screens is changed", async () => {
+  show({ pcs: [pc({ locked: true }), pc({ agent_pk: "a2" })] });
+  fireEvent.click(screen.getByRole("button", { name: "O'quvchi ekranidagi matn" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Matn")).toHaveValue("Diqqat, o'qituvchini tinglang.");
+  fireEvent.change(dialog.getByLabelText("Matn"), { target: { value: "Kitobni oching" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Saqlash" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("lock_set", { targets: ["a1"], on: true, text: "Kitobni oching" }));
+});
+
 test("the sections, and what waits in them", () => {
   const request = { agent_pk: "a1", ts_ms: 0, pc_name: "PC-01", host: "a.uz", hard: null };
   show({ pcs: [pc({ hand_ms: 1 })], requests: [request] });

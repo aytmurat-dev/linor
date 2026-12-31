@@ -1,15 +1,15 @@
 //! Files of the teacher and works of the student (7.4). Everything here runs with the rights of
 //! the user, so a link that the student made leads nowhere new; it is still not followed.
 
+use crate::link::SHORT_S;
 use crate::state::UiState;
 use crate::windows;
 use linor_core::consts::{
-    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COMMON_DIR, FILE_WINDOW, LINOR_DATA_DIR, STUDENTS_DIR,
-    SUBMIT_DIR, SUBMIT_MAX_BYTES,
+    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COLLECT_MAX_LEFT, COMMON_DIR, FILE_WINDOW,
+    LINOR_DATA_DIR, STUDENTS_DIR, SUBMIT_DIR, SUBMIT_MAX_BYTES,
 };
 use linor_core::files::{free_path, is_link, numbered, valid_name, valid_rel_path};
-use linor_core::i18n::t;
-use linor_core::proto::{UiMsg, WorksOf};
+use linor_core::proto::{LeftFile, LeftWhy, UiMsg, WorksOf};
 use std::collections::HashMap;
 use std::fs::{symlink_metadata, File};
 use std::io::{ErrorKind, Read, Write};
@@ -21,7 +21,6 @@ use tokio::sync::mpsc::Sender;
 use uuid::Uuid;
 
 const FRAME: usize = 1 << 20;
-const NOTICE_S: u32 = 8;
 
 /// The code of the reason for the agent.
 type Result<T> = std::result::Result<T, &'static str>;
@@ -211,6 +210,9 @@ impl Files {
                     result => sent = result,
                 }
             }
+            for file in std::mem::take(&mut sums.left) {
+                let _ = out.blocking_send(Out::Msg(UiMsg::FileLeft { rid, file }));
+            }
             let _ = out.blocking_send(Out::Msg(UiMsg::Re {
                 rid,
                 ok: sent.is_ok(),
@@ -227,7 +229,19 @@ impl Files {
 struct Sums {
     count: usize,
     skipped: u32,
+    /// The first of the files that were not sent.
+    left: Vec<LeftFile>,
     total: u64,
+}
+
+impl Sums {
+    fn leave(&mut self, name: &str, size: u64, why: LeftWhy) {
+        self.skipped += 1;
+        if self.left.len() < COLLECT_MAX_LEFT {
+            let name = name.to_owned();
+            self.left.push(LeftFile { name, size, why });
+        }
+    }
 }
 
 /// Sends the files of the folder; `top` comes before their names.
@@ -259,12 +273,12 @@ fn send_files(
             let name = name.to_str().filter(|n| valid_name(n));
             let meta = symlink_metadata(&path).ok().filter(|m| !is_link(m));
             let (Some(name), Some(meta)) = (name, meta) else {
-                sums.skipped += 1;
+                sums.leave(&entry.file_name().to_string_lossy(), 0, LeftWhy::Other);
                 continue;
             };
             let rel_path = format!("{prefix}{name}");
             if !valid_rel_path(&rel_path) {
-                sums.skipped += 1;
+                sums.leave(name, meta.len(), LeftWhy::Other);
                 continue;
             }
             if meta.is_dir() {
@@ -275,8 +289,18 @@ fn send_files(
             let fits = |size: u64| sums.total.saturating_add(size) <= COLLECT_MAX_BYTES;
             let (file, size) = match file {
                 Ok((file, size)) if sums.count < COLLECT_MAX_FILES && fits(size) => (file, size),
-                _ => {
-                    sums.skipped += 1;
+                Ok((_, size)) => {
+                    let many = sums.count >= COLLECT_MAX_FILES;
+                    let why = if many {
+                        LeftWhy::TooMany
+                    } else {
+                        LeftWhy::TooLarge
+                    };
+                    sums.leave(&rel_path, size, why);
+                    continue;
+                }
+                Err(_) => {
+                    sums.leave(&rel_path, meta.len(), LeftWhy::InUse);
                     continue;
                 }
             };
@@ -284,7 +308,7 @@ fn send_files(
             let mut small = Vec::new();
             let is_small = size <= FRAME as u64;
             if is_small && (&file).take(FRAME as u64).read_to_end(&mut small).is_err() {
-                sums.skipped += 1;
+                sums.leave(&rel_path, size, LeftWhy::InUse);
                 continue;
             }
             let (mut file, mut small) = (file, small.as_slice());
@@ -338,16 +362,10 @@ fn send_file(
 /// Tells about a file of the teacher.
 pub fn received(app: &AppHandle, file: &Path) {
     let name = file.file_name().unwrap_or_default().to_string_lossy();
-    tell(app, "files.received", &name, file.parent());
-}
-
-fn tell(app: &AppHandle, key: &str, name: &str, folder: Option<&Path>) {
+    let folder = file.parent().unwrap_or(file);
     let state = app.state::<UiState>();
-    let mut state = state.lock();
-    let text = t(state.lang(), key, &[("name", name)]);
-    state.set_file_message(text, NOTICE_S, folder);
-    drop(state);
-    windows::open(app, windows::Msg);
+    state.lock().file_received(&name, folder, SHORT_S);
+    windows::update_notice(app);
     let _ = app.emit("changed", ());
 }
 
@@ -366,21 +384,19 @@ pub fn submit(app: &AppHandle) {
                 .student
                 .as_ref()
                 .map(|s| s.id);
-            match copy_in(Path::new(LINOR_DATA_DIR), student, &source) {
-                Ok(file) => {
-                    let name = file.file_name().unwrap_or_default().to_string_lossy();
-                    tell(&here, "submit.done", &name, file.parent());
-                }
-                Err(e) => {
-                    let name = source.file_name().unwrap_or_default().to_string_lossy();
-                    let key = match e {
-                        "too_large" => "submit.too_large",
-                        "name" => "submit.bad_name",
-                        _ => "submit.failed",
-                    };
-                    tell(&here, key, &name, None);
-                }
-            }
+            let copied = copy_in(Path::new(LINOR_DATA_DIR), student, &source);
+            let (file, code) = match &copied {
+                Ok(file) => (file, "submitted"),
+                Err("too_large") => (&source, "submit_too_large"),
+                Err("name") => (&source, "submit_bad_name"),
+                Err(_) => (&source, "submit_failed"),
+            };
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            let params = [("name".to_owned(), name.into_owned())].into();
+            let state = here.state::<UiState>();
+            state.lock().add_notice(code, params, SHORT_S);
+            windows::update_notice(&here);
+            let _ = here.emit("changed", ());
         });
     });
 }
@@ -404,10 +420,10 @@ fn copy_in(root: &Path, student: Option<Uuid>, source: &Path) -> Result<PathBuf>
     Ok(target)
 }
 
-/// "Ochish" in the message about a file.
+/// "Ochish" in the notice about files.
 #[tauri::command]
 pub fn open_folder(state: tauri::State<UiState>) {
-    let folder = state.lock().message_folder();
+    let folder = state.lock().notice_folder();
     #[cfg(windows)]
     if let Some(Err(e)) = folder.map(linor_win::shell::open) {
         tracing::warn!("open: {e}");
@@ -483,6 +499,7 @@ mod tests {
                     list.last_mut().unwrap().1.extend(bytes);
                     files.next(Uuid::nil());
                 }
+                Out::Msg(UiMsg::FileLeft { .. }) => {}
                 Out::Msg(re) => {
                     list.sort();
                     return (list, re);
@@ -620,6 +637,19 @@ mod tests {
             [("empty".to_owned(), vec![]), ("x/y/big".to_owned(), big)]
         );
         assert_eq!(answer, re(true, "", 2, 1));
+        files.collect(None, Uuid::nil(), "Topshiriq".into(), Vec::new());
+        let left = loop {
+            match rx.blocking_recv().unwrap() {
+                Out::Msg(UiMsg::FileLeft { file, .. }) => break file,
+                _ => files.next(Uuid::nil()),
+            }
+        };
+        assert_eq!((left.name.as_str(), left.why), ("huge", LeftWhy::TooLarge));
+        assert_eq!(left.size, COLLECT_MAX_BYTES + 1);
+        assert!(matches!(
+            rx.blocking_recv(),
+            Some(Out::Msg(UiMsg::Re { .. }))
+        ));
 
         for n in 0..COLLECT_MAX_FILES {
             std::fs::write(dir.join(format!("f{n}")), "").unwrap();

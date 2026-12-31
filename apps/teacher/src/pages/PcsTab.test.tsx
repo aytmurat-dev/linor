@@ -22,9 +22,8 @@ test.each([
   const rooms = [{ room_id: own.room_id, name: "Xona", active: 1, classes: [], online: 0, busy: null }];
   useStore.setState({ rooms, notice: null, refresh });
   await act(async () => void render(<PcsTab />));
-  fireEvent.click(screen.getByRole("button", { name: "Ro'yxatdan olib tashlash" }));
-  const buttons = screen.getAllByRole("button", { name: "Ro'yxatdan olib tashlash" });
-  await act(async () => void fireEvent.click(buttons[buttons.length - 1]!));
+  fireEvent.click(screen.getByRole("button", { name: "PC-01: Olib tashlash" }));
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Olib tashlash" })));
   expect(invoke).toHaveBeenCalledWith("agent_remove", { agentPk: own.agent_pk });
   const { notice } = useStore.getState();
   if (warning === null) expect(notice).toBeNull();

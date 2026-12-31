@@ -122,6 +122,7 @@ async fn files_go_out_and_works_come_back() {
         files: 2,
         skipped: 1,
         unmarked: 0,
+        bytes: 2,
     };
     assert_eq!((one.error.as_deref(), one.count), (None, count));
     let dir = works.join("PC-01");

@@ -45,20 +45,20 @@ test("the form makes an exam, also from a template", async () => {
   render(<ExamModal snapshot={snapshot()} launchers={launchers} onStart={start} />);
   fireEvent.click(await screen.findByRole("button", { name: "Algebra" }));
   expect(box("word")).toBeChecked();
-  expect(box("Ovozni o'chirish")).toBeChecked();
+  expect(box("O'quvchi kompyuterining ovozi o'chirilsin")).toBeChecked();
   // A new one begins empty.
-  fireEvent.click(button("Yangi imtihon"));
+  fireEvent.click(button("Yangi"));
   expect(screen.queryByText("test.uz")).toBeNull();
-  expect(box("Ovozni o'chirish")).not.toBeChecked();
+  expect(box("O'quvchi kompyuterining ovozi o'chirilsin")).not.toBeChecked();
   fireEvent.click(button("Algebra"));
   // A program is chosen, or written by its name or its file.
   fireEvent.click(box("word"));
   fireEvent.click(box("Python IDLE"));
-  const name = screen.getByLabelText("Ruxsat etilgan dasturlar", { selector: "input" });
+  const name = screen.getByLabelText("Dasturlar", { selector: "input" });
   fireEvent.change(name, { target: { value: "Notepad" } });
   fireEvent.submit(name);
   expect(box("Notepad")).toBeChecked();
-  fireEvent.click(box("Telegram"));
+  fireEvent.click(box("Telegram va Discord ochilishi bilan yopilsin"));
   // A site that is typed counts without its button.
   type("Sayt qo'shish", "a.uz, b.uz");
   for (const bad of ["0", "481", ""]) {
@@ -75,7 +75,7 @@ test("the form makes an exam, also from a template", async () => {
   expect(start).toHaveBeenCalledExactlyOnceWith({
     allow: ["test.uz", "a.uz", "b.uz"],
     apps: ["idle.exe", "notepad.exe"],
-    block_exe: ["game.exe", "telegram.exe"],
+    block_exe: ["game.exe", "telegram.exe", "discord.exe"],
     minutes: 50,
     mute: true,
   });
@@ -94,9 +94,45 @@ test("what was typed for an exam is not lost without a question", async () => {
   expect(screen.getByLabelText("Sayt qo'shish")).toHaveValue("");
   expect(screen.getByText("test.uz")).toBeInTheDocument();
   // Nothing has changed since the template was opened.
-  fireEvent.click(button("Yangi imtihon"));
+  fireEvent.click(button("Yangi"));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByText("test.uz")).toBeNull();
+});
+
+test("changes are saved on the way to another exam", async () => {
+  saved = [{ template_id: "t1", name: "Algebra", allow: ["test.uz"], block_exe: [], minutes: 90, apps: [], mute: false }];
+  render(<ExamModal snapshot={snapshot()} launchers={launchers} onStart={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Algebra" }));
+  type("Sayt qo'shish", "a.uz");
+  fireEvent.click(button("Yangi"));
+  expect(screen.getByRole("dialog")).toHaveTextContent('"Algebra" imtihonidagi');
+  await act(async () => answer("Saqlab chiqish"));
+  expect(invoke).toHaveBeenCalledWith("exam_save", {
+    name: "Algebra",
+    exam: { allow: ["test.uz", "a.uz"], apps: [], block_exe: [], minutes: 90, mute: false },
+  });
+  expect(screen.queryByText("test.uz")).toBeNull();
+  expect(button("Yangi")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("over the internet an exam gets its name first", async () => {
+  saved = [{ template_id: "t1", name: "Algebra", allow: ["test.uz"], block_exe: [], minutes: 90, apps: [], mute: false }];
+  const start = vi.fn();
+  render(<ExamModal snapshot={snapshot({ pcs: [pc({ path: "net" })] })} launchers={launchers} onStart={start} />);
+  const template = await screen.findByRole("button", { name: "Algebra" });
+  type("Sayt qo'shish", "a.uz");
+  fireEvent.click(button("Imtihonni boshlash"));
+  expect(screen.getByRole("dialog")).toHaveTextContent("1 ta kompyuter internet orqali ulangan");
+  type("Andoza nomi", "Algebra");
+  expect(screen.getByText("Shu nomli andoza bor. Saqlansa, u almashtiriladi.")).toBeInTheDocument();
+  await act(async () => answer("Saqlab boshlash"));
+  expect(invoke).toHaveBeenCalledWith("exam_save", expect.objectContaining({ name: "Algebra" }));
+  expect(start).toHaveBeenCalledOnce();
+  // A saved one starts at once.
+  fireEvent.click(template);
+  fireEvent.click(button("Imtihonni boshlash"));
+  answer("Imtihonni boshlash");
+  expect(start).toHaveBeenCalledTimes(2);
 });
 
 test("a room whose policy forbids it has no exam", async () => {
@@ -109,35 +145,38 @@ test("a room whose policy forbids it has no exam", async () => {
   };
   render(<ExamModal snapshot={snapshot({ rights })} launchers={launchers} onStart={vi.fn()} />);
   await act(async () => undefined);
-  expect(screen.getByRole("alert")).toHaveTextContent("Faqat shu saytlar");
+  expect(screen.getByRole("alert")).toHaveTextContent("Faqat ro'yxatdagi saytlar");
   expect(button("Imtihonni boshlash")).toBeDisabled();
 });
 
 test("violations, more time and the end", async () => {
   const violations = [{ ts_ms: 1, agent_pk: "a1", name: "Ali", exe: "telegram.exe", title: "Chat" }];
   const gaps = [{ agent_pk: "a1", name: "Vali", from_ms: 0, to_ms: null }];
-  const info = exam({ count: 1, violations, gaps });
-  const pcs = [pc(), pc({ agent_pk: "a2", pc_name: "PC-02" })];
+  const info = exam({ count: 1, violations, gaps, wrong: ["a1"] });
+  const pcs = [pc({ active: { exe: "telegram.exe", title: "" } }), pc({ agent_pk: "a2", pc_name: "PC-02" })];
   const { rerender } = render(<ExamResults exam={info} pcs={pcs} launchers={launchers} act={act_} />);
-  expect(screen.getByRole("list", { name: "Qoidabuzarliklar" })).toHaveTextContent(/Ali.*Telegram ochdi.*Chat/);
-  expect(screen.getByRole("list", { name: "Uzilishlar" })).toHaveTextContent(/Vali.*hozirgacha/);
-  const tiles = within(screen.getByRole("group", { name: "Imtihon" }));
-  expect(tiles.getByText("PC-01").closest("div")).toHaveTextContent("Telegram ochdi");
-  expect(tiles.getByText("PC-02").closest("div")).toHaveTextContent("ishlayapti");
-  expect(screen.getByText("1 o'quvchi qoida bo'yicha ishlayapti")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Qoidabuzarliklar" })).toHaveTextContent(/Ali.*Telegram.*Chat/);
+  expect(screen.getByRole("list", { name: "Aloqa uzilgan" })).toHaveTextContent(/Vali.*hozirgacha/);
+  const line = (name: string) => within(screen.getByRole("list", { name: "Imtihon" })).getByText(name).closest("li");
+  expect(line("Ali")).toHaveTextContent("Ali1");
+  expect(within(line("Ali")!).getByRole("img", { name: "Telegram" })).toBeInTheDocument();
+  expect(line("Vali")).toHaveTextContent("uzilgan");
+  expect(line("PC-02")).toHaveTextContent("yo'q");
+  // It stands in front now.
+  expect(line("PC-01")).toHaveTextContent("Telegram ochdi1");
   await act(async () => fireEvent.click(button("10 daqiqa qo'shish")));
   expect(invoke).toHaveBeenCalledWith("exam_extend", { minutes: 10 });
   fireEvent.click(button("Imtihonni tugatish"));
-  answer("Bekor qilish");
+  answer("Davom etsin");
   expect(invoke).not.toHaveBeenCalledWith("exam_end");
   fireEvent.click(button("Imtihonni tugatish"));
-  answer("Imtihonni tugatish");
+  answer("Tugatish");
   expect(invoke).toHaveBeenCalledWith("exam_end");
   rerender(<ExamResults exam={{ ...info, ended_ms: 30 * 60_000 }} pcs={pcs} launchers={launchers} act={act_} />);
   expect(screen.getByText("Imtihon 30 daqiqa davom etdi.")).toBeInTheDocument();
   fireEvent.click(button("Natijani o'chirish"));
   expect(invoke).not.toHaveBeenCalledWith("exam_close");
-  answer("Natijani o'chirish");
+  answer("O'chirish");
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("exam_close"));
 });
 
@@ -176,7 +215,7 @@ test("the card of a computer that breaks the rules is red", () => {
   for (const over of [{ partial: ["mode"] }, { layer_error: "lan_only" }]) {
     rerender(card(exam(), over));
     expect(red()).toBe(true);
-    expect(name()).toContain("Imtihon cheklovlari ishlamayapti");
+    expect(name()).toContain("cheklovlar ishlamayapti");
   }
   // After the exam nobody breaks anything.
   rerender(card(exam({ ended_ms: 5 }), { partial: ["mode"] }));

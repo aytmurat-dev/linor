@@ -16,7 +16,7 @@ export type Tone = keyof typeof TONES;
 /** A state in one or two words. */
 export function Tag({ tone = "grey", children }: { tone?: Tone; children: ReactNode }) {
   return (
-    <span className={`inline-flex items-center rounded-sm px-2 py-1 text-sm leading-none font-bold ${TONES[tone]}`}>
+    <span className={`inline-flex shrink-0 items-center rounded-sm px-2 py-1 text-sm leading-none font-bold ${TONES[tone]}`}>
       {children}
     </span>
   );

@@ -1,10 +1,12 @@
 import type { InputEvent } from "@linor/proto";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { listenInput } from "../control";
 import { FrameGate, parseTiles, TILE_SIZE, type TileBuffer } from "../tiles";
 
 /** Starts to deliver buffers and returns the function that ends it. */
 export type TileSource = (push: (buffer: TileBuffer) => void) => () => void;
+
+const USUAL = { aspectRatio: "16 / 9", width: "min(100cqw, 177.78cqh)" };
 
 async function openTiles(tiles: { jpeg: Uint8Array<ArrayBuffer> }[]): Promise<ImageBitmap[]> {
   return Promise.all(
@@ -15,12 +17,15 @@ async function openTiles(tiles: { jpeg: Uint8Array<ArrayBuffer> }[]): Promise<Im
 /**
  * Shows a tile stream (4.3.7). The picture fills its container and keeps its proportions.
  * The functions must stay the same between renders. With `onInput` the picture takes the mouse
- * and the keyboard for the computer that it shows (7.8.5).
+ * and the keyboard for the computer that it shows (7.8.5). `children` lie on the picture,
+ * `className` is for its edge.
  */
-export function TileCanvas({ source, onNeedRefresh, onInput }: {
+export function TileCanvas({ source, onNeedRefresh, onInput, className = "", children }: {
   source: TileSource;
   onNeedRefresh?: () => void;
   onInput?: (event: InputEvent) => void;
+  className?: string;
+  children?: ReactNode;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -85,8 +90,9 @@ export function TileCanvas({ source, onNeedRefresh, onInput }: {
   }, [onInput]);
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-hidden [container-type:size]">
-      <div ref={boxRef} tabIndex={onInput && 0} className="relative outline-none">
+    <div className="flex h-full w-full items-center justify-center overflow-clip [container-type:size] [overflow-clip-margin:0.5rem]">
+      {/* Until the first picture it has the size of a usual one. */}
+      <div ref={boxRef} tabIndex={onInput && 0} className={`relative outline-none ${className}`} style={USUAL}>
         <canvas ref={canvasRef} width={0} height={0} className="block h-full w-full" />
         <span
           ref={cursorRef}
@@ -94,6 +100,7 @@ export function TileCanvas({ source, onNeedRefresh, onInput }: {
           data-testid="cursor"
           className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-danger"
         />
+        {children}
       </div>
     </div>
   );

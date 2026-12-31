@@ -1,5 +1,5 @@
 import type { BrowserPolicy } from "@linor/proto";
-import { Card, Note, t } from "@linor/ui-kit";
+import { Card, t } from "@linor/ui-kit";
 import { Check } from "./Check";
 
 /** Settings of Chrome and Edge (5.5). */
@@ -10,16 +10,16 @@ export function BrowserCard({ browser, ready, onChange }: {
   onChange: (part: Partial<BrowserPolicy>) => void;
 }) {
   return (
-    <Card title={t("browser.title")}>
-      <div className="space-y-3">
+    <Card title={t("browser.title")} help={t("browser.help")}>
+      <div className="space-y-3.5">
         <Check
           label={t("browser.force_extension")}
+          help={ready ? undefined : t("browser.not_published")}
           on={browser.force_extension}
           // An old draft may have it on: switching it off is always possible.
           disabled={!ready && !browser.force_extension}
           onChange={(force_extension) => onChange({ force_extension })}
         />
-        {!ready && <Note role="note">{t("browser.not_published")}</Note>}
         <Check
           label={t("browser.incognito")}
           on={browser.incognito}
@@ -27,6 +27,7 @@ export function BrowserCard({ browser, ready, onChange }: {
         />
         <Check
           label={t("browser.devtools")}
+          help={t("browser.devtools_help")}
           on={browser.devtools}
           onChange={(devtools) => onChange({ devtools })}
         />

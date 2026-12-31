@@ -1,8 +1,8 @@
 export { Button, IconButton, type ButtonProps } from "./components/Button";
 export { Card } from "./components/Card";
-export { ErrorBoundary } from "./components/ErrorBoundary";
+export { Broken, ErrorBoundary } from "./components/ErrorBoundary";
 export { Icon, type IconName } from "./components/Icon";
-export { Licenses } from "./components/Licenses";
+export { LicenseList, parseLicenses, type LicensePart } from "./components/Licenses";
 export { Desks, Mark } from "./components/Mark";
 export { Modal, ModalPlace, Pop } from "./components/Modal";
 export { Screens } from "./components/Screens";

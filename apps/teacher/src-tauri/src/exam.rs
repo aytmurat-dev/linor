@@ -486,6 +486,7 @@ fn unseen(app: &App, run: &Run) -> Result<Vec<Violation>> {
         let filter = LogFilter {
             room_id: agent.room_id,
             agent_pk: Some(gap.agent_pk.clone()),
+            student: None,
             from_ms: Some(gap.from_ms),
             to_ms: gap.to_ms,
             group: Some(EventGroup::Apps),

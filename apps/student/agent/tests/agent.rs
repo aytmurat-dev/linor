@@ -233,7 +233,8 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
     assert_eq!(
         ui.recv().await,
         Some(UiMsg::Tray {
-            state: TrayState::Lesson
+            state: TrayState::Lesson,
+            teacher: "Ali".into()
         })
     );
     // The helper is not connected yet: the lock waits for it.
@@ -262,7 +263,8 @@ async fn lock_reaches_the_helper_and_ends_with_the_lesson() {
     assert_eq!(
         ui.recv().await,
         Some(UiMsg::Tray {
-            state: TrayState::Normal
+            state: TrayState::Normal,
+            teacher: String::new()
         })
     );
     let status = ok(&rpc, "status.get", json!({})).await;
@@ -289,15 +291,19 @@ async fn control_ends_after_ten_silent_seconds() {
     let began = std::time::Instant::now();
     ok(&rpc, "input.start", json!({"mode": "exclusive"})).await;
     // The student sees it even when nobody watches the screen.
-    let state = TrayState::Viewing;
-    assert_eq!(ui.recv().await, Some(UiMsg::Tray { state }));
+    let tray = |state| {
+        Some(UiMsg::Tray {
+            state,
+            teacher: "Ali".into(),
+        })
+    };
+    assert_eq!(ui.recv().await, tray(TrayState::Viewing));
     let mode = |mode| Some(HelperMsg::InputMode { mode });
     assert_eq!(helper.recv().await, mode(InputMode::Exclusive));
     let end = tokio::time::timeout(Duration::from_secs(15), helper.recv());
     assert_eq!(end.await.unwrap(), mode(InputMode::None));
     assert!(began.elapsed() >= Duration::from_secs(10));
-    let state = TrayState::Lesson;
-    assert_eq!(ui.recv().await, Some(UiMsg::Tray { state }));
+    assert_eq!(ui.recv().await, tray(TrayState::Lesson));
     let kinds: Vec<String> = a.events().into_iter().map(|(k, _)| k).collect();
     assert_eq!(kinds, ["lesson_start", "input_on", "input_off"]);
 }
@@ -328,13 +334,15 @@ async fn what_the_lock_would_cover() {
     let mut shown = Vec::new();
     let mut messages = || {
         while let Ok(msg) = ui.try_recv() {
-            if let UiMsg::Msg { text, .. } = msg {
-                shown.push(text);
+            match msg {
+                UiMsg::Msg { text, .. } => shown.push(text),
+                UiMsg::Notice { code, .. } => shown.push(code),
+                _ => {}
             }
         }
         shown.clone()
     };
-    assert_eq!(messages().len(), 1);
+    assert_eq!(messages(), ["power_shutdown"]);
     ok(&rpc, "lock.set", json!({"on": false})).await;
     assert_eq!(messages()[1..], ["2"]);
 }
@@ -577,7 +585,10 @@ async fn message_and_power() {
     assert_eq!(bad, ErrCode::BadRequest);
 
     ok(&rpc, "power", json!({"action": "restart", "delay_s": 30})).await;
-    assert!(matches!(ui.recv().await, Some(UiMsg::Msg { text, .. }) if text.contains("30")));
+    assert!(
+        matches!(ui.recv().await, Some(UiMsg::Notice { code, params })
+        if code == "power_restart" && params["seconds"] == "30" && !params.contains_key("folder"))
+    );
     ok(&rpc, "power", json!({"action": "logoff"})).await;
     // The platform gets a delayed logoff at once, because it must note the current session.
     ok(&rpc, "power", json!({"action": "logoff", "delay_s": 60})).await;

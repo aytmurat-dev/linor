@@ -48,6 +48,8 @@ export type { Layer } from "./generated/Layer";
 export type { LayerApplyArgs } from "./generated/LayerApplyArgs";
 export type { LayerApplyData } from "./generated/LayerApplyData";
 export type { LayerMode } from "./generated/LayerMode";
+export type { LeftFile } from "./generated/LeftFile";
+export type { LeftWhy } from "./generated/LeftWhy";
 export type { LessonClaimArgs } from "./generated/LessonClaimArgs";
 export type { LessonIdArgs } from "./generated/LessonIdArgs";
 export type { LessonPolicy } from "./generated/LessonPolicy";

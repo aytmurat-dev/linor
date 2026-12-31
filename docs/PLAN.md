@@ -192,7 +192,7 @@ Bu qarorlar muhokama qilinmaydi va o’zgartirilmaydi.
 | Rust, tasvir | `image`, `fast_image_resize` |
 | Rust, Windows | `windows`, `windows-service` |
 | Tauri | `tauri` 2.x, `tauri-build`, `tauri-plugin-single-instance`, `tauri-plugin-dialog`; JavaScript tomonida `@tauri-apps/api`, `@tauri-apps/plugin-dialog`, `@tauri-apps/cli` |
-| Frontend | `react`, `react-dom`, `zustand`, `i18next`, `react-i18next`, `recharts`, `tailwindcss` |
+| Frontend | `react`, `react-dom`, `zustand`, `i18next`, `react-i18next`, `tailwindcss` |
 | Frontend, ishlab chiqish | `typescript`, `vite`, `@vitejs/plugin-react`, `@tailwindcss/vite`, `eslint`, `typescript-eslint`, `vitest`, `jsdom`, `@testing-library/react`, `@testing-library/jest-dom`, `esbuild`, `@types/react`, `@types/react-dom`, `@types/chrome`, `@types/node` |
 
 Jadvaldagi kutubxona unga muhtoj istalgan crate yoki paketda ishlatilishi mumkin (C.2 dagi bog’liqlik qoidalari saqlanadi); jadval kutubxonani bitta crate’ga bog’lamaydi. Jadvaldagi kutubxonaning o’zi talab qiladigan bilvosita bog’liqliklar va uning rasmiy tur paketi (`@types/<nom>`) alohida ruxsat so’ramaydi. Jadvalda yo’q boshqa kutubxona qo’shilmaydi; zarurat tug’ilsa, A.3 ning 2-bandi bo’yicha to’siq yoziladi.

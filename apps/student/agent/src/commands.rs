@@ -362,10 +362,8 @@ async fn power(app: &Arc<App>, ctx: &ConnCtx, args: Value) -> Reply {
             let text = format!("{}\n\n{text}", inner.lock_text);
             app.set_lock(&mut inner, true, text.trim(), &ctx.holder_name);
         }
-        app.ui.send(UiMsg::Msg {
-            text,
-            duration_s: args.delay_s,
-        });
+        drop(inner);
+        app.leave_notice(&key.replace('.', "_"), args.delay_s);
     }
     let platform = app.platform.clone();
     blocking(move || platform.power(args.action, args.delay_s)).await?;

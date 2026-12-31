@@ -31,6 +31,12 @@ await build({
   target: "chrome116",
 });
 for (const file of ["blocked.html", "blocked.svg"]) cpSync(join(extension, "src", file), join(out, file));
+const fonts = join(root, "packages", "ui-kit", "node_modules", "@fontsource-variable");
+for (const font of ["sofia-sans", "sofia-sans-extra-condensed"]) {
+  for (const script of ["latin", "cyrillic"]) {
+    cpSync(join(fonts, font, "files", `${font}-${script}-wght-normal.woff2`), join(out, `${font}-${script}.woff2`));
+  }
+}
 for (const file of readdirSync(join(root, "locales")).filter((name) => /^(?!translit-).*\.json$/.test(name))) {
   const texts = Object.entries(readJson(join(root, "locales", file)));
   const own = texts.filter(([key]) => key.startsWith("blocked."));

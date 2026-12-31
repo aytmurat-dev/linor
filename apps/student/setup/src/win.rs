@@ -1,6 +1,7 @@
 //! The commands. Every step prints one line unless `--quiet` is given.
 
 use crate::check::{edition_ok, feature_enabled, is_newer, windows_ok};
+use crate::color;
 use crate::fail::{
     text, Fail, OrFail, Result, BAD_WINDOWS, BUSY, FOREIGN_DIR, FROZEN, NEED_ADMIN, OTHER, REBOOT,
     WRONG_ORG,
@@ -37,7 +38,7 @@ use linor_win::{
     applocker, browsers, clipboard, console, firewall, kf, registry, service, tasks, updaters, uwf,
 };
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -149,7 +150,7 @@ pub fn run(cmd: Option<Cmd>) -> Result<i32> {
 fn say(key: &str, params: &[(&str, &str)]) {
     let line = text(key, params);
     tracing::info!("{line}");
-    println!("{line}");
+    println!("{}", color::line(key, &line));
 }
 
 /// A step failed, but the work goes on.
@@ -320,13 +321,10 @@ fn install(args: &InstallArgs) -> Result<i32> {
             Ok(())
         }
     });
-    if paired.is_ok() {
-        say("setup.done", &[]);
-    }
     // The summary is printed with `--quiet` too: nothing else tells about the restart.
-    print_agent(&data);
+    print_agent(&data, paired.is_ok() && !args.quiet);
     if reboot {
-        println!("{}", text("setup.reboot_needed", &[]));
+        println!("\n{}", text("setup.reboot_needed", &[]));
         if !args.no_reboot && !args.quiet && paired.is_ok() {
             offer_reboot()?;
         }
@@ -549,10 +547,8 @@ fn ensure_feature(name: &str, say: &Say) -> Result<bool> {
 }
 
 fn confirmed(question: &str) -> Result<bool> {
-    print!("{}", text(question, &[]));
-    let _ = std::io::stdout().flush();
     let mut answer = String::new();
-    std::io::stdin().read_line(&mut answer).or_fail("input")?;
+    color::ask(question, &mut answer).or_fail("input")?;
     Ok(answer.trim().to_lowercase().starts_with('h'))
 }
 
@@ -571,11 +567,13 @@ fn offer_reboot() -> Result<()> {
 
 // ---- other commands ----
 
-fn print_agent(data: &Path) {
+/// `done`: the work of the command is over.
+fn print_agent(data: &Path, done: bool) {
     let state_dir = data.join(STATE_DIR);
     let version = current_version(data).unwrap_or_default();
     say("setup.version", &[("version", &version)]);
-    let key = match room::agent_state(&state_dir) {
+    let agent = room::agent_state(&state_dir);
+    let key = match agent {
         AgentState::Unpaired => "state.unpaired",
         AgentState::Pending => "state.pending",
         AgentState::Active => "state.active",
@@ -584,8 +582,16 @@ fn print_agent(data: &Path) {
     let code = key.trim_start_matches("state.");
     let state = format!("{code} ({})", text(key, &[]));
     say("setup.agent_state", &[("state", &state)]);
+    if done {
+        println!();
+        say("setup.done", &[]);
+    }
     if let Some(pk) = room::agent_pk(&state_dir) {
-        say("setup.pc_code", &[("code", &pk.pc_code())]);
+        // The whole code, as in the window that waits for the approval.
+        say("setup.pc_code", &[("code", &pk.pc_code_long())]);
+        if done && agent == AgentState::Pending {
+            say("setup.approve", &[]);
+        }
     }
 }
 
@@ -603,7 +609,7 @@ fn status() -> Result<()> {
     if state.is_none() {
         need_installation(&data)?;
     }
-    print_agent(&data);
+    print_agent(&data, false);
     let missing = text("setup.service_missing", &[]);
     say("setup.service", &[("state", state.unwrap_or(&missing))]);
     for name in FEATURES {
@@ -716,8 +722,7 @@ fn import_room(file: &Path, org: Option<&str>) -> Result<()> {
     confirm_org(&data, &room, org, true)?;
     room::install(&state_dir, &room)?;
     restart_service()?;
-    say("setup.done", &[]);
-    print_agent(&data);
+    print_agent(&data, true);
     Ok(())
 }
 
@@ -737,7 +742,11 @@ fn bind_by_code(data: &Path) -> Result<()> {
         .collect();
     let room = pair::request(&code, &agent_pk, &targets)?;
     room::install(&state_dir, &room)?;
-    say("setup.step_room", &[("room", &room.room.room_name)]);
+    let found = [
+        ("room", room.room.room_name.as_str()),
+        ("org", room.room.org_name.as_str()),
+    ];
+    say("setup.room_found", &found);
     restart_service()
 }
 
@@ -745,8 +754,7 @@ fn pair_room() -> Result<()> {
     let data = data_dir();
     need_installation(&data)?;
     bind_by_code(&data)?;
-    say("setup.done", &[]);
-    print_agent(&data);
+    print_agent(&data, true);
     Ok(())
 }
 

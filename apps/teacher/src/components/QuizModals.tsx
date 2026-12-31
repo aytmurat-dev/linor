@@ -1,10 +1,9 @@
-import { Button, Icon, IconButton, Note, SelectField, t, TextField } from "@linor/ui-kit";
+import { Button, Icon, IconButton, SelectField, t, TextField } from "@linor/ui-kit";
 import { useEffect, useState } from "react";
 import * as api from "../api";
 import { useNow } from "../now";
 import { useStore } from "../store";
-import { dateTime, letter, mark } from "../text";
-import { ClassGrid, seatOrder, SeatTile } from "./ClassGrid";
+import { dateTime, dayText, hourText, letter, mark, whenText } from "../text";
 import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
 import { ExamChoice } from "./ExamModals";
 import { HEAD } from "./LessonParts";
@@ -125,6 +124,7 @@ export function QuizModal({ snapshot, onStart }: { snapshot: api.RoomSnapshot; o
       setFiles(await api.quizList());
       notify(t("quiz.saved"));
     });
+  const canSave = questions.every(complete) && title.trim() !== "";
   const add = () => {
     setQuestions([...questions, blank()]);
     setAt(questions.length);
@@ -155,7 +155,7 @@ export function QuizModal({ snapshot, onStart }: { snapshot: api.RoomSnapshot; o
             <Button icon="run" className="min-h-13 text-lg" disabled={!ready || count === 0} onClick={() => onStart({ title, questions })}>
               {t("quiz.start_on", { count })}
             </Button>
-            <Button kind="secondary" disabled={!ready || title.trim() === ""} onClick={() => void save()}>
+            <Button kind="secondary" disabled={!canSave} onClick={() => void save()}>
               {t("quiz.save")}
             </Button>
           </div>
@@ -230,7 +230,14 @@ export function QuizModal({ snapshot, onStart }: { snapshot: api.RoomSnapshot; o
           </section>
         )}
       </div>
-      {leave && <UnsavedModal onLeave={leave.go} onClose={() => setLeave(undefined)} />}
+      {leave && (
+        <UnsavedModal
+          text={title.trim() === "" ? t("quiz.unsaved_new") : t("quiz.unsaved", { name: title.trim() })}
+          onSave={canSave ? () => void save().then((done) => done && leave.go()) : undefined}
+          onLeave={leave.go}
+          onClose={() => setLeave(undefined)}
+        />
+      )}
     </Split>
   );
 }
@@ -330,59 +337,49 @@ export function QuizProgress({ quiz, pcs }: { quiz: api.QuizInfo; pcs: api.PcInf
       if (!done) setPassed(undefined);
     });
   };
-  const correct = quiz.question.correct;
-  const tile = (pc: api.PcInfo) => {
-    const answer = quiz.answers[pc.agent_pk];
-    if (answer !== undefined)
-      return {
-        fill: correct === null ? ("link" as const) : correct === answer ? ("green" as const) : ("pink" as const),
-        big: letter(answer),
-      };
-    if (!pc.online) return { tone: "off" as const, text: t("pc.offline") };
-    if (!pc.in_lesson) return { tone: "off" as const, text: t("tile.outside") };
-    return { text: known ? t("quiz.thinking") : "" };
-  };
   return (
     <Split
       sideLabel={t("quiz.answers")}
       side={
         <>
-          <div>
+          <TimeLeft until={quiz.ends_ms} total={quiz.question.duration_s} />
+          <section>
             <h2 role="status" className="text-xl leading-tight font-extrabold">
               {t("quiz.answered", { count: answers.length, total: quiz.sent })}
             </h2>
             <p className="mt-1.5 text-muted">{t("quiz.at", { at: quiz.at + 1, count: quiz.count })}</p>
-          </div>
-          <TimeLeft until={quiz.ends_ms} total={quiz.question.duration_s} />
-          <div className="flex flex-col gap-2.5">
-            {!last && (
-              <Button className="min-h-13 text-lg" disabled={passed === quiz.at} onClick={next}>
-                {t("quiz.next")}
-                <Icon name="right" />
-              </Button>
+            {known && silent.length > 0 && (
+              <>
+                <p id="silent" className="mt-4 mb-2.5 text-muted">{t("quiz.silent", { count: silent.length })}</p>
+                <ul aria-labelledby="silent" className="columns-2 gap-4 [&>li]:mb-2.5 [&>li]:break-inside-avoid">
+                  {silent.map((pc) => (
+                    <li key={pc.agent_pk} className="animate-in leading-snug break-words">{pc.student?.name ?? pc.pc_name}</li>
+                  ))}
+                </ul>
+              </>
             )}
-            <Button kind={last ? "primary" : "secondary"} onClick={() => setStopping(true)}>
-              {t("quiz.stop")}
-            </Button>
-          </div>
+          </section>
         </>
       }
     >
-      <h1 className="mb-4.5 max-w-[24em] text-[2rem] leading-tight font-extrabold text-balance break-words">{quiz.question.text}</h1>
-      {quiz.waiting && <Note role="status" className="mb-4.5">{t("quiz.waiting")}</Note>}
-      <div className="mb-6.5">
-        <Bars question={quiz.question} answers={answers} big />
+      <h1 className="mb-6 max-w-[24em] text-[2.25rem] leading-tight font-extrabold text-balance break-words max-lg:text-[1.75rem]">{quiz.question.text}</h1>
+      <Bars question={quiz.question} answers={answers} big />
+      <div className="mt-8 flex flex-wrap gap-2.5">
+        {!last && (
+          <Button className="min-h-13 text-lg" disabled={passed === quiz.at} onClick={next}>
+            {t("quiz.next")}
+            <Icon name="right" />
+          </Button>
+        )}
+        <Button kind={last ? "primary" : "secondary"} className="min-h-13 text-lg" onClick={() => setStopping(true)}>
+          {t("quiz.stop")}
+        </Button>
       </div>
-      <ClassGrid label={t("quiz.answers")}>
-        {seatOrder(pcs).map((pc, i) => (
-          <SeatTile key={pc.agent_pk} i={i} pc={pc} {...tile(pc)} />
-        ))}
-      </ClassGrid>
       {stopping && (
         <ConfirmModal
-          title={t("quiz.stop")}
+          title={t("quiz.stop_ask")}
           action={t("quiz.stop")}
-          danger
+          stay={t("exam.go_on")}
           onConfirm={() => {
             setStopping(false);
             void run(api.quizStop);
@@ -396,71 +393,137 @@ export function QuizProgress({ quiz, pcs }: { quiz: api.QuizInfo; pcs: api.PcInf
   );
 }
 
+/** One question of a finished test: who was right, as a row of marks. */
+function Outcome({ n, question, answers }: { n: number; question: api.Question; answers: (number | null | undefined)[] }) {
+  const right = answers.filter((a) => a === question.correct).length;
+  return (
+    <>
+      <span role="img" aria-label={t("quiz.right_of", { all: answers.length, count: right })} className="flex h-12 items-end gap-0.75">
+        {answers.map((_, i) => (
+          <span key={i} className={`max-w-1.75 flex-1 ${i < right ? "h-full bg-green" : "h-3 bg-pink"}`} />
+        ))}
+      </span>
+      <strong aria-hidden className="mt-2.5 block text-lg">{t("quiz.right_short", { all: answers.length, count: right })}</strong>
+      <span className="block text-[0.9375rem] leading-snug break-words text-muted">{`${n}. ${question.text}`}</span>
+    </>
+  );
+}
+
 /** Students and questions at the end (7.6.4). `runId`: an earlier test; without it the present one. */
 export function QuizResults({ runId = null, onClose }: { runId?: string | null; onClose?: () => void }) {
   const { run, notify } = useStore();
+  /** The test that is on the page: another one may be chosen here. */
+  const [id, setId] = useState(runId);
   const [results, setResults] = useState<api.QuizResults>();
+  const [past, setPast] = useState<api.PastQuiz[]>([]);
   const [deleting, setDeleting] = useState(false);
-  useEffect(() => void run(async () => setResults(await api.quizResults(runId))), [run, runId]);
+  useEffect(() => void run(async () => setResults(await api.quizResults(id))), [run, id]);
+  useEffect(() => void run(async () => setPast(await api.quizPast())), [run]);
+  // The present test is the newest one, once somebody has answered.
+  const newest = past[0]?.title === results?.title ? past[0] : undefined;
+  const stored = id === null ? newest : past.find((p) => p.run_id === id);
   const save = () =>
     run(async () => {
       const path = await api.chooseReportTarget(results?.title || t("quiz.file_name"));
       if (path === null) return;
-      await api.quizExport(runId, path);
+      await api.quizExport(id, path);
       notify(t("quiz.exported"));
     });
-  const close = (action: () => Promise<void>) =>
+  const forget = (gone: string) =>
     void run(async () => {
-      await action();
-      onClose?.();
+      setDeleting(false);
+      if (id === null) await api.quizClose();
+      await api.quizDelete(gone);
+      // Another one was opened from here.
+      if (id !== null && id !== runId) {
+        setPast(past.filter((p) => p.run_id !== gone));
+        setId(runId);
+      } else onClose?.();
     });
   // Without a right answer a score says nothing.
   const scored = results?.questions.some((q) => q.correct !== null) === true;
+  const rows = [...(results?.rows ?? [])].sort((a, b) => (scored ? b.score - a.score : 0));
+  const classes = [...new Set(rows.map((r) => r.class).filter((name) => name !== ""))];
+  const about = [
+    stored && `${dayText(stored.started_ms)}, ${hourText(stored.started_ms)}`,
+    classes.length === 1 && t("room.class", { name: classes[0]! }),
+    results && t("quiz.people", { count: rows.length }),
+  ];
+  const name = results?.title || t("quiz.title");
   return (
     <main className={PAGE}>
-      <PageHead title={results?.title || t("quiz.results")} help={results?.title ? t("quiz.results") : undefined}>
+      <PageHead title={results?.title || t("quiz.results")} help={about.filter(Boolean).join(", ")}>
         {runId === null && <ExamChoice value="quiz" />}
+        {past.length > 0 && (
+          <SelectField
+            className="w-65"
+            label={t("quiz.past_tests")}
+            value={stored?.run_id ?? ""}
+            onChange={(next) => setId(next === "" || (runId === null && next === newest?.run_id) ? runId : next)}
+            options={[
+              ...(stored ? [] : [{ value: "", text: name }]),
+              ...past.map((p) => ({ value: p.run_id, text: `${whenText(p.started_ms)}, ${p.title === "" ? t("quiz.title") : p.title}` })),
+            ]}
+          />
+        )}
         <Button icon="collect" disabled={!results} onClick={() => void save()}>
           {t("quiz.export")}
         </Button>
       </PageHead>
-      <div className="mb-9 grid gap-x-10 gap-y-7 lg:grid-cols-2 2xl:grid-cols-3">
-        {results?.questions.map((q, n) => (
-          <section key={n} aria-label={`${n + 1}. ${q.text}`} className="min-w-0">
-            <h2 className="mb-2.5 leading-snug font-extrabold break-words">{`${n + 1}. ${q.text}`}</h2>
-            <Bars question={q} answers={results.rows.map((r) => r.answers[n])} />
-          </section>
-        ))}
+      {scored && <h2 className="mb-4.5 text-xl leading-tight font-extrabold">{t("quiz.hard")}</h2>}
+      <div className="mb-9 grid grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-x-7 gap-y-6">
+        {results?.questions.map((q, n) => {
+          const answers = rows.map((r) => r.answers[n]);
+          return (
+            <section key={n} aria-label={`${n + 1}. ${q.text}`} className="max-w-110 min-w-0">
+              {q.correct === null ? (
+                <>
+                  <h3 className="mb-2.5 leading-snug font-extrabold break-words">{`${n + 1}. ${q.text}`}</h3>
+                  <Bars question={q} answers={answers} />
+                </>
+              ) : (
+                <Outcome n={n + 1} question={q} answers={answers} />
+              )}
+            </section>
+          );
+        })}
       </div>
       {results && (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr>
-                <th scope="col" className={TH}>{t("quiz.student")}</th>
-                <th scope="col" className={TH}>{t("quiz.class")}</th>
-                {results.questions.map((_, n) => (
-                  <th key={n} scope="col" className={`${TH} text-center`}>{n + 1}</th>
-                ))}
-                {scored && <th scope="col" className={`${TH} text-right`}>{t("quiz.score")}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {results.rows.map((row, r) => (
-                <tr key={r}>
-                  <th scope="row" className={`${TD} text-left font-bold`}>{row.name}</th>
-                  <td className={TD}>{row.class}</td>
-                  {row.answers.map((a, n) => (
-                    <td key={n} className={`${TD} text-center ${answerColor(results.questions[n]?.correct ?? null, a)}`}>
-                      {a === null ? "–" : letter(a) + mark(results.questions[n]?.correct ?? null, a)}
-                    </td>
+        <section aria-labelledby="rows">
+          <h2 id="rows" className="mb-2.5 text-xl leading-tight font-extrabold">{t("quiz.students")}</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr>
+                  <th scope="col" className={TH}>{t("quiz.student")}</th>
+                  {classes.length > 1 && <th scope="col" className={TH}>{t("quiz.class")}</th>}
+                  {results.questions.map((_, n) => (
+                    <th key={n} scope="col" className={`${TH} text-center! whitespace-nowrap`}>{t("quiz.question_n", { n: n + 1 })}</th>
                   ))}
-                  {scored && <td className={`${TD} text-right font-bold`}>{row.score}</td>}
+                  {scored && <th scope="col" className={`${TH} text-right!`}>{t("quiz.score")}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((row, r) => (
+                  <tr key={r}>
+                    <th scope="row" className={`${TD} text-left font-bold`}>{row.name}</th>
+                    {classes.length > 1 && <td className={TD}>{row.class}</td>}
+                    {row.answers.map((a, n) => (
+                      <td key={n} className={`${TD} text-center ${answerColor(results.questions[n]?.correct ?? null, a)}`}>
+                        {a === null ? "–" : letter(a) + mark(results.questions[n]?.correct ?? null, a)}
+                      </td>
+                    ))}
+                    {scored && (
+                      <td className={`${TD} text-right font-bold whitespace-nowrap`}>
+                        {`${row.score} / ${results.questions.filter((q) => q.correct !== null).length}`}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
       <div className="mt-6 flex flex-wrap gap-2">
         {runId === null && (
@@ -473,21 +536,22 @@ export function QuizResults({ runId = null, onClose }: { runId?: string | null; 
             {t("common.back")}
           </Button>
         )}
-        {runId !== null && (
+        {stored && (
           <Button kind="bare" icon="trash" className="text-danger" onClick={() => setDeleting(true)}>
-            {t("quiz.forget")}
+            {t("exam.forget")}
           </Button>
         )}
       </div>
-      {deleting && runId !== null && (
+      {deleting && stored && (
         <ConfirmModal
-          title={t("quiz.forget")}
-          action={t("quiz.forget")}
+          title={t("quiz.forget_title")}
+          icon="trash"
+          action={t("template.delete")}
           danger
-          onConfirm={() => close(() => api.quizDelete(runId))}
+          onConfirm={() => forget(stored.run_id)}
           onClose={() => setDeleting(false)}
         >
-          <p>{t("quiz.forget_confirm")}</p>
+          <p>{t("quiz.forget_confirm", { name })}</p>
         </ConfirmModal>
       )}
     </main>

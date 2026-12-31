@@ -76,7 +76,8 @@ fn lists() {
     let karim = App::open(dir2.path()).unwrap();
     enter(&app, &karim, &dir2, "Karim", false);
     let row = permits::list(&app).unwrap().pop().unwrap();
-    permits::extend(&app, row.serial, &dir.path().join("b.lnrpermit")).unwrap();
+    let file = dir.path().join("b.lnrpermit");
+    permits::extend(&app, row.serial, now_ms() + 86_400_000, &file).unwrap();
     let newest = permits::list(&app).unwrap().pop().unwrap();
     assert_ne!(newest.serial, row.serial);
 

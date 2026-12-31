@@ -1,21 +1,23 @@
-import { Button, Note, t, Toasts } from "@linor/ui-kit";
+import { Button, t, Toasts } from "@linor/ui-kit";
 import { useCallback, useEffect, useState } from "react";
 import * as api from "./api";
 import { Band } from "./components/Band";
+import { ConfirmModal } from "./components/ConfirmModal";
 import { EndExamModal } from "./components/ExamModals";
-import { PasswordModal } from "./components/PasswordModal";
-import { PinsModal } from "./components/PinsModal";
+import { PasswordModal, PasswordPage } from "./components/PasswordModal";
+import { PAGE } from "./components/PageHead";
+import { RoomStrips, Strip } from "./components/Strips";
 import { Topbar } from "./components/Topbar";
 import { AdminPage } from "./pages/AdminPage";
-import { JournalPage } from "./pages/JournalPage";
-import { ReportsPage } from "./pages/ReportsPage";
+import { HistoryPage } from "./pages/HistoryPage";
+import { PinsPage } from "./pages/PinsPage";
 import { RoomChooser } from "./pages/RoomChooser";
 import { RoomPage } from "./pages/RoomPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Wizard } from "./pages/Wizard";
 import { putPicture } from "./pictures";
 import { examRuns, hideNotice, showRoom, useNotices, useStore } from "./store";
-import { dateText } from "./text";
+import { nearDay } from "./text";
 
 function reissueRevocations() {
   const { run, refresh, notify } = useStore.getState();
@@ -37,9 +39,6 @@ function askAgain() {
   });
 }
 
-/** A message over the whole window. */
-const STRIP = "rounded-none border-b border-line px-6";
-
 /** The backup was restored, and nobody has said what became of the old computer (V17SC-04). */
 function Former({ permit }: { permit: string }) {
   const { run, refresh } = useStore();
@@ -49,9 +48,8 @@ function Former({ permit }: { permit: string }) {
       await refresh();
     });
   return (
-    <Note
-      role="alert"
-      className={STRIP}
+    <Strip
+      lead={t("wizard.former_title")}
       action={
         <>
           <Button small onClick={() => act(() => api.permitRevoke(permit))}>{t("wizard.former_yes")}</Button>
@@ -61,17 +59,20 @@ function Former({ permit }: { permit: string }) {
         </>
       }
     >
-      <strong>{t("wizard.former_title")}</strong> <span className="font-normal">{t("wizard.former_text")}</span>
-    </Note>
+      {t("wizard.former_text")}
+    </Strip>
   );
 }
 
 const PERMIT_WARN_MS = 30 * 86_400_000;
 
 function Main() {
-  const { status, page, adminUnlocked, selectedRoom, entering, openAdmin } = useStore();
+  const { status, page, pins, adminUnlocked, selectedRoom, entering, openPage } = useStore();
+  const openAdmin = () => openPage("admin");
   const [now] = useState(Date.now);
   const until = status?.permit_until_ms ?? null;
+  // The others have a way back of their own.
+  const inRoom = !entering && page !== "admin" && page !== "history" && page !== "settings";
   const button = (text: string, onClick: () => void) => (
     <Button small kind="secondary" onClick={onClick}>
       {text}
@@ -82,50 +83,64 @@ function Main() {
       {!entering && (
         <>
           <Topbar />
-          <Band />
+          {/* They have a way back of their own. */}
+          {page !== "history" && page !== "settings" && <Band />}
         </>
       )}
+      {inRoom && <RoomStrips />}
       {status?.db_damaged === true && (
-        <Note tone="red" role="alert" className={STRIP}>
-          {t("error.db_damaged")}
-        </Note>
+        <Strip tone="red" lead={t("error.db_damaged")}>
+          {t("error.db_damaged_text")}
+        </Strip>
       )}
       {status?.backup_stale === true && (
-        <Note className={STRIP} action={button(t("backup.export"), openAdmin)}>
-          {t("backup.stale")}
-        </Note>
+        <Strip role="status" lead={t("backup.stale")} action={button(t("backup.export"), openAdmin)}>
+          {t("backup.stale_text")}
+        </Strip>
       )}
       {status?.revocations_stale === true && (
-        <Note role="alert" className={STRIP} action={button(t("revocations.reissue"), reissueRevocations)}>
-          {t("revocations.stale")}
-        </Note>
+        <Strip icon="key" lead={t("revocations.stale")} action={button(t("revocations.reissue"), reissueRevocations)}>
+          {t("revocations.stale_text")}
+        </Strip>
       )}
       {status?.former_permit && <Former permit={status.former_permit} />}
       {status?.key_lost === true && (
-        <Note
-          role="alert"
-          className={STRIP}
+        <Strip
+          tone="red"
+          icon="key"
+          lead={t("permit.key_lost")}
           action={status.access === "owner" ? button(t("admin.unlock"), openAdmin) : button(t("wizard.ask_save"), askAgain)}
         >
-          {t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost")}
-        </Note>
+          {t(status.access === "owner" ? "permit.key_lost_owner" : "permit.key_lost_text")}
+        </Strip>
       )}
       {status?.unknown_room === true && (
-        <Note role="alert" className={STRIP}>
-          {t("permit.unknown_room")}
-        </Note>
+        <Strip icon="room" lead={t("permit.unknown_room")}>
+          {t("permit.unknown_room_text")}
+        </Strip>
       )}
       {until !== null && until - now < PERMIT_WARN_MS && (
-        <Note role="alert" className={STRIP}>
-          {t(until < now ? "permit.ended" : "permit.ends", { date: dateText(until) })}
-        </Note>
+        <Strip
+          tone={until < now ? "red" : "yellow"}
+          icon="key"
+          lead={until < now ? t("permit.ended") : t("permit.ends", { date: nearDay(until) })}
+          action={page !== "settings" && button(t("settings.title"), () => openPage("settings"))}
+        >
+          {t(until < now ? "permit.ended_text" : "permit.ends_text")}
+        </Strip>
       )}
-      {page === "admin" && adminUnlocked ? (
-        <AdminPage />
-      ) : page === "journal" ? (
-        <JournalPage />
-      ) : page === "reports" ? (
-        <ReportsPage />
+      {page === "admin" ? (
+        adminUnlocked ? (
+          <AdminPage />
+        ) : pins ? (
+          <main className={PAGE}>
+            <PinsPage cards={pins} />
+          </main>
+        ) : (
+          <PasswordPage />
+        )
+      ) : page === "history" ? (
+        <HistoryPage />
       ) : page === "settings" ? (
         <SettingsPage />
       ) : selectedRoom === null ? (
@@ -138,8 +153,10 @@ function Main() {
 }
 
 export function App() {
-  const { status, unlocking, closeAsked, pins, run, refresh } = useStore();
+  const { status, unlocking, closeAsked, rooms, selectedRoom, run, refresh } = useStore();
   const exam = useStore((s) => s.snapshot?.exam);
+  const lesson = useStore((s) => s.snapshot?.lesson);
+  const examOn = exam && exam.ended_ms === null;
   // The wizard goes on after the organization is created.
   const [wizard, setWizard] = useState(false);
   const [started, setStarted] = useState(false);
@@ -148,20 +165,22 @@ export function App() {
   useEffect(() => {
     const stops = [
       api.onRoomState(showRoom),
-      api.onAdminLocked(() => 
+      api.onAdminLocked(() =>
         useStore.setState((s) => ({
           adminUnlocked: false,
-          page: s.page === "admin" ? "room" : s.page,
+          // The PINs are nowhere else.
+          page: s.page === "admin" && !s.pins ? "room" : s.page,
         })),
       ),
       api.onRevocationsStale((stale) =>
         useStore.setState((s) => ({ status: s.status && { ...s.status, revocations_stale: stale } })),
       ),
       api.onDbDamaged(() => useStore.setState((s) => ({ status: s.status && { ...s.status, db_damaged: true } }))),
-      api.onTakenOver((name) => useStore.getState().notify(t("lesson.taken_over", { name }), "error")),
+      api.onTakenOver((name) => useStore.setState({ takenBy: name })),
       api.onCloseAsked(() => {
-        // Only an exam needs an answer: the rest ends with the application.
-        if (examRuns(useStore.getState().snapshot)) useStore.setState({ closeAsked: true });
+        // The lesson ends with the application.
+        const now = useStore.getState().snapshot;
+        if (examRuns(now) || now?.lesson?.mine) useStore.setState({ closeAsked: true });
         else void run(api.appQuit);
       }),
     ];
@@ -205,7 +224,21 @@ export function App() {
           }}
         />
       )}
-      {closeAsked && exam && exam.ended_ms === null && (
+      {closeAsked && !examOn && lesson?.mine && (
+        <ConfirmModal
+          title={t("lesson.close_ask")}
+          action={t("lesson.close_do")}
+          stay={t("room.stay_here")}
+          onConfirm={() => {
+            useStore.setState({ closeAsked: false });
+            void run(api.appQuit);
+          }}
+          onClose={() => useStore.setState({ closeAsked: false })}
+        >
+          <p>{t("lesson.close_text", { room: rooms.find((r) => r.room_id === selectedRoom)?.name ?? "" })}</p>
+        </ConfirmModal>
+      )}
+      {closeAsked && examOn && (
         <EndExamModal
           title={t("lesson.close_title")}
           exam={exam}
@@ -219,7 +252,6 @@ export function App() {
           onClose={() => useStore.setState({ closeAsked: false })}
         />
       )}
-      {pins && <PinsModal cards={pins} onClose={() => useStore.setState({ pins: null })} />}
       <Toasts items={notices} onDone={hideNotice} />
     </>
   );

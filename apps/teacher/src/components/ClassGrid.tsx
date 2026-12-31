@@ -204,19 +204,19 @@ export function SeatTile({ i, pc, tone = "plain", fill, big, text, pressed, disa
         className={`absolute -inset-px origin-bottom transition-transform duration-500 ease-[cubic-bezier(.16,1,.3,1)] ${fill ? FILLS[fill] : ""}`}
         style={{ transform: fill ? "scaleY(1)" : "scaleY(0)" }}
       />
-      <span className="relative flex items-start justify-between gap-2 font-tall text-[1.75rem] leading-none font-extrabold">
+      <span className="relative flex items-start justify-between gap-2 font-tall text-[1.75rem] leading-none font-extrabold max-xl:text-[1.5rem]">
         <CutName text={pc.pc_name} />
         {big !== undefined && <span className="animate-pop">{big}</span>}
       </span>
       <span className="relative min-w-0 leading-tight">
-        <span className="block truncate text-[0.9375rem] font-bold" title={pc.student?.name}>
+        <span className="line-clamp-2 text-[0.9375rem] font-bold break-words max-xl:text-sm" title={pc.student?.name}>
           {pc.student?.name}
         </span>
         <span className="line-clamp-2 min-h-4.5 text-sm break-words">{text}</span>
       </span>
     </>
   );
-  const look = `relative flex min-h-26 w-full min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border-[1.5px] px-3 py-2.5 text-left ${fill ? "border-transparent text-white" : TONES[tone]} ${column(i)}`;
+  const look = `relative flex min-h-26 w-full min-w-0 flex-col justify-between gap-2 overflow-hidden rounded-lg border-[1.5px] px-3 py-2.5 text-left max-xl:px-2 ${fill ? "border-transparent text-white" : TONES[tone]} ${column(i)}`;
   return onClick ? (
     <button
       type="button"

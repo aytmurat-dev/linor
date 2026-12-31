@@ -38,10 +38,10 @@ test("the address first, then the rooms", async () => {
   await waitFor(() => expect(choice()).toBeEnabled());
   expect(invoke).toHaveBeenCalledWith("internet_save", { url: "https://r.uz" });
   fireEvent.click(choice());
-  expect(await screen.findByText("5/12 kompyuter yangilandi")).toBeInTheDocument();
+  expect(await screen.findByText("5 / 12 yangilandi")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("internet_set", { roomId: "r1", on: true });
   expect(choice()).toBeChecked();
-  expect(screen.getByText(/\.lnrroom faylini qayta eksport/)).toBeInTheDocument();
+  expect(screen.getByText(/xona paketini qayta saqlang/)).toBeInTheDocument();
 });
 
 test("checks the relay", async () => {
@@ -49,10 +49,13 @@ test("checks the relay", async () => {
   const field = await screen.findByLabelText(/Linor Relay manzili/);
   fireEvent.change(field, { target: { value: "https://x.uz" } });
   fireEvent.click(button("Tekshirish"));
-  await waitFor(() => expect(useStore.getState().notice?.text).toBe("Server javob berdi"));
+  expect(await screen.findByText("Server javob berdi")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledWith("internet_check", { url: "https://x.uz" });
   unreachable = true;
   await waitFor(() => expect(button("Tekshirish")).toBeEnabled());
   fireEvent.click(button("Tekshirish"));
-  await waitFor(() => expect(useStore.getState().notice?.kind).toBe("error"));
+  await waitFor(() => expect(screen.queryByText("Server javob berdi")).toBeNull());
+  expect(screen.getByRole("status")).not.toBeEmptyDOMElement();
+  // The answer stands at the field and nowhere else.
+  expect(useStore.getState().notice).toBeNull();
 });

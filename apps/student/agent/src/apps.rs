@@ -1,8 +1,10 @@
 //! Closes the programs that the policy or the lesson forbids (5.6.2).
 
 use crate::app::App;
+use crate::events::Event;
 use crate::nmh::Seen;
 use linor_core::consts::{APP_BLOCK_LOG_MS, APP_GUARD_INTERVAL_MS};
+use linor_core::proto::{BlockedEvent, RULE_APP, RULE_APP_BASE};
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -84,12 +86,21 @@ pub async fn guard_loop(app: Arc<App>) {
             }
         };
         for exe in closed {
-            if !seen.due(exe.clone(), app.clock.now_ms()) {
+            let now = app.clock.now_ms();
+            if !seen.due(exe.clone(), now) {
                 continue;
             }
             tracing::info!(exe, "app_block");
             let detail = json!({"exe": exe, "source": "guard"});
             app.db.log_event("app_block", None, Some(&detail));
+            let base = app.guard.policy();
+            let base = base.is_some_and(|p| p.base.settings.apps.deny_exe.contains(&exe));
+            let rule = if base { RULE_APP_BASE } else { RULE_APP };
+            app.send_event(Event::Blocked(BlockedEvent {
+                ts_ms: now,
+                host: exe.clone(),
+                rule: rule.to_owned(),
+            }));
             app.notice("app_blocked", &[("app", exe)]);
         }
     }

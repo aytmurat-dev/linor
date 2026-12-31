@@ -413,7 +413,31 @@ pub enum CollectEvent {
     Done {
         /// Files that stayed on the computer: links, bad names and what is over the limits.
         skipped: u32,
+        /// The first of them, by name. An older computer does not tell them.
+        #[serde(default)]
+        left: Vec<LeftFile>,
     },
+}
+
+/// Why a file stayed on the computer of the student.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LeftWhy {
+    /// It cannot be read now: mostly another program has it open.
+    InUse,
+    /// It does not fit into the bytes of one collection.
+    TooLarge,
+    TooMany,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LeftFile {
+    pub name: String,
+    #[ts(type = "number")]
+    pub size: u64,
+    pub why: LeftWhy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -651,7 +675,12 @@ pub struct LogPullData {
     pub now_ms: i64,
 }
 
-/// A refused host, sent at the moment it is written to the log.
+/// `BlockedEvent::rule` of a program that the lesson closed; `host` is its file.
+pub const RULE_APP: &str = "app";
+/// The same, but the policy closed it, so no lesson can allow it.
+pub const RULE_APP_BASE: &str = "app_base";
+
+/// A refused host or a closed program, sent at the moment it is written to the log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct BlockedEvent {
     #[ts(type = "number")]
@@ -1229,6 +1258,9 @@ pub struct UiConfig {
     pub pc_code: String,
     pub pc_code_long: String,
     pub state: AgentState,
+    /// How long the sites and programs are kept; 0: they are not written down.
+    #[serde(default)]
+    pub log_days: u16,
 }
 
 /// A student in the login window.
@@ -1272,11 +1304,17 @@ pub enum UiMsg {
     Ready { session_id: u32 },
     #[serde(rename = "config")]
     Config(UiConfig),
+    /// `teacher`: whose lesson it is; empty without one.
     #[serde(rename = "tray")]
-    Tray { state: TrayState },
+    Tray {
+        state: TrayState,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        #[ts(as = "Option<String>", optional)]
+        teacher: String,
+    },
     #[serde(rename = "msg")]
     Msg { text: String, duration_s: u32 },
-    /// Text `notice.<code>`; `seconds` in `params` is a countdown.
+    /// Texts `notice.<code>`; `seconds` in `params` is a countdown.
     #[serde(rename = "notice")]
     Notice {
         code: String,
@@ -1350,6 +1388,9 @@ pub enum UiMsg {
         #[ts(type = "number")]
         size: u64,
     },
+    /// A file that stays here, told before the `re` of the collection.
+    #[serde(rename = "file.left")]
+    FileLeft { rid: Uuid, file: LeftFile },
     /// The agent has passed on one `file.data` or `file.chunk`; the next may come. Without it
     /// the bytes would keep the other messages waiting.
     #[serde(rename = "file.next")]
@@ -1428,6 +1469,7 @@ mod tests {
         assert_eq!(m, UiMsg::Unknown);
         let v = serde_json::to_value(UiMsg::Tray {
             state: TrayState::Lesson,
+            teacher: String::new(),
         });
         assert_eq!(v.unwrap(), json!({"t":"tray","state":"lesson"}));
     }

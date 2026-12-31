@@ -3,10 +3,11 @@ import { useEffect, useState } from "react";
 import { audioOpen, closeMessage, getInfo, onChanged, windowLabel, type UiInfo } from "./api";
 import { createPlayer } from "./player";
 import { AboutView } from "./views/AboutView";
-import { AssignView } from "./views/AssignView";
+import { AssignView, ToldView } from "./views/AssignView";
 import { DemoView } from "./views/DemoView";
 import { LoginView } from "./views/LoginView";
 import { MessageView } from "./views/MessageView";
+import { NoticeView } from "./views/NoticeView";
 import { PendingView } from "./views/PendingView";
 import { PollView } from "./views/PollView";
 
@@ -38,17 +39,20 @@ export function App() {
     };
   }, []);
 
-  if (windowLabel() === "demo") return <DemoView />;
+  if (windowLabel() === "demo") return <DemoView info={info} />;
   if (windowLabel() === "audio") return <Voice />;
   if (!info) return null;
   switch (windowLabel()) {
     case "msg":
       return info.message && <MessageView message={info.message} onClose={close} />;
+    case "notice":
+      return info.notice && <NoticeView notice={info.notice} />;
     case "pending":
       return info.config && <PendingView config={info.config} />;
     case "login":
       return info.asked?.kind === "login" && <LoginView {...info.asked} />;
     case "assign":
+      if (info.asked?.kind === "told") return <ToldView name={info.asked.name} />;
       return info.asked?.kind === "confirm" && <AssignView key={info.asked.student_id} name={info.asked.name} />;
     case "poll":
       return info.poll && <PollView key={info.poll.poll_id} poll={info.poll} />;

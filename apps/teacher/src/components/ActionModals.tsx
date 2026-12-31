@@ -1,7 +1,9 @@
 import type { PowerAction } from "@linor/proto";
-import { SelectField, t } from "@linor/ui-kit";
+import { Note, t, type IconName } from "@linor/ui-kit";
 import { useId, useState } from "react";
+import type { DemoMode } from "../api";
 import { ConfirmModal } from "./ConfirmModal";
+import { Radios } from "./Radios";
 
 function TextArea({ label, value, onChange, max }: {
   label: string;
@@ -31,30 +33,42 @@ function TextArea({ label, value, onChange, max }: {
   );
 }
 
-/** Another text on the locked screens; null: it is not known what they say. */
-export function LockModal({ text: now, onSend, onClose }: {
-  text: string | null;
-  onSend: (text: string) => void;
-  onClose: () => void;
-}) {
-  const [text, setText] = useState(() => now ?? t("lock.default_text"));
-  return (
-    <ConfirmModal
-      title={t("lock.dialog_title")}
-      action={t("room.lock")}
-      onConfirm={() => onSend(text.trim())}
-      onClose={onClose}
-    >
-      <TextArea label={t("lock.text")} value={text} onChange={setText} max={200} />
-    </ConfirmModal>
-  );
-}
-
 /** Seconds; 0 keeps the message until the student closes it. */
-const DURATIONS = [0, 10, 30, 60, 300];
+const DURATIONS = [0, 10, 30];
 
 /** For whom a command is, under the name of its sheet. */
 export const Whom = ({ text }: { text: string | undefined }) => text !== undefined && <p className="mb-3 text-muted">{text}</p>;
+
+/** How the students see the screen of the teacher. `locked`: how many of them have a lock now. */
+export function ShowModal({ whom, locked, others, onShow, onClose }: {
+  whom: string;
+  locked: number;
+  /** Computers that are not chosen are locked too; the start opens all of them. */
+  others: boolean;
+  onShow: (mode: DemoMode) => void;
+  onClose: () => void;
+}) {
+  const [mode, setMode] = useState<DemoMode>("full");
+  return (
+    <ConfirmModal title={t("demo.title")} icon="show" action={t("demo.begin")} onConfirm={() => onShow(mode)} onClose={onClose}>
+      <Whom text={whom} />
+      <Radios
+        label={t("demo.title")}
+        value={mode}
+        onChange={(next) => setMode(next === "window" ? "window" : "full")}
+        options={[
+          { value: "full", text: t("demo.mode_full") },
+          { value: "window", text: t("demo.mode_window") },
+        ]}
+      />
+      {(locked > 0 || others) && (
+        <Note role="note" className="mt-4">
+          {others ? t("demo.unlocks") : t("demo.unlocks_some", { count: locked })}
+        </Note>
+      )}
+    </ConfirmModal>
+  );
+}
 
 export function MessageModal({ whom, onSend, onClose }: {
   whom?: string;
@@ -73,7 +87,7 @@ export function MessageModal({ whom, onSend, onClose }: {
     >
       <Whom text={whom} />
       <TextArea label={t("msg.text")} value={text} onChange={setText} max={500} />
-      <SelectField
+      <Radios
         label={t("msg.duration")}
         value={duration}
         onChange={setDuration}
@@ -86,16 +100,24 @@ export function MessageModal({ whom, onSend, onClose }: {
   );
 }
 
+const POWER_ICON: Record<PowerAction, IconName> = { shutdown: "power", restart: "refresh", logoff: "leave" };
+
 export function PowerModal({ action, count, onSend, onClose }: {
   action: PowerAction;
   count: number;
   onSend: () => void;
   onClose: () => void;
 }) {
-  const name = t(`power.do_${action}`);
   return (
-    <ConfirmModal title={name} action={name} danger onConfirm={onSend} onClose={onClose}>
-      <p>{t("power.confirm", { count })}</p>
+    <ConfirmModal
+      title={t(`power.ask_${action}`, { count })}
+      icon={POWER_ICON[action]}
+      action={t(`power.do_${action}`)}
+      danger
+      onConfirm={onSend}
+      onClose={onClose}
+    >
+      <p>{t("power.confirm")}</p>
     </ConfirmModal>
   );
 }

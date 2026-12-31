@@ -5,10 +5,13 @@ use crate::db::ACTIVE;
 use crate::error::{AppError, Result};
 use crate::lesson::{each_value, Targets};
 use crate::update::{copy_hashed, FRAME};
-use linor_core::consts::{COLLECT_MAX_BYTES, COLLECT_MAX_FILES, DISK_MIN_FREE, FILE_MAX_BYTES};
+use linor_core::consts::{
+    COLLECT_MAX_BYTES, COLLECT_MAX_FILES, COLLECT_MAX_LEFT, DISK_MIN_FREE, FILE_MAX_BYTES,
+};
 use linor_core::crypto::Pk;
 use linor_core::files::{is_program, numbered, safe_name, valid_name, valid_rel_path};
-use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs};
+use linor_core::proto::{CollectEvent, ErrCode, FilesCollectArgs, FilesPushArgs, LeftFile};
+use linor_core::time::now_ms;
 use linor_net::frame::{read_bin, read_json, FrameError};
 use linor_net::iroh::endpoint::RecvStream;
 use linor_net::rpc::{RpcClient, RpcError};
@@ -26,6 +29,8 @@ use tokio::sync::{watch, Semaphore};
 use uuid::Uuid;
 
 const PARALLEL: usize = 4;
+/// Characters of a name that a computer tells.
+const LEFT_NAME_MAX: usize = 120;
 /// The longest silence of a computer.
 const WAIT: Duration = Duration::from_secs(60);
 
@@ -38,6 +43,8 @@ pub struct PcFiles {
     pub error: Option<String>,
     #[serde(flatten)]
     pub count: Count,
+    /// Files that stayed on the computer and why; not all of them.
+    pub left: Vec<LeftFile>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -47,17 +54,19 @@ pub struct Count {
     pub skipped: u32,
     /// Collected files that Windows will open without a warning.
     pub unmarked: u32,
+    /// Collected bytes.
+    pub bytes: u64,
 }
 
 impl Count {
     fn add(&mut self, step: &Step) {
         match step {
-            Step::Bytes(_) => {}
+            Step::Bytes(n) => self.bytes += *n as u64,
             Step::Kept { marked } => {
                 self.files += 1;
                 self.unmarked += u32::from(!marked);
             }
-            Step::Skipped(n) => self.skipped += n,
+            Step::Skipped(n, _) => self.skipped += n,
         }
     }
 }
@@ -73,6 +82,9 @@ pub struct Transfer {
     pub size: u64,
     /// Bytes that all computers together have got or given.
     pub bytes: u64,
+    /// The folder of the students, and when it was collected.
+    pub folder: String,
+    pub at_ms: i64,
     /// The folder of the collected works.
     pub dir: Option<PathBuf>,
     /// Students who are on more than one computer: one of them may be somebody else.
@@ -125,6 +137,7 @@ impl Transfers {
                 done: false,
                 error: None,
                 count: Count::default(),
+                left: Vec::new(),
             });
             now.pcs.len() - 1
         });
@@ -367,15 +380,24 @@ pub async fn collect(
         let mut now = app.transfers.lock();
         now.dir = Some(dir.clone());
         now.doubled = doubled;
+        now.folder.clone_from(&folder);
+        now.at_ms = now_ms();
     }
     let (args, folders, day) = (&FilesCollectArgs { folder }, &folders, &dir);
     transfer(app, targets, |pk, rpc| async move {
         let name = folders.get(&pk).map_or(pk.as_str(), String::as_str);
         let stream = rpc.open_stream::<Value>("files.collect", args).await;
         let (_, _send, mut recv) = stream.map_err(answer_error)?;
-        let told = |step| match step {
-            Step::Bytes(n) => app.transfers.passed(n),
-            step => app.transfers.pc(&pk, |p| p.count.add(&step)),
+        let told = |step| {
+            if let Step::Bytes(n) = step {
+                app.transfers.passed(n);
+            }
+            app.transfers.pc(&pk, |p| {
+                p.count.add(&step);
+                if let Step::Skipped(_, left) = step {
+                    p.left = left;
+                }
+            });
         };
         receive(&mut recv, day, name, &told).await
     })
@@ -398,7 +420,7 @@ enum Step {
     Kept {
         marked: bool,
     },
-    Skipped(u32),
+    Skipped(u32, Vec<LeftFile>),
 }
 
 async fn receive(
@@ -413,8 +435,13 @@ async fn receive(
     loop {
         let (rel_path, size) = match in_time(read_json(recv)).await? {
             CollectEvent::File { rel_path, size } => (rel_path, size),
-            CollectEvent::Done { skipped } => {
-                told(Step::Skipped(skipped));
+            CollectEvent::Done { skipped, mut left } => {
+                // The computer belongs to the students.
+                left.truncate(COLLECT_MAX_LEFT);
+                for file in &mut left {
+                    file.name = file.name.chars().take(LEFT_NAME_MAX).collect();
+                }
+                told(Step::Skipped(skipped, left));
                 return Ok(());
             }
         };
@@ -448,7 +475,10 @@ async fn receive(
             Some(part) => stored(blocking(move || part.keep()).await),
             None => None,
         };
-        told(kept.map_or(Step::Skipped(1), |marked| Step::Kept { marked }));
+        told(kept.map_or_else(
+            || Step::Skipped(1, Vec::new()),
+            |marked| Step::Kept { marked },
+        ));
     }
 }
 
@@ -590,9 +620,15 @@ mod tests {
                 write_json(&mut send, &file).await.unwrap();
                 write_bin(&mut send, b"12").await.unwrap();
             }
-            write_json(&mut send, &CollectEvent::Done { skipped: 1 })
-                .await
-                .unwrap();
+            write_json(
+                &mut send,
+                &CollectEvent::Done {
+                    skipped: 1,
+                    left: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
             conn.closed().await;
         });
         let rpc = RpcClient::connect(&client, addr, b"x").await.unwrap();

@@ -10,7 +10,7 @@ Bu yo'riqnoma dars o'tadigan o'qituvchi uchun. Kompyuterlarni o'rnatish va qoida
 3. Administrator qaytargan `.lnrpermit` faylini "Ruxsatnomani yuklash" bilan oching.
 
 Ruxsatnomaning muddati bor. Tugashidan oldin ilova ogohlantiradi: administratordan yangisini olib, "Sozlamalar" →
-"Ruxsatnomani yangilash"da yuklang.
+"Yangi ruxsatnomani yuklash"da yuklang.
 
 ## Xonaga kirish va chiqish
 
@@ -24,7 +24,7 @@ Xonadan chiqqaningizda ekranlar ochiladi, siz qo'ygan vaqtinchalik sozlamalar o'
 chiqariladi va administrator belgilagan doimiy qoidalar qaytadi. Imtihon ketayotganda ilova avval sizdan so'raydi.
 
 Xonani bir vaqtda bitta o'qituvchi boshqaradi. "Xona band" yozuvi chiqsa, xonadagi o'qituvchi bilan kelishing: u chiqqach, xona
-sizga o'tadi. Bir nechta kompyuter bo'sh bo'lsa, "... ta bo'sh kompyuter bilan ishlash"ni bosib, darsni ularda boshlashingiz
+sizga o'tadi. Bir nechta kompyuter bo'sh bo'lsa, "3 ta bo'sh kompyuter bilan ishlash" kabi tugmani bosib, darsni ularda boshlashingiz
 mumkin: qolganlari u o'qituvchi chiqqach o'zi qo'shiladi. Administrator xonani majburiy egallashi mumkin; bunda siz xabar olasiz.
 
 Kompyuteringiz o'chib qolsa yoki aloqa uzilsa, qulflangan ekranlar 2 daqiqadan keyin o'zi ochiladi. Ilovani qayta ochsangiz
@@ -65,7 +65,7 @@ bildiradi: bossangiz, ro'yxati chiqadi.
 | O'chirish, qayta yuklash | "Quvvat". O'quvchi oldindan ogohlantirish ko'radi |
 
 O'quvchi qo'l ko'tarsa, uning ekrani ustida qo'l belgisi chiqadi. Qizil belgi muammoni bildiradi: bossangiz, sababi va nima
-qilish kerakligi chiqadi. Hamma muammolar pastdagi "... ta muammo"da yig'iladi.
+qilish kerakligi chiqadi. Hamma muammolar pastdagi "2 ta muammo" kabi tugmada yig'iladi.
 
 Pastdagi qatorda ekranlar kattaligi, saralash (A-Z, Z-A) va ekranda nima ko'rinishi tanlanadi. "Lupa" sichqoncha ustidagi
 ekranni kattalashtiradi. Ekranni boshqasining ustiga sursangiz, ikki kompyuter joyi almashadi; "Qaytarish" uni bekor qiladi.
@@ -80,6 +80,9 @@ bugungi darsga tegishli.
 
 Kompyuter ekranini ikki marta bossangiz yoki "Ekranni ko'rish"ni tanlasangiz, u alohida oynada katta ochiladi. "Birga
 boshqarish"da o'quvchi ham sichqonchani ishlata oladi; "To'liq boshqarish"da uning sichqoncha va klaviaturasi vaqtincha o'chadi.
+
+Oynaning tepasidagi belgilar oldingi va keyingi kompyuterga o'tadi, F11 to'liq ekranni ochadi. Rasm sifati tarmoq tezligiga
+qarab o'zi o'zgaradi, aloqa uzilsa rasm o'zi qayta ulanadi.
 
 O'quvchi kuzatilayotganini biladi: ekran ko'rilayotganda uning Linor belgisi sariq bo'ladi.
 
@@ -113,25 +116,27 @@ turadi: ular butun sinfga darhol ta'sir qiladi va xonadan chiqsangiz, o'zi bekor
 - "Toifalar": administrator ruxsat bergan toifani dars davomida ochadi.
 
 O'quvchi yopiq sahifada ruxsat so'rasa, so'rov ro'yxat tepasida chiqadi va menyudagi "Saytlar" yonida soni turadi. Undan pastda
-kim qaysi yopiq saytga kirmoqchi bo'lgani yoziladi. "Qat'iy bloklangan" saytni o'qituvchi ocha olmaydi.
+kim qaysi yopiq saytga kirmoqchi bo'lgani yoziladi. Administrator "doim yopiq" qilgan saytni o'qituvchi ocha
+olmaydi.
 
 **Andozalar.** Qoidalar to'plamini "Hozirgisini saqlash" bilan saqlang va keyingi darsda "Qo'llash"ni bosing.
 
 ## Dasturlar
 
 Bu sahifa ham shunday ishlaydi: chapda kim qaysi dasturda ekani, o'ngda qoidalar. "Yopish" dasturni bir marta yopadi, o'quvchi uni
-qayta ocha oladi. "Taqiqlash"dan keyin u har ochilganda yopiladi. "Faqat ruxsat etilganlar" rejimida ro'yxatda yo'q dastur
+qayta ocha oladi. "Taqiqlash"dan keyin u har ochilganda yopiladi va ro'yxatda kim ochmoqchi bo'lgani ko'rinadi. "Faqat ruxsat etilganlar" rejimida ro'yxatda yo'q dastur
 yopiladi: avval kerakli dasturlarni qo'shing. O'ngdagi dastur tugmalari uni hamma kompyuterda ochadi.
 
 ## Fayllar
 
-- "Fayl tarqatish": fayllarni oynaga tashlang yoki tanlang, papka nomini yozing. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
+- "Tarqatish": fayllarni oynaga tashlang yoki tanlang, papka nomini yozing. Ular o'quvchining shu nomli papkasida paydo bo'ladi. Bitta fayl 200 MB
   gacha.
-- "Ishlarni yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi: `Hujjatlar\Linor\xona\sana\sinf`
+- "Yig'ish": o'quvchilarning shu nomli papkasidagi fayllarni kompyuteringizga oladi: `Hujjatlar\Linor\xona\sana\sinf`
   papkasida har o'quvchi uchun alohida. Sinf tanlanmagan bo'lsa, sinf o'rnida xonaga kirgan vaqtingiz turadi.
   Papka nomi "Ism (kompyuter)" ko'rinishida: PIN qo'yilmagan bo'lsa, o'quvchi boshqa ism bilan kirgan bo'lishi mumkin,
   kompyuter nomi buni bilishga yordam beradi.
 - Kerak bo'lmagan kompyuterni bosib, ro'yxatdan olib tashlang. Natija har kompyuterning o'zida ko'rinadi.
+  Olinmagan fayllar nomi, hajmi va sababi bilan chiqadi: masalan, fayl boshqa dasturda ochiq yoki juda katta.
 - Boshqa bo'limga o'tsangiz ham uzatish davom etadi. "To'xtatish" uni to'xtatadi, yetib borgan fayllar qoladi.
 - O'quvchi o'zi ham Linor belgisi → "Ish topshirish" orqali fayl yubora oladi.
 
@@ -155,20 +160,29 @@ natijalari"dan ochasiz.
 4. Vaqt yetmasa, "10 daqiqa qo'shish"ni bosing.
 5. Tugagach natijani faylga saqlang.
 
-"Uzilishlar" — kompyuter kuzatilmagan vaqt: tarmoq uzilgan yoki kompyuter o'chirilgan. Kompyuter qaytgach, shu vaqtda ochilgan
+"Aloqa uzilgan" ro'yxati kompyuter kuzatilmagan vaqtni ko'rsatadi: tarmoq uzilgan yoki kompyuter o'chirilgan. Kompyuter qaytgach, shu vaqtda ochilgan
 ruxsat etilmagan dasturlar saqlangan faylga qo'shiladi, shuning uchun faylni hamma kompyuter ulangandan keyin saqlang.
 
 Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 
-## Hisobotlar va jurnal
+## Tarix
 
-"Tarix"dagi "Hisobotlar" va "Jurnal"da saytlar, dasturlar va bloklangan urinishlar bor. Bu bo'limlarni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
+"Tarix"da xona va davrni tanlang (bugun, 7 kun, 30 kun yoki o'zingiz bergan sanalar):
+
+- "Kompyuterlar": tanlangan kompyuterda kimlar o'tirgan va nima qilgan. Qatorni bossangiz, ochilgan sahifalar, dasturlar va
+  taqiqlangan urinishlar vaqti bilan chiqadi. Kirish so'ralmagan darsda "Ismini kiritmagan" deb yoziladi.
+- "O'quvchilar": tanlangan o'quvchi qaysi kompyuterlarda o'tirgan va nima qilgan. Ism va kompyuter nomi bir-biriga olib o'tadi.
+- "Saytlar", "Dasturlar", "Taqiqlangan urinishlar", "Darslar": butun xona, bitta kompyuter yoki bitta o'quvchi bo'yicha.
+  Qatorni bossangiz, kimlar ekani ko'rinadi.
+- "Barcha yozuvlar": har bir yozuv, sayt yoki dastur nomi bilan qidirish mumkin.
+
+"Excel'ga saqlash" tanlangan kompyuter, o'quvchi va davrni faylga yozadi. Tarixni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
 
 ## Internet orqali dars
 
 Administrator xonada internet ulanishini yoqqan bo'lsa, maktabdan tashqaridan ham dars o'ta olasiz. Bu holda:
 
-- ishlaydi: qulflash, xabar, ekranlar, namoyish, ovozingiz, so'rovnoma, saqlangan andozalar;
+- ishlaydi: qulflash, xabar, ekranlar, namoyish, ovozingiz, so'rovnoma, saqlangan andozalar ("Saytlar"da "Yoqish");
 - ishlamaydi: saytlarni qo'lda kiritish, fayl tarqatish va yig'ish, siyosat, muzlatish, yangilash.
 
 Kerakli andozalarni oldindan, maktabda saqlab qo'ying. Rasmlar mahalliy tarmoqdagidan sekinroq yangilanadi.

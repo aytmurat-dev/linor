@@ -67,7 +67,7 @@ test("new rules replace the old ones; a refused pattern becomes a filter", async
     addRules: [
       expect.objectContaining({
         id: 1,
-        action: { type: "redirect", redirect: { extensionPath: "/blocked.html?h=a.uz&r=path" } },
+        action: { type: "redirect", redirect: { extensionPath: "/blocked.html?h=a.uz&r=path%3Ax" } },
       }),
       expect.objectContaining({
         id: 2,

@@ -1,5 +1,5 @@
 import type { Native } from "./native";
-import { blockedPage, matchesRule, parseTarget } from "./rules";
+import { blockedPage, matchesRule, parseTarget, pathReason } from "./rules";
 
 const ALLOW_MS = 30_000;
 
@@ -59,7 +59,8 @@ export class Navigation {
 
   /** Why the page is blocked; `null`: it stays open. */
   private async reason(host: string, path: string): Promise<string | null> {
-    if (this.block.some((rule) => matchesRule(rule, { host, path }))) return "path";
+    const closed = this.block.find((rule) => matchesRule(rule, { host, path }));
+    if (closed !== undefined) return pathReason(closed);
     if ((this.allowed.get(host) ?? 0) > Date.now()) return null;
     const rules = this.block;
     const answer = await this.native.ask({ t: "check", host, path });

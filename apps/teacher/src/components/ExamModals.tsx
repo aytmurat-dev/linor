@@ -1,12 +1,11 @@
-import { Button, errorText, Icon, IconButton, Modal, Note, Segments, t, type IconName } from "@linor/ui-kit";
+import { Button, errorText, Icon, IconButton, Modal, Note, Segments, t, type IconName, type TextKey } from "@linor/ui-kit";
 import { useCallback, useEffect, useState, type ReactNode, type SyntheticEvent } from "react";
 import * as api from "../api";
 import { useNow } from "../now";
 import { inUse, programFile, programName } from "../programs";
 import { useStore } from "../store";
-import { clock } from "../text";
+import { clock, hourText } from "../text";
 import { Check } from "./Check";
-import { ClassGrid, seatOrder, SeatTile } from "./ClassGrid";
 import { ConfirmModal, UnsavedModal } from "./ConfirmModal";
 import { overInternet, type Act } from "./LessonParts";
 import { NameModal } from "./NameModal";
@@ -25,6 +24,8 @@ const BROWSERS = ["chrome.exe"];
 const MESSENGERS = ["telegram.exe", "discord.exe"];
 
 const lines = (text: string) => text.split(/[\s,;]+/).filter((line) => line !== "");
+/** As the exam calls them. */
+const who = (pc: api.PcInfo) => pc.student?.name ?? pc.pc_name;
 const unique = (list: string[]) => [...new Set(list)];
 
 /** The exam and the poll are two halves of one section. */
@@ -88,8 +89,9 @@ function AddField({ label, placeholder, value, onChange, onAdd }: {
 }
 
 /** Programs to tick. One that is not among them is written. */
-function Programs({ label, offered, value, launchers, onChange }: {
+function Programs({ label, placeholder = t("exam.app_hint"), offered, value, launchers, onChange }: {
   label: string;
+  placeholder?: string;
   offered: string[];
   value: string[];
   launchers: api.LauncherInfo[];
@@ -106,7 +108,7 @@ function Programs({ label, offered, value, launchers, onChange }: {
   };
   return (
     <>
-      <div className="mb-3 flex flex-wrap gap-x-6.5 gap-y-3">
+      <div className="mb-3 flex flex-wrap gap-x-6.5 gap-y-3 empty:hidden">
         {unique([...offered, ...added, ...value]).map((exe) => (
           <Check
             key={exe}
@@ -120,7 +122,7 @@ function Programs({ label, offered, value, launchers, onChange }: {
           />
         ))}
       </div>
-      <AddField label={label} placeholder={t("exam.app_hint")} value={text} onChange={setText} onAdd={add} />
+      <AddField label={label} placeholder={placeholder} value={text} onChange={setText} onAdd={add} />
     </>
   );
 }
@@ -141,7 +143,8 @@ export function ExamModal({ snapshot, launchers, onStart }: {
   const [block, setBlock] = useState<string[]>([]);
   const [minutes, setMinutes] = useState(String(DEFAULT_MINUTES));
   const [mute, setMute] = useState(false);
-  const [naming, setNaming] = useState(false);
+  /** The form gets a name; `start`: the exam begins right after it. */
+  const [naming, setNaming] = useState<"save" | "start">();
   const [starting, setStarting] = useState(false);
   const exam: api.Exam = {
     allow: unique([...allow, ...lines(site)]),
@@ -150,6 +153,9 @@ export function ExamModal({ snapshot, launchers, onStart }: {
     minutes: Number(minutes),
     mute,
   };
+  const noMessengers = MESSENGERS.every((exe) => block.includes(exe));
+  /** One messenger alone, from an old template, is a program like the others. */
+  const others = noMessengers ? block.filter((exe) => !MESSENGERS.includes(exe)) : block;
   const form = JSON.stringify(exam);
   /** The form as it was opened or saved. */
   const [kept, setKept] = useState(form);
@@ -180,19 +186,24 @@ export function ExamModal({ snapshot, launchers, onStart }: {
     setKept(JSON.stringify(next));
   };
   const save = async (name: string) => {
-    setNaming(false);
-    if (await run(async () => setTemplate(await api.examSave(name, exam)))) {
-      setKept(form);
-      notify(t("template.saved"));
-      await load();
-    }
+    setNaming(undefined);
+    if (!(await run(async () => setTemplate(await api.examSave(name, exam))))) return;
+    setKept(form);
+    notify(t("template.saved"));
+    // The changes were saved on the way to another template.
+    if (leave !== undefined) open(leave);
+    if (naming === "start") onStart(exam);
+    await load();
   };
+  const openName = saved.find((x) => x.template_id === template)?.name ?? "";
   const step = (by: number) => {
     // 47 goes to 45 or 50, not to 42 or 52.
     const next = by < 0 ? Math.ceil(exam.minutes / STEP) - 1 : Math.floor(exam.minutes / STEP) + 1;
     setMinutes(String(Math.min(MAX_MINUTES, Math.max(STEP, (next || 1) * STEP))));
   };
   const refused = snapshot.rights?.may_allowlist === false;
+  // A computer on the internet takes only the rules of a saved template.
+  const byName = overInternet(snapshot) && (template === "" || form !== kept);
   const ready = Number.isInteger(exam.minutes) && exam.minutes >= 1 && exam.minutes <= MAX_MINUTES;
   const time = clock(now + exam.minutes * 60_000).slice(0, 5);
 
@@ -200,7 +211,7 @@ export function ExamModal({ snapshot, launchers, onStart }: {
   const facts: [IconName, string][] = [
     ["clock", ready ? t("exam.sum_time", { minutes: exam.minutes, time }) : t("exam.minutes")],
     ["web", exam.allow.length === 0 ? t("exam.sum_no_sites") : t("exam.sum_sites", { count: exam.allow.length })],
-    ["apps", t("exam.sum_apps", { count: exam.apps.length, blocked: exam.block_exe.length })],
+    ["apps", t("exam.sum_apps", { count: exam.apps.length })],
     ["room", t("exam.sum_pcs", { count })],
   ];
   const summary = (
@@ -227,10 +238,10 @@ export function ExamModal({ snapshot, launchers, onStart }: {
             {summary}
           </div>
           <div className="flex flex-col gap-3">
-            <Button kind="secondary" icon="run" className="min-h-13 text-lg" disabled={!ready || refused} onClick={() => setStarting(true)}>
+            <Button kind="secondary" icon="run" className="min-h-13 text-lg" disabled={!ready || refused} onClick={() => (byName ? setNaming("start") : setStarting(true))}>
               {t("exam.start")}
             </Button>
-            <Button kind="on" className="border-white/45" disabled={!ready} onClick={() => setNaming(true)}>
+            <Button kind="on" className="border-white/45" disabled={!ready} onClick={() => setNaming("save")}>
               {t("template.save")}
             </Button>
           </div>
@@ -304,11 +315,23 @@ export function ExamModal({ snapshot, launchers, onStart }: {
       <Row title={t("exam.apps")} help={t("exam.apps_help")}>
         <Programs label={t("exam.apps")} offered={offered} value={apps} launchers={launchers} onChange={setApps} />
       </Row>
-      <Row title={t("exam.block")} help={t("exam.block_help")}>
-        <Programs label={t("exam.block")} offered={MESSENGERS} value={block} launchers={launchers} onChange={setBlock} />
-      </Row>
-      <Row title={t("exam.sound")}>
-        <Check label={t("exam.mute")} on={mute} onChange={setMute} />
+      <Row title={t("exam.more_rules")}>
+        <div className="mb-3 flex flex-col gap-3">
+          <Check
+            label={t("exam.no_messengers")}
+            on={noMessengers}
+            onChange={(on) => setBlock(on ? unique([...block, ...MESSENGERS]) : others)}
+          />
+          <Check label={t("exam.mute")} on={mute} onChange={setMute} />
+        </div>
+        <Programs
+          label={t("exam.block")}
+          placeholder={t("exam.block")}
+          offered={[]}
+          value={others}
+          launchers={launchers}
+          onChange={(list) => setBlock(noMessengers ? unique([...MESSENGERS, ...list]) : list)}
+        />
       </Row>
       {starting && (
         <ConfirmModal
@@ -324,15 +347,33 @@ export function ExamModal({ snapshot, launchers, onStart }: {
           {summary}
         </ConfirmModal>
       )}
-      {leave !== undefined && <UnsavedModal onLeave={() => open(leave)} onClose={() => setLeave(undefined)} />}
+      {leave !== undefined && naming === undefined && (
+        <UnsavedModal
+          text={openName === "" ? t("exam.unsaved_new") : t("exam.unsaved", { name: openName })}
+          onSave={ready ? () => (openName === "" ? setNaming("save") : void save(openName)) : undefined}
+          onLeave={() => open(leave)}
+          onClose={() => setLeave(undefined)}
+        />
+      )}
       {naming && (
         <NameModal
-          title={t("template.save")}
+          title={t(naming === "start" ? "exam.save_first" : "template.save")}
           label={t("template.name")}
           max={MAX_NAME}
+          initial={openName}
+          again
+          taken={saved.map((x) => x.name)}
+          action={naming === "start" ? t("exam.save_start") : undefined}
           onSave={(name) => void save(name)}
-          onClose={() => setNaming(false)}
-        />
+          onClose={() => {
+            setNaming(undefined);
+            setLeave(undefined);
+          }}
+        >
+          {naming === "start" && (
+            <p className="mb-4">{t("exam.save_first_text", { count: snapshot.pcs.filter((pc) => pc.path === "net").length })}</p>
+          )}
+        </NameModal>
       )}
     </Split>
   );
@@ -390,13 +431,12 @@ export function ExamResults({ exam, pcs, launchers, act }: {
     await act(() => api.examExtend(EXTRA_MINUTES));
     setExtending(false);
   };
-  /** The newest forbidden program of a computer. */
-  const fault = (pc: api.PcInfo) =>
-    exam.violations.find((v) => v.agent_pk === pc.agent_pk)?.exe ??
-    (exam.wrong.includes(pc.agent_pk) ? inUse(pc)?.exe : undefined);
-  const opened = (exe: string) => t("exam.opened", { name: programName(exe, launchers) });
-  const works = pcs.filter((pc) => pc.in_lesson && pc.connected && fault(pc) === undefined).length;
-  const action = asks === "end" ? "exam.end" : "exam.forget";
+  const named = (exe: string) => programName(exe, launchers);
+  const exporting = (
+    <Button kind={over ? "primary" : "secondary"} icon="collect" disabled={exam.count + exam.gaps.length === 0} onClick={() => void save()}>
+      {t("exam.export")}
+    </Button>
+  );
   return (
     <Split
       {...(over && { title: t("exam.finished"), choice: <ExamChoice value="exam" /> })}
@@ -412,11 +452,11 @@ export function ExamResults({ exam, pcs, launchers, act }: {
             <ul aria-label={t("exam.violations")} className="max-h-96 overflow-y-auto">
               {exam.violations.map((v, i) => (
                 <li key={exam.count - i} className="flex animate-in gap-3 border-t border-field/45 py-3">
-                  <span className="shrink-0 text-muted tabular-nums">{clock(v.ts_ms).slice(0, 5)}</span>
+                  <span className="shrink-0 text-muted tabular-nums">{hourText(v.ts_ms)}</span>
                   <span className="min-w-0 flex-1 leading-snug break-words">
                     <strong className="block">{v.name}</strong>
-                    <span title={v.exe}>{opened(v.exe)}</span>
-                    {v.title !== "" && <span className="block truncate text-[0.90625rem] text-muted" title={v.title}>{v.title}</span>}
+                    <span title={v.exe} className="font-semibold text-danger">{named(v.exe)}</span>{" "}
+                    <span className="text-muted">{v.title}</span>
                   </span>
                 </li>
               ))}
@@ -430,7 +470,7 @@ export function ExamResults({ exam, pcs, launchers, act }: {
                   <li key={`${gap.agent_pk} ${gap.from_ms}`} className="flex justify-between gap-2 border-b border-line py-2 last:border-0">
                     <span className="truncate font-bold">{gap.name}</span>
                     <span className="shrink-0 text-muted tabular-nums">
-                      {clock(gap.from_ms)} – {gap.to_ms === null ? t("exam.gap_now") : clock(gap.to_ms)}
+                      {hourText(gap.from_ms)} – {gap.to_ms === null ? t("exam.gap_now") : hourText(gap.to_ms)}
                     </span>
                   </li>
                 ))}
@@ -438,69 +478,44 @@ export function ExamResults({ exam, pcs, launchers, act }: {
               <p className="mt-2 text-[0.90625rem] text-muted">{t("exam.gaps_note")}</p>
             </section>
           )}
-          <div className="flex flex-col gap-2.5">
-            {!over && (
-              <Button kind="secondary" icon="plus" disabled={extending} onClick={() => void extend()}>
-                {t("exam.extend", { minutes: EXTRA_MINUTES })}
-              </Button>
-            )}
-            <Button
-              kind={over ? "primary" : "secondary"}
-              icon="collect"
-              disabled={exam.count + exam.gaps.length === 0}
-              onClick={() => void save()}
-            >
-              {t("exam.export")}
-            </Button>
-            {over ? (
-              <Button kind="bare" icon="trash" className="text-danger" onClick={() => setAsks("forget")}>
-                {t("exam.forget")}
-              </Button>
-            ) : (
-              <Button kind="dangerLine" onClick={() => setAsks("end")}>{t("exam.end")}</Button>
-            )}
-          </div>
+          {!over && <div className="*:w-full">{exporting}</div>}
           {over && <p className="mt-auto text-[0.90625rem] text-muted">{t("exam.forget_help")}</p>}
         </>
       }
     >
-      {exam.ended_ms === null ? (
-        <>
-          <h1 className="sr-only">{t("exam.title")}</h1>
-          <div className="mt-1.5 mb-7 flex flex-wrap items-end gap-x-7 gap-y-3">
+      <div className="mt-1.5 mb-7 flex flex-wrap items-end gap-x-6 gap-y-4">
+        {exam.ended_ms === null ? (
+          <>
             <TimeLeft exam={exam} />
-            <p className="text-lg leading-snug">
-              <strong className="block">{t("exam.until", { time: clock(exam.ends_ms).slice(0, 5) })}</strong>
-              <span className="text-muted">{t("exam.fair", { count: works })}</span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button kind="secondary" icon="plus" disabled={extending} onClick={() => void extend()}>
+                {t("exam.extend", { minutes: EXTRA_MINUTES })}
+              </Button>
+              <Button kind="secondary" onClick={() => setAsks("end")}>{t("exam.end")}</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-muted">
+              {t("exam.lasted", { minutes: Math.round((exam.ended_ms - exam.started_ms) / 60_000) })}
             </p>
-          </div>
-          <ClassGrid label={t("nav.exam")}>
-            {seatOrder(pcs).map((pc, i) => {
-              const bad = fault(pc);
-              const [tone, text] = bad !== undefined
-                ? (["bad", opened(bad)] as const)
-                : !pc.online
-                  ? (["off", t("pc.offline")] as const)
-                  : !pc.in_lesson
-                    ? (["off", t("tile.outside")] as const)
-                    : (["plain", t("exam.works")] as const);
-              return <SeatTile key={pc.agent_pk} i={i} pc={pc} tone={tone} text={text} />;
-            })}
-          </ClassGrid>
-        </>
-      ) : (
-        <>
-          <p className="mt-1.5 text-muted">
-            {t("exam.lasted", { minutes: Math.round((exam.ended_ms - exam.started_ms) / 60_000) })}
-          </p>
-          {exam.kept && <Note className="mt-5">{t("exam.kept", { time: clock(exam.ends_ms) })}</Note>}
-          <Tracks exam={exam} />
-        </>
-      )}
+            <div className="ml-auto flex flex-wrap gap-2">
+              {exporting}
+              <Button kind="bare" icon="trash" className="text-danger" onClick={() => setAsks("forget")}>
+                {t("exam.forget")}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+      {over && exam.kept && <Note className="mb-6">{t("exam.kept", { time: clock(exam.ends_ms) })}</Note>}
+      <Tracks exam={exam} pcs={pcs} named={named} />
       {asks !== undefined && (
         <ConfirmModal
-          title={t(action)}
-          action={t(action)}
+          title={t(asks === "end" ? "exam.end_ask" : "exam.forget_ask")}
+          action={t(asks === "end" ? "exam.end_do" : "template.delete")}
+          icon={asks === "end" ? undefined : "trash"}
+          stay={asks === "end" ? t("exam.go_on") : undefined}
           danger
           onConfirm={() => {
             setAsks(undefined);
@@ -509,7 +524,7 @@ export function ExamResults({ exam, pcs, launchers, act }: {
           }}
           onClose={() => setAsks(undefined)}
         >
-          <p>{t(`${action}_confirm`)}</p>
+          <p>{t(`exam.${asks}_confirm`)}</p>
         </ConfirmModal>
       )}
     </Split>
@@ -517,52 +532,118 @@ export function ExamResults({ exam, pcs, launchers, act }: {
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
+const TICKS = 45;
 
-/** The time of the exam in tall numbers. */
+/** The time of the exam in tall numbers, and how much of it is over. */
 function TimeLeft({ exam }: { exam: api.ExamInfo }) {
-  const left = Math.max(0, Math.ceil((exam.ends_ms - useNow()) / 1000));
+  const now = useNow();
+  const left = Math.max(0, Math.ceil((exam.ends_ms - now) / 1000));
+  const all = Math.max(1, exam.ends_ms - exam.started_ms);
+  const over = Math.min(1, Math.max(0, (now - exam.started_ms) / all));
+  const minutes = (part: number) => Math.round((all * part) / 60_000);
   return (
-    <span role="timer" className="font-tall text-9xl leading-[0.8] font-black tabular-nums">
-      {`${two(Math.floor(left / 60))}:${two(left % 60)}`}
-    </span>
+    <>
+      <div>
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h1 className="text-lg font-bold">{t("exam.left")}</h1>
+          <p className="text-muted">{t("exam.until", { time: hourText(exam.ends_ms) })}</p>
+        </div>
+        <span role="timer" className="mt-2.5 block font-tall text-9xl leading-[0.8] font-black tabular-nums">
+          {`${two(Math.floor(left / 60))}:${two(left % 60)}`}
+        </span>
+      </div>
+      <span
+        role="img"
+        aria-label={t("exam.passed", { all: minutes(1), count: minutes(over) })}
+        className="flex h-17 min-w-0 flex-1 basis-60 items-end gap-0.75"
+      >
+        {Array.from({ length: TICKS }, (_, i) => (
+          <span key={i} className={`max-w-1.75 flex-1 ${i < Math.floor(over * TICKS) ? "h-2.5 bg-field" : "h-full bg-ink"}`} />
+        ))}
+      </span>
+    </>
   );
 }
 
-/** When each of those with a violation or a gap had it. The lists beside say the same in words. */
-function Tracks({ exam }: { exam: api.ExamInfo }) {
-  const names = [...new Set([...exam.violations, ...exam.gaps].map((x) => x.name))];
+/** Columns of the time over the tracks. */
+const HOURS = 4;
+
+/** Everybody in the exam: when a forbidden program was opened, and when nobody was watched. */
+function Tracks({ exam, pcs, named }: { exam: api.ExamInfo; pcs: api.PcInfo[]; named: (exe: string) => string }) {
+  const now = useNow();
+  const over = exam.ended_ms !== null;
+  const here = pcs.filter((pc) => pc.in_lesson).sort((a, b) => who(a).localeCompare(who(b), undefined, { numeric: true }));
+  const names = [...new Set([...here.map(who), ...[...exam.violations, ...exam.gaps].map((x) => x.name)])];
   if (names.length === 0) return null;
   const long = Math.max(1, exam.ends_ms - exam.started_ms);
   const at = (ms: number) => Math.min(100, Math.max(0, ((ms - exam.started_ms) / long) * 100));
-  const end = at(exam.ended_ms ?? Date.now());
+  const end = at(exam.ended_ms ?? now);
+  const key = (mark: string, text: TextKey) => (
+    <span className="flex items-center gap-2">
+      <span className={mark} />
+      {t(text)}
+    </span>
+  );
   return (
-    <div aria-hidden className="mt-9">
-      <p className="flex justify-between border-b-2 border-ink pb-1.5 pl-48 text-sm text-muted tabular-nums max-lg:pl-36">
-        <span>{clock(exam.started_ms).slice(0, 5)}</span>
-        <span>{clock(exam.ends_ms).slice(0, 5)}</span>
-      </p>
-      {names.map((name) => (
-        <div key={name} className="flex min-h-10 items-center border-b border-line">
-          <span className="w-48 shrink-0 truncate pr-4 font-bold max-lg:w-36">{name}</span>
-          <span className="relative h-1 flex-1 bg-line">
-            <span className="absolute inset-y-0 left-0 bg-green" style={{ width: `${end}%` }} />
-            {exam.gaps
-              .filter((gap) => gap.name === name)
-              .map((gap) => (
-                <span
-                  key={gap.from_ms}
-                  className="absolute -inset-y-1.5 border-[1.5px] border-dashed border-field bg-white"
-                  style={{ left: `${at(gap.from_ms)}%`, width: `${Math.max(1, (gap.to_ms === null ? end : at(gap.to_ms)) - at(gap.from_ms))}%` }}
-                />
-              ))}
-            {exam.violations
-              .filter((v) => v.name === name)
-              .map((v, i) => (
-                <span key={i} className="absolute -inset-y-2 w-1.5 bg-danger" style={{ left: `${at(v.ts_ms)}%` }} />
-              ))}
+    <div className="overflow-x-auto">
+      <div className="min-w-150">
+        <p aria-hidden className="flex gap-4 border-b-2 border-ink pb-2 text-sm font-semibold text-muted tabular-nums">
+          <span className="w-48">{t("exam.student")}</span>
+          <span className="flex flex-1 justify-between">
+            {Array.from({ length: HOURS }, (_, i) => (
+              <span key={i}>{hourText(exam.started_ms + (long * i) / (HOURS - 1))}</span>
+            ))}
           </span>
-        </div>
-      ))}
+          <span className="w-22 text-right">{t("exam.faults")}</span>
+        </p>
+        <ul aria-label={t("nav.exam")}>
+          {names.map((name) => {
+            const faults = exam.violations.filter((v) => v.name === name);
+            const gaps = exam.gaps.filter((gap) => gap.name === name);
+            const pc = here.find((x) => who(x) === name);
+            // It stands in front now; the list may have only the newest ones.
+            const shownNow = !over && pc !== undefined && exam.wrong.includes(pc.agent_pk) ? inUse(pc)?.exe : undefined;
+            const count = Math.max(faults.length, shownNow === undefined ? 0 : 1);
+            const away = !over && (gaps.some((gap) => gap.to_ms === null) || pc?.connected === false);
+            return (
+              <li key={name} className="flex min-h-11 items-center gap-4 border-b border-line">
+                <span className="w-48 shrink-0 py-1 leading-snug">
+                  <strong className="block truncate" title={name}>{name}</strong>
+                  {shownNow !== undefined && (
+                    <span className="block truncate text-sm font-semibold text-danger">{t("exam.opened", { name: named(shownNow) })}</span>
+                  )}
+                </span>
+                <span
+                  role="img"
+                  aria-label={faults.length === 0 ? t("exam.no_faults") : faults.map((v) => named(v.exe)).join(", ")}
+                  className="relative h-5.5 flex-1"
+                >
+                  <span className="absolute inset-x-0 top-2.5 h-0.5 bg-line" />
+                  <span className="absolute top-2.25 left-0 h-1 bg-green" style={{ width: `${end}%` }} />
+                  {gaps.map((gap) => (
+                    <span
+                      key={gap.from_ms}
+                      className="absolute top-1 h-3.5 border-[1.5px] border-dashed border-field bg-white"
+                      style={{ left: `${at(gap.from_ms)}%`, width: `${Math.max(1, (gap.to_ms === null ? end : at(gap.to_ms)) - at(gap.from_ms))}%` }}
+                    />
+                  ))}
+                  {faults.map((v, i) => (
+                    <span key={i} title={named(v.exe)} className="absolute inset-y-0 w-1.75 bg-danger" style={{ left: `${at(v.ts_ms)}%` }} />
+                  ))}
+                </span>
+                <span className={`w-22 text-right ${count > 0 ? "font-extrabold text-danger" : "text-muted"}`}>
+                  {count > 0 ? count : t(away ? "exam.away" : "exam.none")}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+        <p aria-hidden className="mt-4 flex flex-wrap gap-x-7 gap-y-2 text-sm text-muted">
+          {key("h-1 w-5.5 bg-green", "exam.key_good")}
+          {key("h-4 w-1.75 bg-danger", "exam.key_bad")}
+          {key("h-3 w-5.5 border-[1.5px] border-dashed border-field", "exam.key_away")}
+        </p>
+      </div>
     </div>
   );
 }

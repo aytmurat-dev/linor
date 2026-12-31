@@ -69,6 +69,23 @@
     transform: scaleY(0);
   }
 }
+/* A wrong PIN. */
+@keyframes shake {
+  25% {
+    transform: translateX(-7px);
+  }
+  75% {
+    transform: translateX(7px);
+  }
+}
+/* Three squares that wait. */
+@keyframes wait {
+  0%,
+  70%,
+  100% {
+    opacity: 0.22;
+  }
+}
 /* One screen of the pattern goes on. */
 @keyframes lit {
   from {
@@ -137,6 +154,7 @@
   }
 
   progress {
+    color: var(--color-link);
     height: 0.625rem;
     appearance: none;
     background: var(--color-sunk);
@@ -148,7 +166,7 @@
     background: var(--color-sunk);
   }
   progress::-webkit-progress-value {
-    background: var(--color-link);
+    background: currentColor;
   }
 
   table {

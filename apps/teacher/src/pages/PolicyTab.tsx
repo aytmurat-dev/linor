@@ -1,6 +1,6 @@
-import type { AppsPolicy, BrowserPolicy, FailMode, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, MayAllow, OverlayType, YoutubeMode } from "@linor/proto";
-import { Button, Card, Desks, errorText, Modal, Note, SelectField, t } from "@linor/ui-kit";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { AppsPolicy, BrowserPolicy, FreezePolicy, GuardMode, GuardPolicy, LessonPolicy, LoginMode, LoginPolicy, LogsPolicy, OverlayType, YoutubeMode } from "@linor/proto";
+import { Button, Card, Desks, Note, SelectField, t } from "@linor/ui-kit";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
 import { BrowserCard } from "../components/BrowserCard";
 import { CategoriesCard } from "../components/CategoriesCard";
@@ -8,18 +8,17 @@ import { Check } from "../components/Check";
 import { CheckedField } from "../components/CheckedField";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { LangField } from "../components/LangField";
-import { PageHead } from "../components/PageHead";
+import { Empty, PageHead, RoomSelect, useRoomChoice } from "../components/PageHead";
 import { ProgramsCard } from "../components/ProgramsCard";
 import { Radios } from "../components/Radios";
-import { RuleListEditor } from "../components/RuleListEditor";
-import { TD as CELL, TH as HEAD } from "../components/table";
+import { LISTS, RuleImport, RuleListEditor } from "../components/RuleListEditor";
 import { flushDraft, saveSoon } from "../draft";
 import { LoadError, useLoad } from "../load";
 import { reportResults, useStore } from "../store";
+import { PublicationPage } from "./PublicationPage";
 
 const REFRESH_MS = 2_000;
 const MAX_UPSTREAMS = 4;
-const LISTS = ["hard", "block", "allow"] as const;
 
 const IPV4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(?!$)|$)){4}$/;
 
@@ -68,65 +67,85 @@ function PercentField({ label, value, min, max, onChange }: {
   );
 }
 
-/** Settings of the freezing (3.7.4). */
-function FreezeCard({ freeze, onChange }: {
+/** What a school rarely changes: the network, the memory of the freezing (3.7.4), the updates. */
+function TechnicalCard({ guard, freeze, onGuard, onFreeze }: {
+  guard: GuardPolicy;
   freeze: FreezePolicy;
-  onChange: (part: Partial<FreezePolicy>) => void;
+  onGuard: (part: Partial<GuardPolicy>) => void;
+  onFreeze: (part: Partial<FreezePolicy>) => void;
 }) {
   const { maintenance } = freeze;
   const setMaintenance = (part: Partial<FreezePolicy["maintenance"]>) =>
-    onChange({ maintenance: { ...maintenance, ...part } });
+    onFreeze({ maintenance: { ...maintenance, ...part } });
   return (
-    <Card title={t("policy.freeze")}>
-      <div className="grid gap-x-6 gap-y-3 lg:grid-cols-2">
-        <SelectField
-          label={t("policy.overlay_type")}
-          value={freeze.overlay_type}
-          onChange={(type) => onChange({ overlay_type: type as OverlayType })}
-          options={[
-            { value: "disk", text: t("policy.overlay_disk") },
-            { value: "ram", text: t("policy.overlay_ram") },
-          ]}
+    <details className="border-t border-line py-6">
+      <summary className="cursor-pointer text-xl leading-tight font-extrabold">{t("policy.technical")}</summary>
+      <div className="mt-5 max-w-3xl space-y-5">
+        <Check
+          label={t("policy.fail_mode")}
+          help={t("policy.fail_mode_help")}
+          on={guard.fail_mode === "closed"}
+          onChange={(on) => onGuard({ fail_mode: on ? "closed" : "open" })}
         />
-        <CheckedField
-          label={t("policy.overlay_mb")}
-          hint={t("policy.overlay_help")}
-          error={t("policy.bad_overlay_mb")}
-          value={freeze.overlay_mb}
-          format={String}
-          parse={(text) => (text.trim() === "0" ? 0 : parseNumber(text, MIN_OVERLAY_MB, MAX_OVERLAY_MB))}
-          onChange={(overlay_mb) => onChange({ overlay_mb })}
-        />
-        <PercentField
-          label={t("policy.warn_pct")}
-          value={freeze.warn_pct}
-          min={1}
-          max={freeze.crit_pct - 1}
-          onChange={(warn_pct) => onChange({ warn_pct })}
-        />
-        <PercentField
-          label={t("policy.crit_pct")}
-          value={freeze.crit_pct}
-          min={freeze.warn_pct + 1}
-          max={99}
-          onChange={(crit_pct) => onChange({ crit_pct })}
-        />
-        <div className="lg:col-span-2">
-          <Check
-            label={t("policy.maintenance")}
-            on={maintenance.enabled}
-            onChange={(enabled) => setMaintenance({ enabled })}
+        <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <CheckedField
+            label={t("policy.upstream")}
+            placeholder={t("policy.upstream_own")}
+            error={t("policy.bad_upstream")}
+            value={guard.upstream}
+            format={(list) => list.join(", ")}
+            parse={parseUpstream}
+            onChange={(upstream) => onGuard({ upstream })}
+          />
+          <CheckedField
+            label={t("policy.overlay_mb")}
+            hint={t("policy.overlay_help")}
+            error={t("policy.bad_overlay_mb")}
+            value={freeze.overlay_mb}
+            format={String}
+            parse={(text) => (text.trim() === "0" ? 0 : parseNumber(text, MIN_OVERLAY_MB, MAX_OVERLAY_MB))}
+            onChange={(overlay_mb) => onFreeze({ overlay_mb })}
+          />
+          <SelectField
+            label={t("policy.overlay_type")}
+            value={freeze.overlay_type}
+            onChange={(type) => onFreeze({ overlay_type: type as OverlayType })}
+            options={[
+              { value: "disk", text: t("policy.overlay_disk") },
+              { value: "ram", text: t("policy.overlay_ram") },
+            ]}
+          />
+          <PercentField
+            label={t("policy.warn_pct")}
+            value={freeze.warn_pct}
+            min={1}
+            max={freeze.crit_pct - 1}
+            onChange={(warn_pct) => onFreeze({ warn_pct })}
+          />
+          <PercentField
+            label={t("policy.crit_pct")}
+            value={freeze.crit_pct}
+            min={freeze.warn_pct + 1}
+            max={99}
+            onChange={(crit_pct) => onFreeze({ crit_pct })}
           />
         </div>
+        <Check
+          label={t("policy.maintenance")}
+          on={maintenance.enabled}
+          onChange={(enabled) => setMaintenance({ enabled })}
+        />
         {maintenance.enabled && (
-          <>
+          <div className="flex flex-wrap gap-5">
             <SelectField
+              className="w-46"
               label={t("policy.maint_day")}
               value={String(maintenance.weekday)}
               onChange={(day) => setMaintenance({ weekday: Number(day) })}
               options={WEEKDAYS.map((day) => ({ value: String(day), text: t(`policy.day_${day}`) }))}
             />
             <SelectField
+              className="w-35"
               label={t("policy.maint_hour")}
               value={String(maintenance.hour)}
               onChange={(hour) => setMaintenance({ hour: Number(hour) })}
@@ -135,69 +154,16 @@ function FreezeCard({ freeze, onChange }: {
                 text: `${String(hour).padStart(2, "0")}:00`,
               }))}
             />
-          </>
+          </div>
         )}
       </div>
-    </Card>
+    </details>
   );
 }
 
-function Warning({ text, danger = false, onRepublish }: {
-  text: string;
-  danger?: boolean;
-  onRepublish?: () => void;
-}) {
-  return (
-    <Note
-      role="alert"
-      tone={danger ? "red" : "yellow"}
-      className="mb-4"
-      action={onRepublish && <Button small onClick={onRepublish}>{t("policy.republish")}</Button>}
-    >
-      {text}
-    </Note>
-  );
-}
-
-function PcTable({ pcs }: { pcs: api.PcPolicyInfo[] }) {
-  return (
-    <Card title={t("admin.tab_pcs")}>
-      {pcs.length === 0 ? (
-        <p className="text-muted">{t("pcs.empty")}</p>
-      ) : (
-        <table className="w-full">
-          <thead>
-            <tr>
-              <th className={HEAD}>{t("pcs.name")}</th>
-              <th className={HEAD}>{t("pcs.state")}</th>
-              <th className={HEAD}>{t("policy.pc_serial")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {pcs.map((pc) => (
-              <tr key={pc.agent_pk}>
-                <td className={`${CELL} font-bold`}>{pc.pc_name}</td>
-                <td className={`${CELL} ${pc.state === "refused" ? "text-danger" : ""}`}>
-                  {t(`policy.pc_${pc.state}`)}
-                  {pc.error !== null && `: ${errorText(pc.error)} (${pc.error})`}
-                  {pc.lists.length > 0 && (
-                    <p className="text-xs text-warn">
-                      {t("policy.lists_waiting", { names: pc.lists.join(", ") })}
-                      {pc.lists_error !== null && `: ${errorText(pc.lists_error)}`}
-                    </p>
-                  )}
-                </td>
-                <td className={CELL}>{pc.serial === 0 ? "-" : pc.serial}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </Card>
-  );
-}
-
-function CopyModal({ rooms, onCopy, onClose }: {
+function CopyModal({ name, rooms, onCopy, onClose }: {
+  /** Of the room that is changed. */
+  name: string;
   rooms: api.Room[];
   onCopy: (roomId: string) => void;
   onClose: () => void;
@@ -206,33 +172,34 @@ function CopyModal({ rooms, onCopy, onClose }: {
   return (
     <ConfirmModal
       title={t("policy.copy")}
-      action={t("policy.copy")}
+      action={t("policy.copy_do")}
       onConfirm={() => onCopy(from)}
       onClose={onClose}
     >
-      <p className="mb-3">{t("policy.copy_help")}</p>
       <SelectField
         label={t("policy.copy_from")}
         value={from}
         onChange={setFrom}
         options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
       />
+      <p className="mt-3">{t("policy.copy_help", { name })}</p>
     </ConfirmModal>
   );
 }
 
 /** Rules of one room. */
-export function PolicySheet({ roomId }: { roomId: string }) {
+function PolicySheet({ roomId, select }: { roomId: string; select: ReactNode }) {
   const { rooms, run, notify } = useStore();
   const [draft, setDraft] = useState<api.PolicyDraft>();
   const [status, setStatus] = useState<api.PolicyStatus>();
   const [options, setOptions] = useState<api.PolicyOptions>();
   const [broken, setBroken] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [copying, setCopying] = useState(false);
+  const [asking, setAsking] = useState<"copy" | "import">();
+  const [view, setView] = useState<"rules" | "publication">("rules");
   const [working, setWorking] = useState(false);
-  /** Another administrator was faster. */
-  const [elsewhere, setElsewhere] = useState<{ name: string; canAccept: boolean }>();
+  /** A publication was stopped: another administrator was faster. */
+  const [told, setTold] = useState(false);
   // Counts the changes: an older one that was saved does not end the newer one.
   const changes = useRef(0);
 
@@ -271,18 +238,19 @@ export function PolicySheet({ roomId }: { roomId: string }) {
   };
   const publish = async (force = false) => {
     setWorking(true);
-    setElsewhere(undefined);
     await run(async () => {
       await flushDraft();
       let results;
       try {
         results = await api.policyPublish(roomId, force);
       } catch (e) {
-        const { code, params } = api.toAppError(e);
-        if (code !== "policy_changed_elsewhere") throw e;
-        setElsewhere({ name: String(params.name), canAccept: params.can_accept === true });
+        if (api.toAppError(e).code !== "policy_changed_elsewhere") throw e;
+        await loadStatus();
+        setTold(true);
+        setView("publication");
         return;
       }
+      setTold(false);
       notify(t("policy.published"));
       reportResults(results, (pk) => status?.pcs.find((p) => p.agent_pk === pk)?.pc_name ?? pk);
       await loadStatus();
@@ -290,15 +258,16 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     setWorking(false);
   };
   const accept = () => {
-    setElsewhere(undefined);
     void run(async () => {
       await api.policyAccept(roomId);
       await Promise.all([loadDraft(), loadStatus()]);
+      setTold(false);
+      setView("rules");
       notify(t("policy.accepted"));
     });
   };
-  const copy = (from: string) => {
-    setCopying(false);
+  const copyFrom = (from: string) => {
+    setAsking(undefined);
     void run(async () => {
       await flushDraft();
       await api.policyCopyFrom(roomId, from);
@@ -325,32 +294,64 @@ export function PolicySheet({ roomId }: { roomId: string }) {
     change({ ...draft, login: { ...draft.login, ...part } });
   const others = rooms.filter((r) => r.room_id !== roomId);
   const unpublished = dirty || status.unpublished;
-  const republish = working ? undefined : () => void publish();
 
+  if (view === "publication")
+    return (
+      <PublicationPage
+        room={rooms.find((r) => r.room_id === roomId)?.name ?? ""}
+        status={status}
+        working={working}
+        select={select}
+        // The first time it looks whose policy is there; after that the person knows.
+        onPublish={() => void publish(status.can_accept || told)}
+        onAccept={accept}
+        onBack={() => setView("rules")}
+      />
+    );
+
+  const got = status.pcs.filter((pc) => pc.state === "current").length;
+  const lists = { hard: guard.hard, block: guard.block, allow: guard.allow };
   return (
     <>
+      <PageHead title={t("admin.tab_policy")} help={t("policy.help")}>
+        <div className="flex flex-wrap items-end gap-2">
+          {select}
+          <Button kind="secondary" disabled={others.length === 0} onClick={() => setAsking("copy")}>
+            {t("policy.copy")}
+          </Button>
+        </div>
+      </PageHead>
       <div
-        className={`mb-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg px-5 py-3.5 ${unpublished ? "dark bg-ink text-white" : "bg-ground"}`}
+        className={`sticky top-0 z-10 mb-6 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-lg px-5 py-3.5 ${unpublished ? "dark bg-ink text-white" : "bg-ground"}`}
       >
         <p className="min-w-0 flex-1 basis-60">
-          {unpublished && <strong className="block">{t("policy.unpublished")}</strong>}
-          {status.published_serial > 0 && (
-            <span className="text-sm opacity-80">{t("policy.serial", { serial: status.published_serial })}</span>
-          )}
+          <strong className="block">
+            {status.published_serial === 0
+              ? t("policy.none_title")
+              : !unpublished
+                ? t("policy.all_published")
+                : status.changes > 0
+                  ? t("policy.changes", { count: status.changes })
+                  : t("policy.unpublished")}
+          </strong>
+          {status.published_serial === 0 && <span className="text-[0.9375rem]">{t("policy.none_text")}</span>}
         </p>
-        {status.pcs.length > 0 && (
-          <Desks
-            on={status.pcs.map((pc) => pc.state === "current")}
-            columns={Math.max(6, Math.ceil(status.pcs.length / 3))}
-            label={t("internet.synced", {
-              count: status.pcs.filter((pc) => pc.state === "current").length,
-              total: status.pcs.length,
-            })}
-          />
+        {status.pcs.length > 0 && status.published_serial > 0 && (
+          <>
+            <Desks
+              on={status.pcs.map((pc) => pc.state === "current")}
+              columns={Math.max(6, Math.ceil(status.pcs.length / 3))}
+              label={t("policy.got", { count: got, total: status.pcs.length })}
+            />
+            <button
+              type="button"
+              onClick={() => setView("publication")}
+              className="min-h-10 text-[0.9375rem] underline underline-offset-3"
+            >
+              {t("policy.got", { count: got, total: status.pcs.length })}
+            </button>
+          </>
         )}
-        <Button kind="on" disabled={others.length === 0} onClick={() => setCopying(true)}>
-          {t("policy.copy")}
-        </Button>
         <Button
           kind={unpublished ? "secondary" : "primary"}
           disabled={!unpublished || working}
@@ -359,26 +360,24 @@ export function PolicySheet({ roomId }: { roomId: string }) {
           {working ? t("common.wait") : t("policy.publish")}
         </Button>
       </div>
-      {status.foreign !== null && (
-        <Warning
-          text={t(status.foreign_revoked ? "policy.foreign_revoked" : "policy.foreign", { name: status.foreign })}
-          danger={status.foreign_revoked}
-          onRepublish={republish}
-        />
-      )}
-      {status.serial_jump && (
-        <Warning
-          text={t(status.has_org_key ? "policy.serial_jump" : "policy.serial_jump_deputy")}
-          onRepublish={status.has_org_key ? republish : undefined}
-        />
-      )}
-      {draft.apps.applocker === "off" && (
-        <Note role="note" className="mb-6">
-          {t("apps.applocker_off")}
+      {(status.foreign !== null || status.serial_jump) && (
+        <Note
+          role="alert"
+          tone={status.foreign_revoked ? "red" : "yellow"}
+          className="mb-6"
+          action={
+            <Button kind="secondary" small onClick={() => setView("publication")}>
+              {t("policy.look")}
+            </Button>
+          }
+        >
+          {status.foreign !== null
+            ? t(status.foreign_revoked ? "policy.foreign_revoked" : "policy.foreign", { name: status.foreign })
+            : t(status.has_org_key ? "policy.serial_jump" : "policy.serial_jump_deputy")}
         </Note>
       )}
 
-      <Card title={t("policy.logs_sites")}>
+      <Card title={t("policy.logs_sites")} help={t("policy.sites_help")}>
         <Radios
           label={t("policy.mode")}
           value={guard.mode}
@@ -388,7 +387,7 @@ export function PolicySheet({ roomId }: { roomId: string }) {
             { value: "allowlist", text: t("policy.mode_allowlist") },
           ]}
         />
-        <section aria-label={t("policy.lists")} className="mt-7 grid gap-x-6 gap-y-8 xl:grid-cols-3">
+        <section aria-label={t("policy.lists")} className="mt-6 grid gap-x-6 gap-y-8 md:grid-cols-3">
           {LISTS.map((list) => (
             <RuleListEditor
               key={list}
@@ -398,6 +397,9 @@ export function PolicySheet({ roomId }: { roomId: string }) {
             />
           ))}
         </section>
+        <Button kind="secondary" small icon="file" className="mt-4" onClick={() => setAsking("import")}>
+          {t("policy.import")}
+        </Button>
       </Card>
       <CategoriesCard
         lists={options.lists}
@@ -413,15 +415,17 @@ export function PolicySheet({ roomId }: { roomId: string }) {
         onImported={() => void run(loadOptions)}
       />
       <ProgramsCard apps={draft.apps} applockerOk={options.applocker_ok} onChange={setApps} />
+      <BrowserCard browser={draft.browser} ready={options.extension_ready} onChange={setBrowser} />
       <Card title={t("policy.search_section")}>
-        <div className="space-y-3">
+        <div className="space-y-4">
           <Check
             label={t("policy.safe_search")}
+            help={t("policy.safe_search_help")}
             on={guard.safe_search}
             onChange={(safe_search) => setGuard({ safe_search })}
           />
-          <p className="text-xs text-muted">{t("policy.safe_search_help")}</p>
           <SelectField
+            className="w-55"
             label={t("policy.youtube")}
             value={guard.youtube}
             onChange={(youtube) => setGuard({ youtube: youtube as YoutubeMode })}
@@ -434,15 +438,12 @@ export function PolicySheet({ roomId }: { roomId: string }) {
         </div>
       </Card>
       <Card title={t("policy.lesson")}>
-        <div className="space-y-3">
-          <SelectField
+        <div className="space-y-3.5">
+          <Check
             label={t("policy.may_allow")}
-            value={lesson.may_allow}
-            onChange={(may_allow) => setLesson({ may_allow: may_allow as MayAllow })}
-            options={[
-              { value: "soft", text: t("policy.may_allow_soft") },
-              { value: "none", text: t("policy.may_allow_none") },
-            ]}
+            help={t("policy.may_allow_help")}
+            on={lesson.may_allow === "soft"}
+            onChange={(on) => setLesson({ may_allow: on ? "soft" : "none" })}
           />
           <Check
             label={t("policy.may_allowlist")}
@@ -456,47 +457,19 @@ export function PolicySheet({ roomId }: { roomId: string }) {
           />
         </div>
       </Card>
-      <BrowserCard
-        browser={draft.browser}
-        ready={options.extension_ready}
-        onChange={setBrowser}
-      />
-      <Card title={t("policy.logs")}>
-        <div className="space-y-3">
-          <Check
-            label={t("policy.logs_sites")}
-            on={logs.sites}
-            onChange={(sites) => setLogs({ sites })}
-          />
-          <Check label={t("policy.logs_apps")} on={logs.apps} onChange={(apps) => setLogs({ apps })} />
-          <Check
-            label={t("policy.logs_titles")}
-            on={logs.titles}
-            onChange={(titles) => setLogs({ titles })}
-          />
-          <CheckedField
-            label={t("policy.logs_days")}
-            error={t("policy.bad_retention")}
-            value={logs.retention_days}
-            format={String}
-            parse={parseDays}
-            onChange={(retention_days) => setLogs({ retention_days })}
-            className="max-w-48"
-          />
-        </div>
-      </Card>
       <Card title={t("policy.login")}>
-        <div className="space-y-3">
-          <Radios
-            label={t("policy.login_mode")}
-            value={draft.login.mode}
-            onChange={(mode) => setLogin({ mode: mode as LoginMode })}
-            options={[
-              { value: "off", text: t("policy.login_off") },
-              { value: "seat", text: t("policy.login_seat") },
-              { value: "pin", text: t("policy.login_pin") },
-            ]}
-          />
+        <Radios
+          label={t("policy.login_mode")}
+          value={draft.login.mode}
+          onChange={(mode) => setLogin({ mode: mode as LoginMode })}
+          options={[
+            { value: "seat", text: t("policy.login_seat"), help: t("policy.login_seat_help") },
+            { value: "pin", text: t("policy.login_pin"), help: t("policy.login_pin_help") },
+            { value: "off", text: t("policy.login_off"), help: t("policy.login_off_help") },
+          ]}
+        />
+        <div className="mt-5 flex flex-wrap items-start gap-x-5 gap-y-4">
+          <LangField label={t("policy.lang")} value={draft.lang} onChange={(lang) => change({ ...draft, lang })} />
           <CheckedField
             label={t("policy.auto_logout")}
             hint={t("policy.auto_logout_help")}
@@ -505,81 +478,59 @@ export function PolicySheet({ roomId }: { roomId: string }) {
             format={String}
             parse={(text) => parseNumber(text, 0, 240)}
             onChange={(auto_logout_min) => setLogin({ auto_logout_min })}
-            className="max-w-48"
           />
         </div>
       </Card>
-      <Card title={t("policy.extra")}>
-        <div className="space-y-3">
-          <LangField
-            label={t("policy.lang")}
-            value={draft.lang}
-            onChange={(lang) => change({ ...draft, lang })}
-          />
-          <CheckedField
-            label={t("policy.upstream")}
-            hint={t("policy.upstream_help")}
-            error={t("policy.bad_upstream")}
-            value={guard.upstream}
-            format={(list) => list.join(", ")}
-            parse={parseUpstream}
-            onChange={(upstream) => setGuard({ upstream })}
-          />
-          <SelectField
-            label={t("policy.fail_mode")}
-            value={guard.fail_mode}
-            onChange={(fail_mode) => setGuard({ fail_mode: fail_mode as FailMode })}
-            options={[
-              { value: "closed", text: t("policy.fail_closed") },
-              { value: "open", text: t("policy.fail_open") },
-            ]}
-          />
-          <p className="text-xs text-muted">{t("policy.fail_mode_help")}</p>
+      <Card title={t("policy.logs")} help={t("policy.logs_help")}>
+        <div className="flex flex-wrap gap-x-7 gap-y-3">
+          <Check label={t("policy.logs_sites")} on={logs.sites} onChange={(sites) => setLogs({ sites })} />
+          <Check label={t("policy.logs_apps")} on={logs.apps} onChange={(apps) => setLogs({ apps })} />
+          <Check label={t("policy.logs_titles")} on={logs.titles} onChange={(titles) => setLogs({ titles })} />
         </div>
+        <CheckedField
+          label={t("policy.logs_days")}
+          error={t("policy.bad_retention")}
+          value={logs.retention_days}
+          format={String}
+          parse={parseDays}
+          onChange={(retention_days) => setLogs({ retention_days })}
+          className="mt-4 w-50"
+        />
       </Card>
-      <FreezeCard freeze={draft.freeze} onChange={setFreeze} />
-      <PcTable pcs={status.pcs} />
-      {elsewhere && (
-        <Modal
-          title={t("policy.elsewhere_title")}
-          onClose={() => setElsewhere(undefined)}
-          footer={
-            <>
-              <Button onClick={() => void publish(true)}>{t("policy.elsewhere_publish")}</Button>
-              {elsewhere.canAccept && (
-                <Button kind="secondary" onClick={accept}>
-                  {t("policy.elsewhere_accept")}
-                </Button>
-              )}
-            </>
-          }
-        >
-          <p>{t("policy.changed_elsewhere", { name: elsewhere.name })}</p>
-          {elsewhere.canAccept && <p className="mt-2 text-muted">{t("policy.elsewhere_help")}</p>}
-        </Modal>
+      <TechnicalCard guard={guard} freeze={draft.freeze} onGuard={setGuard} onFreeze={setFreeze} />
+      {asking === "copy" && (
+        <CopyModal
+          name={rooms.find((r) => r.room_id === roomId)?.name ?? ""}
+          rooms={others}
+          onCopy={copyFrom}
+          onClose={() => setAsking(undefined)}
+        />
       )}
-      {copying && <CopyModal rooms={others} onCopy={copy} onClose={() => setCopying(false)} />}
+      {asking === "import" && (
+        <RuleImport
+          lists={lists}
+          onAdd={(list, rules) => setGuard({ [list]: [...guard[list], ...rules].sort() })}
+          onClose={() => setAsking(undefined)}
+        />
+      )}
     </>
   );
 }
 
 export function PolicyTab() {
-  const { rooms, selectedRoom } = useStore();
-  const [chosen, setChosen] = useState(selectedRoom);
-  const room = rooms.find((r) => r.room_id === chosen) ?? rooms[0];
-  if (room === undefined) return <p className="text-muted">{t("policy.no_rooms")}</p>;
+  const { rooms, room, setRoomId } = useRoomChoice();
+  if (rooms.length === 0 || room === undefined)
+    return (
+      <>
+        <PageHead title={t("admin.tab_policy")} help={t("policy.help")} />
+        <Empty icon="room" title={t("rooms.empty_title")} text={t("rooms.empty_text")} />
+      </>
+    );
   return (
-    <>
-      <PageHead title={t("admin.tab_policy")} help={t("policy.help")}>
-        <SelectField
-          className="w-60"
-          label={t("policy.room")}
-          value={room.room_id}
-          onChange={setChosen}
-          options={rooms.map((r) => ({ value: r.room_id, text: r.name }))}
-        />
-      </PageHead>
-      <PolicySheet key={room.room_id} roomId={room.room_id} />
-    </>
+    <PolicySheet
+      key={room.room_id}
+      roomId={room.room_id}
+      select={<RoomSelect value={room.room_id} onChange={setRoomId} />}
+    />
   );
 }

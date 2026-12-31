@@ -58,7 +58,7 @@ test("a hand is told once", () => {
   showRoom(room(1, null));
   expect(notice()).toBeUndefined();
   showRoom(room(1, 2));
-  expect(notice()).toBe("PC-1 qo'l ko'tardi.");
+  expect(notice()).toBe("PC-1 qo'l ko'tardi");
   useStore.setState({ notice: null });
   showRoom(room(null, 2));
   expect(notice()).toBeUndefined();

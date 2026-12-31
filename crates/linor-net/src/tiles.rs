@@ -371,11 +371,21 @@ pub async fn read_tile_frame<R>(r: &mut R) -> Result<TileFrame, TileError>
 where
     R: AsyncRead + Unpin + ?Sized,
 {
+    Ok(read_timed_frame(r).await?.0)
+}
+
+/// Tells also how long the tiles were on their way: from the header to the last one.
+pub async fn read_timed_frame<R>(r: &mut R) -> Result<(TileFrame, Duration), TileError>
+where
+    R: AsyncRead + Unpin + ?Sized,
+{
     // The next picture may come at any time, but one that has begun must also end.
     let header = read_json(r).await?;
+    let begun = Instant::now();
     let limit = Duration::from_millis(FRAME_WAIT_MS);
     let tiles = tokio::time::timeout(limit, read_tiles(r, header)).await;
-    tiles.map_err(|_| FrameError::Io(std::io::ErrorKind::TimedOut.into()))?
+    let frame = tiles.map_err(|_| FrameError::Io(std::io::ErrorKind::TimedOut.into()))??;
+    Ok((frame, begun.elapsed()))
 }
 
 /// Reads the tiles of a header that was already taken from the stream.
