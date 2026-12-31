@@ -14,6 +14,8 @@ permissions:
 jobs:
   applocker:
     needs: tools
+    # A failed test of the code does not hide the results of the trials.
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -40,15 +42,16 @@ jobs:
             target/debug
           key: xtask-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - run: cargo build -q -p xtask
-      - run: cargo test -q -p linor-win applocker
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: xtask
           path: target/debug/xtask.exe
           retention-days: 1
+      - run: cargo test -q -p linor-win applocker
 
   student:
     needs: tools
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:

@@ -10,10 +10,25 @@ use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const ALREADY_RUNNING: i32 = 1056;
-/// Windows checks programs against prepared files, not against the rules in the registry. Its own
-/// task does not always prepare them after a change: then new rules stop nothing, and old ones
-/// stay in force after they were removed.
-const CONVERTER: &str = "appidpolicyconverter.exe";
+/// Prepares the rules. Windows checks programs against prepared files, not against the registry,
+/// and for two minutes after its start the service misses every change: then new rules stop
+/// nothing, and old ones stay in force after they were removed. Only SYSTEM may start the
+/// program that prepares them, but Linor is removed by an administrator, hence the task.
+const PREPARE: &str = r"
+$name = 'LinorAppLocker'
+$run = New-ScheduledTaskAction -Execute ([Environment]::SystemDirectory + '\appidpolicyconverter.exe')
+$set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$null = Register-ScheduledTask -TaskName $name -Action $run -Settings $set -User 'S-1-5-18' -Force
+try {
+  Start-ScheduledTask -TaskName $name
+  # 267011: it has not started yet, 267009: it runs.
+  for ($i = 0; $i -lt 150; $i++) {
+    $code = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
+    if ($code -ne 267011 -and $code -ne 267009) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if ($code) { throw ('appidpolicyconverter.exe: ' + $code) }
+} finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false }";
 /// Events of one log that are read at once; the rest waits for the next time.
 const READ_MAX: u32 = 200;
 
@@ -34,7 +49,7 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
     if out.code != ALREADY_RUNNING {
         out.check("sc.exe")?;
     }
-    run_hidden(&system_exe(CONVERTER), &[], TIMEOUT)?.check(CONVERTER)?;
+    run_powershell(PREPARE, TIMEOUT)?;
     Ok(())
 }
 
@@ -42,7 +57,6 @@ pub fn apply(xml: &str, file: &Path, before: &Path) -> Result<()> {
 /// has made meanwhile stays.
 pub fn clear(before: &Path) -> Result<()> {
     let before = ps_quote(&before.display().to_string());
-    let converter = ps_quote(&system_exe(CONVERTER).display().to_string());
     let off = ps_quote(&build_xml(ApplockerMode::Off, &[], false));
     let script = format!(
         "if ((Get-AppLockerPolicy -Local -Xml) -match 'Description=\"Linor\"') {{\n\
@@ -51,8 +65,7 @@ pub fn clear(before: &Path) -> Result<()> {
          if (Test-Path -LiteralPath {before}) {{ Copy-Item -LiteralPath {before} $file }}\n\
          else {{ [IO.File]::WriteAllText($file, {off}) }}\n\
          Set-AppLockerPolicy -XmlPolicy $file\n\
-         & {converter}\n\
-         if ($LASTEXITCODE) {{ throw \"{CONVERTER}: $LASTEXITCODE\" }}\n\
+         {PREPARE}\n\
          }} finally {{ Remove-Item -LiteralPath $file }} }}\n\
          Remove-Item -LiteralPath {before} -ErrorAction SilentlyContinue"
     );
