@@ -8,7 +8,7 @@
 
 | Phase | Natija | Nimaga bog'liq |
 | --- | --- | --- |
-| 9 | Taxminlar haqiqiy Windows 11'da tekshirilgan | parallel ishlar yopilgan |
+| 9 | Taxminlar haqiqiy Windows 11'da tekshirilgan | sinov kompyuteri |
 | 10 | Dasturlarni masofadan o'rnatish, yangilash, o'chirish | 9.2 |
 | 11 | O'quvchi cheklovlari va fon rasmi | 9.3, 9.4 |
 | 12 | Vaqtinchalik kod bilan o'rnatish | 10.3, 11.4 |
@@ -32,9 +32,11 @@ Phase 10 va 11 bir-biriga bog'liq emas. Tavsiya etilgan tartib: 9, 10, 11, 12, 1
 
 ### Boshlash sharti
 
-Hozir `audit-fixes` shoxchasida redizaynning katta, commit qilinmagan qismi bor va u shu rejadagi fayllarning ko'piga tegadi
-(`proto.rs`, `consts.rs`, `db.rs`, `commands.rs`, `Rail.tsx`, locales). Shuning uchun 10.1 dan oldin: o'sha ish commit
-qilingan, `scripts/check.ps1` va CI yashil. Phase 9 ni kutmasdan boshlash mumkin.
+Redizayn 2026-12-31 da commit qilingan (`94e685d`) va shu rejadagi fayllarning ko'piga tegadi (`proto.rs`, `consts.rs`, `db.rs`,
+`commands.rs`, `Rail.tsx`, locales). 10.1 dan oldin: `scripts/check.ps1` to'liq o'tadi va CI shu commitda yoki undan keyingisida
+yashil. Oxirgi yashil CI redizayndan oldingi `e244f23` commitida edi. Phase 9 ni kutmasdan boshlash mumkin.
+
+Ishni boshlashdan oldin G bo'limdagi eslatmalar o'qiladi.
 
 ## B. Qarorlar
 
@@ -47,6 +49,8 @@ qilingan, `scripts/check.ps1` va CI yashil. Phase 9 ni kutmasdan boshlash mumkin
 | Cheklovlarni o'qituvchi dars paytida ham ocha olmaydi | Phase 11 |
 | O'qituvchi o'z xonasiga fon rasmi qo'yadi; bir nechta o'qituvchi bo'lsa, oxirgi qo'yilgani qoladi | 11.6 |
 | O'quvchi kompyuterida Windows admin paroli terilmaydi; admin o'z ilovasidan vaqtinchalik kod oladi | Phase 12 |
+| Tiklash kaliti yaratilmaguncha masofadan o'rnatish yoqilmaydi | 10.3, 10.5, 10.7 |
+| Tashkilot kalitini almashtirish haqiqiy xonada sinaladi | 13.3 |
 
 ### B.2 Texnik qarorlar
 
@@ -254,13 +258,15 @@ cheklovni rejadan chiqaradi.
    kutiladi); vaqt tugasa daraxt yopiladi.
 2. `agent/src/soft.rs`: `Platform::run_installer`; navbat `state\soft_jobs.json`da, atomik yoziladi.
 3. `soft.run`: hujjat D.2 bo'yicha tekshiriladi; faylning bori va xeshi; `freeze` holati `frozen` bo'lsa `conflict` (`frozen`). Takror `job_id` xato emas, joriy holatni qaytaradi.
+   Xona hujjatida `recovery_pk` bo'lmasa `conflict` (`no_recovery`): bu kompyuter tiklash kalitini hali bilmaydi, kalit o'g'irlansa uni qaytarib bo'lmaydi.
 4. `soft_loop`: dars, imtihon, xizmat oynasi va Linor yangilanishi yo'q paytda keyingi qadam. Ishga tushirishdan oldin fayl xeshi qayta tekshiriladi.
    MSI: `msiexec /i <fayl> /quiet /norestart /l*v <log>`.
 5. O'zaro kutish: topshiriq ishlayotganda `update::switch` va `begin_maintenance` kutadi. Dars boshlansa, ishlayotgan qadam tugatiladi, keyingisi kutadi.
-6. O'chirishdan keyin dastur ro'yxatdan yo'qolishi `SOFT_REMOVE_WAIT_MS`gacha kutiladi.
-7. Agent qayta ishga tushsa: `running` qadam qayta bajarilmaydi, ro'yxatga qarab `done` yoki `failed` (`interrupted`) bo'ladi.
-8. Jurnal: `soft` hodisasi `{"action","name","version","result","exit","by"}`. O'rnatuvchi logi xatoda `logs\`da qoladi va `diag.get`ga oxirgi 50 qatori qo'shiladi.
-9. Testlar (soxta platforma): dars paytida kutish; 1618 dan keyin qayta urinish; vaqt tugashi; agent uzilishi; takror va begona hujjat; yordamchi admin
+6. Har qadamdan oldin topshiriq imzosi joriy `org_pk` bilan qayta tekshiriladi: kalit almashtirilgach, eski kalit imzolagan navbat bekor bo'ladi.
+7. O'chirishdan keyin dastur ro'yxatdan yo'qolishi `SOFT_REMOVE_WAIT_MS`gacha kutiladi.
+8. Agent qayta ishga tushsa: `running` qadam qayta bajarilmaydi, ro'yxatga qarab `done` yoki `failed` (`interrupted`) bo'ladi.
+9. Jurnal: `soft` hodisasi `{"action","name","version","result","exit","by"}`. O'rnatuvchi logi xatoda `logs\`da qoladi va `diag.get`ga oxirgi 50 qatori qo'shiladi.
+10. Testlar (soxta platforma): `recovery_pk`siz xona; kalit almashgandan keyingi navbat; dars paytida kutish; 1618 dan keyin qayta urinish; vaqt tugashi; agent uzilishi; takror va begona hujjat; yordamchi admin
    imzosi rad etilishi; muzlatilgan kompyuter; himoyalangan dastur.
 
 ### Stage 10.4 — Faylni yetkazish
@@ -278,12 +284,13 @@ cheklovni rejadan chiqaradi.
 2. O'z faylini qo'shish: fayl `TEACHER_DIR\soft\`ga nusxalanadi, xesh va tur aniqlanadi, imzosi `Get-AuthenticodeSignature` bilan o'qiladi. Imzosiz
    faylda ogohlantirish. Noma'lum `.exe`da admin jim parametrni o'zi yozadi.
 3. `soft_run(action, item, targets)`: hujjat tashkilot kaliti bilan imzolanadi. Yetkazish: `soft.put`, keyin `soft.run`. Boshqaruv qulflansa, yangi yetkazish boshlanmaydi.
+   Tiklash kaliti yo'q bo'lsa (`rotation::recovery_pk` = `None`) `no_recovery` xatosi, hech narsa yuborilmaydi.
 4. Sinov kompyuteri: bittadan ortiq kompyuterga yuborish o'sha dastur va versiya kamida bitta kompyuterda muvaffaqiyatli bo'lgach ochiladi.
 5. O'chiq kompyuterlar: topshiriq ilovada saqlanadi, kompyuter LAN'da ko'ringach o'sha paytda imzolanib yuboriladi (eski imzo `issued_ms` tekshiruvidan
    o'tmaydi). Imzo uchun Boshqaruv ochiq bo'lishi kerak: yopiq bo'lsa, "Boshqaruv ochilganda yuboriladi" deb ko'rsatiladi. 7 kundan keyin eskiradi.
 6. Holat: `soft.jobs` ochiq sahifada 2 soniyada, fonda 30 soniyada so'raladi. Natija `audit`ga yoziladi.
 7. Tauri buyruqlari: `soft_state`, `soft_add_file`, `soft_run`, `soft_cancel`, `soft_forget`.
-8. Testlar: parallel chegara; to'xtatish; o'chiq kompyuter qaytishi; sinovsiz "Hammasiga" rad etilishi; yordamchi adminda `forbidden`; migratsiya eski bazadan.
+8. Testlar: parallel chegara; to'xtatish; o'chiq kompyuter qaytishi; sinovsiz "Hammasiga" rad etilishi; tiklash kalitisiz rad etilishi; yordamchi adminda `forbidden`; migratsiya eski bazadan.
 
 ### Stage 10.6 — Nomi bo'yicha qidirish (winget)
 
@@ -309,8 +316,10 @@ cheklovni rejadan chiqaradi.
 5. O'chirishda tasdiq oynasi: dastur nomi, kompyuterlar soni, dasturning o'z ma'lumotlari ham yo'qolishi mumkinligi. `manual` turida tugma o'rnida
    "Qo'lda o'chiriladi" va parametr kiritish.
 6. Natija har kompyuter uchun: navbatda, yuborilmoqda, o'rnatilmoqda, tayyor, qayta yuklash kerak, o'chiq, xato va sababi. "Xatolarini takrorlash".
-7. Matnlar: "Dasturlar" so'zi dars oynasida boshqa ma'noda ishlatiladi, shuning uchun bu yerda doim "Dasturlarni o'rnatish".
-8. Testlar: `SoftTab.test.tsx`: har holat, sinovsiz "Hammasiga" o'chiq, o'chirish tasdig'i, yordamchi admin, klaviatura bilan boshqarish.
+7. Tiklash kaliti yo'q bo'lsa: ro'yxat ko'rinadi, amallar o'chiq, tepada sababi va "Tiklash kalitini yaratish" tugmasi (Zaxira varag'iga olib boradi).
+   Kalit faqat bir marta yaratiladi, o'rnatishda fayli ham, paroli ham so'ralmaydi.
+8. Matnlar: "Dasturlar" so'zi dars oynasida boshqa ma'noda ishlatiladi, shuning uchun bu yerda doim "Dasturlarni o'rnatish".
+9. Testlar: `SoftTab.test.tsx`: har holat, tiklash kaliti yo'q, sinovsiz "Hammasiga" o'chiq, o'chirish tasdig'i, yordamchi admin, klaviatura bilan boshqarish.
 
 ### Stage 10.8 — Tekshiruv
 
@@ -414,6 +423,7 @@ Odam bajaradi, o'quvchi hisobida:
 ### Stage 12.2 — Javob va kod
 
 1. `install_grant` tashkilot kaliti bilan imzolanadi va `installs.answer` orqali keladi: ruxsat, rad yoki kod xeshi.
+   Tiklash kaliti sharti (`no_recovery`, 10.3) bu yo'lda ham amal qiladi.
 2. Agent kodning faqat xeshini xotirada saqlaydi. Muddat monoton soatda, `INSTALL_CODE_MS`. To'g'ri kod bir marta ishlaydi; `INSTALL_TRIES` xatodan keyin so'rov bekor bo'ladi. Agent qayta ishga tushsa, kod yo'qoladi.
 3. Qabul qilingach fayl 10.3 dagi bajaruvchiga topshiriq bo'lib o'tadi. Farqi: dars bo'lsa ham boshlanadi, chunki admin aynan hozir ruxsat berdi; imtihonda emas.
 4. Jurnal: `install_ask`, `install_allow`, `install_refuse`, `install_code_wrong`. Kodning o'zi logga yozilmaydi.
@@ -459,7 +469,12 @@ Odam bajaradi, o'quvchi hisobida:
 1. To'liq `scripts/check.ps1`, CI va `windows-smoke.ps1`.
 2. Oldingi versiyadan yangilash: baza migratsiyasi, eski siyosat, eski agent bilan yangi ilova.
 3. Dars sinovi: kamida 5 kompyuter, bitta haqiqiy dars, 10.8, 11.8 va 12.4 ro'yxatlari. Natija `docs/TESTLOG.md`ga.
-4. Yangi versiya raqami `docs/RELEASE.md` tartibida.
+4. Kalitni almashtirish sinovi, `docs/manual/admin.md`ning "Tashkilot kalitini almashtirish" bo'limi bo'yicha, kamida 3 kompyuterda:
+   - [ ] tiklash kaliti oldindan yaratilgan, kompyuterlar uni xonada olgan;
+   - [ ] kalit almashtirilgach, yoniq kompyuterlar yangisini o'zi oladi, o'chig'i ro'yxatda qoladi va yoqilgach oladi;
+   - [ ] eski kalit bilan (almashtirishdan oldingi zaxiradan tiklangan ilovada) yangi kalitni olgan kompyuterga dastur o'rnatib bo'lmaydi;
+   - [ ] yangi kalit bilan o'rnatiladi, o'qituvchilar yangi ruxsatnoma bilan ulanadi.
+5. Yangi versiya raqami `docs/RELEASE.md` tartibida.
 
 ---
 
@@ -467,14 +482,14 @@ Odam bajaradi, o'quvchi hisobida:
 
 | # | Xavf | Nima qilinadi |
 | --- | --- | --- |
-| 1 | Admin kaliti o'g'irlansa, butun maktabda kod ishga tushadi | Imzo faqat tashkilot kalitida, LAN, jurnal; 13.1 da alohida ko'rik |
+| 1 | Admin kaliti o'g'irlansa, butun maktabda kod ishga tushadi | Imzo faqat tashkilot kalitida, LAN, jurnal; tiklash kaliti majburiy, kalit almashtiriladi; 13.1 da alohida ko'rik |
 | 2 | AppLocker Windows 11'da ishonchli chiqmaydi | 9.4 da aniqlanadi. Unda parol oynasi va Store yopiladi, ko'chma dasturlar ochiq qoladi va sahifa "Qisman" deydi |
 | 3 | O'rnatuvchi oynada javob kutib qoladi | Vaqt chegarasi, daraxt yopiladi, sinov kompyuteri |
 | 4 | Xato dastur butun xonani buzadi | Avval bitta kompyuter; bir xonadan boshlash; himoyalangan ro'yxat |
 | 5 | winget chiqish formati o'zgaradi | Ajratish bitta modulda, namuna testlar; ishlamasa o'z fayli yo'li qoladi |
 | 6 | Siyosat qiymatlari darhol ishlamaydi | 9.3 da o'lchanadi, status "keyingi kirishda" deb aytadi |
 | 7 | Maktabning o'z guruh siyosati bilan ziddiyat | Qiymat almashtirilmaydi, `problem` ko'rsatiladi |
-| 8 | Parallel ish bilan konflikt | A bo'limdagi boshlash sharti |
+| 8 | Parallel ish bilan konflikt | A bo'limdagi boshlash sharti, G.1 |
 
 ## F. Ochiq savollar
 
@@ -485,6 +500,57 @@ Javob bo'lmasa, ustundagi standart qaror qoladi.
 | Yordamchi admin ham dastur o'rnatsinmi? | Yo'q, faqat tashkilot kaliti egasi |
 | Sozlamalarda qaysi sahifalar ochiq qolsin? | 11.3 dagi ro'yxat |
 | O'quvchi o'rnatish so'rovini dars paytida ham yubora olsinmi? | Ha, imtihondan tashqari |
+
+## G. Bajarishdagi eslatmalar
+
+Bular reja tuzilayotganda kod va hujjatlarni o'qib, winget'ni sinab topilgan. Tegishli Stage'dan oldin o'qiladi.
+
+### G.1 Ish tartibi
+
+1. Shu shoxchada boshqa sessiya ham ishlashi mumkin. Har safar avval `git status`; commitga faqat o'z fayllari nomi bilan qo'shiladi
+   (`git commit --only <fayllar>`), `git add -A` ishlatilmaydi. Begona o'zgarish qaytarilmaydi.
+2. `proto.rs`, `consts.rs`, `db.rs`, `commands.rs` va `locales/` ikki sessiyada bir vaqtda o'zgartirilmaydi. Migratsiya raqami ish boshlanganda `MIGRATIONS`dan
+   olinadi, bu hujjatdan emas.
+3. Sinov skriptlari, cheklovlar va o'rnatuvchilar ishlab chiquvchining kompyuterida yurgizilmaydi, faqat alohida sinov kompyuterida.
+4. Soxta platforma bilan o'tgan test "haqiqiy kompyuterda ishlaydi" degani emas. Hisobotda ikkalasi alohida aytiladi.
+
+### G.2 Parol va kalitlar
+
+1. Admin dastur o'rnatishda faqat Boshqaruv parolini kiritadi. Tashkilot kaliti ilova ichida o'zi imzolaydi. Tiklash kaliti fayli o'rnatishda so'ralmaydi.
+2. Boshqaruv paroli va Windows admin paroli boshqa-boshqa narsa: oyna matnlarida "admin paroli" emas, doim "Boshqaruv paroli" yoziladi.
+3. Boshqaruv 5 daqiqa harakatsizlikda yopiladi (`admin.rs`, `IDLE`). Katta dasturni ko'p kompyuterga yuborish bundan uzoq davom etadi: topshiriq hamma yoniq kompyuter uchun
+   boshida bir marta imzolanadi, qulf yetkazishni yarmida uzsa, qolganlari "Boshqaruv ochilganda yuboriladi" bo'lib turadi. Yetkazish uchun `IDLE` uzaytirilmaydi.
+4. Kalitni almashtirish o'g'irlikdan keyingi chora, oldini olmaydi. Muntazam almashtirish taklif qilinmaydi: har safar hamma o'qituvchiga yangi ruxsatnoma kerak.
+5. Parol almashtirilsa ham eski zaxira eski parol bilan ochiladi: yo'riqnomada yangi zaxira saqlash va eskisini o'chirish aytiladi.
+
+### G.3 O'rnatish va o'chirish
+
+1. NSIS o'chiruvchisi o'z nusxasini ochib, darhol tugaydi. Birinchi jarayon tugashini kutish yetmaydi: Job Object va ro'yxatdan yo'qolish kutiladi.
+2. `run_hidden` vaqt tugaganda faqat bitta jarayonni yopadi, bolalarini emas. Shuning uchun o'rnatuvchilar u bilan ishga tushirilmaydi.
+3. MSI'ga `/norestart` har doim beriladi: usiz `/quiet` kompyuterni ogohlantirmasdan qayta yuklashi mumkin.
+4. `QuietUninstallString` Microsoft hujjatida yo'q, u keng tarqalgan odat. Bor deb hisoblanmaydi, bo'lsa ishlatiladi.
+5. Ishlab chiqish kompyuterida 51 ta mashina darajasidagi dasturdan 32 tasida o'chirish usuli avtomatik topildi. Qolganlari asosan drayver, Office, Visual Studio va brauzerlar.
+   Demak, `manual` holati kam uchraydigan emas, u to'liq ishlangan oyna bo'lishi kerak.
+6. O'quvchi yoza oladigan papkadagi fayl SYSTEM nomidan ochilmaydi va ishga tushirilmaydi. So'rovdagi fayl avval himoyalangan nusxaga aylanadi, tekshiruv shundan keyin.
+
+### G.4 winget
+
+1. O'qituvchi kompyuterida winget bo'lmasligi mumkin (LTSC, eski Windows 10): sahifaning qolgan qismi usiz ham ishlaydi.
+2. `search` va `list`da JSON yo'q. Chiqish tili Windows tiliga bog'liq, shuning uchun sarlavha so'zlari emas, ustun joylari ishlatiladi.
+3. Birinchi qidiruv ombor yangilangani uchun 23 soniya oldi. Oyna muzlab qolmasligi kerak.
+4. `download` o'rnatuvchi yoniga manifest yozadi. Bu Microsoft sahifasida aytilmagan, winget 1.30 da sinab ko'rilgan: fayl bo'lmasa, tushunarli xato chiqadi.
+
+### G.5 Windows cheklovlari
+
+1. `NoControlPanel` ishlatilmaydi: u Sozlamalar ilovasini ham butunlay yopadi.
+2. Windows Installer butunlay o'chirilmaydi (`DisableMSI`): u masofadan o'rnatishni ham to'sadi.
+3. `.msi` taqiqi `applocker.rs`da bor, qayta yozilmaydi. AppLocker `APPLOCKER_OK` = `false` tufayli o'chiq, uni faqat 9.4 natijasi yoqadi.
+4. `Wallpaper` va `WallpaperStyle` qiymat nomlari Microsoft sahifasida yozilmagan: 9.3 dan oldin kodga kirmaydi.
+5. Fon rasmi `DATA_DIR\bin\` ichiga qo'yilmaydi: `update.rs::clean` u yerdagi begona narsalarni o'chiradi. `DATA_DIR`ning qolgan qismini esa o'quvchi o'qiy olmaydi, shuning uchun alohida
+   `public\` papkasi kerak. Fayl kirish paytida topilmasa, ish stoli rasmsiz qoladi.
+6. Parol oynasi yopilgach, admin ham o'quvchi hisobida turib "Administrator nomidan" ocholmaydi: u o'z hisobiga kiradi. Bu yo'riqnomada aytiladi.
+7. Cheklovlar administrator huquqli o'quvchini to'xtatmaydi. Shuning uchun 11.5 ogohlantirishi 11.2 bilan birga chiqadi, keyinga qoldirilmaydi.
+8. `format` = 2 siyosatni eski agentlar rad etadi: avval kompyuterlar yangilanadi, keyin cheklov yoqiladi.
 
 ## Manbalar
 
