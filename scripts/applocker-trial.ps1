@@ -1,10 +1,10 @@
-# Looks for the order of steps in which AppLocker works from the first time (Stage 5.6, B-1), on a
-# disposable Windows machine of GitHub Actions. It changes the system, so it refuses to run
-# anywhere else.
-#   linor    the rules are set while the service is stopped, then the service is started
-#   ready    the service runs before the rules are set
-#   pending  the rules are set while the service is starting
-param([Parameter(Mandatory)][ValidateSet('linor', 'ready', 'pending')][string]$Order, [int]$Rounds = 3)
+# Looks for what AppLocker needs to work from the first time (Stage 5.6, B-1), on a disposable
+# Windows machine of GitHub Actions. It changes the system, so it refuses to run anywhere else.
+#   fixture    the rules of the tests, with a folder `C:\Dars & amaliyot\`
+#   plain      the same rules without that folder
+#   gpupdate   plain, then the group policy is read again
+#   converter  plain, then the task of Windows that prepares the rules is started
+param([Parameter(Mandatory)][ValidateSet('fixture', 'plain', 'gpupdate', 'converter')][string]$Try)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only for a disposable GitHub Actions machine.' }
@@ -38,46 +38,41 @@ function Wait-Runs {
     }
     return 'never'
 }
-function Set-Rules { param([string]$Mode) Set-AppLockerPolicy -XmlPolicy "$rules\$Mode.xml" }
-function Start-Rules { sc.exe start AppIDSvc | Out-Null; $LASTEXITCODE }
-function Wait-State {
-    param([string]$Want)
-    foreach ($i in 1..100) { if ((Get-State) -eq $Want) { return }; Start-Sleep -Milliseconds 200 }
-    Write-Host "      the service is $(Get-State) and not $Want"
-}
-
 $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 Write-Host "Windows: $($os.ProductName) $($os.EditionID) $($os.CurrentBuildNumber).$($os.UBR); AppIDSvc at the beginning: $(Get-State)"
-# Loads the module, so that the next call takes no time.
-$null = Get-AppLockerPolicy -Local -Xml
-Write-Host "without rules the program runs: $(Test-Runs)"
-$bad = 0
-foreach ($round in 1..$Rounds) {
-    if ($Order -ne 'ready') {
-        sc.exe stop AppIDSvc | Out-Null
-        Wait-State 'Stopped'
+function Show-State {
+    param([string]$When)
+    Write-Host "STATE $When"
+    Write-Host "  now $((Get-Date).ToString('HH:mm:ss')), AppIDSvc $(Get-State), gpsvc $((Get-Service gpsvc).Status)"
+    $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2'
+    foreach ($k in Get-ChildItem $key -ErrorAction SilentlyContinue) {
+        Write-Host "  registry $($k.PSChildName): mode $($k.GetValue('EnforcementMode')), rules $($k.SubKeyCount)"
     }
-    $from = Get-Date
-    switch ($Order) {
-        'linor' { Set-Rules 'enforce'; $state = Get-State; $code = Start-Rules }
-        'ready' { $code = Start-Rules; Wait-State 'Running'; $state = Get-State; Set-Rules 'enforce' }
-        'pending' { $code = Start-Rules; $state = Get-State; Set-Rules 'enforce' }
+    Get-ChildItem "$env:SystemRoot\System32\AppLocker" -Recurse -File -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "  file $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Length) $($_.Name)" }
+    foreach ($t in Get-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\') {
+        $i = $t | Get-ScheduledTaskInfo
+        Write-Host "  task $($t.TaskName): $($t.State), last $($i.LastRunTime.ToString('HH:mm:ss')) result $($i.LastTaskResult)"
     }
-    $t = Wait-Runs $false 40
-    Write-Host "RESULT $Order round ${round}: blocked after $t s (service at the time of the rules: $state, start code $code, now $(Get-State))"
-    Get-WinEvent -FilterHashtable @{ LogName = $log; StartTime = $from } -ErrorAction SilentlyContinue | Sort-Object TimeCreated |
-        Select-Object -First 8 | ForEach-Object { Write-Host "      $($_.TimeCreated.ToString('HH:mm:ss.f')) $($_.Id) $(($_.Message -split "`n")[0])" }
-    if ($t -eq 'never') {
-        $bad++
-        Get-ChildItem "$env:SystemRoot\System32\AppLocker" -Recurse -File -ErrorAction SilentlyContinue |
-            ForEach-Object { Write-Host "      $($_.LastWriteTime.ToString('HH:mm:ss')) $($_.Length) $($_.FullName)" }
-        Set-Rules 'enforce'
-        Write-Host "RESULT $Order round ${round}: the same rules again: blocked after $(Wait-Runs $false 15) s"
-        sc.exe stop AppIDSvc | Out-Null; Wait-State 'Stopped'; $null = Start-Rules
-        Write-Host "RESULT $Order round ${round}: the service started again: blocked after $(Wait-Runs $false 15) s"
+    foreach ($name in $log, 'Microsoft-Windows-AppID/Operational') {
+        Get-WinEvent -FilterHashtable @{ LogName = $name; StartTime = $from } -MaxEvents 5 -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "  event $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $(($_.Message -split "`n")[0])" }
     }
-    Set-Rules 'off'
-    Write-Host "RESULT $Order round ${round}: without rules it runs after $(Wait-Runs $true 40) s"
 }
-Write-Host "RESULT $Order on $($os.EditionID) $($os.CurrentBuildNumber): $bad of $Rounds failed"
+$from = Get-Date
+$text = [IO.File]::ReadAllText("$rules\enforce.xml")
+if ($Try -ne 'fixture') {
+    $text = [regex]::Replace($text, '(?s)\s*<FilePathRule Id="[^"]*" Name="C:\\Dars.*?</FilePathRule>', '')
+}
+[IO.File]::WriteAllText("$env:TEMP\rules.xml", $text)
+Show-State 'before'
+sc.exe start AppIDSvc | Out-Null
+foreach ($i in 1..50) { if ((Get-State) -eq 'Running') { break }; Start-Sleep -Milliseconds 200 }
+Write-Host "without rules the program runs: $(Test-Runs)"
+Set-AppLockerPolicy -XmlPolicy "$env:TEMP\rules.xml"
+if ($Try -eq 'gpupdate') { gpupdate.exe /target:computer /force | Out-Host }
+if ($Try -eq 'converter') { Start-ScheduledTask -TaskPath '\Microsoft\Windows\AppID\' -TaskName 'PolicyConverter' }
+$t = Wait-Runs $false 30
+Write-Host "RESULT $Try on $($os.EditionID) $($os.CurrentBuildNumber): blocked after $t s"
+Show-State 'after'
 exit 0

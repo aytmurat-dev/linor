@@ -11,22 +11,19 @@ permissions:
   # The packages come from a finished run of `windows`.
   actions: read
 
-concurrency:
-  group: trials-${{ github.ref }}
-
 jobs:
   applocker:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022, windows-11-arm]
-        order: [linor, ready, pending]
+        os: [windows-2025, windows-11-arm]
+        try: [fixture, plain, gpupdate, converter]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - shell: powershell
-        run: ./scripts/applocker-trial.ps1 -Order ${{ matrix.order }}
+        run: ./scripts/applocker-trial.ps1 -Try ${{ matrix.try }}
 
   tools:
     runs-on: windows-2025
