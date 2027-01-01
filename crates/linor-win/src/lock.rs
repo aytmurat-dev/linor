@@ -682,8 +682,14 @@ mod tests {
             ..Ground::default()
         })
         .unwrap();
-        std::thread::sleep(Duration::from_millis(700));
-        let during = input_desktop_name();
+        // The picture is drawn first, which takes a second or more in a debug build.
+        let start = Instant::now();
+        let mut during = input_desktop_name();
+        while during.as_ref().ok() == Some(&before) && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(WAIT_MS.into()));
+            during = input_desktop_name();
+        }
+        let (took, reached) = (start.elapsed(), lock_state());
         screen.set_ground(Ground::default());
         // A new lock right after an unlock is not undone by the old one.
         drop(screen);
@@ -698,12 +704,12 @@ mod tests {
         assert_eq!(input_desktop_name().unwrap(), before);
         assert!(dropped < Duration::from_millis(WAIT_MS.into()));
         // Only SYSTEM can read the name of the lock desktop and surely open it again.
-        assert_ne!(during.as_ref().ok(), Some(&before));
+        assert_ne!(during.as_ref().ok(), Some(&before), "{reached:?}");
         if let Ok(name) = &during {
             assert!(name.starts_with(LOCK_DESKTOP), "{name}");
             assert!(again.is_ok_and(|again| again != *name));
         }
         assert_eq!(lock_state(), LockState::default());
-        eprintln!("input desktop during the lock: {during:?}");
+        eprintln!("input desktop during the lock: {during:?}, after {took:?}");
     }
 }
