@@ -1017,14 +1017,6 @@ pub async fn report_blocked(
 }
 
 #[tauri::command]
-pub async fn report_lessons(
-    app: AppState<'_>,
-    filter: ReportFilter,
-) -> Result<Vec<reports::LessonRow>> {
-    blocking(&app, move |app| reports::report_lessons(app, &filter)).await
-}
-
-#[tauri::command]
 pub async fn report_export(
     app: AppState<'_>,
     filter: ReportFilter,

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { JournalRow, Sitting, Top, Who } from "../api";
 import { itemOf } from "../components/HistoryTables";
 import { useStore } from "../store";
@@ -13,12 +13,15 @@ const { invoke } = await import("@tauri-apps/api/core");
 const { save } = await import("@tauri-apps/plugin-dialog");
 
 const MINUTE = 60_000;
+// A Tuesday before noon.
+vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 29, 11, 16) });
 const midnight = (back: number) => {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).getTime();
 };
 const week = { room_id: "r1", agent_pk: null, student: null, from_ms: midnight(6), to_ms: null };
-const start = midnight(1) + 9 * 60 * MINUTE;
+const today = { ...week, from_ms: midnight(0), to_ms: midnight(-1) };
+const start = midnight(0) + 9 * 60 * MINUTE;
 
 const people = {
   pcs: [
@@ -43,13 +46,14 @@ const sitting = (over: Partial<Sitting> = {}): Sitting => ({
   apps: 0,
   blocked: 2,
   acts: [
-    { ts_ms: start + MINUTE, kind: "page", name: "a.uz/dars", count: 1 },
-    { ts_ms: start + 2 * MINUTE, kind: "dns_block", name: "x.uz", count: 2 },
+    { ts_ms: start, last_ms: start + 78 * MINUTE, kind: "page", name: "a.uz", note: "/dars", count: 9 },
+    { ts_ms: start + 20 * MINUTE, last_ms: start + 21 * MINUTE, kind: "dns_block", name: "x.uz", note: "base", count: 2 },
   ],
   more: false,
+  opened: [{ ts_ms: start, apps: ["telegram.exe"], sites: ["a.uz"] }],
   ...over,
 });
-const nameless = sitting({ student_id: null, name: null, class: null, start_ms: start - 60 * MINUTE, end_ms: start - 30 * MINUTE });
+const nameless = sitting({ student_id: null, name: null, class: null, start_ms: start - 60 * MINUTE, end_ms: start - 30 * MINUTE, acts: [] });
 const who = (over: Partial<Who> = {}): Who => ({
   student_id: "s2",
   name: "Bekova Guli",
@@ -90,9 +94,6 @@ beforeEach(() => {
     report_sites: { no_pages: ["PC-02"], rows: [top()] },
     report_apps: [top({ name: "code.exe", app: true, value: 80 * MINUTE, who: [who({ value: 80 * MINUTE })] })],
     report_blocked: [top({ note: "base" }), top({ name: "game.exe", app: true, note: "d:\\games" })],
-    report_lessons: [
-      { lesson_id: "l1", started_ms: start, ended_ms: null, running: true, class: "8-A", who: [who()], sites: [{ site: "a.uz", count: 2 }], blocked: 0 },
-    ],
     logs_query: { rows: [row()], more: true, max_id: 900 },
   };
   vi.mocked(invoke)
@@ -105,51 +106,117 @@ beforeEach(() => {
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const asked = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command).map(([, args]) => args);
 
-test("who sat at a computer and what they did", async () => {
-  render(<HistoryPage />);
-  // The first computer and the first row are open.
-  expect(await screen.findByText("a.uz/dars")).toBeInTheDocument();
-  expect(asked("report_people")).toEqual([{ filter: week }]);
-  expect(asked("report_sittings")).toEqual([{ filter: { ...week, agent_pk: "a1" } }]);
-  expect(screen.getByRole("heading", { name: "PC-01" })).toBeInTheDocument();
-  expect(screen.getByText(/, 1 o'quvchi o'tirgan$/)).toBeInTheDocument();
-  expect(screen.getByText("1 soat 20 daqiqa")).toBeInTheDocument();
-  expect(screen.getByText("x.uz × 2")).toHaveClass("text-danger");
-  expect(button("Ismini kiritmagan")).toBeDisabled();
+/** jsdom has no places; the window of what was open needs them. */
+const places = () => {
+  const at = { left: 300, right: 330, top: 100, bottom: 120, width: 30, height: 20 };
+  const view = { left: 0, right: 1400, top: 0, bottom: 800, width: 1400, height: 800 };
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return (this.getAttribute("role") === "region" ? view : at) as DOMRect;
+  });
+};
+afterEach(() => void vi.restoreAllMocks());
 
-  // The name leads to the student, and the computer back.
-  fireEvent.click(button("Aliyev Vali"));
+test("the line of a day: a block, its student and everything that was open then", async () => {
+  places();
+  render(<HistoryPage />);
+  const pane = await screen.findByRole("complementary");
+  expect(asked("report_people")).toEqual([{ filter: week }]);
+  expect(asked("report_sittings")).toEqual([{ filter: today }]);
+  // Nothing is chosen: the day in short.
+  expect(within(pane).getByRole("heading", { name: "29-dekabr, seshanba" })).toBeInTheDocument();
+  expect(within(pane).getByText("1 kompyuterda 1 o'quvchi ishlagan")).toBeInTheDocument();
+  expect(within(pane).getByRole("button", { name: /x\.uz.*× 2/ })).toBeInTheDocument();
+
+  const [first] = screen.getAllByRole("button", { name: /^PC-01, a\.uz \(Sayt\), 09:00/ });
+  fireEvent.click(first!);
+  expect(first).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("heading", { name: "Aliyev Vali" })).toBeInTheDocument();
+  expect(screen.getByText("7-B sinf, PC-01")).toBeInTheDocument();
+  expect(button(/^09:00\s*a\.uz\/dars/)).toHaveAttribute("aria-pressed", "true");
+
+  const more = button("Shu paytda ochiq: a.uz, Telegram. Taqiqlangan urinish: x.uz");
+  expect(more).toHaveTextContent("+1");
+  fireEvent.click(more);
+  const popup = screen.getByRole("dialog", { name: "Bir vaqtda 2 ta ochiq" });
+  expect(popup).toHaveTextContent("Telegram09:00 – 10:20");
+  expect(popup).toHaveTextContent("Taqiqlangan urinishx.uz09:20, × 2");
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  // The student and the computer lead to their own history.
+  fireEvent.click(button("O'quvchi tarixi"));
   await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter: { ...week, student: "s1" } }));
   expect(await screen.findByRole("heading", { name: "Aliyev Vali" })).toBeInTheDocument();
-  expect(button("7-B")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(await screen.findByRole("button", { name: "PC-01 tarixi" }));
+  await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter: { ...week, agent_pk: "a1" } }));
+  expect(await screen.findByText("Oxirgi 7 kunda kim o'tirgan")).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: /^09:00 – 10:20\s*Aliyev Vali/ }));
+  expect(await screen.findByText("7-B sinf, PC-01")).toBeInTheDocument();
+});
+
+test("another day, and the same day again", async () => {
+  render(<HistoryPage />);
+  await screen.findByRole("complementary");
+  fireEvent.click(button("28-dekabr, dushanba"));
+  const before = { ...today, from_ms: midnight(1), to_ms: midnight(0) };
+  await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter: before }));
+  fireEvent.click(button("Oldingi 7 kun"));
+  await waitFor(() => expect(asked("report_sittings").at(-1)).toMatchObject({ filter: { from_ms: midnight(7) } }));
+  expect(button("22-dekabr, seshanba")).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(button("Keyingi 7 kun"));
+  await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter: today }));
+  expect(button("Keyingi 7 kun")).toBeDisabled();
+  const times = asked("report_sittings").length;
+  fireEvent.click(button("29-dekabr, seshanba"));
+  await waitFor(() => expect(asked("report_sittings")).toHaveLength(times + 1));
+  expect(asked("report_people")).toHaveLength(1);
+});
+
+test("a long name of a computer keeps its end", async () => {
+  const name = "INFORMATIKA-XONASI-KOMPYUTER-03";
+  answers.report_people = { ...people, pcs: [{ agent_pk: "a1", pc_name: name, blocked: 0 }] };
+  render(<HistoryPage />);
+  const pc = await screen.findByRole("button", { name: `${name}: kim o'tirgan` });
+  expect(within(pc).getByText("YUTER-03")).toHaveClass("shrink-0");
+});
+
+test("a student is found by the name", async () => {
+  answers.report_sittings = [sitting(), sitting({ agent_pk: "a2", pc_name: "PC-02", start_ms: start - 90 * MINUTE })];
+  render(<HistoryPage />);
+  await screen.findByRole("complementary");
+  fireEvent.click(button("O'quvchilar"));
+  const rows = await screen.findAllByRole("button", { name: "29-dekabr, seshanba" });
+  expect(rows.map((row) => row.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  fireEvent.click(rows[1]!);
+  expect(screen.getByText(/^PC-02, 07:30/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("O'quvchi ismi"), { target: { value: "gul" } });
   fireEvent.click(button("Bekova Guli"));
   await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter: { ...week, student: "s2" } }));
   fireEvent.change(screen.getByLabelText("O'quvchi ismi"), { target: { value: "zzz" } });
   expect(screen.getByText("Bunday o'quvchi topilmadi")).toBeInTheDocument();
-  const [link] = await screen.findAllByRole("button", { name: "PC-01" });
-  fireEvent.click(link!);
-  expect(await screen.findByRole("heading", { name: "PC-01" })).toBeInTheDocument();
 });
 
 test("a sitting goes on only while the same student is there", async () => {
-  answers.report_sittings = [sitting({ open: true }), sitting({ open: true, start_ms: start - 90 * MINUTE })];
+  const open = { open: true, end_ms: start + 134 * MINUTE };
+  answers.report_sittings = [sitting({ ...open, start_ms: start + 60 * MINUTE }), sitting({ open: true, start_ms: start - 90 * MINUTE })];
   const at = pc({ student: { id: "s1", name: "Aliyev Vali" } });
   useStore.setState({ snapshot: snapshot({ room_id: "r1", pcs: [at] }) });
   render(<HistoryPage />);
-  expect(await screen.findAllByText(/hozir/)).toHaveLength(1);
+  await screen.findByRole("complementary");
+  fireEvent.click(button("O'quvchilar"));
+  expect(await screen.findAllByText(/^\d\d:\d\d – hozir$/)).toHaveLength(1);
   act(() => useStore.setState({ snapshot: snapshot({ room_id: "r1", pcs: [pc()] }) }));
-  expect(screen.queryByText(/hozir/)).toBeNull();
+  expect(screen.queryByText(/– hozir$/)).toBeNull();
 });
 
-test("sites, programs, attempts and lessons of all or of one", async () => {
+test("sites, programs and attempts of all or of one", async () => {
   render(<HistoryPage />);
-  await screen.findByText("a.uz/dars");
-  fireEvent.click(button("Saytlar"));
+  await screen.findByRole("complementary");
+  fireEvent.click(button("Saytlar va dasturlar"));
   expect(await screen.findByText(/taxminiy: PC-02$/)).toBeInTheDocument();
   expect(asked("report_sites")).toEqual([{ filter: week, tzOffsetMin: -new Date().getTimezoneOffset() }]);
-  fireEvent.click(button("a.uz"));
-  expect(button(/^Bekova Guli/)).toHaveTextContent("PC-024");
+  expect(button("a.uz")).toHaveAttribute("aria-pressed", "true");
+  expect(button(/^Bekova Guli/)).toHaveTextContent("8-A, PC-024");
   expect(button(/^Ismini kiritmagan/)).toBeDisabled();
 
   answers.report_sites = { no_pages: [], rows: [top({ who: [], days: [{ day_ms: start, value: 7 }] })] };
@@ -160,16 +227,13 @@ test("sites, programs, attempts and lessons of all or of one", async () => {
   fireEvent.change(screen.getByLabelText("O'quvchi"), { target: { value: "" } });
 
   fireEvent.click(button("Dasturlar"));
-  expect(await screen.findByText("1 soat 20 daqiqa")).toBeInTheDocument();
+  expect((await screen.findAllByText("1 soat 20 daqiqa")).length).toBeGreaterThan(0);
   fireEvent.click(button("Taqiqlangan urinishlar"));
   expect(await screen.findByText("Xona qoidalarida yopiq")).toBeInTheDocument();
   expect(screen.getByText("Ruxsatsiz dastur, d:\\games")).toBeInTheDocument();
-  fireEvent.click(button("Darslar"));
-  expect(await screen.findByText("davom etyapti")).toBeInTheDocument();
 
   answers.report_blocked = [];
   fireEvent.change(screen.getByLabelText("Kompyuter"), { target: { value: "a2" } });
-  fireEvent.click(button("Taqiqlangan urinishlar"));
   expect(await screen.findByText("Taqiqlangan urinish bo'lmagan")).toBeInTheDocument();
   fireEvent.click(button("Filtrni tozalash"));
   await waitFor(() => expect(asked("report_blocked").at(-1)).toMatchObject({ filter: week }));
@@ -177,7 +241,7 @@ test("sites, programs, attempts and lessons of all or of one", async () => {
 
 test("all records: one question for a word, and pages that do not move", async () => {
   render(<HistoryPage />);
-  await screen.findByText("a.uz/dars");
+  await screen.findByRole("complementary");
   fireEvent.click(button("Barcha yozuvlar"));
   const all = { ...week, host: "", group: null, offset: 0, max_id: null };
   await waitFor(() => expect(asked("logs_query")).toEqual([{ filter: all }]));
@@ -187,22 +251,24 @@ test("all records: one question for a word, and pages that do not move", async (
   for (const value of ["y", "yo", "you "]) fireEvent.change(find, { target: { value } });
   await waitFor(() => expect(asked("logs_query").at(-1)).toEqual({ filter: { ...all, host: "you" } }));
   expect(asked("logs_query")).toHaveLength(3);
-  fireEvent.click(within(screen.getByRole("group", { name: "Turi" })).getByRole("button", { name: "Taqiqlangan" }));
+  fireEvent.change(screen.getByLabelText("Turi"), { target: { value: "blocks" } });
   await waitFor(() => expect(asked("logs_query").at(-1)).toEqual({ filter: { ...all, host: "you", group: "blocks" } }));
 });
 
 test("own dates are asked with the button, and the file has the same filter", async () => {
   render(<HistoryPage />);
-  await screen.findByText("a.uz/dars");
+  await screen.findByRole("complementary");
+  fireEvent.click(button("O'quvchilar"));
+  await screen.findByRole("heading", { name: "Aliyev Vali" });
   fireEvent.click(button("Boshqa sanalar"));
   const show = button("Ko'rsatish");
   fireEvent.change(screen.getByLabelText("Sanadan"), { target: { value: "2026-03-05" } });
   fireEvent.change(screen.getByLabelText("Sanagacha"), { target: { value: "2026-03-01" } });
   expect(show).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Sanadan"), { target: { value: "2026-03-01" } });
-  expect(asked("report_sittings")).toHaveLength(1);
+  expect(asked("report_sittings")).toHaveLength(2);
   fireEvent.click(show);
-  const filter = { ...week, agent_pk: "a1", from_ms: new Date(2026, 2, 1).getTime(), to_ms: new Date(2026, 2, 2).getTime() };
+  const filter = { ...week, student: "s1", from_ms: new Date(2026, 2, 1).getTime(), to_ms: new Date(2026, 2, 2).getTime() };
   await waitFor(() => expect(asked("report_sittings").at(-1)).toEqual({ filter }));
   vi.mocked(save).mockResolvedValueOnce("C:\\t.xlsx");
   fireEvent.click(button("Excel'ga saqlash"));
@@ -223,15 +289,14 @@ test("a slow answer about another room is dropped", async () => {
   await waitFor(() => expect(done.r2).toBeDefined());
   await act(async () => done.r2?.([sitting({ name: "Ikkinchi" })]));
   await act(async () => done.r1?.([sitting({ name: "Birinchi" })]));
-  expect(screen.getByText("Ikkinchi")).toBeInTheDocument();
-  expect(screen.queryByText("Birinchi")).toBeNull();
+  expect(screen.getByText("Ikkinchi, PC-01")).toBeInTheDocument();
+  expect(screen.queryByText("Birinchi, PC-01")).toBeNull();
 });
 
 test("a room where nobody was", async () => {
   answers.report_people = { pcs: [], students: [] };
   render(<HistoryPage />);
   expect(await screen.findByText("Bu davrda hech kim o'tirmagan")).toBeInTheDocument();
-  expect(asked("report_sittings")).toEqual([]);
   expect(button("Excel'ga saqlash")).toBeDisabled();
 });
 

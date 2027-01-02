@@ -426,6 +426,10 @@ Phase 0 matnida ko'rsatilgan usullarga tayanadi, natijalar esa tasdiqlanmagan. R
 | 7.3.3 | kirish oynasida sinf tugmalari doim turadi | darsda sinf ma'lum, faqat ismlar chiqadi; darsdan tashqarida avval sinf, keyin ism so'raladi | bola 26 ta tugma orasidan qidirmasin (2026-12-31) |
 | 4.4 | boshqarish paytida o'quvchi faqat sariq belgini ko'radi | `TrayState::Control`: butun ekran atrofida qizil ramka va tepada yozuv; faqat ko'rilayotganda ramka yo'q | o'quvchi sichqonchani kim yurgizayotganini bilsin (foydalanuvchi qarori, 2026-12-31) |
 | 1.6 | soat yonidagi menyu Windows'niki | o'z oynasi (`menu`), yopilganda yashirinadi, yo'q qilinmaydi | dizayndagi ism, belgilar va sariq "qo'l" Windows menyusida chiqmaydi; qayta ochilishi darhol bo'lsin |
+| 5.2 | faqat oldingi oynadagi dastur va sayt yoziladi | qo'shimcha `open` yozuvi: shu paytda ochiq turgan hamma dastur va sayt nomi; o'zgarganda (ko'pi bilan 5 soniyada bir) va har 4 daqiqada, kompyuter bo'sh turganda yozilmaydi; "Barcha yozuvlar"da ko'rinmaydi | bir vaqtda ochilganlar "+N" bilan ko'rinsin (foydalanuvchi qarori, 2027-01-02) |
+| 5.2 | sahifa qaysi varaqda ochilgani yozilmaydi | orqa varaqda yuklangan sahifa `behind: true` oladi: saytlar hisobida bor, vaqt chizig'ida alohida blok emas | o'quvchi hali qaramagan sahifa "shu paytda shu saytda edi" bo'lib chiqmasin |
+| 5.8 | "Darslar" bo'limi, har bo'limda kompyuter tanlash | Tarix to'rt bo'lim, "Kompyuterlar" kunlik vaqt chizig'i; darslar faqat Excel faylida | dizayn tasdiqlangan (2027-01-02) |
+| 5.8 | — | chiziqda 30 soniyadan qisqa oynalar va reklama bloklari ko'rsatilmaydi | oynalar orasida o'tish chiziqni maydalab yuboradi, reklamani sahifaning o'zi ochadi, o'quvchi emas |
 
 ## Wine'da tekshirib bo'lmaydigan xatti-harakatlar
 

@@ -298,11 +298,6 @@ export interface ReportFilter {
   to_ms: number | null;
 }
 
-export interface SiteRow {
-  site: string;
-  count: number;
-}
-
 /** What one student has of a number. */
 export interface Who {
   /** Null: nobody has said a name there. */
@@ -328,16 +323,17 @@ export interface Top {
   days: { day_ms: number; value: number }[];
 }
 
-export interface LessonRow {
-  lesson_id: string;
-  started_ms: number;
-  /** Null while the lesson runs or when nobody knows its end. */
-  ended_ms: number | null;
-  running: boolean;
-  class: string | null;
-  who: Who[];
-  sites: SiteRow[];
-  blocked: number;
+/** Something that was done; the same thing again right after it only counts. */
+export interface Act {
+  ts_ms: number;
+  /** The last one of `count`. */
+  last_ms: number;
+  /** Kind of the event; `app_end` is a pause without a name. */
+  kind: string;
+  name: string;
+  /** The path of a page, the title of a window, the rule or the folder of an attempt. */
+  note: string;
+  count: number;
 }
 
 /** One stay of somebody at one computer. */
@@ -355,9 +351,11 @@ export interface Sitting {
   sites: number;
   apps: number;
   blocked: number;
-  acts: { ts_ms: number; kind: string; name: string; count: number }[];
+  acts: Act[];
   /** There were more than `acts` holds. */
   more: boolean;
+  /** Everything that was open from `ts_ms` until the next list; empty from an older program. */
+  opened: { ts_ms: number; apps: string[]; sites: string[] }[];
 }
 
 /** Everybody whose history can be opened, with the number of the blocked attempts. */
@@ -1077,7 +1075,6 @@ export const reportApps = (filter: ReportFilter) =>
   invoke<Top[]>("report_apps", { filter, tzOffsetMin: tzOffsetMin() });
 export const reportBlocked = (filter: ReportFilter) =>
   invoke<Top[]>("report_blocked", { filter, tzOffsetMin: tzOffsetMin() });
-export const reportLessons = (filter: ReportFilter) => invoke<LessonRow[]>("report_lessons", { filter });
 export const reportExport = (filter: ReportFilter, path: string) =>
   invoke<void>("report_export", { filter, tzOffsetMin: tzOffsetMin(), path });
 export const logsQuery = (filter: LogFilter) => invoke<JournalPage>("logs_query", { filter });

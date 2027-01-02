@@ -3,7 +3,7 @@
 use crate::app::App;
 use crate::journal::{EventGroup, LogFilter};
 use crate::reports::{
-    base_domain, export, report_apps, report_blocked, report_lessons, report_people, report_sites,
+    base_domain, export, lessons, report_apps, report_blocked, report_people, report_sites,
     report_sittings, ReportFilter, SiteRow, Sitting, Top, NOBODY,
 };
 use crate::testing::TempDir;
@@ -361,15 +361,15 @@ fn who_sat_at_a_computer() {
     let acts: Vec<_> = first
         .acts
         .iter()
-        .map(|a| (a.kind.as_str(), a.name.as_str(), a.count))
+        .map(|a| (a.kind.as_str(), a.name.as_str(), a.note.as_str(), a.count))
         .collect();
     assert_eq!(
         acts,
         [
-            ("page", "www.a.uz/x", 1),
-            ("page", "a.uz", 1),
-            ("dns_block", "x.uz", 2),
-            ("app", "Code.exe, main.py", 1),
+            ("page", "www.a.uz", "/x", 1),
+            ("page", "a.uz", "", 1),
+            ("dns_block", "x.uz", "base", 2),
+            ("app", "Code.exe", "main.py", 1),
         ]
     );
     let of_ali = report_sittings(&d.app, &d.of(&ali)).unwrap();
@@ -381,6 +381,70 @@ fn who_sat_at_a_computer() {
         ..d.filter()
     };
     assert_eq!(report_sittings(&d.app, &pc).unwrap().len(), 1);
+}
+
+#[test]
+fn what_was_open_together() {
+    let d = data();
+    let ali = d.student("Ali", "8-A");
+    let open = |ts, apps: &[&str], sites: &[&str]| {
+        event(
+            ts,
+            "open",
+            None,
+            Some(json!({"apps": apps, "sites": sites})),
+        )
+    };
+    let block = |ts| {
+        let detail = json!({"exe": r"D:\Oyin\game.exe"});
+        by(&ali, event(ts, "app_block", None, Some(detail)))
+    };
+    let behind = json!({"path": "/", "behind": true});
+    d.add(
+        0,
+        vec![
+            // What is left open is no sign that somebody sits there.
+            open(1, &["word.exe"], &[]),
+            by(&ali, event(10 * MINUTE, "login", None, None)),
+            by(&ali, open(11 * MINUTE, &["word.exe"], &["a.uz"])),
+            by(&ali, event(12 * MINUTE, "page", Some("b.uz"), Some(behind))),
+            by(&ali, open(15 * MINUTE, &["word.exe"], &["a.uz"])),
+            by(&ali, open(16 * MINUTE, &[], &["a.uz", "b.uz"])),
+            block(20 * MINUTE),
+            block(22 * MINUTE),
+            block(30 * MINUTE),
+            by(&ali, event(31 * MINUTE, "app_end", None, None)),
+        ],
+    );
+    let all = report_sittings(&d.app, &d.filter()).unwrap();
+    assert_eq!((all.len(), all[0].sites, all[0].blocked), (1, 1, 3));
+    let opened = all[0].opened.iter();
+    let opened = opened.map(|o| (o.ts_ms / MINUTE, o.apps.len(), o.sites.len()));
+    assert_eq!(opened.collect::<Vec<_>>(), [(11, 1, 1), (16, 0, 2)]);
+    let acts = all[0].acts.iter();
+    let acts: Vec<_> = acts
+        .map(|a| {
+            (
+                a.name.as_str(),
+                a.note.as_str(),
+                a.ts_ms / MINUTE,
+                a.last_ms / MINUTE,
+            )
+        })
+        .collect();
+    let folder = r"D:\Oyin";
+    assert_eq!(
+        acts,
+        [
+            ("game.exe", folder, 20, 22),
+            ("game.exe", folder, 30, 30),
+            ("", "", 31, 31)
+        ]
+    );
+    // It is a state, not something that happened.
+    let filter: LogFilter = serde_json::from_value(json!({"room_id": d.room})).unwrap();
+    let rows = d.app.db.events(&filter, 100).unwrap();
+    assert!(rows.iter().all(|row| row.kind != "open"));
 }
 
 #[test]
@@ -465,7 +529,7 @@ fn lessons_and_the_file() {
     );
     // Not in the lesson.
     d.add(1, vec![dns(150, "b.uz"), block(150)]);
-    let got = report_lessons(&d.app, &d.filter()).unwrap();
+    let got = lessons(&d.app, &d.filter(), 200).unwrap();
     assert_eq!(got.len(), 2);
     assert_eq!((got[0].lesson_id, got[0].ended_ms), (second, None));
     // Nobody has said a name in the second one.
@@ -482,8 +546,8 @@ fn lessons_and_the_file() {
         agent_pk: Some(d.pcs[1].clone()),
         ..d.filter()
     };
-    assert!(report_lessons(&d.app, &other).unwrap().is_empty());
-    let of = |student: &str| report_lessons(&d.app, &d.of(student)).unwrap();
+    assert!(lessons(&d.app, &other, 200).unwrap().is_empty());
+    let of = |student: &str| lessons(&d.app, &d.of(student), 200).unwrap();
     assert_eq!((of(&ali).len(), of(&ali)[0].lesson_id), (1, first));
     assert_eq!((of(NOBODY).len(), of(NOBODY)[0].lesson_id), (1, second));
 
@@ -493,7 +557,7 @@ fn lessons_and_the_file() {
         0,
         vec![block(310), event(400, "lesson_end", None, Some(detail))],
     );
-    let got = report_lessons(&d.app, &d.filter()).unwrap();
+    let got = lessons(&d.app, &d.filter(), 200).unwrap();
     assert_eq!((got[0].ended_ms, got[0].blocked), (Some(400), 1));
 
     // The file holds one sheet for every report.
@@ -570,7 +634,9 @@ fn half_a_million_rows() {
         ..d.filter()
     };
     time("sittings", &|| report_sittings(app, &pc).unwrap().len());
-    time("lessons", &|| report_lessons(app, &filter).unwrap().len());
+    time("lessons", &|| {
+        crate::reports::lessons(app, &filter, 200).unwrap().len()
+    });
     for group in [EventGroup::Sites, EventGroup::Blocks, EventGroup::Apps] {
         let filter = LogFilter {
             room_id: d.room,

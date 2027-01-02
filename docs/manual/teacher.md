@@ -175,14 +175,24 @@ Imtihon oldidan sozlamalarni bitta kompyuterda sinab ko'ring.
 
 ## Tarix
 
-"Tarix"da xona va davrni tanlang (bugun, 7 kun, 30 kun yoki o'zingiz bergan sanalar):
+"Tarix"da to'rtta bo'lim bor:
 
-- "Kompyuterlar": tanlangan kompyuterda kimlar o'tirgan va nima qilgan. Qatorni bossangiz, ochilgan sahifalar, dasturlar va
-  taqiqlangan urinishlar vaqti bilan chiqadi. Kirish so'ralmagan darsda "Ismini kiritmagan" deb yoziladi.
-- "O'quvchilar": tanlangan o'quvchi qaysi kompyuterlarda o'tirgan va nima qilgan. Ism va kompyuter nomi bir-biriga olib o'tadi.
-- "Saytlar", "Dasturlar", "Taqiqlangan urinishlar", "Darslar": butun xona, bitta kompyuter yoki bitta o'quvchi bo'yicha.
-  Qatorni bossangiz, kimlar ekani ko'rinadi.
+- "Kompyuterlar": bir kunning vaqt chizig'i. Har bir qator bitta kompyuter, har bir blok shu paytda ishlatilgan dastur yoki
+  sayt, qizil blok taqiqlangan urinish. Blokni bossangiz, o'ng tomonda o'quvchining ismi, sinfi va nima qilgani chiqadi.
+  Kirish so'ralmagan darsda "Ismini kiritmagan" deb yoziladi.
+  - Sichqoncha g'ildiragi chiziqni kattalashtiradi va kichraytiradi, bosib tortsangiz chiziq suriladi, "Butun kun" hammasini
+    bitta oynaga sig'diradi.
+  - "+2" shu paytda yana ikkita dastur yoki sayt ochiq bo'lganini bildiradi. Bossangiz, hammasi vaqti bilan chiqadi. Yonidagi
+    qizil belgi shu orada taqiqlangan urinish ham bo'lganini ko'rsatadi.
+  - Kompyuter nomini bossangiz, oxirgi 7 kunda unda kimlar o'tirgani chiqadi.
+- "O'quvchilar": tanlangan o'quvchi qaysi kun qaysi kompyuterda o'tirgan va nima qilgan.
+- "Saytlar va dasturlar": eng ko'p ochilgan saytlar, dasturlar va taqiqlangan urinishlar. Butun xona, bitta kompyuter yoki
+  bitta o'quvchi bo'yicha ko'rish mumkin. Qatorni bossangiz, kimlar ekani ko'rinadi.
 - "Barcha yozuvlar": har bir yozuv, sayt yoki dastur nomi bilan qidirish mumkin.
+
+Kompyuterlardan boshqa bo'limlarda davr tanlanadi: bugun, 7 kun, 30 kun yoki o'zingiz bergan sanalar. 30 soniyadan qisqa
+ochilgan dasturlar chiziqda ko'rinmaydi, ular "Barcha yozuvlar"da bor. Brauzerdagi boshqa varaqlar faqat Linor Guard
+kengaytmasi o'rnatilgan kompyuterda yoziladi.
 
 "Excel'ga saqlash" tanlangan kompyuter, o'quvchi va davrni faylga yozadi. Tarixni har ko'rish qayd etiladi. Bu ma'lumotlarni faqat o'quv maqsadida ishlating va begonaga bermang.
 

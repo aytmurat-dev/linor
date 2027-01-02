@@ -61,6 +61,12 @@ const dayOf = (day: number | string, d: Date) =>
 /** `29-dekabr`; another year is told too. */
 export const dayText = (ms: number): string => dayOf(new Date(ms).getDate(), new Date(ms));
 
+const weekdayOf = (ms: number) => new Date(ms).getDay() || 7;
+/** `seshanba` */
+export const weekday = (ms: number): string => t(`policy.day_${weekdayOf(ms)}` as TextKey).toLowerCase();
+/** `Se` */
+export const weekdayShort = (ms: number): string => t(`date.week_${weekdayOf(ms)}` as TextKey);
+
 /** `12-yanvar`, for a day that is near. */
 export const nearDay = (ms: number): string => noYear(new Date(ms).getDate(), new Date(ms));
 

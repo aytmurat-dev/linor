@@ -63,6 +63,15 @@ const PATHS = {
   small: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
   picture: "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M15.5 8.5v.6",
   report: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
+  window: "M3 4h18v16H3zM3 9h18",
+  video: "M3 5h18v14H3zM10 9l5 3-5 3z",
+  audio: "M6.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5M17.5 13.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5M9 18V6l11-2v12",
+  doc: "M5 3h9l5 5v13H5zM14 3v5h5M9 13h6M9 17h6",
+  table: "M3 4h18v16H3zM3 9.5h18M3 14.8h18M9.5 9.5V20",
+  slide: "M3 4h18v12H3zM12 16v4M8 20h8M8 12v-1M12 12V8M16 12v-2",
+  code: "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14",
+  chat: "M4 4h16v12h-8l-5 4v-4H4z",
+  game: "M7 6h10l4 12h-4l-2-3H9l-2 3H3zM8 10.5h3M9.5 9v3M15.5 10.5h.1",
 } as const;
 
 export type IconName = keyof typeof PATHS;

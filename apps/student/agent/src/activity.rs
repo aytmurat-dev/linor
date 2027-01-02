@@ -4,13 +4,14 @@ use crate::app::{lock, App};
 use crate::events::Event;
 use linor_core::consts::{
     APP_LOG_MS, APP_REPEAT_MS, APP_TITLE_MAX, DNS_BLOCK_LOG_MS, DNS_LOG_HOSTS, DNS_LOG_MAX,
-    DNS_OK_LOG_MS, IDLE_AFTER_MS, PAGE_LOG_MS, RECENT_HOSTS,
+    DNS_OK_LOG_MS, IDLE_AFTER_MS, OPEN_MAX, PAGE_LOG_MS, RECENT_HOSTS,
 };
 use linor_core::policy::base::LogsPolicy;
 use linor_core::policy::{is_protected, Action, Decision};
 use linor_core::proto::{ActiveApp, ActiveNow, BlockedEvent, GuardNowData, RecentHost};
+use serde::Serialize;
 use serde_json::json;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::Mutex;
 
 /// `now` is still inside the window that began at `last`. A clock set back ends the window.
@@ -80,16 +81,31 @@ struct Window {
     title: String,
 }
 
-/// Writes a changed window at most once in five seconds; of several changes the last one. The
-/// same window comes again from time to time.
-#[derive(Default)]
-struct AppLog {
-    last: Option<(i64, Window)>,
-    pending: Option<Window>,
+/// Everything that is open at one time, also behind the window in front.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
+struct Open {
+    apps: BTreeSet<String>,
+    sites: BTreeSet<String>,
 }
 
-impl AppLog {
-    fn due(&mut self, now: i64) -> Option<Window> {
+/// Writes a changed window, or a changed list of them, at most once in five seconds; of several
+/// changes the last one. The same one comes again from time to time.
+struct ChangeLog<T> {
+    last: Option<(i64, T)>,
+    pending: Option<T>,
+}
+
+impl<T> Default for ChangeLog<T> {
+    fn default() -> Self {
+        Self {
+            last: None,
+            pending: None,
+        }
+    }
+}
+
+impl<T: Clone + PartialEq> ChangeLog<T> {
+    fn due(&mut self, now: i64) -> Option<T> {
         let old = |window: i64| {
             let last = self.last.as_ref();
             last.is_none_or(|(at, _)| !within(*at, now, window))
@@ -132,7 +148,8 @@ struct State {
     idle_since: Option<i64>,
     recent: VecDeque<RecentHost>,
     dns: DnsLog,
-    apps: AppLog,
+    apps: ChangeLog<Window>,
+    opens: ChangeLog<Open>,
 }
 
 #[derive(Default)]
@@ -198,6 +215,7 @@ impl App {
 
     pub fn programs_changed(&self, exes: Vec<String>) {
         lock(&self.activity.0).open = exes;
+        self.log_open();
         self.changed();
     }
 
@@ -227,6 +245,50 @@ impl App {
             let detail = json!({"exe": window.exe, "title": title});
             self.db.log_event("app", None, Some(&detail));
         }
+    }
+
+    /// Writes the list of everything that is open when it has changed: the history shows what was
+    /// open at the same time.
+    pub(crate) fn log_open(&self) {
+        let logs = self.log_settings();
+        let sites = if logs.sites {
+            self.all_sites()
+        } else {
+            BTreeSet::new()
+        };
+        let due = {
+            let mut state = lock(&self.activity.0);
+            if state.idle_since.is_some() {
+                state.opens.end();
+                return;
+            }
+            let apps = state
+                .open
+                .iter()
+                .filter(|exe| logs.apps && !is_protected(exe));
+            let open = Open {
+                apps: apps.take(OPEN_MAX).cloned().collect(),
+                sites,
+            };
+            let nothing = Open::default();
+            let last = state.opens.last.as_ref().map(|(_, open)| open);
+            if open == nothing && last.is_none_or(|last| *last == nothing) {
+                return;
+            }
+            state.opens.pending = Some(open);
+            state.opens.due(self.clock.now_ms())
+        };
+        if let Some(open) = due {
+            self.db.log_event("open", None, Some(&json!(open)));
+        }
+    }
+
+    /// Another student sits here now: the next rows tell what was open when they came.
+    pub(crate) fn tell_open_again(&self) {
+        let mut state = lock(&self.activity.0);
+        state.apps.end();
+        state.opens.end();
+        state.apps.pending = state.active.as_ref().map(|(_, w)| w.clone());
     }
 
     pub fn idle_changed(&self, idle: bool) {
@@ -356,8 +418,8 @@ mod tests {
             exe: exe.into(),
             title: String::new(),
         };
-        let mut log = AppLog::default();
-        let push = |log: &mut AppLog, exe: &str, now| {
+        let mut log = ChangeLog::default();
+        let push = |log: &mut ChangeLog<Window>, exe: &str, now| {
             log.pending = Some(window(exe));
             log.due(now)
         };

@@ -1956,6 +1956,7 @@ impl Db {
 
     /// Newest first.
     pub fn events(&self, filter: &LogFilter, limit: usize) -> Result<Vec<JournalRow>> {
+        // What is open is a state for the time line; it happens to nobody, so it is no row here.
         // `+`: the rows come in the order of time and stop at the limit. With the index of the
         // kinds all of them would be sorted for every page.
         let kinds = match filter.group {
@@ -1980,7 +1981,8 @@ impl Db {
                || CASE WHEN json_valid(e.detail) THEN COALESCE(e.detail ->> '$.path', '')
                || ' ' || COALESCE(e.detail ->> '$.exe', '')
                || ' ' || COALESCE(e.detail ->> '$.title', '') ELSE '' END), ?5) > 0)
-             AND (?9 IS NULL OR COALESCE(e.student_id, '') = ?9) AND (?8 IS NULL OR e.id <= ?8) {kinds}
+             AND (?9 IS NULL OR COALESCE(e.student_id, '') = ?9) AND (?8 IS NULL OR e.id <= ?8)
+             AND +e.kind <> 'open' {kinds}
              ORDER BY e.ts_ms DESC, e.id DESC LIMIT ?6 OFFSET ?7"
         ))?;
         let rows = stmt.query_map(

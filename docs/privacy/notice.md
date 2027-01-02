@@ -17,8 +17,9 @@ shaxsiy telefon va uydagi kompyuterga aloqasi yo'q.
 Saytlar va dasturlar ro'yxati faqat dars paytida emas, kompyuter yoqilgan **butun vaqt** davomida yoziladi. Ekranni ko'rish va
 boshqarish faqat dars paytida bo'ladi.
 
-- **Saytlar:** ochilgan va bloklangan saytlarning nomi, sahifa manzili va sarlavhasi, vaqti.
-- **Dasturlar:** ishlatilgan dasturlarning nomi, oyna sarlavhasi va vaqti.
+- **Saytlar:** ochilgan va bloklangan saytlarning nomi, sahifa manzili va sarlavhasi, vaqti; bir vaqtda ochiq turgan
+  varaqlardagi saytlarning nomi.
+- **Dasturlar:** ishlatilgan dasturlarning nomi, oyna sarlavhasi va vaqti; bir vaqtda ochiq turgan dasturlarning nomi.
 - **Kompyuter hodisalari:** yoqilishi, qulflanishi, o'qituvchining xonaga kirishi va chiqishi, topshirilgan fayllar nomi,
   taqiqlangan dasturni ochishga urinish. O'quvchi yopiq saytga ruxsat so'rasa, bu o'qituvchiga ko'rinadi, lekin yozilmaydi.
 - **O'rnatilgan dasturlar ro'yxati:** administrator kompyuterda qaysi dasturlar borligini, nomi, versiyasi va ishlab

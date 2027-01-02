@@ -233,6 +233,7 @@ impl App {
             self.db.set_student(id);
             if let Some(new) = &student {
                 self.db.log_event("login", None, Some(&detail(new)));
+                self.tell_open_again();
                 let (id, name) = (new.state.id, new.state.name.clone());
                 if !inner.login.came.iter().any(|(old, _)| *old == id) {
                     inner.login.came.push((id, name));

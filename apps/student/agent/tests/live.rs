@@ -93,6 +93,50 @@ async fn hosts_in_the_log() {
 }
 
 #[tokio::test]
+async fn everything_open_in_the_log() {
+    let a = TestAgent::start(true, LONG).await;
+    a.put_policy(1, json!({})).await;
+    let open = |exes: &[&str]| {
+        a.app
+            .programs_changed(exes.iter().map(ToString::to_string).collect());
+    };
+    let apps = || -> Vec<Value> {
+        let rows = rows(&a, "open").into_iter();
+        rows.map(|row| row[1]["apps"].clone()).collect()
+    };
+    // Nothing is open, and the programs of Windows do not count.
+    a.app.tick();
+    open(&["explorer.exe"]);
+    assert!(apps().is_empty());
+    open(&["word.exe", "explorer.exe", "chrome.exe"]);
+    // The next change waits for five seconds, and of several ones the last is written.
+    open(&["word.exe"]);
+    open(&["telegram.exe", "word.exe"]);
+    a.app.tick();
+    assert_eq!(apps(), [json!(["chrome.exe", "word.exe"])]);
+    a.clock.advance(5_000);
+    a.app.tick();
+    a.app.tick();
+    assert_eq!(apps()[1..], [json!(["telegram.exe", "word.exe"])]);
+    // The same list comes again for a student who came meanwhile, but not in a pause.
+    a.clock.advance(240_000);
+    a.app.tick();
+    assert_eq!(apps().len(), 3);
+    a.app.idle_changed(true);
+    a.clock.advance(240_000);
+    a.app.tick();
+    assert_eq!(apps().len(), 3);
+    a.app.idle_changed(false);
+    a.app.tick();
+    assert_eq!(apps().len(), 4);
+    a.put_policy(2, json!({"logs": {"apps": false}})).await;
+    a.clock.advance(240_000);
+    a.app.tick();
+    a.app.tick();
+    assert_eq!(apps()[4..], [json!([])]);
+}
+
+#[tokio::test]
 async fn windows_in_the_log_and_in_guard_now() {
     let a = TestAgent::start(true, LONG).await;
     a.put_policy(1, json!({})).await;

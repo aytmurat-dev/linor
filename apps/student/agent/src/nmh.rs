@@ -14,7 +14,7 @@ use linor_core::policy::{Action, Decision, Rule};
 use linor_core::proto::{AccessRequest, NmhMsg};
 use linor_net::frame::{read_json, write_json, FrameError};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
 use std::path::Path;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -137,11 +137,13 @@ impl App {
         engine.map_or(ALLOW, |e| e.decide_page(host, path))
     }
 
-    fn page_opened(&self, tab_id: i64, host: &str, path: &str, title: &str) {
+    /// `active`: the tab is in front of the others.
+    fn page_opened(&self, tab_id: i64, host: &str, path: &str, title: &str, active: bool) {
         let logs = self.log_settings();
         let path = without_secrets(path.split(['?', '#']).next().unwrap_or(""));
         let path = cut(&path, PAGE_PATH_MAX);
-        let key = (tab_id, host.to_owned(), path.clone());
+        // A page that loaded behind is written again when the student goes to it.
+        let key = (tab_id, host.to_owned(), path.clone(), active);
         if !logs.sites || !lock(&self.pages).due(key, self.clock.now_ms()) {
             return;
         }
@@ -150,7 +152,10 @@ impl App {
         } else {
             String::new()
         };
-        let detail = json!({"path": path, "title": title});
+        let mut detail = json!({"path": path, "title": title});
+        if !active {
+            detail["behind"] = true.into();
+        }
         self.db.log_event("page", Some(host), Some(&detail));
     }
 
@@ -212,6 +217,13 @@ impl App {
         }
         (site, sites)
     }
+
+    /// The sites of all tabs, for the log.
+    pub(crate) fn all_sites(&self) -> BTreeSet<String> {
+        let all = lock(&self.browsers);
+        let hosts = all.iter().flat_map(|b| &b.sites);
+        hosts.take(OPEN_MAX).cloned().collect()
+    }
 }
 
 /// The browser counts as connected while this lives.
@@ -236,6 +248,7 @@ impl<'a> Known<'a> {
             let hosts = hosts.iter().take(OPEN_MAX);
             open.sites = hosts.filter_map(|h| clean_host(h)).collect();
         }
+        app.log_open();
         app.changed();
     }
 }
@@ -243,6 +256,7 @@ impl<'a> Known<'a> {
 impl Drop for Known<'_> {
     fn drop(&mut self) {
         lock(&self.0.browsers).retain(|b| b.id != self.1);
+        self.0.log_open();
         self.0.changed();
     }
 }
@@ -288,10 +302,11 @@ pub async fn serve_browser(app: &App, pipe: impl AsyncRead + AsyncWrite) -> Resu
                     path,
                     title,
                     tab_id,
+                    active,
                     ..
                 } => {
                     if let Some(host) = clean_host(&host) {
-                        app.page_opened(tab_id, &host, &path, &title);
+                        app.page_opened(tab_id, &host, &path, &title, active);
                     }
                 }
                 NmhMsg::RequestAccess { rid, host } => {

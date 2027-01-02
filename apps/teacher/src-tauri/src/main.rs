@@ -279,7 +279,6 @@ fn main() -> anyhow::Result<()> {
             commands::report_sites,
             commands::report_blocked,
             commands::report_apps,
-            commands::report_lessons,
             commands::report_export,
             commands::freeze_status,
             commands::freeze_set,

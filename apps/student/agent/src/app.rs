@@ -239,7 +239,7 @@ pub struct App {
     /// Hosts that the student asked for.
     pub(crate) access: Mutex<Seen<String>>,
     /// Pages in the log; shared, so a new connection does not begin a new limit.
-    pub(crate) pages: Mutex<Seen<(i64, String, String)>>,
+    pub(crate) pages: Mutex<Seen<(i64, String, String, bool)>>,
     inner: Mutex<Inner>,
 }
 
@@ -485,6 +485,7 @@ impl App {
         drop(inner);
         installs::tick(self);
         self.log_window();
+        self.log_open();
     }
 
     // ---- lock ----

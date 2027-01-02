@@ -214,6 +214,21 @@ async fn pages_in_the_log() {
     let paths: Vec<_> = rows.iter().map(|d| d["path"].as_str().unwrap()).collect();
     assert_eq!(paths, ["/x", "/x", "/y"]);
     assert_eq!(rows[0]["title"].as_str().unwrap().len(), 120);
+
+    // A page that loads behind, and then the student goes to it.
+    let mut behind = page(3, "/z");
+    behind["active"] = false.into();
+    write_json(&mut pipe, &behind).await.unwrap();
+    write_json(&mut pipe, &page(3, "/z")).await.unwrap();
+    let tabs = json!({"t": "tabs", "front": "a.uz", "hosts": ["b.uz", "a.uz"]});
+    write_json(&mut pipe, &tabs).await.unwrap();
+    assert!(check(&mut pipe, "a.uz", "/").await.0);
+    let rows = logged(&a);
+    let told: Vec<_> = rows[3..].iter().map(|d| &d["behind"]).collect();
+    assert_eq!(told, [&json!(true), &Value::Null]);
+    let events = a.events();
+    let open = events.iter().find(|(kind, _)| kind == "open").unwrap();
+    assert_eq!(open.1, json!({"apps": [], "sites": ["a.uz", "b.uz"]}));
 }
 
 /// Everything sent before was handled when the answer arrives.

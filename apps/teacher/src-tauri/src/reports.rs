@@ -23,8 +23,12 @@ const LESSON_SITES: usize = 5;
 const APP_MAX_MS: i64 = 300_000;
 const MINUTE_MS: i64 = 60_000;
 const DAY_MS: i64 = 86_400_000;
+/// Sittings of a whole room in one day have to fit.
+const SITTINGS: usize = 1_000;
 /// What a page shows of one sitting.
-const SITTING_ACTS: usize = 200;
+const SITTING_ACTS: usize = 500;
+/// The same attempt after a longer pause is another one.
+const ATTEMPT_MS: i64 = 3 * MINUTE_MS;
 /// Without anything new for so long somebody has gone. With a name it is said when they do;
 /// the pause is for a computer that was just switched off.
 const UNSIGNED_PAUSE_MS: i64 = 30 * MINUTE_MS;
@@ -173,10 +177,22 @@ pub struct People {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Act {
     pub ts_ms: i64,
-    /// Kind of the event.
+    /// The last one of `count`.
+    pub last_ms: i64,
+    /// Kind of the event; `app_end` is a pause without a name.
     pub kind: String,
     pub name: String,
+    /// The path of a page, the title of a window, the rule or the folder of an attempt.
+    pub note: String,
     pub count: i64,
+}
+
+/// Everything that was open from this moment until the next list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Opened {
+    pub ts_ms: i64,
+    pub apps: Vec<String>,
+    pub sites: Vec<String>,
 }
 
 /// One stay of somebody at one computer.
@@ -199,6 +215,8 @@ pub struct Sitting {
     /// The first ones, oldest first.
     pub acts: Vec<Act>,
     pub more: bool,
+    /// Oldest first; empty from a computer with an older program.
+    pub opened: Vec<Opened>,
 }
 
 /// Names of the students, also of those who have left.
@@ -513,6 +531,11 @@ struct Detail {
     exe: String,
     title: String,
     path: String,
+    rule: String,
+    /// The page loaded in a tab that was not in front.
+    behind: bool,
+    apps: Vec<String>,
+    sites: Vec<String>,
 }
 
 /// A sitting that is being read.
@@ -545,7 +568,7 @@ fn sittings(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Sittin
         });
         if !goes_on {
             let begins = match kind.as_str() {
-                "logout" | "app_end" => false,
+                "logout" | "app_end" | "open" => false,
                 "login" | "page" | "app" | "app_block" => true,
                 _ => student.is_some(),
             };
@@ -572,6 +595,7 @@ fn sittings(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Sittin
                     blocked: 0,
                     acts: Vec::new(),
                     more: false,
+                    opened: Vec::new(),
                 },
                 sites: HashSet::new(),
                 apps: HashSet::new(),
@@ -587,8 +611,8 @@ fn sittings(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Sittin
         else {
             return Ok(());
         };
-        // Nor do these questions keep a nameless sitting alive.
-        if student_known || !kind.starts_with("dns_") {
+        // Nor do these questions keep a nameless sitting alive, or what is left open.
+        if student_known || !(kind.starts_with("dns_") || kind == "open") {
             sitting.end_ms = ts;
         }
         let host: String = r.get::<_, Option<String>>(5)?.unwrap_or_default();
@@ -596,42 +620,68 @@ fn sittings(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Sittin
         let detail: Detail = detail
             .and_then(|d| serde_json::from_str(&d).ok())
             .unwrap_or_default();
-        let name = match kind.as_str() {
+        let (name, note) = match kind.as_str() {
             "logout" => {
                 sitting.open = false;
                 return Ok(());
             }
+            "open" => {
+                let last = sitting.opened.last();
+                let same = |o: &Opened| o.apps == detail.apps && o.sites == detail.sites;
+                if !last.is_some_and(same) && sitting.opened.len() < SITTING_ACTS {
+                    sitting.opened.push(Opened {
+                        ts_ms: ts,
+                        apps: detail.apps,
+                        sites: detail.sites,
+                    });
+                }
+                return Ok(());
+            }
             "page" => {
                 sites.insert(base_domain(&host).to_owned());
-                format!("{host}{}", detail.path.trim_end_matches('/'))
+                if detail.behind {
+                    return Ok(());
+                }
+                (host, detail.path.trim_end_matches('/').to_owned())
             }
             "dns_ok" => {
                 let site = base_domain(&host).to_owned();
                 sites.insert(site.clone());
-                site
+                (site, String::new())
             }
             "app" => {
                 apps.insert(detail.exe.to_lowercase());
-                match detail.title.as_str() {
-                    "" => detail.exe,
-                    title => format!("{}, {title}", detail.exe),
-                }
+                (detail.exe, detail.title)
             }
-            "dns_block" => host,
-            "app_block" => split_path(&detail.exe).1.to_owned(),
+            "app_end" => Default::default(),
+            "dns_block" => (host, detail.rule),
+            "app_block" => {
+                let (folder, name) = split_path(&detail.exe);
+                (name.to_owned(), folder.unwrap_or_default().to_owned())
+            }
             _ => return Ok(()),
         };
-        if kind.ends_with("_block") {
+        let attempt = kind.ends_with("_block");
+        if attempt {
             sitting.blocked += 1;
         }
         let full = sitting.acts.len() == SITTING_ACTS;
+        let again = |last: &Act| {
+            let same = last.kind == kind && last.name == name && last.note == note;
+            same && (!attempt || ts - last.last_ms < ATTEMPT_MS)
+        };
         match sitting.acts.last_mut() {
-            Some(last) if last.kind == kind && last.name == name => last.count += 1,
+            Some(last) if again(last) => {
+                last.count += 1;
+                last.last_ms = ts;
+            }
             _ if full => sitting.more = true,
             _ => sitting.acts.push(Act {
                 ts_ms: ts,
+                last_ms: ts,
                 kind,
                 name,
+                note,
                 count: 1,
             }),
         }
@@ -643,7 +693,7 @@ fn sittings(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<Sittin
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT e.agent_pk, a.pc_name, e.student_id, e.ts_ms, e.kind, e.host, e.detail
              {ROWS} AND e.kind IN ('login', 'logout', 'page', 'dns_ok', 'dns_block', 'app',
-             'app_end', 'app_block') AND {OF_STUDENT}
+             'app_end', 'app_block', 'open') AND {OF_STUDENT}
              AND (e.kind <> 'dns_ok' OR e.agent_pk NOT IN (SELECT value FROM json_each(?6)))
              ORDER BY e.agent_pk, e.ts_ms, e.src_id"
         ))?;
@@ -671,7 +721,7 @@ fn finished(read: Reading) -> Option<Sitting> {
 }
 
 /// Lessons that began in the period, newest first.
-fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonRow>> {
+pub fn lessons(app: &App, filter: &ReportFilter, limit: usize) -> Result<Vec<LessonRow>> {
     // A computer may tell about the lesson a little later than the teacher began it. The events
     // of the lesson have a student only when somebody sat there before it.
     let wide = ReportFilter {
@@ -833,7 +883,7 @@ pub fn report_people(app: &App, filter: &ReportFilter) -> Result<People> {
 
 pub fn report_sittings(app: &App, filter: &ReportFilter) -> Result<Vec<Sitting>> {
     audited(app, "logs_view", "sittings", filter)?;
-    sittings(app, filter, PAGE_ROWS)
+    sittings(app, filter, SITTINGS)
 }
 
 pub fn report_sites(app: &App, filter: &ReportFilter, tz_offset_min: i32) -> Result<Sites> {
@@ -849,11 +899,6 @@ pub fn report_blocked(app: &App, filter: &ReportFilter, tz_offset_min: i32) -> R
 pub fn report_apps(app: &App, filter: &ReportFilter, tz_offset_min: i32) -> Result<Vec<Top>> {
     audited(app, "logs_view", "apps", filter)?;
     apps(app, filter, tz_offset_min, PAGE_ROWS)
-}
-
-pub fn report_lessons(app: &App, filter: &ReportFilter) -> Result<Vec<LessonRow>> {
-    audited(app, "logs_view", "lessons", filter)?;
-    lessons(app, filter, PAGE_ROWS)
 }
 
 // ---- export ----
